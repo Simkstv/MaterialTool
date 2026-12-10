@@ -1,139 +1,108 @@
+
 <script setup lang="ts">
-import type { SidebarProps } from '@/components/ui/sidebar'
-import siteLogo from '~/assets/img/logo/logo.svg?url'
-import { defaultAvatar } from '@/lib/profileImages'
-import {
-  LayoutGrid,
-  Tent,
-  CookingPot,
-  Package,
-  ScanLine,
-  TriangleAlert,
-  ListTodo,
-  UserRoundCog,
-  Database,
-} from '@lucide/vue'
-import NavMain from '@/components/NavMain.vue'
-import NavUser from '@/components/NavUser.vue'
+import { ArrowLeft } from '@lucide/vue'
+import { SidebarTrigger } from '@/components/ui/sidebar'
 
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarHeader,
-  SidebarRail,
-} from '@/components/ui/sidebar'
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb'
 
-const props = withDefaults(defineProps<SidebarProps>(), {
-  collapsible: "icon",
+interface BreadcrumbEntry {
+  label: string
+  to?: string
+}
+
+interface HeaderConfig {
+  back?: {
+    label: string
+    to: string
+  }
+  breadcrumbs?: BreadcrumbEntry[]
+}
+
+const route = useRoute()
+
+const header = computed(() => {
+  return (route.meta.header as HeaderConfig | undefined) ?? {}
 })
 
-// This is sample data.
-const data = {
-  user: {
-    name: "Simon Ocker",
-    type: "Materialwart",
-    role: "Administrator",
-    avatar: defaultAvatar,
-  },
-  navMain: [
-  {
-    label: "",
-    items: [
-      {
-        title: "Übersicht",
-        url: "/dashboard",
-        icon: LayoutGrid,
-      },
-    ],
-  },
-  {
-    label: "Planung",
-    items: [
-      {
-        title: "Aktionen",
-        url: "/actions",
-        icon: Tent,
-      },
-      {
-        title: "Kochbuch",
-        url: "/cookbook",
-        icon: CookingPot,
-      },
-    ],
-  },
-  {
-    label: "Material & Lager",
-    items: [
-      {
-        title: "Material",
-        url: "/material",
-        icon: Package,
-      },
-      {
-        title: "QR-Scanner",
-        url: "/scanner",
-        icon: ScanLine,
-      },
-    ],
-  },
-  {
-  label: "Verwaltung",
-  items: [
-    {
-      title: "Schäden",
-      url: "/damages",
-      icon: TriangleAlert,
-    },
-    {
-      title: "Inventur",
-      url: "/inventory",
-      icon: ListTodo,
-    },
-    {
-      title: "Stammdaten",
-      url: "/masterdata",
-      icon: Database,
-    },
-    {
-      title: "Admin",
-      url: "/admin",
-      icon: UserRoundCog,
-    },
-  ],
-  },
-  ],
-}
+const breadcrumbs = computed(() => {
+  return header.value.breadcrumbs ?? []
+})
 </script>
 
 <template>
-  <Sidebar v-bind="props">
-    <SidebarHeader
-      class="p-4 group-data-[collapsible=icon]:p-2"
+  <header
+    class="flex min-h-14 w-full shrink-0 items-center
+           gap-6 border-b border-border bg-background
+           px-4 py-2"
+  >
+
+    <!-- Sidebar Trigger -->
+    <SidebarTrigger
+      class="size-9 shrink-0 rounded-lg border
+             border-border bg-background shadow-xs"
+    />
+
+    <!-- Back Navigation -->
+    <NuxtLink
+      v-if="header.back"
+      :to="header.back.to"
+      class="flex shrink-0 items-center gap-2
+             text-sm font-medium text-foreground
+             transition-colors hover:text-muted-foreground"
     >
-      <NuxtLink
-        to="/dashboard"
-        class="flex w-full items-center justify-center
-              rounded-xl bg-white p-4
-              group-data-[collapsible=icon]:rounded-md
-              group-data-[collapsible=icon]:p-1"
-      >
-        <img
-          :src="siteLogo"
-          alt="Don Bosco Pfadfinder"
-          class="h-auto w-full object-contain"
-        />
-      </NuxtLink>
-    </SidebarHeader>
+      <ArrowLeft class="size-4" />
 
-    <SidebarContent>
-      <NavMain :items="data.navMain" />
-    </SidebarContent>
+      <span>
+        {{ header.back.label }}
+      </span>
+    </NuxtLink>
 
-    <SidebarFooter>
-      <NavUser :user="data.user" />
-    </SidebarFooter>
+    <!-- Breadcrumb Navigation -->
+    <Breadcrumb v-if="breadcrumbs.length" class="min-w-0">
+      <BreadcrumbList>
 
-    <SidebarRail />
-  </Sidebar>
+        <template
+          v-for="(item, index) in breadcrumbs"
+          :key="index"
+        >
+          <BreadcrumbItem>
+
+            <BreadcrumbPage
+              v-if="index === breadcrumbs.length - 1"
+            >
+              {{ item.label }}
+            </BreadcrumbPage>
+
+            <BreadcrumbLink
+              v-else-if="item.to"
+              as-child
+            >
+              <NuxtLink :to="item.to">
+                {{ item.label }}
+              </NuxtLink>
+            </BreadcrumbLink>
+
+            <span v-else>
+              {{ item.label }}
+            </span>
+
+          </BreadcrumbItem>
+
+          <BreadcrumbSeparator
+            v-if="index < breadcrumbs.length - 1"
+          />
+
+        </template>
+
+      </BreadcrumbList>
+    </Breadcrumb>
+
+  </header>
 </template>

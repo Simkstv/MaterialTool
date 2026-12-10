@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
+import PageHeader from '~/components/AppHeader.vue'
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
 
@@ -13,13 +13,13 @@ import {
   Blocks,
 } from '@lucide/vue'
 
-const activeTab = ref('overview')
+const activeTab = ref('alles')
 
 // Material categories
 const tabs = [
   {
     label: 'Alles',
-    value: 'overview',
+    value: 'alles',
     icon: LayoutGrid,
   },
   {
@@ -90,8 +90,9 @@ function exportMaterials() {
       :value="tab.value"
       class="p-4"
     >
-      {{ tab.label }}
     </TabsContent>
-
   </PageHeader>
+
+  tabel content view for: {{ activeTab }}
+
 </template>
