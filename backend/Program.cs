@@ -1,4 +1,9 @@
+using Backend.Data;
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Database
+builder.Services.AddSingleton<Database>();
 
 // Controllers
 builder.Services.AddControllers();
@@ -17,6 +22,7 @@ builder.Services.AddCors(options =>
     });
 });
 
+// Build application
 var app = builder.Build();
 
 // OpenAPI
@@ -32,4 +38,5 @@ app.UseAuthorization();
 // Controllers
 app.MapControllers();
 
+// Start application
 app.Run();

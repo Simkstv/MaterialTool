@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "D:\\DonBoscoMaterialtool\\MaterialTool\\materialtool\\backend\\Backend.csproj": {}
+    "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\Backend.csproj": {}
   },
   "projects": {
-    "D:\\DonBoscoMaterialtool\\MaterialTool\\materialtool\\backend\\Backend.csproj": {
+    "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\Backend.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "D:\\DonBoscoMaterialtool\\MaterialTool\\materialtool\\backend\\Backend.csproj",
+        "projectUniqueName": "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\Backend.csproj",
         "projectName": "Backend",
-        "projectPath": "D:\\DonBoscoMaterialtool\\MaterialTool\\materialtool\\backend\\Backend.csproj",
+        "projectPath": "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\Backend.csproj",
         "packagesPath": "C:\\Users\\MrCatHat\\.nuget\\packages\\",
-        "outputPath": "D:\\DonBoscoMaterialtool\\MaterialTool\\materialtool\\backend\\obj\\",
+        "outputPath": "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
           "C:\\Users\\MrCatHat\\AppData\\Roaming\\NuGet\\NuGet.Config",
@@ -51,6 +51,10 @@
             "Microsoft.AspNetCore.OpenApi": {
               "target": "Package",
               "version": "[10.0.16, )"
+            },
+            "MySqlConnector": {
+              "target": "Package",
+              "version": "[3.0.0, )"
             }
           },
           "imports": [

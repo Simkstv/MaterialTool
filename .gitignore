@@ -1,2 +1,25 @@
-node_modules
-.nuxt
+# Nuxt / Node.js
+node_modules/
+.nuxt/
+.output/
+.data/
+dist/
+
+# .NET
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
