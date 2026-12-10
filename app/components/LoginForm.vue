@@ -179,13 +179,12 @@ async function handleLogin() {
             <FieldDescription class="text-center">
               Du hast noch keinen Account?
 
-              <a
-                href="#"
-                class="font-medium underline-offset-4
-                       hover:underline"
+              <NuxtLink
+                to="/signup"
+                class="font-medium underline-offset-4 hover:underline"
               >
-                Account erstellen
-              </a>
+                Account anfragen
+              </NuxtLink>
             </FieldDescription>
 
           </FieldGroup>

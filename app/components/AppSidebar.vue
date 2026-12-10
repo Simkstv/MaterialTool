@@ -13,8 +13,8 @@ import {
   UserRoundCog,
   Database,
 } from '@lucide/vue'
-import NavMain from '@/components/ui/NavMain.vue'
-import NavUser from '@/components/ui/NavUser.vue'
+import NavMain from '@/components/NavMain.vue'
+import NavUser from '@/components/NavUser.vue'
 
 import {
   Sidebar,
