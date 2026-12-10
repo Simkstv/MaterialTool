@@ -26,7 +26,7 @@ useSeoMeta({
 
       <!-- Branding -->
       <NuxtLink
-        to="/login"
+        to="/auth/login"
         class="flex items-center justify-center gap-2"
       >
         <div class="flex size-6 items-center justify-center
@@ -43,7 +43,7 @@ useSeoMeta({
 
         <CardHeader>
           <NuxtLink
-            to="/login"
+            to="/auth/login"
             class="mb-4 flex w-fit items-center gap-2 text-sm
                    text-muted-foreground hover:text-foreground"
           >
