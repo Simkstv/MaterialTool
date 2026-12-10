@@ -150,7 +150,7 @@ async function handleResetPassword() {
             <!-- Back to login -->
             <FieldDescription class="text-center text-foreground">
               <NuxtLink
-                to="/login"
+                to="/auth/login"
                 class="underline underline-offset-4"
               >
                 Zurück zum Login

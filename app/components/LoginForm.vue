@@ -105,7 +105,7 @@ async function handleLogin() {
                 </FieldLabel>
 
                 <NuxtLink
-                  to="/reset-password"
+                  to="/auth/reset-password"
                   class="ml-auto text-xs text-muted-foreground
                         underline-offset-4 hover:underline"
                 >
@@ -180,7 +180,7 @@ async function handleLogin() {
               Du hast noch keinen Account?
 
               <NuxtLink
-                to="/signup"
+                to="/auth/signup"
                 class="font-medium underline-offset-4 hover:underline"
               >
                 Account anfragen

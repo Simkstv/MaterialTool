@@ -348,7 +348,7 @@ async function handleSignup() {
               Bereits einen Account?
 
               <NuxtLink
-                to="/login"
+                to="/auth/login"
                 class="underline underline-offset-4"
               >
                 Zurück zum Login
