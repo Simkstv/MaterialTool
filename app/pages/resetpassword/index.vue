@@ -1,0 +1,39 @@
+
+<script setup lang="ts">
+import ResetPassword from '@/components/ResetPassword.vue'
+import loginBackground from '~/assets/img/backgrounds/login-background.webp'
+import { Tent } from '@lucide/vue'
+
+definePageMeta({
+  layout: 'auth',
+})
+</script>
+
+<template>
+  <div
+    class="flex min-h-dvh w-full items-center justify-center
+           bg-cover bg-center bg-no-repeat p-6"
+    :style="{ backgroundImage: `url(${loginBackground})` }"
+  >
+    <div class="flex w-full max-w-sm flex-col gap-6">
+
+      <!-- Branding -->
+      <div class="flex items-center justify-center gap-2 text-white">
+        <div
+          class="flex size-6 items-center justify-center
+                 rounded-lg bg-neutral-900"
+        >
+          <Tent class="size-4" />
+        </div>
+
+        <span class="text-sm font-medium">
+          VatiPlani
+        </span>
+      </div>
+
+      <!-- Reset password -->
+      <ResetPassword />
+
+    </div>
+  </div>
+</template>

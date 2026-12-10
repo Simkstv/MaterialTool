@@ -104,13 +104,13 @@ async function handleLogin() {
                   Passwort
                 </FieldLabel>
 
-                <a
-                  href="#"
+                <NuxtLink
+                  to="/reset-password"
                   class="ml-auto text-xs text-muted-foreground
-                         underline-offset-4 hover:underline"
+                        underline-offset-4 hover:underline"
                 >
                   Passwort vergessen?
-                </a>
+                </NuxtLink>
               </div>
 
               <div class="relative">
