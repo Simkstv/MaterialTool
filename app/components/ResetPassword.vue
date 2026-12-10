@@ -163,21 +163,24 @@ async function handleResetPassword() {
     </Card>
 
     <!-- Footer -->
-    <div class="mx-auto max-w-[229px] text-center text-xs text-white">
-      Mit einem Klick auf „Passwort zurücksetzen“
-      stimmst du unseren
+    <div class="mx-auto max-w-[329px] text-center text-xs text-white">
+      <p>
+        <NuxtLink
+          to="/rechtliches/nutzungsbedingungen"
+          class="underline underline-offset-4"
+        >
+          Nutzungsbedingungen
+        </NuxtLink>
 
-      <a href="#" class="underline underline-offset-4">
-        Nutzungsbedingungen
-      </a>
+        <span class="mx-2">·</span>
 
-      und unserer
-
-      <a href="#" class="underline underline-offset-4">
-        Datenschutzerklärung
-      </a>
-
-      zu.
+        <NuxtLink
+          to="/rechtliches/datenschutz"
+          class="underline underline-offset-4"
+        >
+          Datenschutzerklärung
+        </NuxtLink>
+      </p>
     </div>
   </div>
 </template>

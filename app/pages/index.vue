@@ -3,7 +3,7 @@ definePageMeta({
   layout: 'auth',
 })
 
-await navigateTo('/login', {
+await navigateTo('/auth/login', {
   replace: true,
 })
 </script>

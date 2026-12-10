@@ -195,15 +195,21 @@ async function handleLogin() {
     <!-- Footer -->
     <div class="space-y-2 text-center text-xs text-white">
       <p>
-        <a href="#" class="hover:underline">
+        <NuxtLink
+          to="/rechtliches/nutzungsbedingungen"
+          class="underline underline-offset-4"
+        >
           Nutzungsbedingungen
-        </a>
+        </NuxtLink>
 
         <span class="mx-2">·</span>
 
-        <a href="#" class="hover:underline">
-          Datenschutz
-        </a>
+        <NuxtLink
+          to="/rechtliches/datenschutz"
+          class="underline underline-offset-4"
+        >
+          Datenschutzerklärung
+        </NuxtLink>
       </p>
 
       <p class="opacity-70">

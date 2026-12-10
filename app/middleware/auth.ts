@@ -1,4 +1,19 @@
+// ! if backend is running rename file to "auth.global.ts"
 export default defineNuxtRouteMiddleware(async (to) => {
+  const publicRoutes = [
+    '/auth/login',
+    '/auth/signup',
+    '/auth/reset-password',
+    '/rechtliches/datenschutz',
+    '/rechtliches/nutzungsbedingungen',
+  ]
+
+  const isPublicRoute = publicRoutes.includes(to.path)
+
+  if (isPublicRoute && to.path !== '/auth/login') {
+    return
+  }
+
   const requestFetch = useRequestFetch()
 
   let authenticated = false
@@ -14,12 +29,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
 
   // Nicht angemeldet
-  if (!authenticated && to.path !== '/login') {
-    return navigateTo('/login')
+  if (!authenticated && !isPublicRoute) {
+    return navigateTo('/auth/login')
   }
 
   // Bereits angemeldet
-  if (authenticated && to.path === '/login') {
+  if (authenticated && to.path === '/auth/login') {
     return navigateTo('/dashboard')
   }
 })
