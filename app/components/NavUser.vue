@@ -64,7 +64,7 @@ const { isMobile } = useSidebar()
         </Avatar>
         <div class="grid flex-1 text-left text-sm leading-tight">
           <span class="truncate font-medium">{{ user.name }}</span>
-          <span class="truncate text-xs">{{ user.type }}, {{ user.role }}</span>
+          <span class="truncate text-xs">{{ user.type }}<span class="mx-2">·</span>{{ user.role }}</span>
         </div>
       </SidebarMenuButton>
     </SidebarMenuItem>

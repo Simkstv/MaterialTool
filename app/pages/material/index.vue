@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import PageHeader from '~/components/AppHeader.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
 
@@ -90,9 +90,8 @@ function exportMaterials() {
       :value="tab.value"
       class="p-4"
     >
+      Table content view for: {{ tab.value }}
     </TabsContent>
+
   </PageHeader>
-
-  tabel content view for: {{ activeTab }}
-
 </template>
