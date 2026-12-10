@@ -1,5 +1,11 @@
 <script setup lang="ts">
-await navigateTo('/sidebar')
+definePageMeta({
+  layout: 'auth',
+})
+
+await navigateTo('/login', {
+  replace: true,
+})
 </script>
 
 <template>

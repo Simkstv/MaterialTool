@@ -1,10 +1,10 @@
-<script lang="ts">
-export const description = "A simple login form."
-</script>
-
 <script setup lang="ts">
-import LoginForm from "@/components/ui/LoginForm.vue"
+import LoginForm from '@/components/ui/LoginForm.vue'
 import loginBackground from '~/assets/img/backgrounds/login-background.webp'
+
+definePageMeta({
+  layout: 'auth',
+})
 </script>
 
 <template>
