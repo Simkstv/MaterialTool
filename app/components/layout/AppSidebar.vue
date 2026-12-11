@@ -16,8 +16,8 @@ import {
   Database,
 } from '@lucide/vue'
 
-import NavMain from '@/components/NavMain.vue'
-import NavUser from '@/components/NavUser.vue'
+import NavMain from '@/components/navigation/NavMain.vue'
+import NavUser from '@/components/navigation/NavUser.vue'
 
 import {
   Sidebar,

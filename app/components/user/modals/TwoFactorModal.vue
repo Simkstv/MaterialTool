@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { Copy, Check, ShieldCheck, Eye, EyeOff } from '@lucide/vue'
-import AppModal from '@/components/AppModal.vue'
+import AppModal from '@/components/common/AppModal.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import LoginForm from '@/components/LoginForm.vue'
+import LoginForm from '@/components/auth/LoginForm.vue'
 import loginBackground from '~/assets/img/backgrounds/login-background.webp'
 import { Tent } from '@lucide/vue'
 

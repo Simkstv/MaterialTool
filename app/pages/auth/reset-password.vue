@@ -1,6 +1,6 @@
 
 <script setup lang="ts">
-import ResetPassword from '@/components/ResetPassword.vue'
+import ResetPassword from '@/components/auth/ResetPassword.vue'
 import loginBackground from '~/assets/img/backgrounds/login-background.webp'
 import { Tent } from '@lucide/vue'
 
