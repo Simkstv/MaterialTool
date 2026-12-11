@@ -1,0 +1,179 @@
+Enum organization_status {
+  active
+  suspended
+  archived
+}
+
+Enum membership_status {
+  active
+  invited
+  suspended
+}
+
+Enum permission_scope {
+  Organization
+  Platform
+}
+
+Table users {
+  id "bigint unsigned" [pk, increment]
+  firstname varchar(100) [not null]
+  lastname varchar(100) [not null]
+  email varchar(254) [not null, unique]
+  avatar_key varchar(100)
+  auth_subject varchar(191) [unique]
+  is_active boolean [not null, default: true]
+  email_verified_at datetime
+  last_login_at datetime
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table organizations {
+  id "bigint unsigned" [pk, increment]
+  slug varchar(100) [not null, unique]
+  name varchar(150) [not null]
+  description text
+  logo_key varchar(255)
+  status organization_status [not null, default: 'active']
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+  updated_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+}
+
+Table organization_members {
+  organization_id "bigint unsigned" [not null]
+  user_id "bigint unsigned" [not null]
+  status membership_status [not null, default: 'invited']
+  joined_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (organization_id, user_id) [pk]
+  }
+}
+
+Table permissions {
+  id "int unsigned" [pk, increment]
+  permission_key varchar(150) [not null, unique]
+  permission_root varchar(60) [not null]
+  description varchar(500) [not null]
+  scope permission_scope [not null]
+
+  indexes {
+    (id, scope) [unique]
+  }
+}
+
+Table role_templates {
+  id "int unsigned" [pk, increment]
+  role_key varchar(100) [not null, unique]
+  name varchar(100) [not null]
+  color char(7) [not null]
+  is_system boolean [not null, default: false]
+  scope permission_scope [not null]
+
+  indexes {
+    (id, scope) [unique]
+  }
+}
+
+Table role_template_permissions {
+  template_id "int unsigned" [not null]
+  permission_id "int unsigned" [not null]
+  scope permission_scope [not null]
+
+  indexes {
+    (template_id, permission_id) [pk]
+  }
+}
+
+Table roles {
+  id "bigint unsigned" [pk, increment]
+  organization_id "bigint unsigned" [not null]
+  role_key varchar(100) [not null]
+  name varchar(100) [not null]
+  color char(7) [not null, default: '#64748b']
+  is_system boolean [not null, default: false]
+
+  indexes {
+    (organization_id, role_key) [unique]
+    (organization_id, id) [unique]
+  }
+}
+
+Table role_permissions {
+  role_id "bigint unsigned" [not null]
+  permission_id "int unsigned" [not null]
+  scope permission_scope [not null, default: 'Organization', note: 'MariaDB CHECK: scope = Organization']
+
+  indexes {
+    (role_id, permission_id) [pk]
+  }
+}
+
+Table organization_member_roles {
+  organization_id "bigint unsigned" [not null]
+  user_id "bigint unsigned" [not null]
+  role_id "bigint unsigned" [not null]
+
+  indexes {
+    (organization_id, user_id, role_id) [pk]
+  }
+}
+
+Table platform_roles {
+  id "bigint unsigned" [pk, increment]
+  role_key varchar(100) [not null, unique]
+  name varchar(100) [not null]
+  color char(7) [not null, default: '#9333ea']
+  is_system boolean [not null, default: false]
+}
+
+Table platform_role_permissions {
+  role_id "bigint unsigned" [not null]
+  permission_id "int unsigned" [not null]
+  scope permission_scope [not null, default: 'Platform', note: 'MariaDB CHECK: scope = Platform']
+
+  indexes {
+    (role_id, permission_id) [pk]
+  }
+}
+
+Table user_platform_roles {
+  user_id "bigint unsigned" [not null]
+  role_id "bigint unsigned" [not null]
+
+  indexes {
+    (user_id, role_id) [pk]
+  }
+}
+
+Table audit_logs {
+  id "bigint unsigned" [pk, increment]
+  organization_id "bigint unsigned"
+  actor_user_id "bigint unsigned"
+  action varchar(150) [not null]
+  target_type varchar(100)
+  target_id varchar(100)
+  details json
+  created_at datetime [not null, default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (organization_id, created_at)
+  }
+}
+
+Ref: organization_members.organization_id > organizations.id
+Ref: organization_members.user_id > users.id
+Ref: role_template_permissions.(template_id, scope) > role_templates.(id, scope)
+Ref: role_template_permissions.(permission_id, scope) > permissions.(id, scope)
+Ref: roles.organization_id > organizations.id
+Ref: role_permissions.role_id > roles.id [delete: cascade]
+Ref: role_permissions.(permission_id, scope) > permissions.(id, scope)
+Ref: organization_member_roles.(organization_id, user_id) > organization_members.(organization_id, user_id) [delete: cascade]
+Ref: organization_member_roles.(organization_id, role_id) > roles.(organization_id, id) [delete: cascade]
+Ref: platform_role_permissions.role_id > platform_roles.id [delete: cascade]
+Ref: platform_role_permissions.(permission_id, scope) > permissions.(id, scope)
+Ref: user_platform_roles.user_id > users.id [delete: cascade]
+Ref: user_platform_roles.role_id > platform_roles.id [delete: cascade]
+Ref: audit_logs.organization_id > organizations.id
+Ref: audit_logs.actor_user_id > users.id

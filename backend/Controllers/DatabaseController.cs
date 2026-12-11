@@ -1,56 +1,42 @@
-using Backend.Data;
+
+using Backend.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Backend.Controllers;
 
 [ApiController]
 [Route("api/database")]
-public class DatabaseController : ControllerBase
+public sealed class DatabaseController : ControllerBase
 {
-  private readonly Database _database;
-  private readonly ILogger<DatabaseController> _logger;
+  private readonly DatabaseService _databaseService;
   private readonly IWebHostEnvironment _environment;
 
   public DatabaseController(
-      Database database,
-      ILogger<DatabaseController> logger,
-      IWebHostEnvironment environment)
+    DatabaseService databaseService,
+    IWebHostEnvironment environment
+  )
   {
-      _database = database;
-      _logger = logger;
-      _environment = environment;
+    _databaseService = databaseService;
+    _environment = environment;
   }
 
   [HttpGet("status")]
-  public async Task<IActionResult> GetStatus()
+  public async Task<IActionResult> GetStatus(
+    CancellationToken cancellationToken
+  )
   {
     if (!_environment.IsDevelopment())
     {
       return NotFound();
     }
 
-    try
+    var databaseName =await _databaseService.CheckConnectionAsync(cancellationToken);
+
+    return Ok(new
     {
-      await using var connection = _database.CreateConnection();
-
-      await connection.OpenAsync();
-
-      return Ok(new
-      {
-        status = "connected",
-        database = connection.Database,
-        timestamp = DateTime.UtcNow
-      });
-    }
-    catch (Exception ex)
-    {
-      _logger.LogError(ex, "Datenbankverbindung fehlgeschlagen.");
-
-      return StatusCode(503, new
-      {
-        status = "disconnected",
-        message = "Datenbankverbindung fehlgeschlagen."
-      });
-    }
+      status = "connected",
+      database = databaseName,
+      timestamp = DateTime.UtcNow
+    });
   }
 }

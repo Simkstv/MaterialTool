@@ -60,15 +60,7 @@ const groups = [
   {
     id: 'don-bosco',
     name: 'Stamm Don Bosco',
-  },
-  {
-    id: 'dv-berlin',
-    name: 'DPSG DV Berlin',
-  },
-  {
-    id: 'st-dominicus',
-    name: 'Stamm St. Dominicus',
-  },
+  }
 ]
 
 // Selected group

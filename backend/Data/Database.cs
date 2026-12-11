@@ -2,7 +2,7 @@ using MySqlConnector;
 
 namespace Backend.Data;
 
-public class Database
+public sealed class Database
 {
   private readonly string _connectionString;
 
