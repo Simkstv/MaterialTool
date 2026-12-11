@@ -166,6 +166,7 @@ function downloadRecoveryCodes() {
     :description="description" :save-label="saveLabel"
     :loading="loading" :disabled="!canContinue"
     :show-close-button="!loading && step !== 3"
+    :prevent-close="loading || step === 3"
     @save="nextStep"
   >
     <div class="flex flex-col gap-4">

@@ -95,7 +95,7 @@ const data = {
         },
         {
           title: 'Stammdaten',
-          url: '/masterdata',
+          url: '/stammdata',
           icon: Database,
         },
         {

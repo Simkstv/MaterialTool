@@ -25,6 +25,7 @@ withDefaults(defineProps<{
   showCloseButton?: boolean
   loading?: boolean
   disabled?: boolean
+  preventClose?: boolean
 }>(), {
   description: '',
   saveLabel: 'Speichern',
@@ -49,8 +50,10 @@ function cancel() {
 <template>
   <Dialog v-model:open="open">
     <DialogContent
+      @escape-key-down="preventClose && $event.preventDefault()"
+      @interact-outside="preventClose && $event.preventDefault()"
       :show-close-button="false"
-      class="flex w-[calc(100%-2rem)] max-w-[544px]
+      class="flex w-[calc(100%_-_2rem)] max-w-[544px]
              flex-col gap-0 overflow-hidden rounded-[14px]
              border bg-background p-0 shadow-lg
              sm:max-w-[544px] max-h-[90dvh]"
