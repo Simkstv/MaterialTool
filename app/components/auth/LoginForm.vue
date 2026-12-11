@@ -5,6 +5,7 @@ import { Eye, EyeOff, LoaderCircle } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { programData, profileImages, defaultAvatar } from '@/lib/commonVariables'
 
 import {
   Card,
@@ -152,9 +153,7 @@ async function handleLogin() {
             <div
               v-if="errorMessage"
               role="alert"
-              class="rounded-lg border border-destructive/30
-                     bg-destructive/10 p-3 text-sm
-                     text-destructive"
+              class="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
             >
               {{ errorMessage }}
             </div>
@@ -213,7 +212,7 @@ async function handleLogin() {
       </p>
 
       <p class="opacity-70">
-        VatiPlani · DPSG Don Bosco
+        {{ programData.programName }} · {{ programData.programDeveloper }} · {{ programData.programVersion }}
       </p>
     </div>
   </div>

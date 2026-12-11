@@ -7,5 +7,6 @@ export const programData = {
   programDescripption: 'Materialverwaltung für Pfadfinder',
   programVersion: '1.0.0',
   programLogo: siteLogo,
-  programLanguage: 'de-DE'
+  programLanguage: 'de-DE',
+  programDeveloper: 'DPSG Stamm Don Bosco Berlin'
 } as const
