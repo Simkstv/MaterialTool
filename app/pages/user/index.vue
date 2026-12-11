@@ -50,30 +50,14 @@ interface PasswordData {
 
 // Beispieldaten – später durch Backend-Daten ersetzen
 
-const user = ref({
-  firstName: 'Benjamin',
-  lastName: 'Kaczynski',
-  email: 'name@beispiel.de',
-  group: 'Mitglied',
-  role: 'Administrator',
-  organization: 'Stamm Don Bosco',
-  status: 'Aktiv',
-  memberSince: '2026-12-01',
-  avatar: defaultAvatar,
-  // TODO: Den tatsächlichen 2FA-Status aus dem Backend laden
-  twoFactorEnabled: false,
-})
-
-const fullName = computed(() => {
-  return `${user.value.firstName} ${user.value.lastName}`
-})
-
-const memberSince = computed(() => {
-  return new Intl.DateTimeFormat('de-DE', {
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date(user.value.memberSince))
-})
+const {
+  user,
+  fullName,
+  memberSince,
+  updateUser,
+  setAvatar,
+  setTwoFactorEnabled,
+} = useCurrentUser()
 
 // --------------------------------------------------
 // Modals
@@ -87,7 +71,7 @@ const saving = ref(false)
 function saveProfile(data: ProfileData) {
   // TODO: Änderungen an das Backend senden
 
-  Object.assign(user.value, data)
+  updateUser(data)
 
   profileModalOpen.value = false
 }
@@ -102,8 +86,7 @@ function savePassword(_data: PasswordData) {
 }
 
 function onTwoFactorEnabled() {
-  // Wird erst nach erfolgreicher Bestätigung durch das Backend ausgelöst.
-  user.value.twoFactorEnabled = true
+  setTwoFactorEnabled(true)
 }
 
 // --------------------------------------------------
@@ -141,7 +124,8 @@ const sortedAvatars = computed(() => {
 })
 
 function selectAvatar(url: string) {
-  user.value.avatar = url
+  setAvatar(url)
+
   avatarPopoverOpen.value = false
 
   // TODO: Profilbild im Backend speichern

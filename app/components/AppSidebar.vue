@@ -31,14 +31,9 @@ const props = withDefaults(defineProps<SidebarProps>(), {
   collapsible: 'icon',
 })
 
-const data = {
-  user: {
-    name: 'Simon Ocker',
-    type: 'Materialwart',
-    role: 'Administrator',
-    avatar: defaultAvatar,
-  },
+const { sidebarUser } = useCurrentUser()
 
+const data = {
   navMain: [
     {
       label: '',
@@ -138,7 +133,7 @@ const data = {
 
     <!-- User profile -->
     <SidebarFooter>
-      <NavUser :user="data.user" />
+      <NavUser :user="sidebarUser" />
     </SidebarFooter>
 
     <SidebarRail />
