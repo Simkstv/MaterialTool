@@ -37,23 +37,19 @@ const breadcrumbs = computed(() => {
 
 <template>
   <header
-    class="flex min-h-14 w-full shrink-0 items-center
-           gap-6 border-b border-border bg-background
-           px-4 py-2"
+    class="flex min-h-14 w-full shrink-0 items-center gap-6 border-b border-border bg-background px-4 py-2"
   >
 
     <!-- Sidebar Trigger -->
     <SidebarTrigger
-      class="size-9 shrink-0 rounded-lg border
-             border-border bg-background shadow-xs"
+      class="size-9 shrink-0 rounded-lg border border-border bg-background shadow-xs"
     />
 
     <!-- Back Navigation -->
     <NuxtLink
       v-if="header.back"
       :to="header.back.to"
-      class="flex items-center gap-2 text-sm font-medium
-             text-foreground hover:text-muted-foreground"
+      class="flex items-center gap-2 text-sm font-medium text-foreground hover:text-muted-foreground"
     >
       <ArrowLeft class="size-4" />
       {{ header.back.label }}

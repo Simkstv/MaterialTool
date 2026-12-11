@@ -1,8 +1,7 @@
 
 <script setup lang="ts">
 import type { SidebarProps } from '@/components/ui/sidebar'
-import siteLogo from '~/assets/img/logo/logo.svg?url'
-import { defaultAvatar } from '@/lib/profileImages'
+import { programData, profileImages, defaultAvatar } from '@/lib/commonVariables'
 
 import {
   LayoutGrid,
@@ -113,14 +112,11 @@ const data = {
     >
       <NuxtLink
         to="/dashboard"
-        class="flex w-full items-center justify-center
-               rounded-xl bg-white p-4
-               group-data-[collapsible=icon]:rounded-md
-               group-data-[collapsible=icon]:p-1"
+        class="flex w-full items-center justify-center rounded-xl bg-white p-4 group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:p-1"
       >
         <img
-          :src="siteLogo"
-          alt="Don Bosco Pfadfinder"
+          :src="programData.programLogo"
+          alt="Logo"
           class="h-auto w-full object-contain"
         />
       </NuxtLink>

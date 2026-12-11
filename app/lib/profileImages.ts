@@ -14,5 +14,4 @@ export const profileImages = Object.entries(images).map(
   })
 )
 
-export const defaultAvatar =
-  profileImages.find(image => image.name === 'Default')?.url || ''
+export const defaultAvatar = profileImages.find(image => image.name === 'Default')?.url ?? ''
