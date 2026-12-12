@@ -43,13 +43,20 @@ async function handleLogin() {
   errorMessage.value = ''
 
   try {
-    await $fetch('/api/auth/login', {
+    const response = await $fetch<{
+      requiresTwoFactor: boolean
+    }>('/api/auth/login', {
       method: 'POST',
       body: {
         email: email.value.trim(),
         password: password.value,
       },
     })
+
+    if (response.requiresTwoFactor) {
+      await navigateTo('/auth/2fa')
+      return
+    }
 
     await navigateTo('/dashboard')
   } catch {

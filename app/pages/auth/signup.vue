@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SignUpForm from '@/components/auth/SignUpForm.vue'
+import { programData } from '~/lib/commonVariables';
 import loginBackground from '~/assets/img/backgrounds/login-background.webp'
 import { Tent } from '@lucide/vue'
 
@@ -26,7 +27,7 @@ definePageMeta({
         </div>
 
         <span class="text-sm font-medium">
-          VatiPlani
+          {{ programData.programName }}
         </span>
       </div>
 
