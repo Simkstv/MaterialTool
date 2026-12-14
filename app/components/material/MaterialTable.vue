@@ -52,6 +52,10 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 
+import TableCellMaterial, { type TableCellMaterialVariante } from './TableCellMaterial.vue'
+import { type GroupLinePosition } from './GroupLine.vue'
+import { type MaterialIconName } from './MaterialIcons.vue'
+
 // Types
 
 type MaterialCategory = 'zelt' | 'kueche' | 'tools' | 'sonstiges'
@@ -64,6 +68,8 @@ interface Material {
   quantity: number
   belongsTo?: string
   category: MaterialCategory
+  subCategory?: string
+  icon?: MaterialIconName
   location: string
   status: MaterialStatus
   condition: MaterialCondition
@@ -73,9 +79,12 @@ interface Material {
 
 interface MaterialRow {
   material: Material
+  variante: TableCellMaterialVariante
   isChild: boolean
-  isFirstChild: boolean
-  isLastChild: boolean
+  linePosition: GroupLinePosition
+  nestedLinePosition: GroupLinePosition
+  parentIsLast: boolean
+  separatorOffsetClass: 'left-0' | 'left-12' | 'left-[88px]'
 }
 
 // Events
@@ -125,7 +134,7 @@ const conditionFilter = ref<MaterialCondition | 'all'>('all')
 const currentPage = ref(1)
 const pageSize = ref('30')
 
-const expandedItems = ref<number[]>([1, 6])
+const expandedItems = ref<number[]>([1, 10])
 
 // Example data
 
@@ -147,34 +156,47 @@ function createMaterial(
 }
 
 const exampleMaterials: Material[] = [
-  createMaterial(1, 'Kiste Kothe 1', {
-    belongsTo: 'Kothe 1',
+  createMaterial(1, 'Kothe 1', {
+    subCategory: 'Zelte',
+    icon: 'Kothe',
     isContainer: true,
     children: [
-      ...Array.from({ length: 4 }, (_, index) =>
-        createMaterial(101 + index, 'Kothenblatt', {
-          belongsTo: 'Kothe 1',
-          condition: index === 1 ? 'Defekt' : 'Intakt',
-        }),
-      ),
+      createMaterial(10, 'Kiste Kothe 1', {
+        belongsTo: 'Kothe 1',
+        subCategory: 'Zelte / Kiste',
+        icon: 'Kiste',
+        isContainer: true,
+        children: [
+          ...Array.from({ length: 4 }, (_, index) =>
+            createMaterial(101 + index, 'Kothenblatt', {
+              belongsTo: 'Kothe 1',
+              subCategory: 'Zelte / Material',
+              icon: 'Kothenblatt',
+              condition: index === 1 ? 'Defekt' : 'Intakt',
+            }),
+          ),
+          createMaterial(107, 'Heringe', {
+            belongsTo: 'Kothe 1',
+            subCategory: 'Zelte / Material',
+            icon: 'Heringe',
+            quantity: 8,
+          }),
+        ],
+      }),
       createMaterial(105, 'Seil', {
         belongsTo: 'Kothe 1',
+        subCategory: 'Zelte / Material',
+        icon: 'Seil',
         quantity: 2,
       }),
-      createMaterial(106, 'Kothenkreuz', {
+      createMaterial(2, 'Stangen Kothe 1', {
         belongsTo: 'Kothe 1',
-      }),
-      createMaterial(107, 'Hering', {
-        belongsTo: 'Kothe 1',
-        quantity: 8,
+        subCategory: 'Zelte / Material',
+        icon: 'Stangen',
+        quantity: 4,
+        location: 'Materialkeller / Stangenlager',
       }),
     ],
-  }),
-
-  createMaterial(2, 'Stangen Kothe 1', {
-    belongsTo: 'Kothe 1',
-    quantity: 4,
-    location: 'Materialkeller / Stangenlager',
   }),
 
   createMaterial(3, 'T-Hering Kiste', {
@@ -192,76 +214,34 @@ const exampleMaterials: Material[] = [
     status: 'Beschädigt',
   }),
 
-  createMaterial(5, 'Kiste Sudan 1', {
+  createMaterial(5, 'Sudan 1', {
     belongsTo: 'Sudan 1',
+    subCategory: 'Zelte',
+    icon: 'Sudan',
     isContainer: true,
   }),
 
-  ...Array.from({ length: 3 }, (_, index) =>
-    createMaterial(20 + index, 'Topf', {
-      category: 'kueche',
-      location: 'Materialkeller / hinten',
-      status: 'Außer Haus',
-    }),
-  ),
-
-  createMaterial(6, 'Kiste Kothe 2', {
-    belongsTo: 'Kothe 2',
+  createMaterial(6, 'Jurte 1', {
+    subCategory: 'Zelte',
+    icon: 'Jurte',
     isContainer: true,
-    children: [
-      createMaterial(601, 'Kothenblatt', {
-        belongsTo: 'Kothe 2',
-        quantity: 4,
-      }),
-      createMaterial(602, 'Seil', {
-        belongsTo: 'Kothe 2',
-        quantity: 2,
-      }),
-      createMaterial(603, 'Kothenkreuz', {
-        belongsTo: 'Kothe 2',
-      }),
-      createMaterial(604, 'Hering', {
-        belongsTo: 'Kothe 2',
-        quantity: 8,
-      }),
-    ],
   }),
 
-  createMaterial(7, 'Topf', {
+  createMaterial(7, 'SG 20', {
+    subCategory: 'Zelte',
+    icon: 'SG 20/30',
+    isContainer: true,
+  }),
+
+  createMaterial(8, 'Topf', {
     category: 'kueche',
+    subCategory: 'Küche',
+    icon: 'Topf',
     location: 'Materialkeller / hinten',
     status: 'Außer Haus',
   }),
 
-  createMaterial(8, 'Kiste Sudan 2', {
-    belongsTo: 'Sudan 2',
-    isContainer: true,
-  }),
-
   createMaterial(9, 'Outdoor Lichterkette', {
-    category: 'sonstiges',
-    quantity: 2,
-    location: 'Gruppenraum',
-  }),
-
-  createMaterial(10, 'Outdoor Lichterkette', {
-    category: 'sonstiges',
-    quantity: 2,
-    location: 'Gruppenraum',
-  }),
-
-  createMaterial(11, 'Kiste Sudan 3', {
-    belongsTo: 'Sudan 3',
-    isContainer: true,
-  }),
-
-  createMaterial(12, 'Outdoor Lichterkette', {
-    category: 'sonstiges',
-    quantity: 2,
-    location: 'Gruppenraum',
-  }),
-
-  createMaterial(13, 'Outdoor Lichterkette', {
     category: 'sonstiges',
     quantity: 2,
     location: 'Gruppenraum',
@@ -323,23 +303,61 @@ function matchesFilters(material: Material) {
   )
 }
 
+const categoryFallbackIcons: Record<MaterialCategory, MaterialIconName> = {
+  zelt: 'Kothe',
+  kueche: 'Besteck',
+  tools: 'Hammer',
+  sonstiges: 'Papier',
+}
+
+function resolveMaterialIcon(material: Material): MaterialIconName {
+  if (material.icon) {
+    return material.icon
+  }
+
+  const name = material.name.toLowerCase()
+  if (material.isContainer || name.includes('kiste')) return 'Kiste'
+  if (name.includes('kothenblatt')) return 'Kothenblatt'
+  if (name.includes('jurtenbahn')) return 'Jurtenbahn'
+  if (name.includes('kothe')) return 'Kothe'
+  if (name.includes('jurte')) return 'Jurte'
+  if (name.includes('sudan')) return 'Sudan'
+  if (name.includes('sg 20') || name.includes('sg20')) return 'SG 20/30'
+  if (name.includes('seil')) return 'Seil'
+  if (name.includes('hering')) return 'Heringe'
+  if (name.includes('stange')) return 'Stangen'
+  if (name.includes('topf')) return 'Topf'
+  if (name.includes('messer')) return 'Messer'
+  if (name.includes('besteck')) return 'Besteck'
+  if (name.includes('schraubenzieher')) return 'Schraubenzieher'
+  if (name.includes('hammer')) return 'Hammer'
+  if (name.includes('stecker')) return 'Stecker'
+  if (name.includes('lampe') || name.includes('licht')) return 'Lampe'
+  if (name.includes('feuer')) return 'Feuer'
+  if (name.includes('nebel') || name.includes('technik')) return 'Technik'
+
+  return categoryFallbackIcons[material.category]
+}
+
+function filterMaterialTree(material: Material): Material | null {
+  const children = (material.children ?? [])
+    .map(filterMaterialTree)
+    .filter((child): child is Material => child !== null)
+
+  if (!matchesFilters(material) && children.length === 0) {
+    return null
+  }
+
+  return {
+    ...material,
+    children,
+  }
+}
+
 const filteredMaterials = computed(() =>
   materials.value
-    .map(material => {
-      const children = material.children?.filter(matchesFilters) ?? []
-
-      if (!matchesFilters(material) && children.length === 0) {
-        return null
-      }
-
-      return {
-        ...material,
-        children,
-      }
-    })
-    .filter((material): material is Material & {
-      children: Material[]
-    } => material !== null),
+    .map(filterMaterialTree)
+    .filter((material): material is Material => material !== null),
 )
 
 function resetFilters() {
@@ -417,27 +435,67 @@ watch(totalPages, () => {
 
 // Visible table rows
 
+function getLinePosition(index: number, total: number): GroupLinePosition {
+  if (index === total - 1) return 'Last'
+  if (index === 0) return 'First'
+  return 'Middle'
+}
+
 const visibleRows = computed<MaterialRow[]>(() => {
   const rows: MaterialRow[] = []
 
   for (const material of paginatedMaterials.value) {
+    const children = material.children ?? []
+    const isGroup = Boolean(material.isContainer || children.length)
+
     rows.push({
       material,
+      variante: isGroup ? 'Group' : 'Item',
       isChild: false,
-      isFirstChild: false,
-      isLastChild: false,
+      linePosition: 'First',
+      nestedLinePosition: 'First',
+      parentIsLast: false,
+      separatorOffsetClass: 'left-0',
     })
 
-    const children = material.children ?? []
+    if (children.length && (isExpanded(material.id) || isFiltering.value)) {
+      children.forEach((child, childIndex) => {
+        const grandChildren = child.children ?? []
+        const isNestedGroup = Boolean(child.isContainer || grandChildren.length)
+        const childLinePosition = getLinePosition(childIndex, children.length)
+        const childIsLast = childIndex === children.length - 1
+        const childIsOpen = Boolean(grandChildren.length && (isExpanded(child.id) || isFiltering.value))
 
-    if (isExpanded(material.id) || isFiltering.value) {
-      children.forEach((child, index) => {
         rows.push({
           material: child,
+          variante: isNestedGroup ? 'Nested Group' : 'Nested Item',
           isChild: true,
-          isFirstChild: index === 0,
-          isLastChild: index === children.length - 1,
+          linePosition: childLinePosition,
+          nestedLinePosition: 'First',
+          parentIsLast: false,
+          separatorOffsetClass: !childIsLast || childIsOpen ? 'left-12' : 'left-0',
         })
+
+        if (childIsOpen) {
+          grandChildren.forEach((grandChild, grandIndex) => {
+            const grandLinePosition = getLinePosition(grandIndex, grandChildren.length)
+            const grandIsLast = grandIndex === grandChildren.length - 1
+            let separatorOffsetClass: 'left-0' | 'left-12' | 'left-[88px]' = 'left-[88px]'
+            if (grandIsLast) {
+              separatorOffsetClass = childIsLast ? 'left-0' : 'left-12'
+            }
+
+            rows.push({
+              material: grandChild,
+              variante: 'Nested Nested Item',
+              isChild: true,
+              linePosition: childLinePosition,
+              nestedLinePosition: grandLinePosition,
+              parentIsLast: childIsLast,
+              separatorOffsetClass,
+            })
+          })
+        }
       })
     }
   }
@@ -658,7 +716,7 @@ function isRowExpanded(material: Material) {
           </TableRow>
         </TableHeader>
 
-        <TableBody>
+        <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
 
           <TableRow v-if="visibleRows.length === 0">
             <TableCell
@@ -670,77 +728,32 @@ function isRowExpanded(material: Material) {
           </TableRow>
 
           <TableRow
-            v-for="row in visibleRows"
+            v-for="(row, rowIndex) in visibleRows"
             :key="row.material.id"
-            class="group h-14 font-medium"
-            :class="{
-              'bg-muted/50':
-                row.isChild || isRowExpanded(row.material),
-            }"
+            class="group h-14 border-b-0 font-medium hover:bg-secondary/70"
           >
 
             <!-- Item -->
 
-            <TableCell class="p-0">
-              <div class="flex h-14 items-center gap-2 px-2">
-
-                <!-- Expand container -->
-
-                <Button
-                  v-if="!row.isChild && (
-                    row.material.isContainer ||
-                    row.material.children?.length
-                  )"
-                  variant="outline"
-                  size="icon"
-                  class="size-7 shrink-0 rounded-md"
-                  :aria-expanded="isRowExpanded(row.material)"
-                  :aria-label="`${row.material.name} ein- oder ausklappen`"
-                  :disabled="!row.material.children?.length || isFiltering"
-                  @click="toggleExpanded(row.material.id)"
-                >
-                  <ChevronDown
-                    class="size-4 transition-transform"
-                    :class="{
-                      '-rotate-90': !isRowExpanded(row.material),
-                    }"
-                  />
-                </Button>
-
-                <!-- Hierarchical tree lines -->
-
-                <div
-                  v-else-if="row.isChild"
-                  class="relative h-full w-7 shrink-0"
-                  aria-hidden="true"
-                >
-                  <div
-                    class="absolute left-3.5 w-px bg-border"
-                    :class="[
-                      row.isFirstChild ? 'top-1.5' : 'top-0',
-                      row.isLastChild ? 'bottom-1/2' : 'bottom-0',
-                    ]"
-                  />
-
-                  <div
-                    class="absolute left-3.5 right-0 top-1/2
-                           h-px bg-border"
-                  />
-                </div>
-
-                <div
-                  v-else
-                  class="w-7 shrink-0"
-                />
-
-                <span
-                  class="truncate font-semibold"
-                  :title="row.material.name"
-                >
-                  {{ row.material.name }}
-                </span>
-
-              </div>
+            <TableCell class="relative p-0">
+              <TableCellMaterial
+                :name="row.material.name"
+                :kategorie="row.material.subCategory ?? categories[row.material.category].label"
+                :icon="resolveMaterialIcon(row.material)"
+                :variante="row.variante"
+                :state="isRowExpanded(row.material) ? 'Open' : 'Default'"
+                :line-position="row.linePosition"
+                :nested-line-position="row.nestedLinePosition"
+                :parent-is-last="row.parentIsLast"
+                :expand-disabled="!row.material.children?.length || isFiltering"
+                @toggle="toggleExpanded(row.material.id)"
+              />
+              <div
+                v-if="rowIndex < visibleRows.length - 1"
+                class="pointer-events-none absolute bottom-0 right-0 h-px bg-border"
+                :class="row.separatorOffsetClass"
+                aria-hidden="true"
+              />
             </TableCell>
 
             <!-- Quantity -->

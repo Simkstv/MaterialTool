@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import { cn } from '@/lib/utils'
+
+export type GroupLinePosition = 'First' | 'Middle' | 'Last'
+export type GroupLineVariant = 'Group' | 'Nested Group'
+
+const props = withDefaults(
+  defineProps<{
+    position?: GroupLinePosition
+    variant?: GroupLineVariant
+    showBranch?: boolean
+    class?: string
+  }>(),
+  {
+    position: 'First',
+    variant: 'Group',
+    showBranch: true,
+  },
+)
+</script>
+
+<template>
+  <div
+    :class="cn(
+      'flex h-14 shrink-0 items-center',
+      props.variant === 'Nested Group' ? 'pr-2' : 'px-2',
+      props.class,
+    )"
+    aria-hidden="true"
+  >
+    <div class="relative h-full w-8 shrink-0">
+      <div
+        class="absolute left-4 w-px bg-border"
+        :class="[
+          props.position === 'First' ? 'top-2' : '-top-px',
+          props.position === 'Last' ? 'bottom-1/2' : '-bottom-px',
+        ]"
+      />
+      <div
+        v-if="props.showBranch && props.position === 'Last'"
+        class="absolute left-4 right-0 top-1/2 h-px bg-border"
+      />
+    </div>
+  </div>
+</template>
