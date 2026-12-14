@@ -354,6 +354,7 @@ function handleSave() {
                  flex-col items-center justify-center
                  gap-2.5 overflow-hidden rounded-md
                  bg-secondary"
+          @click="fileInput?.click()"
         >
           <img
             v-if="imagePreview"
@@ -372,7 +373,6 @@ function handleSave() {
             :variant="imagePreview ? 'secondary' : 'ghost'"
             size="sm"
             class="relative"
-            @click="fileInput?.click()"
           >
             {{ imagePreview
               ? 'Bild ändern'
