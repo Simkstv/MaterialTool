@@ -11,3 +11,301 @@
 ## Visual Studio Code Settings
 - Tailwind CSS › Lint: Suggest Canonical Classes -> IGNORE
 - [Better Comments](https://marketplace.visualstudio.com/items?itemName=aaron-bond.better-comments)
+
+
+# Developmentumgebung erstellen.
+# VatiPlani – MaterialTool
+
+VatiPlani ist eine Webanwendung zur Organisation von Pfadfinderstämmen und deren Aktivitäten. Das Projekt entsteht für die DPSG Don Bosco und soll Materialverwaltung, Aktionsplanung und organisationsbezogene Benutzer- und Rechteverwaltung zentral zusammenführen.
+
+> Das Projekt befindet sich in aktiver Entwicklung. Nicht alle geplanten Funktionen sind bereits vollständig implementiert.
+
+## Tech Stack
+
+| Bereich | Technologie |
+| --- | --- |
+| Frontend | Nuxt 4, Vue 3, TypeScript |
+| UI | Tailwind CSS 4, shadcn-vue, Lucide |
+| Backend | ASP.NET Core Web API (.NET 10, C#) |
+| Datenbank | MariaDB, MySqlConnector |
+| Paketverwaltung | npm, NuGet |
+| Versionsverwaltung | Git / GitHub |
+
+## 1. Voraussetzungen
+
+Installiere vor dem ersten Start folgende Programme:
+
+| Software | Version / Hinweis |
+| --- | --- |
+| [Git](https://git-scm.com/downloads) | Zum Klonen des Repositorys |
+| [Node.js](https://nodejs.org/) | Empfohlen: 24 LTS, mindestens 24.15.0 innerhalb der 24er-Reihe |
+| npm | Wird mit Node.js installiert |
+| [.NET SDK](https://dotnet.microsoft.com/download/dotnet/10.0) | 10.0.x, bisherige Entwicklungsumgebung: 10.0.405 |
+| [MariaDB](https://mariadb.org/download/) | 10.6+ bzw. 11.x; vorzugsweise eine gepflegte 11.x-Version |
+| [Visual Studio Code](https://code.visualstudio.com/) | Empfohlen, nicht zwingend erforderlich |
+
+Alternativ kann für die Datenbank eine bereits vorhandene lokale MariaDB-Installation mit phpMyAdmin genutzt werden. phpMyAdmin selbst ist keine Voraussetzung.
+
+Die installierten Versionen lassen sich im Terminal prüfen:
+
+```bash
+node --version
+npm --version
+dotnet --version
+git --version
+```
+
+## 2. Repository klonen
+
+Bei einem privaten Repository benötigst du vorher Zugriff über GitHub.
+
+```bash
+git clone https://github.com/Simkstv/MaterialTool.git
+cd MaterialTool
+```
+
+Alternativ mit einem bei GitHub hinterlegten SSH-Schlüssel:
+
+```bash
+git clone git@github.com:Simkstv/MaterialTool.git
+cd MaterialTool
+```
+
+## 3. Datenbank einrichten
+
+Starte zunächst deinen lokalen MariaDB-Dienst. Melde dich anschließend mit einem lokalen Datenbank-Administratorkonto an, beispielsweise über phpMyAdmin oder den MariaDB-Client.
+
+### 3.1 Datenbank erstellen
+
+Führe `backend/sql/init.sql` aus. Das Skript erstellt die Datenbank `materialtool` mit `utf8mb4`.
+
+Alternativ kannst du folgenden SQL-Befehl verwenden:
+
+```sql
+CREATE DATABASE IF NOT EXISTS materialtool
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+```
+
+### 3.2 Datenbankschema importieren
+
+Wähle die neu erstellte, leere Datenbank `materialtool` aus und importiere:
+
+```text
+backend/sql/RolebasedAcces.sql
+```
+
+Das Skript legt das Schema für Benutzer, Organisationen, Mitgliedschaften, Rollen und Berechtigungen einschließlich der vorgesehenen Rollen- und Berechtigungsdaten an.
+
+**Achtung:** Das Skript ist für eine leere Datenbank vorgesehen und keine Migration einer vorhandenen Datenbank. Es sollte mit einem ausreichend berechtigten Administratorkonto ausgeführt werden, da es unter anderem Views und eine Stored Procedure erstellt.
+
+### 3.3 Datenbankbenutzer erstellen
+
+Erstelle einen eigenen Benutzer für das Backend. Ersetze den Platzhalter durch ein individuelles lokales Passwort. Das Administratorkonto soll nicht als Anwendungsbenutzer verwendet werden.
+
+```sql
+CREATE USER 'materialtool_user'@'localhost'
+  IDENTIFIED BY 'DEIN_LOKALES_PASSWORT';
+
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON materialtool.* TO 'materialtool_user'@'localhost';
+```
+
+Falls der Benutzer bereits existiert, verwende bei Bedarf `ALTER USER` statt `CREATE USER`. Eine Vorlage befindet sich auch in `backend/sql/tool_user.sql` (die Befehle dort sind auskommentiert).
+
+Weitere Rechte, etwa `EXECUTE` für eine später vom Backend verwendete Stored Procedure, sollen nur bei tatsächlichem Bedarf gezielt vergeben werden.
+
+## 4. Backend einrichten und starten
+
+Öffne ein Terminal im Projektordner:
+
+```bash
+cd backend
+dotnet restore
+```
+
+### 4.1 Lokale Datenbankverbindung konfigurieren
+
+Das Backend liest die Verbindungsdaten aus `ConnectionStrings:MaterialTool`. Das Projekt besitzt bereits eine `UserSecretsId`. Daher kann jeder Entwickler seine eigenen Zugangsdaten lokal hinterlegen, ohne sie ins Repository zu schreiben.
+
+```bash
+dotnet user-secrets set "ConnectionStrings:MaterialTool" "Server=localhost;Port=3306;Database=materialtool;User ID=materialtool_user;Password=DEIN_LOKALES_PASSWORT;"
+```
+
+Passe den Host, Port und das Passwort an deine lokale Datenbankinstallation an. Bei Passwörtern mit Sonderzeichen muss die Connection-String-Syntax entsprechend berücksichtigt werden.
+
+**Wichtig:** User Secrets sind nur für die lokale Entwicklung gedacht und werden nicht verschlüsselt gespeichert. Verwende keine produktiven Zugangsdaten.
+
+### 4.2 Backend starten
+
+**Windows (PowerShell):**
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Development"
+dotnet run --no-launch-profile --urls http://localhost:5000
+```
+
+**Linux / macOS (Bash oder Zsh):**
+
+```bash
+ASPNETCORE_ENVIRONMENT=Development dotnet run --no-launch-profile --urls http://localhost:5000
+```
+
+Das Backend muss für die aktuelle Nuxt-Proxy-Konfiguration auf Port **5000** erreichbar sein. Die Option `--no-launch-profile` verhindert, dass das vorhandene Launch-Profil den Port 5019 verwendet. Die Umgebung `Development` aktiviert User Secrets und die Entwicklungsendpunkte.
+
+### 4.3 Backend überprüfen
+
+Öffne folgende Adressen im Browser, während das Backend läuft:
+
+| URL | Erwartung |
+| --- | --- |
+| [localhost:5000/api/health](http://localhost:5000/api/health) | JSON mit `status: online` |
+| [localhost:5000/api/database/status](http://localhost:5000/api/database/status) | JSON mit `status: connected` und Datenbankname |
+| [localhost:5000/openapi/v1.json](http://localhost:5000/openapi/v1.json) | OpenAPI-Dokument (Development) |
+
+Der Health-Endpunkt prüft nur, ob die API läuft. Der Datenbank-Endpunkt prüft zusätzlich die Datenbankverbindung und steht ausschließlich in der Entwicklungsumgebung zur Verfügung.
+
+## 5. Frontend einrichten und starten
+
+Öffne ein **zweites Terminal** im Hauptordner des Repositorys (`MaterialTool`, nicht `backend`).
+
+```bash
+npm ci
+npm run dev
+```
+
+`npm ci` installiert die im Repository festgeschriebenen Versionen aus `package-lock.json`. Eine zusätzliche manuelle Installation von Nuxt, Vue oder Tailwind ist nicht erforderlich.
+
+Das Frontend ist anschließend unter [http://localhost:3000](http://localhost:3000) erreichbar. Lasse beide Terminals während der Entwicklung geöffnet.
+
+API-Aufrufe werden von Nuxt über die in `nuxt.config.ts` konfigurierte Route Rule an das Backend weitergeleitet:
+
+```text
+Browser → Nuxt (localhost:3000) → ASP.NET Core (localhost:5000) → MariaDB (localhost:3306)
+```
+
+Zum Testen des Proxys kann auch [localhost:3000/api/health](http://localhost:3000/api/health) geöffnet werden.
+
+## 6. Projektstruktur
+
+```text
+MaterialTool/
+├── app/
+│   ├── assets/           # CSS, Bilder und weitere Assets
+│   ├── components/       # Wiederverwendbare Vue-Komponenten
+│   │   └── ui/           # shadcn-vue-Komponenten
+│   ├── composables/      # Wiederverwendbare Vue-Logik
+│   ├── layouts/          # Seitenlayouts
+│   ├── lib/              # Hilfsfunktionen und Konfigurationen
+│   ├── middleware/       # Nuxt Route Middleware
+│   ├── pages/            # Dateibasiertes Routing
+│   └── app.vue
+├── backend/
+│   ├── Controllers/      # API-Endpunkte
+│   ├── Data/             # Datenbankverbindungen
+│   ├── Exceptions/       # Anwendungsausnahmen
+│   ├── Middleware/       # Globales Error Handling
+│   ├── Models/           # Datenmodelle
+│   ├── Repositories/     # Datenzugriff
+│   ├── services/         # Backend-Services
+│   ├── sql/              # SQL-Skripte und Datenbankentwurf
+│   ├── Backend.csproj
+│   └── Program.cs
+├── server/               # Nuxt-Server-Verzeichnis
+├── components.json       # shadcn-Konfiguration
+├── nuxt.config.ts        # Nuxt-Konfiguration
+├── package.json
+├── package-lock.json
+└── README.md
+```
+
+## 7. Entwicklung
+
+### Frontend
+
+Die Benutzeroberfläche verwendet Vue Single File Components mit TypeScript und `<script setup lang="ts">`. Verwende nach Möglichkeit die bereits vorhandenen UI-Komponenten, Layouts und Composables.
+
+Neue shadcn-vue-Komponenten lassen sich aus dem Projekt-Hauptordner installieren:
+
+```bash
+npx shadcn-vue@latest add <component>
+```
+
+Beispiel:
+
+```bash
+npx shadcn-vue@latest add table
+```
+
+Prüfe generierte Dateien und Abhängigkeitsänderungen vor dem Commit. Bestehende, angepasste Komponenten nicht ungeprüft überschreiben.
+
+### Backend
+
+Neue API-Endpunkte werden in `backend/Controllers/` angelegt. Geschäftslogik gehört in Services, Datenzugriff in die dafür vorgesehenen Datenbank- und Repository-Klassen. Nutze das vorhandene zentrale Error Handling.
+
+Bei neuen organisationsbezogenen Funktionen müssen Berechtigungen und Organisationszugehörigkeit serverseitig geprüft werden. Frontend-Middleware allein ist kein ausreichender Zugriffsschutz.
+
+### Häufig verwendete Befehle
+
+| Befehl | Verzeichnis | Beschreibung |
+| --- | --- | --- |
+| `npm ci` | Hauptordner | Abhängigkeiten installieren |
+| `npm run dev` | Hauptordner | Nuxt-Entwicklungsserver starten |
+| `npm run build` | Hauptordner | Frontend-Build erzeugen |
+| `npm run preview` | Hauptordner | Erstellten Build lokal prüfen |
+| `dotnet restore` | `backend/` | NuGet-Abhängigkeiten installieren |
+| `dotnet build` | `backend/` | Backend kompilieren |
+
+### Empfohlene Visual-Studio-Code-Erweiterungen
+
+- [Vue – Official](https://marketplace.visualstudio.com/items?itemName=Vue.volar)
+- [Tailwind CSS IntelliSense](https://marketplace.visualstudio.com/items?itemName=bradlc.vscode-tailwindcss)
+- [C# Dev Kit](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csdevkit)
+- [Better Comments](https://marketplace.visualstudio.com/items?itemName=aaron-bond.better-comments) (optional)
+
+Optional: Wer die Tailwind-Hinweise zu kanonischen Klassen deaktivieren möchte, kann in VS Code `Tailwind CSS › Lint: Suggest Canonical Classes` auf `ignore` setzen.
+
+## 8. Zusammenarbeit mit Git
+
+Empfohlener Workflow: Änderungen auf einem separaten Feature- oder Fix-Branch entwickeln und anschließend über einen Pull Request zur Prüfung einreichen.
+
+```bash
+git switch main
+git pull --ff-only origin main
+git switch -c feature/aktionsplaner
+```
+
+Nach Abschluss der Änderungen die betroffenen Dateien prüfen und gezielt stagen:
+
+```bash
+git status
+git add <dateien>
+git commit -m "feat: add action planner"
+git push -u origin feature/aktionsplaner
+```
+
+Erstelle danach einen Pull Request auf `main`. Größere Architekturänderungen und Änderungen am Datenbankschema sollten vorher im Team abgestimmt werden.
+
+Empfohlene Commit-Präfixe: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`.
+
+**Nicht ins Repository aufnehmen:** Passwörter, Connection Strings mit Zugangsdaten, `.env`-Dateien mit Geheimnissen, lokale Datenbankexporte mit personenbezogenen Daten sowie generierte Ordner wie `node_modules/`, `.nuxt/`, `.output/`, `bin/` und `obj/`.
+
+## 9. Fehlerbehebung
+
+| Problem | Lösung |
+| --- | --- |
+| `NETSDK1045` | .NET 10 SDK installieren und mit `dotnet --version` prüfen. |
+| Node.js wird nicht unterstützt | Node.js 24 LTS ab 24.15.0 nutzen; danach `npm ci` erneut ausführen. |
+| Frontend meldet API-Fehler / 502 | Backend starten und sicherstellen, dass Port 5000 verwendet wird. |
+| `Datenbankverbindung wurde nicht konfiguriert.` | User Secret `ConnectionStrings:MaterialTool` setzen und Backend im Modus `Development` starten. |
+| `Access denied for user` | MariaDB-Benutzer, Passwort, Host und Rechte kontrollieren. |
+| Datenbank-Endpunkt meldet 404 | Backend in `Development` starten. |
+| Nuxt-Aliase oder Typen werden nicht erkannt | Im Hauptordner `npm ci` bzw. `npx nuxt prepare` ausführen und den TypeScript-Server neu starten. |
+| shadcn-vue findet `components.json` nicht | Befehl im Repository-Hauptordner ausführen. |
+| Nuxt startet auf einem anderen Port | Port 3000 freigeben oder Proxy-/CORS-Konfiguration bewusst anpassen. |
+
+## 10. Aktueller Entwicklungsstand
+
+Das Datenbankschema und die grundlegenden API- und UI-Strukturen sind vorhanden. Ein vollständig automatisiertes Setup für Testbenutzer, Organisationen und die produktive Authentifizierung ist noch nicht dokumentiert bzw. nicht als vollständiger Ablauf im Repository vorhanden. Der SQL-Import allein erzeugt daher keinen fertigen Login.
+
+Für die Entwicklung ausschließlich lokale Testdaten verwenden. Keine produktiven Datenbankzugänge oder personenbezogenen Daten anderer Personen in die lokale Entwicklungsumgebung übernehmen.
