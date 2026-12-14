@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { LogOut } from '@lucide/vue'
 import { defaultAvatar } from '@/lib/profileImages'
-
+const { logout, frontendOnly } = useCurrentUser()
 import { Button } from '@/components/ui/button'
 
 import {
@@ -66,20 +66,30 @@ const { logout } = useCurrentUser()
         </div>
 
         <!-- Logout -->
+        <span
+          v-if="frontendOnly"
+          class="shrink-0 rounded-md bg-amber-500/10
+                px-2 py-1 text-[10px] font-semibold
+                text-amber-600
+                group-data-[collapsible=icon]:hidden"
+        >
+          DEV
+        </span>
+
         <Button
+          v-else
           variant="ghost"
           size="icon"
           class="size-8 shrink-0
-                 hover:bg-destructive/10
-                 hover:text-destructive
-                 group-data-[collapsible=icon]:hidden"
+                hover:bg-destructive/10
+                hover:text-destructive
+                group-data-[collapsible=icon]:hidden"
           aria-label="Abmelden"
           title="Abmelden"
           @click="logout"
         >
           <LogOut class="size-4" />
         </Button>
-
       </div>
     </SidebarMenuItem>
   </SidebarMenu>

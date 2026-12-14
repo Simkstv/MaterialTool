@@ -3,7 +3,7 @@ import {
   defaultAvatar,
   profileImages,
 } from '@/lib/profileImages'
-
+import { mockCurrentUser } from '@/mocks/currentUser'
 // Datenstruktur der API
 export interface ApiUser {
   id: string
@@ -65,6 +65,11 @@ const roleLabels: Record<string, string> = {
 
 export function useCurrentUser() {
   const requestFetch = useRequestFetch()
+  const config = useRuntimeConfig()
+
+  const frontendOnly =
+    import.meta.dev &&
+    String(config.public.frontendOnly) === 'true'
 
   // Globaler State
   const user = useState<CurrentUser>(
@@ -110,6 +115,18 @@ export function useCurrentUser() {
     loading.value = true
 
     try {
+      // Frontend-only Development
+      if (frontendOnly) {
+        if (user.value.id !== mockCurrentUser.id) {
+          setUser(structuredClone(mockCurrentUser))
+
+          user.value.organization = 'Testorganisation'
+        }
+
+        return true
+      }
+
+      // Reguläre Backend-Authentifizierung
       const response = await requestFetch<AuthResponse>(
         '/api/auth/me',
       )
@@ -120,6 +137,7 @@ export function useCurrentUser() {
       }
 
       setUser(response.user)
+
       return true
     } catch (error) {
       clearUser()
@@ -131,6 +149,9 @@ export function useCurrentUser() {
 
   // Abmelden
   async function logout() {
+    // Keine Backend-Anfragen im Frontend-Modus
+    if (frontendOnly) return
+
     await $fetch('/api/auth/logout', {
       method: 'POST',
       credentials: 'same-origin',
@@ -203,22 +224,23 @@ export function useCurrentUser() {
     // TODO: 2FA-Backend implementieren
   }
 
-  return {
-    user,
-    loading,
-    authenticated,
+return {
+  user,
+  loading,
+  authenticated,
+  frontendOnly,
 
-    fullName,
-    initials,
-    memberSince,
-    sidebarUser,
+  fullName,
+  initials,
+  memberSince,
+  sidebarUser,
 
-    fetchUser,
-    clearUser,
-    logout,
+  fetchUser,
+  clearUser,
+  logout,
 
-    updateUser,
-    setAvatar,
-    setTwoFactorEnabled,
-  }
+  updateUser,
+  setAvatar,
+  setTwoFactorEnabled,
+}
 }
