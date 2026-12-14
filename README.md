@@ -2,9 +2,10 @@
 
 - nuxt
 - vue.js
-- node.js 10.0
+- node.js 10.0 
 - shadcn
 - lucide (Icons)
+cvrljehkvblrziuebgiuor
 
 
 ## Visual Studio Code Settings
