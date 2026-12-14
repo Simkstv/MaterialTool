@@ -26,13 +26,13 @@ import {
 } from '@lucide/vue'
 
 import AppModal from '@/components/common/AppModal.vue'
+import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Textarea } from '@/components/ui/textarea'
 
 import {
   Select,
@@ -44,7 +44,7 @@ import {
 
 interface Ingredient {
   name: string
-  amount: number
+  amount: number | undefined
   unit: string
   category: string
   type: string
@@ -115,7 +115,7 @@ const ingredientTypes = [
 function createIngredient(): Ingredient {
   return {
     name: '',
-    amount: 0,
+    amount: undefined,
     unit: 'Stk.',
     category: '',
     type: '',
@@ -128,7 +128,10 @@ const form = reactive({
   category: 'Hauptgericht',
   tags: [] as string[],
   ingredients: [createIngredient()],
-  instructions: '',
+  steps: [
+    { id: 'step-1', title: 'Vorbereitung', segments: [] },
+    { id: 'step-2', title: 'Zubereitung', segments: [] },
+  ] as RecipeStep[],
 })
 
 const emit = defineEmits<{
@@ -142,7 +145,7 @@ const valid = computed(() =>
   form.ingredients.every(
     ingredient =>
       ingredient.name.trim() &&
-      ingredient.amount > 0
+      (ingredient.amount ?? 0) > 0
   )
 )
 
@@ -187,6 +190,20 @@ function removeIngredient(index: number) {
   form.ingredients.splice(index, 1)
 }
 
+function addStep() {
+  form.steps.push({
+    id: `step-${Date.now()}`,
+    title: `Schritt ${form.steps.length + 1}`,
+    segments: [],
+  })
+}
+
+function removeStep(index: number) {
+  if (form.steps.length <= 1) return
+
+  form.steps.splice(index, 1)
+}
+
 function handleImageUpload(event: Event) {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0]
@@ -213,7 +230,14 @@ function handleSave() {
   emit('save', {
     ...form,
     tags: [...form.tags],
-    ingredients: form.ingredients.map(item => ({ ...item })),
+    ingredients: form.ingredients.map(item => ({
+      ...item,
+      amount: item.amount ?? 0,
+    })),
+    steps: form.steps.map(step => ({
+      ...step,
+      segments: step.segments.map(seg => ({ ...seg })),
+    })),
     image: imageFile.value,
   })
 }
@@ -229,17 +253,18 @@ function handleSave() {
     :loading="loading"
     :disabled="!valid"
     :prevent-close="loading"
-    content-class="p-0"
+    dialog-class="h-[640px]"
+    content-class="overflow-hidden p-0"
     @save="handleSave"
   >
     <div
-      class="flex min-h-[569px] flex-col md:flex-row"
+      class="flex h-full min-h-0 flex-col md:flex-row"
     >
 
       <!-- Linke Sidebar -->
       <aside
         class="flex w-full shrink-0 flex-col gap-4
-               border-b p-4
+               overflow-y-auto border-b p-4
                md:w-[280px] md:border-b-0 md:border-r"
       >
 
@@ -402,11 +427,11 @@ function handleSave() {
       </aside>
 
       <!-- Rechter Inhaltsbereich -->
-      <div class="flex min-w-0 flex-1 flex-col">
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
 
         <!-- Individueller Header -->
         <header
-          class="flex flex-col gap-4
+          class="flex shrink-0 flex-col gap-4
                  border-b px-4 pt-4"
         >
           <div class="flex items-center justify-between gap-2">
@@ -465,7 +490,7 @@ function handleSave() {
         <!-- Zutaten -->
         <div
           v-if="activeTab === 'ingredients'"
-          class="flex flex-col gap-3 px-4 py-5"
+          class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-5"
         >
           <div class="-mx-1 overflow-x-auto px-1 pb-1">
             <div class="flex min-w-[600px] flex-col gap-1.5">
@@ -501,8 +526,9 @@ function handleSave() {
                     type="number"
                     min="0"
                     step="any"
+                    placeholder="0"
                     aria-label="Menge"
-                    class="w-16 rounded-r-none text-right"
+                    class="w-16 rounded-r-none text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
 
                   <Select v-model="ingredient.unit">
@@ -605,18 +631,30 @@ function handleSave() {
         <!-- Anleitung -->
         <div
           v-else
-          class="flex flex-col gap-2 px-4 py-5"
+          class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-5"
         >
-          <Label for="recipe-instructions">
-            Zubereitung
-          </Label>
-
-          <Textarea
-            id="recipe-instructions"
-            v-model="form.instructions"
-            placeholder="Beschreibe die Zubereitung ..."
-            class="min-h-[240px] resize-y"
+          <RecipeStepEditor
+            v-for="(step, index) in form.steps"
+            :key="step.id"
+            :step-number="index + 1"
+            :step="step"
+            :ingredients="form.ingredients"
+            :can-remove="form.steps.length > 1"
+            @update:title="title => { step.title = title }"
+            @update:segments="segments => { step.segments = segments }"
+            @remove="removeStep(index)"
           />
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="w-fit gap-2"
+            @click="addStep"
+          >
+            <Plus class="size-4" />
+            Schritt hinzufügen
+          </Button>
         </div>
 
       </div>
