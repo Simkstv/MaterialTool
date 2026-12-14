@@ -103,21 +103,21 @@ const data = {
       ],
     },
     {
-      label: 'WebAdmin',
+      label: 'Tool Verwaltung',
       items: [
         {
           title: 'Tool-Administration',
-          url: '/webadmin',
+          url: '/webadmin/ToolAdministration',
           icon: BrickWallShield
         },
         {
           title: 'Stamm-Administration',
-          url: '/stammadmin',
+          url: '/webadmin/StammAdministration',
           icon: ShieldKeyhole
         },
         {
           title: 'User-Administration',
-          url: '/useradmin',
+          url: '/webadmin/UserAdministration',
           icon: ShieldBan
         },
       ], 
