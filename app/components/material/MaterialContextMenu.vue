@@ -16,16 +16,7 @@ const emit = defineEmits<{
   delete: []
 }>()
 
-const itemClass = `
-  rounded-md
-  px-1.5 py-1
-  gap-1.5
-  text-sm font-normal leading-5
-  cursor-pointer
-  hover:bg-accent
-  focus:bg-accent
-  data-[highlighted]:bg-accent
-`
+
 </script>
 
 <template>
@@ -40,21 +31,18 @@ const itemClass = `
     <ContextMenuContent>
 
       <ContextMenuItem
-        :class="itemClass"
         @select="emit('changeStatus')"
       >
         Status ändern
       </ContextMenuItem>
 
       <ContextMenuItem
-        :class="itemClass"
         @select="emit('reportDamage')"
       >
         Schaden melden
       </ContextMenuItem>
 
       <ContextMenuItem
-        :class="itemClass"
         @select="emit('details')"
       >
         Details
@@ -64,14 +52,6 @@ const itemClass = `
 
       <!-- Destructive action -->
       <ContextMenuItem
-        class="group rounded-md px-1.5 py-1
-               gap-1.5 cursor-pointer
-               text-sm font-normal leading-5
-               text-destructive
-               hover:bg-destructive hover:text-white
-               focus:bg-destructive focus:text-white
-               data-[highlighted]:bg-destructive
-               data-[highlighted]:text-white"
         @select="emit('delete')"
       >
         <Trash2 class="size-4 text-current" />
