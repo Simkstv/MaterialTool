@@ -9,13 +9,13 @@ import {
 </script>
 
 <template>
-  <SidebarProvider>
+  <SidebarProvider class="h-svh overflow-hidden">
     <AppSidebar />
 
-    <SidebarInset class="min-w-0">
+    <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
       <AppHeader />
 
-      <div class="flex min-w-0 flex-1 flex-col gap-4 p-4">
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <slot />
         <!-- ! Platz für den Inhalt -->
       </div>

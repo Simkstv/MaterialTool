@@ -577,7 +577,7 @@ function isRowExpanded(material: Material) {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-6 pt-4">
+  <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 pt-4">
 
     <!-- Toolbar -->
 
@@ -710,7 +710,7 @@ function isRowExpanded(material: Material) {
 
     <!-- Material table -->
 
-    <div class="overflow-hidden rounded-lg border">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
 
       <Table class="w-full min-w-[1100px] table-fixed">
 
@@ -936,7 +936,7 @@ function isRowExpanded(material: Material) {
 
     <!-- Pagination -->
 
-    <div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-4">
 
       <!-- Page navigation -->
 

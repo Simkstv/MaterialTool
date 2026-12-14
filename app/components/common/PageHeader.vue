@@ -37,11 +37,11 @@ const selectedTab = computed({
 </script>
 
 <template>
-  <Tabs v-model="selectedTab" class="w-full min-w-0 gap-0">
+  <Tabs v-model="selectedTab" class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0">
 
     <header
       :class="cn(
-        'flex w-full flex-col gap-4 bg-background',
+        'flex w-full shrink-0 flex-col gap-4 bg-background',
         props.class
       )"
     >

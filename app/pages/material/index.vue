@@ -157,7 +157,7 @@ function exportMaterials() {
       </div>
     </template>
 
-    <div class="w-full min-w-0">
+    <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col">
       <MaterialTable
         :active-tab="activeTab"
         :search="search"
