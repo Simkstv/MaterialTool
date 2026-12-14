@@ -1,0 +1,596 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+
+import {
+  ImagePlus,
+  ChevronUp,
+  ChevronDown,
+  Plus,
+  X,
+  Carrot,
+  BookOpenText,
+} from '@lucide/vue'
+
+import AppModal from '@/components/common/AppModal.vue'
+
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import { Textarea } from '@/components/ui/textarea'
+
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+
+interface Ingredient {
+  name: string
+  amount: number
+  unit: string
+  category: string
+  type: string
+}
+
+const open = defineModel<boolean>('open', {
+  required: true,
+})
+
+const props = withDefaults(defineProps<{
+  loading?: boolean
+}>(), {
+  loading: false,
+})
+
+const activeTab = ref<'ingredients' | 'instructions'>(
+  'ingredients'
+)
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const imageFile = ref<File | null>(null)
+const imagePreview = ref('')
+const newTag = ref('')
+const addingTag = ref(false)
+
+const categories = [
+  'Frühstück',
+  'Vorspeise',
+  'Hauptgericht',
+  'Beilage',
+  'Dessert',
+  'Snack',
+]
+
+const availableTags = ref([
+  'Vegetarisch',
+  'Vegan',
+  'Laktose frei',
+  'Gluten frei',
+])
+
+const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'TL', 'EL']
+
+const ingredientCategories = [
+  'Obst',
+  'Gemüse',
+  'Milchprodukte',
+  'Getreide',
+  'Gewürze',
+  'Sonstiges',
+]
+
+const ingredientTypes = [
+  'Frisch',
+  'TK',
+  'Trocken',
+]
+
+function createIngredient(): Ingredient {
+  return {
+    name: '',
+    amount: 0,
+    unit: 'Stk.',
+    category: '',
+    type: '',
+  }
+}
+
+const form = reactive({
+  name: '',
+  portions: 10,
+  category: 'Hauptgericht',
+  tags: [] as string[],
+  ingredients: [createIngredient()],
+  instructions: '',
+})
+
+const emit = defineEmits<{
+  save: [data: typeof form & { image: File | null }]
+}>()
+
+const valid = computed(() =>
+  form.name.trim().length > 0 &&
+  form.portions > 0 &&
+  form.ingredients.length > 0 &&
+  form.ingredients.every(
+    ingredient =>
+      ingredient.name.trim() &&
+      ingredient.amount > 0
+  )
+)
+
+function changePortions(amount: number) {
+  form.portions = Math.max(1, form.portions + amount)
+}
+
+function toggleTag(tag: string) {
+  const index = form.tags.indexOf(tag)
+
+  if (index >= 0) {
+    form.tags.splice(index, 1)
+  } else {
+    form.tags.push(tag)
+  }
+}
+
+function addTag() {
+  const tag = newTag.value.trim()
+
+  if (!tag) return
+
+  if (!availableTags.value.includes(tag)) {
+    availableTags.value.push(tag)
+  }
+
+  if (!form.tags.includes(tag)) {
+    form.tags.push(tag)
+  }
+
+  newTag.value = ''
+  addingTag.value = false
+}
+
+function addIngredient() {
+  form.ingredients.push(createIngredient())
+}
+
+function removeIngredient(index: number) {
+  if (form.ingredients.length <= 1) return
+
+  form.ingredients.splice(index, 1)
+}
+
+function handleImageUpload(event: Event) {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+
+  if (!file || !file.type.startsWith('image/')) return
+
+  if (imagePreview.value) {
+    URL.revokeObjectURL(imagePreview.value)
+  }
+
+  imageFile.value = file
+  imagePreview.value = URL.createObjectURL(file)
+}
+
+onBeforeUnmount(() => {
+  if (imagePreview.value) {
+    URL.revokeObjectURL(imagePreview.value)
+  }
+})
+
+function handleSave() {
+  if (!valid.value || props.loading) return
+
+  emit('save', {
+    ...form,
+    tags: [...form.tags],
+    ingredients: form.ingredients.map(item => ({ ...item })),
+    image: imageFile.value,
+  })
+}
+</script>
+
+
+<template>
+  <AppModal
+    v-model:open="open"
+    title="Gericht erstellen"
+    size="xl"
+    :show-header="false"
+    :loading="loading"
+    :disabled="!valid"
+    :prevent-close="loading"
+    content-class="p-0"
+    @save="handleSave"
+  >
+    <div
+      class="flex min-h-[569px] flex-col md:flex-row"
+    >
+
+      <!-- Linke Sidebar -->
+      <aside
+        class="flex w-full shrink-0 flex-col gap-4
+               border-b p-4
+               md:w-[280px] md:border-b-0 md:border-r"
+      >
+
+        <!-- Rezeptbild -->
+        <div
+          class="relative flex aspect-square w-full
+                 flex-col items-center justify-center
+                 gap-2.5 overflow-hidden rounded-md
+                 bg-secondary"
+        >
+          <img
+            v-if="imagePreview"
+            :src="imagePreview"
+            alt="Rezeptbild"
+            class="absolute inset-0 size-full object-cover"
+          />
+
+          <ImagePlus
+            v-if="!imagePreview"
+            class="size-10"
+          />
+
+          <Button
+            type="button"
+            :variant="imagePreview ? 'secondary' : 'ghost'"
+            size="sm"
+            class="relative"
+            @click="fileInput?.click()"
+          >
+            {{ imagePreview
+              ? 'Bild ändern'
+              : 'Bild hochladen' }}
+          </Button>
+
+          <input
+            ref="fileInput"
+            type="file"
+            accept="image/*"
+            class="hidden"
+            @change="handleImageUpload"
+          />
+        </div>
+
+        <!-- Portionen -->
+        <div class="flex items-center justify-between">
+          <Label>Anzahl der Portionen</Label>
+
+          <div
+            class="flex h-8 overflow-hidden
+                   rounded-[10px] border"
+          >
+            <span
+              class="flex w-[46px] items-center
+                     justify-center text-sm"
+            >
+              {{ form.portions }}
+            </span>
+
+            <div class="flex w-8 flex-col border-l">
+              <button
+                type="button"
+                aria-label="Portion hinzufügen"
+                class="flex flex-1 items-center
+                       justify-center hover:bg-muted"
+                @click="changePortions(1)"
+              >
+                <ChevronUp class="size-3" />
+              </button>
+
+              <button
+                type="button"
+                aria-label="Portion entfernen"
+                class="flex flex-1 items-center
+                       justify-center hover:bg-muted"
+                @click="changePortions(-1)"
+              >
+                <ChevronDown class="size-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Gerichtskategorie -->
+        <div class="flex items-center justify-between">
+          <Label>Kategorie</Label>
+
+          <Select v-model="form.category">
+            <SelectTrigger
+              aria-label="Gerichtskategorie"
+              class="h-8 w-auto rounded-[10px]"
+            >
+              <SelectValue />
+            </SelectTrigger>
+
+            <SelectContent>
+              <SelectItem
+                v-for="category in categories"
+                :key="category"
+                :value="category"
+              >
+                {{ category }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <Separator />
+
+        <!-- Tags -->
+        <div class="flex flex-col gap-2">
+          <Label>Tags</Label>
+
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="tag in availableTags"
+              :key="tag"
+              type="button"
+              :aria-pressed="form.tags.includes(tag)"
+              @click="toggleTag(tag)"
+            >
+              <Badge
+                :variant="form.tags.includes(tag)
+                  ? 'default'
+                  : 'outline'"
+                class="cursor-pointer rounded-full"
+              >
+                {{ tag }}
+              </Badge>
+            </button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              class="h-[22px] gap-1 rounded-full
+                     px-2 text-xs"
+              @click="addingTag = !addingTag"
+            >
+              <Plus class="size-3" />
+              hinzufügen
+            </Button>
+          </div>
+
+          <div v-if="addingTag" class="flex gap-2">
+            <Input
+              v-model="newTag"
+              placeholder="Neuer Tag"
+              @keydown.enter.prevent="addTag"
+            />
+
+            <Button
+              type="button"
+              size="icon"
+              aria-label="Tag hinzufügen"
+              @click="addTag"
+            >
+              <Plus class="size-4" />
+            </Button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Rechter Inhaltsbereich -->
+      <div class="flex min-w-0 flex-1 flex-col">
+
+        <!-- Individueller Header -->
+        <header
+          class="flex flex-col gap-4
+                 border-b px-4 pt-4"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <Input
+              v-model="form.name"
+              aria-label="Rezeptname"
+              placeholder="Name hinzufügen ..."
+              class="w-full max-w-[320px]
+                     rounded-[10px] text-lg font-medium"
+            />
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Schließen"
+              :disabled="loading"
+              @click="open = false"
+            >
+              <X class="size-4" />
+            </Button>
+          </div>
+
+          <!-- Navigation -->
+          <nav class="flex gap-2">
+            <button
+              type="button"
+              class="flex items-center gap-1.5
+                     border-b px-2.5 pb-2 text-sm font-medium"
+              :class="activeTab === 'ingredients'
+                ? 'border-foreground text-foreground'
+                : 'border-transparent text-muted-foreground'"
+              :aria-pressed="activeTab === 'ingredients'"
+              @click="activeTab = 'ingredients'"
+            >
+              <Carrot class="size-4" />
+              Zutaten
+            </button>
+
+            <button
+              type="button"
+              class="flex items-center gap-1.5
+                     border-b px-2.5 pb-2 text-sm font-medium"
+              :class="activeTab === 'instructions'
+                ? 'border-foreground text-foreground'
+                : 'border-transparent text-muted-foreground'"
+              :aria-pressed="activeTab === 'instructions'"
+              @click="activeTab = 'instructions'"
+            >
+              <BookOpenText class="size-4" />
+              Anleitung
+            </button>
+          </nav>
+        </header>
+
+        <!-- Zutaten -->
+        <div
+          v-if="activeTab === 'ingredients'"
+          class="flex flex-col gap-3 px-4 py-5"
+        >
+          <div class="overflow-x-auto">
+            <div class="flex min-w-[600px] flex-col gap-1.5">
+
+              <!-- Tabellenkopf -->
+              <div
+                class="grid grid-cols-[minmax(0,1fr)_144px_148px_90px]
+                       gap-2 text-sm font-medium"
+              >
+                <span>Zutaten</span>
+                <span>Menge</span>
+                <span>Kategorie</span>
+                <span>Art</span>
+              </div>
+
+              <!-- Zutatenzeilen -->
+              <div
+                v-for="(ingredient, index) in form.ingredients"
+                :key="index"
+                class="grid grid-cols-[minmax(0,1fr)_144px_148px_90px]
+                       items-center gap-2"
+              >
+                <Input
+                  v-model="ingredient.name"
+                  placeholder="Zutat"
+                  aria-label="Zutat"
+                />
+
+                <!-- Menge und Einheit -->
+                <div class="flex">
+                  <Input
+                    v-model.number="ingredient.amount"
+                    type="number"
+                    min="0"
+                    step="any"
+                    aria-label="Menge"
+                    class="w-16 rounded-r-none text-right"
+                  />
+
+                  <Select v-model="ingredient.unit">
+                    <SelectTrigger
+                      aria-label="Einheit"
+                      class="w-20 rounded-l-none border-l-0"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+
+                    <SelectContent>
+                      <SelectItem
+                        v-for="unit in units"
+                        :key="unit"
+                        :value="unit"
+                      >
+                        {{ unit }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <!-- Zutatenkategorie -->
+                <Select v-model="ingredient.category">
+                  <SelectTrigger
+                    aria-label="Zutatenkategorie"
+                    class="w-full"
+                  >
+                    <SelectValue placeholder="Kategorie" />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    <SelectItem
+                      v-for="category in ingredientCategories"
+                      :key="category"
+                      :value="category"
+                    >
+                      {{ category }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <!-- Zutatenart -->
+                <Select v-model="ingredient.type">
+                  <SelectTrigger
+                    aria-label="Zutatenart"
+                    class="w-full"
+                  >
+                    <SelectValue placeholder="Art" />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    <SelectItem
+                      v-for="type in ingredientTypes"
+                      :key="type"
+                      :value="type"
+                    >
+                      {{ type }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="w-fit gap-2"
+              @click="addIngredient"
+            >
+              <Plus class="size-4" />
+              Zutat hinzufügen
+            </Button>
+
+            <Button
+              v-if="form.ingredients.length > 1"
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="text-muted-foreground"
+              @click="removeIngredient(
+                form.ingredients.length - 1
+              )"
+            >
+              Letzte Zutat entfernen
+            </Button>
+          </div>
+        </div>
+
+        <!-- Anleitung -->
+        <div
+          v-else
+          class="flex flex-col gap-2 px-4 py-5"
+        >
+          <Label for="recipe-instructions">
+            Zubereitung
+          </Label>
+
+          <Textarea
+            id="recipe-instructions"
+            v-model="form.instructions"
+            placeholder="Beschreibe die Zubereitung ..."
+            class="min-h-[240px] resize-y"
+          />
+        </div>
+
+      </div>
+    </div>
+  </AppModal>
+</template>

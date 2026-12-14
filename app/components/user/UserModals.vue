@@ -2,9 +2,9 @@
 <script setup lang="ts">
 import { nextTick } from 'vue'
 
-import EditProfileModal from './modals/EditProfileModal.vue'
-import ChangePasswordModal from './modals/ChangePasswordModal.vue'
-import TwoFactorModal from './modals/TwoFactorModal.vue'
+import EditProfileModal from './modals/auth/EditProfileModal.vue'
+import ChangePasswordModal from './modals/auth/ChangePasswordModal.vue'
+import TwoFactorModal from './modals/auth/TwoFactorModal.vue'
 
 interface ProfileData {
   firstName: string
