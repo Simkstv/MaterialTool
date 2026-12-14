@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import {
   Popover,
   PopoverAnchor,
@@ -55,6 +56,9 @@ const draftAmounts = ref<Record<number, number | undefined>>({})
 const savedRange = ref<Range | null>(null)
 const mentionRange = ref<Range | null>(null)
 const anchorStyle = ref({ top: '0px', left: '0px', width: '0px', height: '0px' })
+const hintStyle = ref({ top: '0px', left: '0px' })
+const highlightedIndex = ref<number | null>(null)
+const amountInputRefs = ref<Record<number, HTMLInputElement | null>>({})
 
 const validIngredients = computed(() =>
   props.ingredients
@@ -183,6 +187,25 @@ function updateAnchorFromRect(rect: DOMRect) {
   }
 }
 
+function updateHintFromRange(range: Range) {
+  const container = editorRef.value?.parentElement
+  if (!container) return
+  const containerRect = container.getBoundingClientRect()
+
+  const marker = document.createElement('span')
+  marker.textContent = '\u200b'
+  const clone = range.cloneRange()
+  clone.collapse(false)
+  clone.insertNode(marker)
+  const rect = marker.getBoundingClientRect()
+  marker.remove()
+
+  hintStyle.value = {
+    top: `${rect.top - containerRect.top}px`,
+    left: `${rect.left - containerRect.left + 2}px`,
+  }
+}
+
 function saveCaretRange() {
   const selection = window.getSelection()
   if (!selection || selection.rangeCount === 0) return
@@ -221,8 +244,12 @@ function detectAtMention() {
     editingPillEl.value = null
     selectedIngredientIndex.value = null
     searchQuery.value = match[1] ?? ''
+    highlightedIndex.value = null
     initDraftAmounts()
     updateAnchorFromRect(mRange.getBoundingClientRect())
+    if (!searchQuery.value) {
+      updateHintFromRange(mRange)
+    }
     popoverOpen.value = true
   } else if (mentionRange.value) {
     mentionRange.value = null
@@ -288,16 +315,58 @@ function getCaretRect(): DOMRect | null {
 }
 
 function openFromButton() {
+  const el = editorRef.value
+  if (!el) return
+
   editingPillEl.value = null
-  mentionRange.value = null
   selectedIngredientIndex.value = null
   searchQuery.value = ''
   initDraftAmounts()
 
-  const caretRect = getCaretRect()
-  if (caretRect) {
-    updateAnchorFromRect(caretRect)
+  const atText = document.createTextNode('@')
+  let range: Range
+
+  if (savedRange.value && el.contains(savedRange.value.commonAncestorContainer)) {
+    range = savedRange.value.cloneRange()
+    range.deleteContents()
+  } else {
+    range = document.createRange()
+    range.selectNodeContents(el)
+    range.collapse(false)
   }
+
+  range.insertNode(atText)
+
+  const mRange = document.createRange()
+  mRange.setStart(atText, 0)
+  mRange.setEnd(atText, 1)
+  mentionRange.value = mRange
+
+  const caretRange = document.createRange()
+  caretRange.setStart(atText, 1)
+  caretRange.collapse(true)
+  savedRange.value = caretRange.cloneRange()
+
+  el.focus()
+  const selection = window.getSelection()
+  if (selection) {
+    selection.removeAllRanges()
+    selection.addRange(caretRange)
+  }
+
+  syncDomToSegments()
+
+  const mRect = mRange.getBoundingClientRect()
+  if (mRect.width > 0 || mRect.height > 0) {
+    updateAnchorFromRect(mRect)
+  } else {
+    const caretRect = getCaretRect()
+    if (caretRect) {
+      updateAnchorFromRect(caretRect)
+    }
+  }
+  updateHintFromRange(caretRange)
+  highlightedIndex.value = null
   popoverOpen.value = true
 }
 
@@ -355,6 +424,84 @@ function selectIngredient(ingredientIndex: number) {
     syncDomToSegments()
   })
 }
+
+function setAmountInputRef(index: number, el: unknown) {
+  const domEl = (el as { $el?: HTMLElement } | null)?.$el ?? (el as HTMLElement | null)
+  const inputEl = domEl instanceof HTMLInputElement
+    ? domEl
+    : domEl?.querySelector?.('input') ?? null
+  amountInputRefs.value[index] = inputEl
+}
+
+function focusMenuItem(listIndex: number) {
+  const item = filteredIngredients.value[listIndex]
+  if (!item) return
+  highlightedIndex.value = listIndex
+  nextTick(() => {
+    const input = amountInputRefs.value[item.index]
+    if (input) {
+      input.scrollIntoView({ block: 'nearest' })
+      input.focus()
+      input.select()
+    }
+  })
+}
+
+function moveHighlight(delta: -1 | 1) {
+  const total = filteredIngredients.value.length
+  if (total === 0) return
+
+  if (highlightedIndex.value === null) {
+    focusMenuItem(delta > 0 ? 0 : total - 1)
+    return
+  }
+
+  const next = highlightedIndex.value + delta
+  if (next < 0) {
+    highlightedIndex.value = null
+    focusEditorAtSavedRange()
+    return
+  }
+
+  focusMenuItem(Math.min(total - 1, next))
+}
+
+function focusEditorAtSavedRange() {
+  const el = editorRef.value
+  if (!el) return
+  el.focus()
+  if (savedRange.value && el.contains(savedRange.value.commonAncestorContainer)) {
+    const selection = window.getSelection()
+    if (selection) {
+      selection.removeAllRanges()
+      selection.addRange(savedRange.value)
+    }
+  }
+}
+
+function closeAndFocusEditor() {
+  popoverOpen.value = false
+  highlightedIndex.value = null
+  focusEditorAtSavedRange()
+}
+
+function handleEditorKeydown(event: KeyboardEvent) {
+  if (!popoverOpen.value) return
+
+  if (event.key === 'ArrowDown' && filteredIngredients.value.length > 0) {
+    event.preventDefault()
+    focusMenuItem(0)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    closeAndFocusEditor()
+  }
+}
+
+watch(popoverOpen, (isOpen) => {
+  if (!isOpen) {
+    highlightedIndex.value = null
+  }
+})
 
 watch(
   () => props.ingredients,
@@ -426,17 +573,28 @@ onMounted(() => {
       <div
         class="relative flex min-h-[140px] flex-col justify-between gap-3 rounded-lg border bg-background p-3 transition-shadow focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-3"
       >
-        <PopoverAnchor
-          class="pointer-events-none absolute"
-          :style="anchorStyle"
-        />
-
         <div class="relative min-h-[84px]">
+          <PopoverAnchor
+            class="pointer-events-none absolute"
+            :style="anchorStyle"
+          />
+
           <span
             v-if="isEmpty"
             class="pointer-events-none absolute inset-0 text-sm leading-7 text-muted-foreground"
           >
             Beschreibung hinzufügen ...
+          </span>
+
+          <span
+            v-if="popoverOpen && mentionRange && !searchQuery"
+            class="pointer-events-none absolute text-sm italic text-muted-foreground"
+            :style="{
+              top: hintStyle.top,
+              left: hintStyle.left,
+            }"
+          >
+            Im Menü suchen
           </span>
 
           <div
@@ -449,6 +607,7 @@ onMounted(() => {
             @focus="isFocused = true"
             @blur="isFocused = false; saveCaretRange()"
             @input="handleEditorInput"
+            @keydown="handleEditorKeydown"
             @keyup="saveCaretRange"
             @click="handleEditorClick"
           />
@@ -477,7 +636,8 @@ onMounted(() => {
         align="start"
         side="bottom"
         :side-offset="6"
-        class="w-[340px] p-1"
+        class="w-[340px] overflow-hidden rounded-[10px] p-0"
+        @open-auto-focus.prevent
       >
         <div
           v-if="validIngredients.length === 0"
@@ -486,22 +646,11 @@ onMounted(() => {
           Noch keine Zutaten im Tab „Zutaten“ eingetragen.
         </div>
 
-        <div
+        <MenuScrollContainer
           v-else
-          class="flex max-h-[266px] flex-col gap-0.5 overflow-y-auto"
+          max-height="248px"
+          available-height-var="--reka-popover-content-available-height"
         >
-          <div
-            v-if="!mentionRange"
-            class="px-1 pb-1"
-          >
-            <Input
-              v-model="searchQuery"
-              placeholder="Zutat suchen ..."
-              aria-label="Zutat suchen"
-              class="h-8 text-sm"
-            />
-          </div>
-
           <div
             v-if="filteredIngredients.length === 0"
             class="px-3 py-3 text-center text-sm text-muted-foreground"
@@ -510,14 +659,15 @@ onMounted(() => {
           </div>
 
           <div
-            v-for="ing in filteredIngredients"
+            v-for="(ing, listIndex) in filteredIngredients"
             :key="ing.index"
             role="button"
             tabindex="0"
             class="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary"
             :class="{
-              'bg-secondary': selectedIngredientIndex === ing.index,
+              'bg-secondary': selectedIngredientIndex === ing.index || highlightedIndex === listIndex,
             }"
+            @mouseenter="highlightedIndex = listIndex"
             @click="selectIngredient(ing.index)"
             @keydown.enter.prevent="selectIngredient(ing.index)"
           >
@@ -539,6 +689,7 @@ onMounted(() => {
               @click.stop
             >
               <Input
+                :ref="el => setAmountInputRef(ing.index, el)"
                 v-model.number="draftAmounts[ing.index]"
                 type="number"
                 min="0"
@@ -546,7 +697,10 @@ onMounted(() => {
                 placeholder="0"
                 aria-label="Menge für Schritt"
                 class="h-7 w-16 text-right text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                @keydown.enter.prevent="selectIngredient(ing.index)"
+                @keydown.down.prevent.stop="moveHighlight(1)"
+                @keydown.up.prevent.stop="moveHighlight(-1)"
+                @keydown.escape.prevent.stop="closeAndFocusEditor()"
+                @keydown.enter.prevent.stop="selectIngredient(ing.index)"
               />
 
               <span class="w-20 truncate text-xs text-muted-foreground">
@@ -554,7 +708,7 @@ onMounted(() => {
               </span>
             </div>
           </div>
-        </div>
+        </MenuScrollContainer>
       </PopoverContent>
     </Popover>
   </div>

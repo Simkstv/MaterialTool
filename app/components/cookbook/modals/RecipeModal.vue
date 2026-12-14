@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 
 import {
   ImagePlus,
@@ -183,8 +183,22 @@ function addTag() {
   addingTag.value = false
 }
 
+const ingredientInputRefs = ref<Record<string, HTMLInputElement | null>>({})
+
+function setIngredientInputRef(id: string, el: unknown) {
+  const domEl = (el as { $el?: HTMLElement } | null)?.$el ?? (el as HTMLElement | null)
+  const inputEl = domEl instanceof HTMLInputElement
+    ? domEl
+    : domEl?.querySelector?.('input') ?? null
+  ingredientInputRefs.value[id] = inputEl
+}
+
 function addIngredient() {
-  form.ingredients.push(createIngredient())
+  const item = createIngredient()
+  form.ingredients.push(item)
+  nextTick(() => {
+    ingredientInputRefs.value[item.id]?.focus()
+  })
 }
 
 function removeIngredient(index: number) {
@@ -591,7 +605,7 @@ function handleSave() {
                 <button
                   type="button"
                   aria-label="Zutat verschieben"
-                  class="absolute -left-4 top-1/2 flex size-4 -translate-y-1/2
+                  class="absolute inset-y-0 -left-4 flex w-4
                          cursor-grab items-center justify-center rounded
                          text-muted-foreground opacity-0 transition-opacity
                          hover:text-foreground group-hover:opacity-100
@@ -602,6 +616,7 @@ function handleSave() {
                   <GripVertical class="size-4" />
                 </button>
                 <Input
+                  :ref="el => setIngredientInputRef(ingredient.id, el)"
                   v-model="ingredient.name"
                   placeholder="Zutat"
                   aria-label="Zutat"

@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { ChevronDown, ChevronUp } from '@lucide/vue'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { cn } from '@/lib/utils'
 
 const props = withDefaults(
   defineProps<{
     availableHeightVar?: string
+    maxHeight?: string
     class?: string
   }>(),
   {
-    availableHeightVar: '100dvh',
+    availableHeightVar: undefined,
+    maxHeight: '264px',
   },
+)
+
+const computedMaxHeight = computed(() =>
+  props.availableHeightVar
+    ? `min(${props.maxHeight}, var(${props.availableHeightVar}))`
+    : props.maxHeight,
 )
 
 const viewportRef = ref<HTMLElement | null>(null)
@@ -84,7 +92,7 @@ onBeforeUnmount(() => {
     <div
       ref="viewportRef"
       :class="cn('overflow-x-hidden overflow-y-auto p-1', props.class)"
-      :style="{ maxHeight: `min(264px, var(${availableHeightVar}))` }"
+      :style="{ maxHeight: computedMaxHeight }"
       @scroll="updateScrollState"
     >
       <slot />
