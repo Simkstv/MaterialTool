@@ -52,6 +52,14 @@ const emit = defineEmits<{
 
       <!-- Destructive action -->
       <ContextMenuItem
+        class="group rounded-md px-1.5 py-1
+               gap-1.5 cursor-pointer
+               text-sm font-normal leading-5
+               text-destructive
+               hover:bg-destructive hover:text-white
+               focus:bg-destructive focus:text-white
+               data-[highlighted]:bg-destructive
+               data-[highlighted]:text-white"
         @select="emit('delete')"
       >
         <Trash2 class="size-4 text-current" />
