@@ -12,13 +12,13 @@ export function useOrganizationModules() {
     'organization-modules',
     () => ({
       actions: true,
-      cookbook: true,
+      cookbook: false,
       material: true,
       scanner: true,
-      damages: true,
-      inventur: true,
-      stammdata: true,
-      admin: true,
+      damages: false,
+      inventur: false,
+      stammdata: false,
+      admin: false,
     }),
   )
 
