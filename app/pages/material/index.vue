@@ -167,6 +167,8 @@ function exportMaterials() {
         @details="material => console.log('Details', material)"
         @edit="material => console.log('Bearbeiten', material)"
         @delete="material => console.log('Löschen', material)"
+        @change-status="material => console.log('Status ändern', material)"
+        @report-damage="material => console.log('Schaden melden', material)"
       />
     </div>
   </PageHeader>

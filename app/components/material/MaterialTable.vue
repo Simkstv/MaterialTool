@@ -52,6 +52,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
 
+import MaterialContextMenu from './MaterialContextMenu.vue'
 import TableCellMaterial, { type TableCellMaterialVariante } from './TableCellMaterial.vue'
 import { type GroupLinePosition } from './GroupLine.vue'
 import { type MaterialIconName } from './MaterialIcons.vue'
@@ -93,6 +94,8 @@ const emit = defineEmits<{
   details: [material: Material]
   edit: [material: Material]
   delete: [material: Material]
+  changeStatus: [material: Material]
+  reportDamage: [material: Material]
 }>()
 
 // Categories
@@ -763,172 +766,179 @@ function isRowExpanded(material: Material) {
             </TableCell>
           </TableRow>
 
-          <TableRow
+          <MaterialContextMenu
             v-for="(row, rowIndex) in visibleRows"
             :key="row.material.id"
-            class="group h-14 border-b-0 font-medium hover:bg-secondary/70"
+            @change-status="emit('changeStatus', row.material)"
+            @report-damage="emit('reportDamage', row.material)"
+            @details="emit('details', row.material)"
+            @delete="emit('delete', row.material)"
           >
+            <TableRow
+              class="group h-14 border-b-0 font-medium hover:bg-secondary/70"
+            >
 
-            <!-- Item -->
+              <!-- Item -->
 
-            <TableCell class="relative p-0">
-              <TableCellMaterial
-                :name="row.material.name"
-                :kategorie="row.material.subCategory ?? categories[row.material.category].label"
-                :icon="resolveMaterialIcon(row.material)"
-                :variante="row.variante"
-                :state="isRowExpanded(row.material) ? 'Open' : 'Default'"
-                :line-position="row.linePosition"
-                :nested-line-position="row.nestedLinePosition"
-                :parent-is-last="row.parentIsLast"
-                :expand-disabled="!row.material.children?.length || isFiltering"
-                @toggle="toggleExpanded(row.material.id)"
-              />
-              <div
-                v-if="rowIndex < visibleRows.length - 1"
-                class="pointer-events-none absolute bottom-0 right-0 h-px bg-border"
-                :class="row.separatorOffsetClass"
-                aria-hidden="true"
-              />
-            </TableCell>
+              <TableCell class="relative p-0">
+                <TableCellMaterial
+                  :name="row.material.name"
+                  :kategorie="row.material.subCategory ?? categories[row.material.category].label"
+                  :icon="resolveMaterialIcon(row.material)"
+                  :variante="row.variante"
+                  :state="isRowExpanded(row.material) ? 'Open' : 'Default'"
+                  :line-position="row.linePosition"
+                  :nested-line-position="row.nestedLinePosition"
+                  :parent-is-last="row.parentIsLast"
+                  :expand-disabled="!row.material.children?.length || isFiltering"
+                  @toggle="toggleExpanded(row.material.id)"
+                />
+                <div
+                  v-if="rowIndex < visibleRows.length - 1"
+                  class="pointer-events-none absolute bottom-0 right-0 h-px bg-border"
+                  :class="row.separatorOffsetClass"
+                  aria-hidden="true"
+                />
+              </TableCell>
 
-            <!-- Quantity -->
+              <!-- Quantity -->
 
-            <TableCell>
-              {{ row.material.quantity }}
-            </TableCell>
+              <TableCell>
+                {{ row.material.quantity }}
+              </TableCell>
 
-            <!-- Belongs to -->
+              <!-- Belongs to -->
 
-            <TableCell>
-
-              <Badge
-                v-if="row.material.belongsTo"
-                class="h-5.5 border-transparent"
-                :class="belongsToStyle(row.material.belongsTo)"
-              >
-                {{ row.material.belongsTo }}
-              </Badge>
-
-              <span v-else>-</span>
-
-            </TableCell>
-
-            <!-- Category -->
-
-            <TableCell>
-              <div class="flex items-center gap-1">
+              <TableCell>
 
                 <Badge
-                  variant="outline"
-                  class="h-5.5 gap-1 bg-background"
+                  v-if="row.material.belongsTo"
+                  class="h-5.5 border-transparent"
+                  :class="belongsToStyle(row.material.belongsTo)"
                 >
-                  <component
-                    :is="categories[row.material.category].icon"
-                    class="size-3"
+                  {{ row.material.belongsTo }}
+                </Badge>
+
+                <span v-else>-</span>
+
+              </TableCell>
+
+              <!-- Category -->
+
+              <TableCell>
+                <div class="flex items-center gap-1">
+
+                  <Badge
+                    variant="outline"
+                    class="h-5.5 gap-1 bg-background"
+                  >
+                    <component
+                      :is="categories[row.material.category].icon"
+                      class="size-3"
+                    />
+
+                    {{ categories[row.material.category].label }}
+                  </Badge>
+
+                  <Badge
+                    v-if="row.material.isContainer && row.material.id === 1"
+                    variant="outline"
+                    class="h-5.5 bg-background"
+                  >
+                    Kiste
+                  </Badge>
+
+                </div>
+              </TableCell>
+
+              <!-- Location -->
+
+              <TableCell>
+                <div
+                  class="truncate"
+                  :title="row.material.location"
+                >
+                  {{ row.material.location }}
+                </div>
+              </TableCell>
+
+              <!-- Status -->
+
+              <TableCell>
+                <Badge
+                  class="h-5.5 gap-1 border-transparent"
+                  :class="statusStyles[row.material.status].badge"
+                >
+                  <span
+                    class="size-2 shrink-0 rounded-full"
+                    :class="statusStyles[row.material.status].dot"
                   />
 
-                  {{ categories[row.material.category].label }}
+                  {{ row.material.status }}
                 </Badge>
+              </TableCell>
 
+              <!-- Condition -->
+
+              <TableCell>
                 <Badge
-                  v-if="row.material.isContainer && row.material.id === 1"
-                  variant="outline"
-                  class="h-5.5 bg-background"
+                  class="h-5.5 border-transparent"
+                  :class="conditionStyles[row.material.condition]"
                 >
-                  Kiste
+                  {{ row.material.condition }}
                 </Badge>
+              </TableCell>
 
-              </div>
-            </TableCell>
+              <!-- Actions -->
 
-            <!-- Location -->
-
-            <TableCell>
-              <div
-                class="truncate"
-                :title="row.material.location"
-              >
-                {{ row.material.location }}
-              </div>
-            </TableCell>
-
-            <!-- Status -->
-
-            <TableCell>
-              <Badge
-                class="h-5.5 gap-1 border-transparent"
-                :class="statusStyles[row.material.status].badge"
-              >
-                <span
-                  class="size-2 shrink-0 rounded-full"
-                  :class="statusStyles[row.material.status].dot"
-                />
-
-                {{ row.material.status }}
-              </Badge>
-            </TableCell>
-
-            <!-- Condition -->
-
-            <TableCell>
-              <Badge
-                class="h-5.5 border-transparent"
-                :class="conditionStyles[row.material.condition]"
-              >
-                {{ row.material.condition }}
-              </Badge>
-            </TableCell>
-
-            <!-- Actions -->
-
-            <TableCell>
-              <div
-                class="flex items-center gap-2 transition-opacity
-                       pointer-fine:opacity-0
-                       group-hover:opacity-100
-                       group-focus-within:opacity-100"
-              >
-
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-7"
-                  title="Details anzeigen"
-                  aria-label="Details anzeigen"
-                  @click="emit('details', row.material)"
+              <TableCell>
+                <div
+                  class="flex items-center gap-2 transition-opacity
+                         pointer-fine:opacity-0
+                         group-hover:opacity-100
+                         group-focus-within:opacity-100"
                 >
-                  <Info class="size-4" />
-                </Button>
 
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-7"
-                  title="Bearbeiten"
-                  aria-label="Bearbeiten"
-                  @click="emit('edit', row.material)"
-                >
-                  <Pencil class="size-4" />
-                </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-7"
+                    title="Details anzeigen"
+                    aria-label="Details anzeigen"
+                    @click="emit('details', row.material)"
+                  >
+                    <Info class="size-4" />
+                  </Button>
 
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-7 text-destructive
-                         hover:bg-destructive/10
-                         hover:text-destructive"
-                  title="Löschen"
-                  aria-label="Löschen"
-                  @click="emit('delete', row.material)"
-                >
-                  <Trash2 class="size-4" />
-                </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-7"
+                    title="Bearbeiten"
+                    aria-label="Bearbeiten"
+                    @click="emit('edit', row.material)"
+                  >
+                    <Pencil class="size-4" />
+                  </Button>
 
-              </div>
-            </TableCell>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-7 text-destructive
+                           hover:bg-destructive/10
+                           hover:text-destructive"
+                    title="Löschen"
+                    aria-label="Löschen"
+                    @click="emit('delete', row.material)"
+                  >
+                    <Trash2 class="size-4" />
+                  </Button>
 
-          </TableRow>
+                </div>
+              </TableCell>
+
+            </TableRow>
+          </MaterialContextMenu>
         </TableBody>
 
       </Table>
