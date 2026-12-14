@@ -6,6 +6,7 @@
 - shadcn
 - lucide (Icons)
 
+- .NET 10.0.405 (Backend)
 
 ## Visual Studio Code Settings
 - Tailwind CSS › Lint: Suggest Canonical Classes -> IGNORE
