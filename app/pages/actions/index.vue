@@ -59,14 +59,14 @@ const tabs = [
     </template>
 
     <!-- Übersicht -->
-    <TabsContent value="overview" class="m-0 p-4">
+    <TabsContent value="overview" class="m-0 pt-4">
       <div>
         Aktionsübersicht
       </div>
     </TabsContent>
 
     <!-- Kalender -->
-    <TabsContent value="calendar" class="m-0 p-4">
+    <TabsContent value="calendar" class="m-0 pt-4">
       <template>
         <div class="flex min-w-0 flex-col gap-6">
 
@@ -81,21 +81,21 @@ const tabs = [
     </TabsContent>
 
     <!-- Materialliste -->
-    <TabsContent value="materiallist" class="m-0 p-4">
+    <TabsContent value="materiallist" class="m-0 pt-4">
       <div>
         Materialliste
       </div>
     </TabsContent>
 
     <!-- Helfende -->
-    <TabsContent value="helfende" class="m-0 p-4">
+    <TabsContent value="helfende" class="m-0 pt-4">
       <div>
         Helfende
       </div>
     </TabsContent>
 
     <!-- Teilnehmer -->
-    <TabsContent value="teilnehmer" class="m-0 p-4">
+    <TabsContent value="teilnehmer" class="m-0 pt-4">
       <div>
         Teilnehmer
       </div>

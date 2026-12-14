@@ -126,10 +126,38 @@ const tabs = [
 
 // States
 
-const activeTab = ref('alles')
-const search = ref('')
-const statusFilter = ref<MaterialStatus | 'all'>('all')
-const conditionFilter = ref<MaterialCondition | 'all'>('all')
+const internalActiveTab = ref('alles')
+const internalSearch = ref('')
+const internalStatusFilter = ref<MaterialStatus | 'all'>('all')
+const internalConditionFilter = ref<MaterialCondition | 'all'>('all')
+
+const activeTab = computed({
+  get: () => props.activeTab ?? internalActiveTab.value,
+  set: (value: string) => {
+    internalActiveTab.value = value
+  },
+})
+
+const search = computed({
+  get: () => props.search ?? internalSearch.value,
+  set: (value: string) => {
+    internalSearch.value = value
+  },
+})
+
+const statusFilter = computed({
+  get: () => props.statusFilter ?? internalStatusFilter.value,
+  set: (value: MaterialStatus | 'all') => {
+    internalStatusFilter.value = value
+  },
+})
+
+const conditionFilter = computed({
+  get: () => props.conditionFilter ?? internalConditionFilter.value,
+  set: (value: MaterialCondition | 'all') => {
+    internalConditionFilter.value = value
+  },
+})
 
 const currentPage = ref(1)
 const pageSize = ref('30')
@@ -255,6 +283,11 @@ const exampleMaterials: Material[] = [
 
 const props = defineProps<{
   items?: Material[]
+  activeTab?: string
+  search?: string
+  statusFilter?: MaterialStatus | 'all'
+  conditionFilter?: MaterialCondition | 'all'
+  hideToolbar?: boolean
 }>()
 
 const materials = computed(() => props.items ?? exampleMaterials)
@@ -544,11 +577,14 @@ function isRowExpanded(material: Material) {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-6 pt-6">
+  <div class="flex w-full min-w-0 flex-col gap-6 pt-4">
 
     <!-- Toolbar -->
 
-    <div class="flex flex-wrap items-center justify-between gap-4">
+    <div
+      v-if="!props.hideToolbar"
+      class="flex flex-wrap items-center justify-between gap-4"
+    >
 
       <!-- Category tabs -->
 

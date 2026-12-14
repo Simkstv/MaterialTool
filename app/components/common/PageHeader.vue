@@ -41,7 +41,7 @@ const selectedTab = computed({
 
     <header
       :class="cn(
-        'flex w-full flex-col gap-4 bg-background px-4 pt-4',
+        'flex w-full flex-col gap-4 bg-background',
         props.class
       )"
     >
@@ -62,7 +62,7 @@ const selectedTab = computed({
             <component :is="icon" class="size-5" />
           </div>
 
-          <h1 class="text-2xl font-semibold leading-8">
+          <h1 class="truncate text-2xl font-semibold leading-8 text-foreground">
             {{ title }}
           </h1>
 
@@ -88,13 +88,13 @@ const selectedTab = computed({
         <div
           v-if="tabs.length"
           :class="cn(
-            'min-w-0 overflow-x-auto border-b border-border',
+            'relative min-w-0 overflow-x-auto',
             !$slots['tab-actions'] && 'flex-1'
           )"
         >
 
           <TabsList
-            class="flex h-[29px] w-max justify-start
+            class="relative z-10 flex h-[29px] w-max justify-start
                    gap-0 rounded-none bg-transparent p-0"
           >
 
@@ -106,8 +106,9 @@ const selectedTab = computed({
               class="h-[29px] flex-none gap-1.5
                      rounded-none border-0 border-b
                      border-transparent bg-transparent
-                     px-2.5 py-1 text-sm font-medium
-                     text-muted-foreground shadow-none
+                     px-2.5 pt-1 pb-[5px] text-sm font-medium
+                     leading-5 text-muted-foreground shadow-none
+                     transition-colors hover:text-foreground
 
                      data-[state=active]:border-foreground
                      data-[state=active]:bg-transparent
@@ -121,7 +122,7 @@ const selectedTab = computed({
               <component
                 :is="tab.icon"
                 v-if="tab.icon"
-                class="size-4"
+                class="size-4 shrink-0"
               />
 
               {{ tab.label }}
@@ -131,7 +132,8 @@ const selectedTab = computed({
                 v-if="tab.badge !== undefined"
                 class="flex h-[22px] items-center
                        rounded-full bg-primary px-2
-                       text-xs text-primary-foreground"
+                       text-xs font-medium leading-4
+                       text-primary-foreground"
               >
                 {{ tab.badge }}
               </span>
@@ -139,6 +141,11 @@ const selectedTab = computed({
             </TabsTrigger>
 
           </TabsList>
+
+          <div
+            class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-border"
+            aria-hidden="true"
+          />
 
         </div>
 
