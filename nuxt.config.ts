@@ -1,4 +1,4 @@
-
+import process from 'node:process'
 import tailwindcss from '@tailwindcss/vite'
 
 const frontendOnly =
@@ -24,11 +24,11 @@ export default defineNuxtConfig({
   // Runtime Configuration
   runtimeConfig: {
     public: {
-      frontendOnly: false,
+      frontendOnly,
     },
   },
 
-  // API Proxy nur im Fullstack-Modus
+  // API Proxy
   routeRules: frontendOnly
     ? {}
     : {
