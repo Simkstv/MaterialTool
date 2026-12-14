@@ -37,10 +37,7 @@ const itemClass = `
     </ContextMenuTrigger>
 
     <!-- Context menu -->
-    <ContextMenuContent
-      class="w-48 rounded-[12px] border-0
-             bg-card p-1 shadow-sm"
-    >
+    <ContextMenuContent>
 
       <ContextMenuItem
         :class="itemClass"
