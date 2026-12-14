@@ -107,17 +107,17 @@ const data = {
       items: [
         {
           title: 'Tool-Administration',
-          url: '/webadmin/ToolAdministration',
+          url: '/toolverwaltung/ToolAdministration',
           icon: BrickWallShield
         },
         {
           title: 'Stamm-Administration',
-          url: '/webadmin/StammAdministration',
+          url: '/toolverwaltung/StammAdministration',
           icon: ShieldKeyhole
         },
         {
           title: 'User-Administration',
-          url: '/webadmin/UserAdministration',
+          url: '/toolverwaltung/UserAdministration',
           icon: ShieldBan
         },
       ], 
