@@ -3,8 +3,9 @@
 -- Select a NEW empty database in phpMyAdmin before importing.
 -- Users table is a proposed identity mapping; adapt to existing ASP.NET Identity/EF migrations.
 -- UTC timestamps: connection/session should use UTC.
-SET NAMES utf8mb4;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 SET time_zone = '+00:00';
+
 
 CREATE TABLE users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -18,7 +19,9 @@ CREATE TABLE users (
   last_login_at DATETIME(6) NULL,
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE organizations (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -29,7 +32,9 @@ CREATE TABLE organizations (
   status ENUM('active', 'suspended', 'archived') NOT NULL DEFAULT 'active',
   created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE organization_members (
   organization_id BIGINT UNSIGNED NOT NULL,
@@ -39,7 +44,9 @@ CREATE TABLE organization_members (
   PRIMARY KEY (organization_id,user_id),
   FOREIGN KEY (organization_id) REFERENCES organizations(id),
   FOREIGN KEY (user_id) REFERENCES users(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE permissions (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -48,7 +55,9 @@ CREATE TABLE permissions (
   description VARCHAR(500) NOT NULL,
   scope ENUM('Organization','Platform') NOT NULL,
   UNIQUE (id,scope)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE role_templates (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -58,7 +67,9 @@ CREATE TABLE role_templates (
   is_system BOOLEAN NOT NULL DEFAULT FALSE,
   scope ENUM('Organization','Platform') NOT NULL,
   UNIQUE (id,scope)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE role_template_permissions (
   template_id INT UNSIGNED NOT NULL,
@@ -67,7 +78,9 @@ CREATE TABLE role_template_permissions (
   PRIMARY KEY (template_id,permission_id),
   FOREIGN KEY (template_id,scope) REFERENCES role_templates(id,scope),
   FOREIGN KEY (permission_id,scope) REFERENCES permissions(id,scope)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE roles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -79,7 +92,9 @@ CREATE TABLE roles (
   UNIQUE (organization_id,role_key),
   UNIQUE (organization_id,id),
   FOREIGN KEY (organization_id) REFERENCES organizations(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE role_permissions (
   role_id BIGINT UNSIGNED NOT NULL,
@@ -89,7 +104,9 @@ CREATE TABLE role_permissions (
   PRIMARY KEY (role_id,permission_id),
   FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE,
   FOREIGN KEY (permission_id,scope) REFERENCES permissions(id,scope)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE organization_member_roles (
   organization_id BIGINT UNSIGNED NOT NULL,
@@ -98,7 +115,9 @@ CREATE TABLE organization_member_roles (
   PRIMARY KEY (organization_id,user_id,role_id),
   FOREIGN KEY (organization_id,user_id) REFERENCES organization_members(organization_id,user_id) ON DELETE CASCADE,
   FOREIGN KEY (organization_id,role_id) REFERENCES roles(organization_id,id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE platform_roles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -106,7 +125,9 @@ CREATE TABLE platform_roles (
   name VARCHAR(100) NOT NULL,
   color CHAR(7) NOT NULL DEFAULT '#9333ea',
   is_system BOOLEAN NOT NULL DEFAULT FALSE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE platform_role_permissions (
   role_id BIGINT UNSIGNED NOT NULL,
@@ -116,7 +137,9 @@ CREATE TABLE platform_role_permissions (
   PRIMARY KEY (role_id,permission_id),
   FOREIGN KEY (role_id) REFERENCES platform_roles(id) ON DELETE CASCADE,
   FOREIGN KEY (permission_id,scope) REFERENCES permissions(id,scope)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE user_platform_roles (
   user_id BIGINT UNSIGNED NOT NULL,
@@ -124,7 +147,9 @@ CREATE TABLE user_platform_roles (
   PRIMARY KEY (user_id,role_id),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   FOREIGN KEY (role_id) REFERENCES platform_roles(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE audit_logs (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -138,7 +163,20 @@ CREATE TABLE audit_logs (
   INDEX (organization_id,created_at),
   FOREIGN KEY (organization_id) REFERENCES organizations(id),
   FOREIGN KEY (actor_user_id) REFERENCES users(id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
+
+
+CREATE TEMPORARY TABLE seed_grants (
+    role_key VARCHAR(100) NOT NULL,
+    permission_key VARCHAR(150)
+        CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    PRIMARY KEY (role_key, permission_key)
+)
+ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
 
 -- Explicit permissions only; .all entries are catalog keys, not seeded grants.
 START TRANSACTION;

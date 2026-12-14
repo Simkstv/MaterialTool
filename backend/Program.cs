@@ -27,6 +27,14 @@ builder.Services.AddProblemDetails(options =>
   };
 });
 
+builder.Services.AddScoped<UserRepository>();
+builder.Services.AddScoped<AuthService>();
+
+builder.Services.AddScoped<
+    IPasswordHasher<AuthUser>,
+    PasswordHasher<AuthUser>
+>();
+
 // CORS
 builder.Services.AddCors(options =>
 {
@@ -53,6 +61,7 @@ if (app.Environment.IsDevelopment())
 
 // Middleware
 app.UseCors("Frontend");
+app.UseAuthentication();
 app.UseAuthorization();
 
 // Controllers

@@ -1,70 +1,172 @@
 import { computed } from 'vue'
-import { defaultAvatar } from '@/lib/profileImages'
+import {
+  defaultAvatar,
+  profileImages,
+} from '@/lib/profileImages'
 
-export interface CurrentUser {
+// Datenstruktur der API
+export interface ApiUser {
+  id: string
   firstName: string
   lastName: string
   email: string
-  group: string
-  role: string
-  organization: string
-  status: string
+  avatarKey: string | null
   memberSince: string
-  avatar: string
+  status: string
   twoFactorEnabled: boolean
-
-  // Permissions
+  platformRoles: string[]
   platformPermissions: string[]
   organizationPermissions: string[]
 }
 
-export function useCurrentUser() {
-  const user = useState<CurrentUser>('current-user', () => ({
-    firstName: 'Benjamin',
-    lastName: 'Kaczynski',
-    email: 'name@beispiel.de',
-    group: 'Mitglied',
-    role: 'Administrator',
-    organization: 'Stamm Don Bosco',
-    status: 'Aktiv',
-    memberSince: '2026-12-01',
+// Antwort von /api/auth/me
+export type AuthResponse =
+  | { authenticated: false }
+  | { authenticated: true; user: ApiUser }
+
+// Datenstruktur für das Frontend
+export interface CurrentUser extends ApiUser {
+  group: string
+  role: string
+  organization: string
+  avatar: string
+}
+
+function createEmptyUser(): CurrentUser {
+  return {
+    id: '',
+    firstName: '',
+    lastName: '',
+    email: '',
+    avatarKey: null,
+    group: '',
+    role: '',
+    organization: '',
+    status: '',
+    memberSince: '',
     avatar: defaultAvatar,
     twoFactorEnabled: false,
 
-    // Temporäre Testberechtigungen
-    platformPermissions: [
-      'Platform.settings.view',
-      'Platform.users.view',
-      'Organization.view',
-    ],
+    platformRoles: [],
+    platformPermissions: [],
+    organizationPermissions: [],
+  }
+}
 
-    organizationPermissions: [
-      'User.view',
-      'User.create',
-      'User.edit',
-      'User.delete',
-    ],
-  }))
+// Rollenbezeichnungen
+const roleLabels: Record<string, string> = {
+  PlatformAdmin: 'Website Administrator',
+  OrganizationAdmin: 'Organisationsadministrator',
+  Materialwart: 'Materialwart',
+  Gruppenleitung: 'Gruppenleitung',
+  Mitglied: 'Mitglied',
+  Leser: 'Leser',
+}
+
+export function useCurrentUser() {
+  const requestFetch = useRequestFetch()
+
+  // Globaler State
+  const user = useState<CurrentUser>(
+    'current-user',
+    createEmptyUser,
+  )
+
+  const loading = useState(
+    'current-user-loading',
+    () => false,
+  )
+
+  const authenticated = computed(() => !!user.value.id)
+
+  // API-Daten übernehmen
+  function setUser(data: ApiUser) {
+    user.value = {
+      ...data,
+
+      avatar: profileImages.find(
+        image => image.name === data.avatarKey,
+      )?.url ?? defaultAvatar,
+
+      group: data.platformRoles.length
+        ? 'Plattform'
+        : 'Benutzer',
+
+      role: data.platformRoles
+        .map(role => roleLabels[role] ?? role)
+        .join(', ') || 'Keine Rolle',
+
+      organization: 'Keine Organisation ausgewählt',
+    }
+  }
+
+  // Benutzer zurücksetzen
+  function clearUser() {
+    user.value = createEmptyUser()
+  }
+
+  // Benutzer von der API laden
+  async function fetchUser(): Promise<boolean> {
+    loading.value = true
+
+    try {
+      const response = await requestFetch<AuthResponse>(
+        '/api/auth/me',
+      )
+
+      if (!response.authenticated) {
+        clearUser()
+        return false
+      }
+
+      setUser(response.user)
+      return true
+    } catch (error) {
+      clearUser()
+      throw error
+    } finally {
+      loading.value = false
+    }
+  }
+
+  // Abmelden
+  async function logout() {
+    await $fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+    })
+
+    clearUser()
+
+    return navigateTo('/auth/login')
+  }
 
   // Vollständiger Benutzername
-  const fullName = computed(() => {
-    return `${user.value.firstName} ${user.value.lastName}`.trim()
-  })
+  const fullName = computed(() =>
+    `${user.value.firstName} ${user.value.lastName}`.trim(),
+  )
 
   // Initialen
-  const initials = computed(() => {
-    return (
+  const initials = computed(() =>
+    (
       user.value.firstName.charAt(0) +
       user.value.lastName.charAt(0)
-    ).toUpperCase()
-  })
+    ).toUpperCase(),
+  )
 
   // Mitglied seit
   const memberSince = computed(() => {
+    if (!user.value.memberSince) return '–'
+
+    const date = new Date(user.value.memberSince)
+
+    if (Number.isNaN(date.getTime())) return '–'
+
     return new Intl.DateTimeFormat('de-DE', {
       month: 'long',
       year: 'numeric',
-    }).format(new Date(user.value.memberSince))
+      timeZone: 'UTC',
+    }).format(date)
   })
 
   // Benutzerinformationen für die Sidebar
@@ -75,27 +177,46 @@ export function useCurrentUser() {
     avatar: user.value.avatar || defaultAvatar,
   }))
 
-  // Benutzerinformationen aktualisieren
-  function updateUser(data: Partial<CurrentUser>) {
+  // Profilinformationen lokal aktualisieren
+  // TODO: An Profil-API anbinden
+  function updateUser(
+    data: Partial<
+      Pick<CurrentUser, 'firstName' | 'lastName' | 'email'>
+    >,
+  ) {
+    if (!authenticated.value) return
+
     Object.assign(user.value, data)
   }
 
-  // Profilbild aktualisieren
+  // Profilbild lokal aktualisieren
+  // TODO: An Avatar-API anbinden
   function setAvatar(avatar: string) {
+    if (!authenticated.value) return
+
     user.value.avatar = avatar
   }
 
-  // 2FA-Status aktualisieren
-  function setTwoFactorEnabled(enabled: boolean) {
-    user.value.twoFactorEnabled = enabled
+  // 2FA darf erst nach serverseitiger Bestätigung
+  // als aktiviert angezeigt werden.
+  function setTwoFactorEnabled(_enabled: boolean) {
+    // TODO: 2FA-Backend implementieren
   }
 
   return {
     user,
+    loading,
+    authenticated,
+
     fullName,
     initials,
     memberSince,
     sidebarUser,
+
+    fetchUser,
+    clearUser,
+    logout,
+
     updateUser,
     setAvatar,
     setTwoFactorEnabled,

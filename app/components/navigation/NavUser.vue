@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { profileImages, defaultAvatar } from '@/lib/profileImages'
 
+const { logout } = useCurrentUser()
 
 import {
   Avatar,
@@ -51,6 +52,10 @@ const { isMobile } = useSidebar()
           <span class="truncate font-medium">{{ user.name }}</span>
           <span class="truncate text-xs">{{ user.type }}<span class="mx-2">·</span>{{ user.role }}</span>
         </div>
+        <DropdownMenuItem @select="logout">
+          <LogOut />
+          Abmelden
+        </DropdownMenuItem>
       </SidebarMenuButton>
     </SidebarMenuItem>
   </SidebarMenu>
