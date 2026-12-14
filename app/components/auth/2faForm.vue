@@ -204,7 +204,7 @@ async function handleVerification() {
               </button>
 
               <NuxtLink
-                to="/login"
+                to="/auth/login"
                 class="underline underline-offset-4
                        hover:text-muted-foreground"
               >
