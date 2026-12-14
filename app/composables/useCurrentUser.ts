@@ -1,4 +1,3 @@
-
 import { computed } from 'vue'
 import { defaultAvatar } from '@/lib/profileImages'
 
@@ -13,6 +12,10 @@ export interface CurrentUser {
   memberSince: string
   avatar: string
   twoFactorEnabled: boolean
+
+  // Permissions
+  platformPermissions: string[]
+  organizationPermissions: string[]
 }
 
 export function useCurrentUser() {
@@ -27,6 +30,20 @@ export function useCurrentUser() {
     memberSince: '2026-12-01',
     avatar: defaultAvatar,
     twoFactorEnabled: false,
+
+    // Temporäre Testberechtigungen
+    platformPermissions: [
+      'Platform.settings.view',
+      'Platform.users.view',
+      'Organization.view',
+    ],
+
+    organizationPermissions: [
+      'User.view',
+      'User.create',
+      'User.edit',
+      'User.delete',
+    ],
   }))
 
   // Vollständiger Benutzername

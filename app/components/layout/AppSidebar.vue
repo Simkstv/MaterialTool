@@ -3,6 +3,10 @@
 import type { SidebarProps } from '@/components/ui/sidebar'
 import { programData, profileImages, defaultAvatar } from '@/lib/commonVariables'
 
+import { computed } from 'vue'
+import { usePermissions } from '@/composables/usePermissions'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+
 import {
   LayoutGrid,
   Tent,
@@ -124,6 +128,18 @@ const data = {
     }
   ],
 }
+const { canAccessRoute } = usePermissions()
+
+const filteredNavMain = computed(() => {
+  return data.navMain
+    .map(section => ({
+      ...section,
+      items: section.items.filter(item =>
+        canAccessRoute(item.url),
+      ),
+    }))
+    .filter(section => section.items.length > 0)
+})
 </script>
 
 <template>
@@ -147,7 +163,7 @@ const data = {
 
     <!-- Navigation -->
     <SidebarContent>
-      <NavMain :items="data.navMain" />
+      <NavMain :items="filteredNavMain" />
     </SidebarContent>
 
     <!-- User profile -->
