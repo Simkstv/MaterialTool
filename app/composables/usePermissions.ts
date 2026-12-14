@@ -9,6 +9,7 @@ import {
 export function usePermissions() {
   const { user: currentUser } = useCurrentUser()
 
+  // Einzelne Berechtigung überprüfen
   function hasPermission(
     permission: string,
     scope: PermissionScope = 'organization',
@@ -20,6 +21,7 @@ export function usePermissions() {
     return permissions?.includes(permission) ?? false
   }
 
+  // Alle angegebenen Berechtigungen überprüfen
   function hasAllPermissions(
     permissions: string[],
     scope: PermissionScope = 'organization',
@@ -29,6 +31,7 @@ export function usePermissions() {
     )
   }
 
+  // Mindestens eine Berechtigung überprüfen
   function hasAnyPermission(
     permissions: string[],
     scope: PermissionScope = 'organization',
@@ -38,6 +41,7 @@ export function usePermissions() {
     )
   }
 
+  // Zugriff auf eine Route überprüfen
   function canAccessRoute(path: string): boolean {
     const rule = getAccessRule(path)
 

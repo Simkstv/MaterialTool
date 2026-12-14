@@ -1,6 +1,8 @@
-<script setup lang="ts">
-import { profileImages, defaultAvatar } from '@/lib/profileImages'
 
+<script setup lang="ts">
+import { LogOut } from '@lucide/vue'
+import { defaultAvatar } from '@/lib/profileImages'
+import { Button } from '@/components/ui/button'
 
 import {
   Avatar,
@@ -10,12 +12,10 @@ import {
 
 import {
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from '@/components/ui/sidebar'
 
-const props = defineProps<{
+defineProps<{
   user: {
     name: string
     type: string
@@ -24,21 +24,21 @@ const props = defineProps<{
   }
 }>()
 
-const { isMobile } = useSidebar()
+const { logout, frontendOnly } = useCurrentUser()
 </script>
 
 <template>
   <SidebarMenu>
     <SidebarMenuItem>
-      <SidebarMenuButton
-        size="lg"
-        class="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-      >
-        <Avatar class="h-8 w-8 rounded-lg">
+      <div class="flex w-full min-w-0 items-center gap-2 p-2">
+
+        <!-- Profilbild -->
+        <Avatar class="size-8 shrink-0 rounded-lg">
           <AvatarImage
             :src="user.avatar || defaultAvatar"
             :alt="user.name"
           />
+
           <AvatarFallback>
             <img
               :src="defaultAvatar"
@@ -47,11 +47,52 @@ const { isMobile } = useSidebar()
             />
           </AvatarFallback>
         </Avatar>
-        <div class="grid flex-1 text-left text-sm leading-tight">
-          <span class="truncate font-medium">{{ user.name }}</span>
-          <span class="truncate text-xs">{{ user.type }}<span class="mx-2">·</span>{{ user.role }}</span>
+
+        <!-- Benutzerinformationen -->
+        <div
+          class="grid min-w-0 flex-1 text-left text-sm leading-tight
+                 group-data-[collapsible=icon]:hidden"
+        >
+          <span class="truncate font-medium">
+            {{ user.name }}
+          </span>
+
+          <span class="truncate text-xs">
+            {{ user.type }}
+            <span class="mx-1">·</span>
+            {{ user.role }}
+          </span>
         </div>
-      </SidebarMenuButton>
+
+        <!-- Frontend Development Badge -->
+        <span
+          v-if="frontendOnly"
+          class="shrink-0 rounded-md bg-amber-500/10
+                 px-2 py-1 text-[10px] font-semibold
+                 text-amber-600
+                 group-data-[collapsible=icon]:hidden"
+          title="Frontend Development Mode"
+        >
+          DEV
+        </span>
+
+        <!-- Logout -->
+        <Button
+          v-else
+          variant="ghost"
+          size="icon"
+          class="size-8 shrink-0
+                 hover:bg-destructive/10
+                 hover:text-destructive
+                 group-data-[collapsible=icon]:hidden"
+          aria-label="Abmelden"
+          title="Abmelden"
+          @click="logout"
+        >
+          <LogOut class="size-4" />
+        </Button>
+
+      </div>
     </SidebarMenuItem>
   </SidebarMenu>
 </template>

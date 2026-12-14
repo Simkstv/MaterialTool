@@ -1,7 +1,7 @@
 
 <script setup lang="ts">
 import { Tent, ArrowLeft } from '@lucide/vue'
-
+import { programData } from '~/lib/commonVariables'
 import {
   Card,
   CardContent,
@@ -15,8 +15,8 @@ definePageMeta({
 })
 
 useSeoMeta({
-  title: 'Nutzungsbedingungen | VatiPlani',
-  description: 'Nutzungsbedingungen von VatiPlani',
+  title: 'Nutzungsbedingungen',
+  description: 'Nutzungsbedingungen',
 })
 </script>
 
@@ -35,7 +35,7 @@ useSeoMeta({
         </div>
 
         <span class="text-sm font-medium">
-          VatiPlani
+          {{ programData.programName }}
         </span>
       </NuxtLink>
 
@@ -56,14 +56,14 @@ useSeoMeta({
           </CardTitle>
 
           <CardDescription>
-            Bedingungen für die Nutzung von VatiPlani
+            Bedingungen für die Nutzung von {{ programData.programName }}
           </CardDescription>
         </CardHeader>
 
         <CardContent class="space-y-8 text-sm leading-relaxed">
 
           <p class="rounded-lg border bg-muted p-3">
-            Vorläufiger Entwurf – VatiPlani befindet sich
+            Vorläufiger Entwurf – {{ programData.programName }} befindet sich
             derzeit in der Entwicklung.
           </p>
 
@@ -74,7 +74,7 @@ useSeoMeta({
 
             <p>
               Diese Nutzungsbedingungen regeln die Verwendung
-              der digitalen Organisationsplattform VatiPlani
+              der digitalen Organisationsplattform {{ programData.programName }}
               durch registrierte Benutzer.
             </p>
           </section>
@@ -85,7 +85,7 @@ useSeoMeta({
             </h2>
 
             <p>
-              VatiPlani dient der Unterstützung organisatorischer
+              {{ programData.programName }} dient der Unterstützung organisatorischer
               Aufgaben innerhalb von Pfadfindergruppen.
             </p>
 
@@ -251,7 +251,7 @@ useSeoMeta({
 
             <p>
               Die Nutzungsbedingungen können im Rahmen der
-              Weiterentwicklung von VatiPlani angepasst werden.
+              Weiterentwicklung von {{ programData.programName }} angepasst werden.
               Änderungen erfolgen unter Beachtung der
               gesetzlichen Anforderungen.
             </p>
@@ -263,7 +263,7 @@ useSeoMeta({
             </h2>
 
             <p>
-              Bei Fragen zur Nutzung von VatiPlani wende dich
+              Bei Fragen zur Nutzung von {{ programData.programName }} wende dich
               bitte an die zuständige Administration.
             </p>
 
@@ -282,7 +282,7 @@ useSeoMeta({
       <!-- Footer -->
       <footer class="space-y-2 text-center text-xs
                      text-muted-foreground">
-        <p>VatiPlani · DPSG Don Bosco</p>
+        <p>{{ programData.programName }} · DPSG Don Bosco</p>
 
         <NuxtLink
           to="/rechtliches/datenschutz"

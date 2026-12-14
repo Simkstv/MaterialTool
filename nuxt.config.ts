@@ -1,4 +1,9 @@
+import process from 'node:process'
 import tailwindcss from '@tailwindcss/vite'
+
+const frontendOnly =
+  process.env.NODE_ENV === 'development' &&
+  process.env.NUXT_PUBLIC_FRONTEND_ONLY === 'true'
 
 export default defineNuxtConfig({
   css: ['~/assets/css/tailwind.css'],
@@ -16,9 +21,19 @@ export default defineNuxtConfig({
     componentDir: '@/components/ui',
   },
 
-  routeRules: {
-    '/api/**': {
-      proxy: 'http://127.0.0.1:5000/api/**',
+  // Runtime Configuration
+  runtimeConfig: {
+    public: {
+      frontendOnly,
     },
   },
+
+  // API Proxy
+  routeRules: frontendOnly
+    ? {}
+    : {
+        '/api/**': {
+          proxy: 'http://127.0.0.1:5000/api/**',
+        },
+      },
 })

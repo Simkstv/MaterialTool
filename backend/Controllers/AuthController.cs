@@ -1,0 +1,191 @@
+
+using System.Globalization;
+using System.Security.Claims;
+
+using Backend.Models;
+using Backend.Repositories;
+using Backend.Services;
+
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace Backend.Controllers;
+
+[ApiController]
+[Route("api/auth")]
+[ResponseCache(
+  NoStore = true,
+  Location = ResponseCacheLocation.None
+)]
+public sealed class AuthController(
+  AuthService auth,
+  UserRepository users
+) : ControllerBase
+{
+  // --------------------------------------------------
+  // Login
+  // POST /api/auth/login
+  // --------------------------------------------------
+
+  [HttpPost("login")]
+  [AllowAnonymous]
+  [EnableRateLimiting("login")]
+  public async Task<IActionResult> Login(
+    [FromBody] LoginRequest request,
+    CancellationToken ct
+  )
+  {
+    var user = await auth.AuthenticateAsync(request, ct);
+
+    if (user is null)
+    {
+      return Unauthorized(new
+      {
+        message = "E-Mail-Adresse oder Passwort ist ungültig."
+      });
+    }
+
+    // Benutzer-Claims erstellen
+    var claims = new[]
+    {
+      new Claim(
+        ClaimTypes.NameIdentifier,
+        user.Id.ToString(CultureInfo.InvariantCulture)
+      ),
+
+      new Claim(
+        ClaimTypes.Name,
+        $"{user.FirstName} {user.LastName}"
+      )
+    };
+
+    // Identität erstellen
+    var identity = new ClaimsIdentity(
+      claims,
+      CookieAuthenticationDefaults.AuthenticationScheme
+    );
+
+    // Authentifizierungscookie setzen
+    await HttpContext.SignInAsync(
+      CookieAuthenticationDefaults.AuthenticationScheme,
+      new ClaimsPrincipal(identity),
+      new AuthenticationProperties
+      {
+        IsPersistent = false
+      }
+    );
+
+    // Erfolgreiche Anmeldung
+    return Ok(new
+    {
+      authenticated = true,
+      requiresTwoFactor = false
+    });
+  }
+
+  // --------------------------------------------------
+  // Current User
+  // GET /api/auth/me
+  // --------------------------------------------------
+
+  [HttpGet("me")]
+  [AllowAnonymous]
+  public async Task<IActionResult> Me(
+    CancellationToken ct
+  )
+  {
+    // Authentifizierung überprüfen
+    if (
+      User.Identity?.IsAuthenticated != true ||
+      !ulong.TryParse(
+        User.FindFirstValue(ClaimTypes.NameIdentifier),
+        out var id
+      )
+    )
+    {
+      return Ok(new
+      {
+        authenticated = false
+      });
+    }
+
+    // Benutzer aus der Datenbank laden
+    var user = await users.FindByIdAsync(id, ct);
+
+    // Kontostatus überprüfen
+    if (
+      user is null ||
+      !user.IsActive ||
+      user.PasswordHash is null
+    )
+    {
+      await HttpContext.SignOutAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme
+      );
+
+      return Ok(new
+      {
+        authenticated = false
+      });
+    }
+
+    // Benutzerinformationen zurückgeben
+    return Ok(new
+    {
+      authenticated = true,
+
+      user = new
+      {
+        id = user.Id.ToString(
+          CultureInfo.InvariantCulture
+        ),
+
+        user.FirstName,
+        user.LastName,
+        user.Email,
+        user.AvatarKey,
+
+        memberSince = DateTime.SpecifyKind(
+          user.CreatedAt,
+          DateTimeKind.Utc
+        ),
+
+        status = "Aktiv",
+
+        // TODO: 2FA implementieren
+        twoFactorEnabled = false,
+
+        // Rollen
+        platformRoles =
+          await users.GetPlatformRolesAsync(id, ct),
+
+        // Plattformberechtigungen
+        platformPermissions =
+          await users.GetPlatformPermissionsAsync(id, ct),
+
+        // TODO: Organisationsberechtigungen
+        organizationPermissions =
+          Array.Empty<string>()
+      }
+    });
+  }
+
+  // --------------------------------------------------
+  // Logout
+  // POST /api/auth/logout
+  // --------------------------------------------------
+
+  [HttpPost("logout")]
+  [AllowAnonymous]
+  public async Task<IActionResult> Logout()
+  {
+    await HttpContext.SignOutAsync(
+      CookieAuthenticationDefaults.AuthenticationScheme
+    );
+
+    return NoContent();
+  }
+}

@@ -6,7 +6,7 @@ import { programData, profileImages, defaultAvatar } from '@/lib/commonVariables
 import { computed } from 'vue'
 import { usePermissions } from '@/composables/usePermissions'
 import { useCurrentUser } from '@/composables/useCurrentUser'
-
+const { isNavigationEnabled } = useOrganizationModules()
 import {
   LayoutGrid,
   Tent,
@@ -134,8 +134,10 @@ const filteredNavMain = computed(() => {
   return data.navMain
     .map(section => ({
       ...section,
+
       items: section.items.filter(item =>
-        canAccessRoute(item.url),
+        canAccessRoute(item.url) &&
+        isNavigationEnabled(item.url),
       ),
     }))
     .filter(section => section.items.length > 0)
