@@ -9,6 +9,20 @@ import {
   X,
   Carrot,
   BookOpenText,
+  Croissant,
+  Milk,
+  PillBottle,
+  Coffee,
+  CakeSlice,
+  Dna,
+  Nut,
+  Soup,
+  Wine,
+  Candy,
+  Wheat,
+  Package,
+  SprayCan,
+  CupSoda,
 } from '@lucide/vue'
 
 import AppModal from '@/components/common/AppModal.vue'
@@ -75,12 +89,21 @@ const availableTags = ref([
 const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'TL', 'EL']
 
 const ingredientCategories = [
-  'Obst',
-  'Gemüse',
-  'Milchprodukte',
-  'Getreide',
-  'Gewürze',
-  'Sonstiges',
+  { label: 'Obst, Gemüse & Kräuter', icon: Carrot },
+  { label: 'Brot / Gebäck', icon: Croissant },
+  { label: 'Milchprodukte, Käse, Eier & Co.', icon: Milk },
+  { label: 'Brotaufstriche & Co.', icon: PillBottle },
+  { label: 'Kaffee & Tee', icon: Coffee },
+  { label: 'Backzutaten', icon: CakeSlice },
+  { label: 'Nudeln, Reis & Co.', icon: Dna },
+  { label: 'Nüsse, Kerne & Trockenobst', icon: Nut },
+  { label: 'Konserven / Fertiggerichte', icon: Soup },
+  { label: 'Essig, Öl & Soßen', icon: Wine },
+  { label: 'Snack & Süßwaren', icon: Candy },
+  { label: 'Cerialien', icon: Wheat },
+  { label: 'Gewürze', icon: Package },
+  { label: 'Drogerie', icon: SprayCan },
+  { label: 'Getränke', icon: CupSoda },
 ]
 
 const ingredientTypes = [
@@ -444,7 +467,7 @@ function handleSave() {
           v-if="activeTab === 'ingredients'"
           class="flex flex-col gap-3 px-4 py-5"
         >
-          <div class="overflow-x-auto">
+          <div class="-mx-1 overflow-x-auto px-1 pb-1">
             <div class="flex min-w-[600px] flex-col gap-1.5">
 
               <!-- Tabellenkopf -->
@@ -514,10 +537,16 @@ function handleSave() {
                   <SelectContent>
                     <SelectItem
                       v-for="category in ingredientCategories"
-                      :key="category"
-                      :value="category"
+                      :key="category.label"
+                      :value="category.label"
                     >
-                      {{ category }}
+                      <span class="flex items-center gap-1.5">
+                        <component
+                          :is="category.icon"
+                          class="size-4 shrink-0"
+                        />
+                        <span class="truncate">{{ category.label }}</span>
+                      </span>
                     </SelectItem>
                   </SelectContent>
                 </Select>
