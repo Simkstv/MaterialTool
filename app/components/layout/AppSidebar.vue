@@ -13,6 +13,9 @@ import {
   ListTodo,
   UserRoundCog,
   Database,
+  ShieldKeyhole,
+  ShieldBan,
+  BrickWallShield,
 } from '@lucide/vue'
 
 import NavMain from '@/components/navigation/NavMain.vue'
@@ -99,6 +102,26 @@ const data = {
         },
       ],
     },
+    {
+      label: 'WebAdmin',
+      items: [
+        {
+          title: 'Tool-Administration',
+          url: '/webadmin',
+          icon: BrickWallShield
+        },
+        {
+          title: 'Stamm-Administration',
+          url: '/stammadmin',
+          icon: ShieldKeyhole
+        },
+        {
+          title: 'User-Administration',
+          url: '/useradmin',
+          icon: ShieldBan
+        },
+      ], 
+    }
   ],
 }
 </script>
