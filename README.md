@@ -12,6 +12,15 @@
 - Tailwind CSS › Lint: Suggest Canonical Classes -> IGNORE
 - [Better Comments](https://marketplace.visualstudio.com/items?itemName=aaron-bond.better-comments)
 
+### Frontend Starten ! DEV
+`npm run dev`
+``` http://localhost:3000 ```
+
+### Backend Starten ! DEV
+`cd backend`
+`dotnet run --no-launch-profile --urls http://localhost:5000`
+
+
 
 # Developmentumgebung erstellen.
 # VatiPlani – MaterialTool
