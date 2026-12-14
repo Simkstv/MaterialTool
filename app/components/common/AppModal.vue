@@ -28,6 +28,7 @@ const props = withDefaults(defineProps<{
   preventClose?: boolean
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
   contentClass?: string
+  dialogClass?: string
 }>(), {
   description: '',
   saveLabel: 'Speichern',
@@ -40,6 +41,7 @@ const props = withDefaults(defineProps<{
   preventClose: false,
   size: 'md',
   contentClass: '',
+  dialogClass: '',
 })
 
 const sizeClasses = {
@@ -78,7 +80,8 @@ function save() {
         'overflow-hidden rounded-[14px]',
         'border bg-background p-0 shadow-lg',
         'max-h-[90dvh]',
-        sizeClasses[size]
+        sizeClasses[size],
+        dialogClass
       )"
       @escape-key-down="
         (preventClose || loading) && $event.preventDefault()
