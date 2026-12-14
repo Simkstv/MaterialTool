@@ -1,6 +1,7 @@
 
 <script setup lang="ts">
 import { Tent, ArrowLeft } from '@lucide/vue'
+import { programData } from '~/lib/commonVariables'
 
 import {
   Card,
@@ -15,8 +16,8 @@ definePageMeta({
 })
 
 useSeoMeta({
-  title: 'Datenschutz | VatiPlani',
-  description: 'Datenschutzerklärung von VatiPlani',
+  title: 'Datenschutz | {{ programData.programName }}',
+  description: 'Datenschutzerklärung von {{ programData.programName }}',
 })
 </script>
 
@@ -35,7 +36,7 @@ useSeoMeta({
         </div>
 
         <span class="text-sm font-medium">
-          VatiPlani
+          {{ programData.programName }}
         </span>
       </NuxtLink>
 
@@ -63,7 +64,7 @@ useSeoMeta({
         <CardContent class="space-y-8 text-sm leading-relaxed">
 
           <p class="rounded-lg border bg-muted p-3">
-            Vorläufiger Entwurf – VatiPlani befindet sich
+            Vorläufiger Entwurf – {{ programData.programName }} befindet sich
             derzeit in der Entwicklung.
           </p>
 
@@ -91,7 +92,7 @@ useSeoMeta({
             </h2>
 
             <p>
-              VatiPlani dient der Organisation von Pfadfindergruppen,
+              {{ programData.programName }} dient der Organisation von Pfadfindergruppen,
               insbesondere der Planung von Aktionen, der Verwaltung
               von Materialien und Lagerbeständen sowie der
               Durchführung von Inventuren.
@@ -259,7 +260,7 @@ useSeoMeta({
       <!-- Footer -->
       <footer class="space-y-2 text-center text-xs
                      text-muted-foreground">
-        <p>VatiPlani · DPSG Don Bosco</p>
+        <p>{{ programData.programName }} · DPSG Don Bosco</p>
 
         <NuxtLink
           to="/rechtliches/nutzungsbedingungen"
