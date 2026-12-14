@@ -591,6 +591,7 @@ function handleSave() {
                       v-for="type in ingredientTypes"
                       :key="type"
                       :value="type"
+                      
                     >
                       {{ type }}
                     </SelectItem>
