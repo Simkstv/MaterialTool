@@ -9,6 +9,7 @@ import {
   X,
   Carrot,
   BookOpenText,
+  GripVertical,
   Croissant,
   Milk,
   PillBottle,
@@ -43,6 +44,7 @@ import {
 } from '@/components/ui/select'
 
 interface Ingredient {
+  id: string
   name: string
   amount: number | undefined
   unit: string
@@ -114,6 +116,7 @@ const ingredientTypes = [
 
 function createIngredient(): Ingredient {
   return {
+    id: `ing-${Math.random().toString(36).slice(2, 9)}`,
     name: '',
     amount: undefined,
     unit: 'Stk.',
@@ -188,6 +191,69 @@ function removeIngredient(index: number) {
   if (form.ingredients.length <= 1) return
 
   form.ingredients.splice(index, 1)
+}
+
+const draggingIndex = ref<number | null>(null)
+const dragOverIndex = ref<number | null>(null)
+const dragEnabledIndex = ref<number | null>(null)
+
+function moveIngredient(fromIndex: number, toIndex: number) {
+  if (fromIndex === toIndex) return
+  if (fromIndex < 0 || toIndex < 0) return
+  if (fromIndex >= form.ingredients.length || toIndex >= form.ingredients.length) return
+
+  const [moved] = form.ingredients.splice(fromIndex, 1)
+  if (!moved) return
+  form.ingredients.splice(toIndex, 0, moved)
+
+  // Remap ingredientIndex references inside instruction steps
+  for (const step of form.steps) {
+    step.segments = step.segments.map((seg) => {
+      if (seg.type !== 'ingredient') return seg
+      let nextIdx = seg.ingredientIndex
+      if (seg.ingredientIndex === fromIndex) {
+        nextIdx = toIndex
+      } else if (fromIndex < toIndex && seg.ingredientIndex > fromIndex && seg.ingredientIndex <= toIndex) {
+        nextIdx = seg.ingredientIndex - 1
+      } else if (fromIndex > toIndex && seg.ingredientIndex >= toIndex && seg.ingredientIndex < fromIndex) {
+        nextIdx = seg.ingredientIndex + 1
+      }
+      return { ...seg, ingredientIndex: nextIdx }
+    })
+  }
+}
+
+function handleDragStart(index: number, event: DragEvent) {
+  if (dragEnabledIndex.value !== index) {
+    event.preventDefault()
+    return
+  }
+  draggingIndex.value = index
+  dragOverIndex.value = index
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(index))
+  }
+}
+
+function handleDragOver(index: number) {
+  if (draggingIndex.value === null) return
+  dragOverIndex.value = index
+}
+
+function handleDrop(index: number) {
+  if (draggingIndex.value !== null) {
+    moveIngredient(draggingIndex.value, index)
+  }
+  draggingIndex.value = null
+  dragOverIndex.value = null
+  dragEnabledIndex.value = null
+}
+
+function handleDragEnd() {
+  draggingIndex.value = null
+  dragOverIndex.value = null
+  dragEnabledIndex.value = null
 }
 
 function addStep() {
@@ -492,7 +558,7 @@ function handleSave() {
           v-if="activeTab === 'ingredients'"
           class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-5"
         >
-          <div class="-mx-1 overflow-x-auto px-1 pb-1">
+          <div class="-mx-4 overflow-x-auto px-4 pb-1">
             <div class="flex min-w-[600px] flex-col gap-1.5">
 
               <!-- Tabellenkopf -->
@@ -509,10 +575,32 @@ function handleSave() {
               <!-- Zutatenzeilen -->
               <div
                 v-for="(ingredient, index) in form.ingredients"
-                :key="index"
-                class="grid grid-cols-[minmax(0,1fr)_144px_148px_90px]
-                       items-center gap-2"
+                :key="ingredient.id"
+                :draggable="dragEnabledIndex === index"
+                class="group relative grid grid-cols-[minmax(0,1fr)_144px_148px_90px]
+                       items-center gap-2 rounded-md transition-opacity"
+                :class="{
+                  'opacity-50': draggingIndex === index,
+                  'bg-secondary/50': dragOverIndex === index && draggingIndex !== null && draggingIndex !== index,
+                }"
+                @dragstart="handleDragStart(index, $event)"
+                @dragover.prevent="handleDragOver(index)"
+                @drop.prevent="handleDrop(index)"
+                @dragend="handleDragEnd"
               >
+                <button
+                  type="button"
+                  aria-label="Zutat verschieben"
+                  class="absolute -left-4 top-1/2 flex size-4 -translate-y-1/2
+                         cursor-grab items-center justify-center rounded
+                         text-muted-foreground opacity-0 transition-opacity
+                         hover:text-foreground group-hover:opacity-100
+                         focus-visible:opacity-100 active:cursor-grabbing"
+                  @mousedown="dragEnabledIndex = index"
+                  @mouseup="dragEnabledIndex = null"
+                >
+                  <GripVertical class="size-4" />
+                </button>
                 <Input
                   v-model="ingredient.name"
                   placeholder="Zutat"

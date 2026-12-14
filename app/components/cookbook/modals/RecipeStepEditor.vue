@@ -434,7 +434,7 @@ onMounted(() => {
         <div class="relative min-h-[84px]">
           <span
             v-if="isEmpty"
-            class="pointer-events-none absolute inset-0 text-sm text-muted-foreground"
+            class="pointer-events-none absolute inset-0 text-sm leading-7 text-muted-foreground"
           >
             Beschreibung hinzufügen ...
           </span>
