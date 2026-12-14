@@ -5,7 +5,6 @@
 - node.js 10.0 
 - shadcn
 - lucide (Icons)
-cvrljehkvblrziuebgiuor
 
 - .NET 10.0.405 (Backend)
 
