@@ -193,6 +193,7 @@ function updateHintFromRange(range: Range) {
   const containerRect = container.getBoundingClientRect()
 
   const marker = document.createElement('span')
+  marker.className = 'text-sm leading-none'
   marker.textContent = '\u200b'
   const clone = range.cloneRange()
   clone.collapse(false)
@@ -440,7 +441,14 @@ function focusMenuItem(listIndex: number) {
   nextTick(() => {
     const input = amountInputRefs.value[item.index]
     if (input) {
-      input.scrollIntoView({ block: 'nearest' })
+      const row = input.closest<HTMLElement>('[role="button"]') ?? input
+      if (listIndex === 0) {
+        row.scrollIntoView({ block: 'start' })
+      } else if (listIndex === filteredIngredients.value.length - 1) {
+        row.scrollIntoView({ block: 'end' })
+      } else {
+        row.scrollIntoView({ block: 'nearest' })
+      }
       input.focus()
       input.select()
     }
@@ -588,7 +596,7 @@ onMounted(() => {
 
           <span
             v-if="popoverOpen && mentionRange && !searchQuery"
-            class="pointer-events-none absolute text-sm italic text-muted-foreground"
+            class="pointer-events-none absolute text-sm italic leading-none text-muted-foreground"
             :style="{
               top: hintStyle.top,
               left: hintStyle.left,
@@ -621,8 +629,7 @@ onMounted(() => {
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            class="h-7 gap-1 rounded-md px-2.5 text-xs"
+            size="xs"
             @mousedown.prevent
             @click="openFromButton"
           >
@@ -636,7 +643,7 @@ onMounted(() => {
         align="start"
         side="bottom"
         :side-offset="6"
-        class="w-[340px] overflow-hidden rounded-[10px] p-0"
+        class="w-[340px] overflow-hidden p-0"
         @open-auto-focus.prevent
       >
         <div

@@ -71,7 +71,7 @@ function exportMaterials() {
     <template #actions>
       <Button
         variant="outline"
-        class="h-8 rounded-lg"
+        size="sm"
         @click="exportMaterials"
       >
         <Download class="size-4" />
@@ -79,7 +79,7 @@ function exportMaterials() {
       </Button>
 
       <Button
-        class="h-8 rounded-lg"
+        size="sm"
         @click="createMaterial"
       >
         <Plus class="size-4" />
@@ -92,7 +92,8 @@ function exportMaterials() {
         <DropdownMenuTrigger as-child>
           <Button
             variant="outline"
-            class="h-8 gap-1.5 rounded-lg px-2.5"
+            size="sm"
+            class="px-2.5"
           >
             <ListFilter class="size-4" />
             Filter

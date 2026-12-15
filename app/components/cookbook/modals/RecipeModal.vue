@@ -29,7 +29,7 @@ import {
 import AppModal from '@/components/common/AppModal.vue'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
 
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -42,6 +42,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+import {
+  NumberField,
+  NumberFieldContent,
+  NumberFieldDecrement,
+  NumberFieldIncrement,
+  NumberFieldInput,
+} from '@/components/ui/number-field'
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 
 interface Ingredient {
   id: string
@@ -71,6 +90,7 @@ const imageFile = ref<File | null>(null)
 const imagePreview = ref('')
 const newTag = ref('')
 const addingTag = ref(false)
+const confirmCloseOpen = ref(false)
 
 const categories = [
   'Frühstück',
@@ -151,10 +171,6 @@ const valid = computed(() =>
       (ingredient.amount ?? 0) > 0
   )
 )
-
-function changePortions(amount: number) {
-  form.portions = Math.max(1, form.portions + amount)
-}
 
 function toggleTag(tag: string) {
   const index = form.tags.indexOf(tag)
@@ -304,6 +320,31 @@ onBeforeUnmount(() => {
   }
 })
 
+function requestClose() {
+  if (props.loading) return
+  confirmCloseOpen.value = true
+}
+
+function confirmDiscardClose() {
+  confirmCloseOpen.value = false
+  open.value = false
+  form.name = ''
+  form.portions = 10
+  form.category = 'Hauptgericht'
+  form.tags = []
+  form.ingredients = [createIngredient()]
+  form.steps = [
+    { id: 'step-1', title: 'Vorbereitung', segments: [] },
+    { id: 'step-2', title: 'Zubereitung', segments: [] },
+  ]
+  if (imagePreview.value) {
+    URL.revokeObjectURL(imagePreview.value)
+  }
+  imageFile.value = null
+  imagePreview.value = ''
+  activeTab.value = 'ingredients'
+}
+
 function handleSave() {
   if (!valid.value || props.loading) return
 
@@ -333,8 +374,10 @@ function handleSave() {
     :loading="loading"
     :disabled="!valid"
     :prevent-close="loading"
+    confirm-close
     dialog-class="h-[640px]"
     content-class="overflow-hidden p-0"
+    @close-attempt="requestClose"
     @save="handleSave"
   >
     <div
@@ -349,11 +392,15 @@ function handleSave() {
       >
 
         <!-- Rezeptbild -->
-        <div
-          class="relative flex aspect-square w-full
-                 flex-col items-center justify-center
-                 gap-2.5 overflow-hidden rounded-md
-                 bg-secondary"
+        <button
+          type="button"
+          class="group relative flex aspect-square w-full
+                 cursor-pointer flex-col items-center justify-center
+                 gap-2.5 overflow-hidden rounded-md bg-secondary
+                 outline-none transition-colors hover:bg-secondary/80
+                 focus-visible:border-ring focus-visible:ring-ring/50
+                 focus-visible:ring-3"
+          :aria-label="imagePreview ? 'Bild ändern' : 'Bild hochladen'"
           @click="fileInput?.click()"
         >
           <img
@@ -363,68 +410,67 @@ function handleSave() {
             class="absolute inset-0 size-full object-cover"
           />
 
-          <ImagePlus
-            v-if="!imagePreview"
-            class="size-10"
-          />
+          <template v-if="!imagePreview">
+            <ImagePlus class="size-10 text-foreground" />
+            <span class="text-sm font-medium text-foreground">
+              Bild hochladen
+            </span>
+          </template>
 
-          <Button
-            type="button"
-            :variant="imagePreview ? 'secondary' : 'ghost'"
-            size="sm"
-            class="relative"
+          <span
+            v-else
+            class="relative inline-flex h-8 items-center justify-center
+                   rounded-md bg-secondary px-3 text-sm font-medium
+                   text-secondary-foreground shadow-sm opacity-0
+                   transition-opacity group-hover:opacity-100
+                   group-focus-visible:opacity-100"
           >
-            {{ imagePreview
-              ? 'Bild ändern'
-              : 'Bild hochladen' }}
-          </Button>
+            Bild ändern
+          </span>
+        </button>
 
-          <input
-            ref="fileInput"
-            type="file"
-            accept="image/*"
-            class="hidden"
-            @change="handleImageUpload"
-          />
-        </div>
+        <input
+          ref="fileInput"
+          type="file"
+          accept="image/*"
+          class="hidden"
+          @change="handleImageUpload"
+        />
 
         <!-- Portionen -->
         <div class="flex items-center justify-between">
-          <Label>Anzahl der Portionen</Label>
+          <Label for="recipe-portions">Anzahl der Portionen</Label>
 
-          <div
-            class="flex h-8 overflow-hidden
-                   rounded-[10px] border"
+          <NumberField
+            id="recipe-portions"
+            v-model="form.portions"
+            :min="1"
+            class="w-[78px]"
           >
-            <span
-              class="flex w-[46px] items-center
-                     justify-center text-sm"
+            <NumberFieldContent
+              class="flex h-8 overflow-hidden rounded-md border border-input bg-background shadow-xs"
             >
-              {{ form.portions }}
-            </span>
+              <NumberFieldInput
+                class="h-full w-[46px] rounded-none border-0 p-0 text-sm shadow-none focus-visible:ring-0"
+              />
 
-            <div class="flex w-8 flex-col border-l">
-              <button
-                type="button"
-                aria-label="Portion hinzufügen"
-                class="flex flex-1 items-center
-                       justify-center hover:bg-muted"
-                @click="changePortions(1)"
-              >
-                <ChevronUp class="size-3" />
-              </button>
+              <div class="flex w-8 shrink-0 flex-col border-l">
+                <NumberFieldIncrement
+                  aria-label="Portion hinzufügen"
+                  class="static flex flex-1 translate-y-0 cursor-pointer items-center justify-center p-0 hover:bg-muted"
+                >
+                  <ChevronUp class="size-3" />
+                </NumberFieldIncrement>
 
-              <button
-                type="button"
-                aria-label="Portion entfernen"
-                class="flex flex-1 items-center
-                       justify-center hover:bg-muted"
-                @click="changePortions(-1)"
-              >
-                <ChevronDown class="size-3" />
-              </button>
-            </div>
-          </div>
+                <NumberFieldDecrement
+                  aria-label="Portion entfernen"
+                  class="static flex flex-1 translate-y-0 cursor-pointer items-center justify-center p-0 hover:bg-muted"
+                >
+                  <ChevronDown class="size-3" />
+                </NumberFieldDecrement>
+              </div>
+            </NumberFieldContent>
+          </NumberField>
         </div>
 
         <!-- Gerichtskategorie -->
@@ -433,8 +479,9 @@ function handleSave() {
 
           <Select v-model="form.category">
             <SelectTrigger
+              size="sm"
               aria-label="Gerichtskategorie"
-              class="h-8 w-auto rounded-[10px]"
+              class="w-auto"
             >
               <SelectValue />
             </SelectTrigger>
@@ -469,7 +516,6 @@ function handleSave() {
                 :variant="form.tags.includes(tag)
                   ? 'default'
                   : 'outline'"
-                class="cursor-pointer rounded-full"
               >
                 {{ tag }}
               </Badge>
@@ -478,8 +524,8 @@ function handleSave() {
             <Button
               type="button"
               variant="ghost"
-              class="h-[22px] gap-1 rounded-full
-                     px-2 text-xs"
+              size="xs"
+              class="rounded-full"
               @click="addingTag = !addingTag"
             >
               <Plus class="size-3" />
@@ -520,7 +566,7 @@ function handleSave() {
               aria-label="Rezeptname"
               placeholder="Name hinzufügen ..."
               class="w-full max-w-[320px]
-                     rounded-[10px] text-lg font-medium"
+                     text-lg font-medium"
             />
 
             <Button
@@ -529,7 +575,7 @@ function handleSave() {
               size="icon"
               aria-label="Schließen"
               :disabled="loading"
-              @click="open = false"
+              @click="requestClose"
             >
               <X class="size-4" />
             </Button>
@@ -710,7 +756,7 @@ function handleSave() {
               type="button"
               variant="ghost"
               size="sm"
-              class="w-fit gap-2"
+              class="w-fit"
               @click="addIngredient"
             >
               <Plus class="size-4" />
@@ -753,7 +799,7 @@ function handleSave() {
             type="button"
             variant="ghost"
             size="sm"
-            class="w-fit gap-2"
+            class="w-fit"
             @click="addStep"
           >
             <Plus class="size-4" />
@@ -764,4 +810,24 @@ function handleSave() {
       </div>
     </div>
   </AppModal>
+
+  <AlertDialog v-model:open="confirmCloseOpen">
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>Änderungen verwerfen?</AlertDialogTitle>
+        <AlertDialogDescription>
+          Alle ungespeicherten Eingaben für dieses Rezept gehen dabei verloren.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Weiter bearbeiten</AlertDialogCancel>
+        <AlertDialogAction
+          :class="buttonVariants({ variant: 'destructive' })"
+          @click="confirmDiscardClose"
+        >
+          Verwerfen
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 </template>

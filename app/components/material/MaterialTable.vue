@@ -20,12 +20,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 
+import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
+
 import {
-  Table,
   TableBody,
   TableCell,
-  TableHead,
-  TableHeader,
   TableRow,
 } from '@/components/ui/table'
 
@@ -87,6 +86,17 @@ interface MaterialRow {
   parentIsLast: boolean
   separatorOffsetClass: 'left-0' | 'left-12' | 'left-[88px]'
 }
+
+const columns: DataTableColumn[] = [
+  { key: 'item', label: 'Item', colClass: 'min-w-65' },
+  { key: 'quantity', label: 'Menge', colClass: 'w-20' },
+  { key: 'belongsTo', label: 'Gehört zu', colClass: 'w-35' },
+  { key: 'category', label: 'Kategorie', colClass: 'w-35' },
+  { key: 'location', label: 'Lagerort', colClass: 'w-60' },
+  { key: 'status', label: 'Status', colClass: 'w-35' },
+  { key: 'condition', label: 'Zustand', colClass: 'w-25' },
+  { key: 'actions', label: 'Aktionen', colClass: 'w-30' },
+]
 
 // Events
 
@@ -713,49 +723,11 @@ function isRowExpanded(material: Material) {
 
     <!-- Material table -->
 
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
-
-      <Table class="w-full min-w-[1100px] table-fixed">
-
-        <TableHeader class="bg-secondary">
-          <TableRow class="h-10 hover:bg-transparent">
-
-            <TableHead class="min-w-65">
-              Item
-            </TableHead>
-
-            <TableHead class="w-20">
-              Menge
-            </TableHead>
-
-            <TableHead class="w-35">
-              Gehört zu
-            </TableHead>
-
-            <TableHead class="w-35">
-              Kategorie
-            </TableHead>
-
-            <TableHead class="w-60">
-              Lagerort
-            </TableHead>
-
-            <TableHead class="w-35">
-              Status
-            </TableHead>
-
-            <TableHead class="w-25">
-              Zustand
-            </TableHead>
-
-            <TableHead class="w-30">
-              Aktionen
-            </TableHead>
-
-          </TableRow>
-        </TableHeader>
-
-        <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
+    <DataTable
+      :columns="columns"
+      table-class="min-w-[1100px]"
+    >
+      <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
 
           <TableRow v-if="visibleRows.length === 0">
             <TableCell
@@ -940,9 +912,7 @@ function isRowExpanded(material: Material) {
             </TableRow>
           </MaterialContextMenu>
         </TableBody>
-
-      </Table>
-    </div>
+    </DataTable>
 
     <!-- Pagination -->
 
@@ -1016,7 +986,7 @@ function isRowExpanded(material: Material) {
         <Select v-model="pageSize">
 
           <SelectTrigger
-            class="h-9 w-auto min-w-15 gap-2 rounded-lg text-foreground"
+            class="w-auto min-w-15 text-foreground"
             aria-label="Einträge pro Seite"
           >
             <SelectValue />

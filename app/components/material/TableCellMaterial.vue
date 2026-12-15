@@ -88,8 +88,7 @@ const hasOuterLine = computed(() =>
       <Button
         v-if="isExpandable"
         variant="ghost"
-        size="icon"
-        class="size-8 shrink-0 rounded-md"
+        size="icon-sm"
         :aria-expanded="props.state === 'Open'"
         :aria-label="`${props.name} ein- oder ausklappen`"
         :disabled="props.expandDisabled"

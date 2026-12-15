@@ -91,7 +91,7 @@ onBeforeUnmount(() => {
 
     <div
       ref="viewportRef"
-      :class="cn('overflow-x-hidden overflow-y-auto p-1', props.class)"
+      :class="cn('scroll-py-1 overflow-x-hidden overflow-y-auto p-1', props.class)"
       :style="{ maxHeight: computedMaxHeight }"
       @scroll="updateScrollState"
     >

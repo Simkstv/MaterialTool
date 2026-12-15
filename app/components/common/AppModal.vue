@@ -26,6 +26,7 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   disabled?: boolean
   preventClose?: boolean
+  confirmClose?: boolean
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
   contentClass?: string
   dialogClass?: string
@@ -39,6 +40,7 @@ const props = withDefaults(defineProps<{
   loading: false,
   disabled: false,
   preventClose: false,
+  confirmClose: false,
   size: 'md',
   contentClass: '',
   dialogClass: '',
@@ -55,13 +57,31 @@ const sizeClasses = {
 const emit = defineEmits<{
   save: []
   cancel: []
+  closeAttempt: []
 }>()
 
 function cancel() {
   if (props.preventClose || props.loading) return
 
+  if (props.confirmClose) {
+    emit('closeAttempt')
+    return
+  }
+
   open.value = false
   emit('cancel')
+}
+
+function handleDismiss(event: Event) {
+  if (props.preventClose || props.loading) {
+    event.preventDefault()
+    return
+  }
+
+  if (props.confirmClose) {
+    event.preventDefault()
+    emit('closeAttempt')
+  }
 }
 
 function save() {
@@ -83,12 +103,8 @@ function save() {
         sizeClasses[size],
         dialogClass
       )"
-      @escape-key-down="
-        (preventClose || loading) && $event.preventDefault()
-      "
-      @interact-outside="
-        (preventClose || loading) && $event.preventDefault()
-      "
+      @escape-key-down="handleDismiss"
+      @interact-outside="handleDismiss"
     >
 
       <!-- Modal Header -->
