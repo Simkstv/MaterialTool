@@ -16,7 +16,7 @@ import {
   Trash2,
 } from '@lucide/vue'
 
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 
@@ -27,6 +27,16 @@ import {
   TableCell,
   TableRow,
 } from '@/components/ui/table'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
   Empty,
   EmptyDescription,
@@ -605,28 +615,28 @@ const currentEmptyImage = computed(() => emptyStateImages[emptyImageIndex.value]
 
 const statusStyles: Record<MaterialStatus, { badge: string; dot: string }> = {
   'Im Lager': {
-    badge: 'bg-[#e6f7ed] text-[#193b2d]',
+    badge: 'bg-[#e6f7ed] text-[#193b2d] dark:bg-[#29a383]/15 dark:text-[#6ee7b7] dark:border-[#29a383]/25',
     dot: 'bg-[#29a383]',
   },
   'In Reparatur': {
-    badge: 'bg-[#fef9c3] text-[#713f12]',
+    badge: 'bg-[#fef9c3] text-[#713f12] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
     dot: 'bg-[#f5d90a]',
   },
   'Außer Haus': {
-    badge: 'bg-[#e6f4fe] text-[#193b2d]',
+    badge: 'bg-[#e6f4fe] text-[#193b2d] dark:bg-[#0090ff]/15 dark:text-[#7dd3fc] dark:border-[#0090ff]/25',
     dot: 'bg-[#0090ff]',
   },
   'Beschädigt': {
-    badge: 'bg-[#fce7eb] text-[#193b2d]',
+    badge: 'bg-[#fce7eb] text-[#193b2d] dark:bg-[#e54666]/15 dark:text-[#fda4af] dark:border-[#e54666]/25',
     dot: 'bg-[#e54666]',
   },
 }
 
 const conditionStyles: Record<MaterialCondition, string> = {
-  Intakt: 'bg-[#e6f7ed] text-[#208368]',
-  Prüfung: 'bg-[#fef9c3] text-[#854d0e]',
-  Beschädigt: 'bg-[#ffedd5] text-[#9a3412]',
-  Defekt: 'bg-[#fce1e1] text-[#e7000b]',
+  Intakt: 'bg-[#e6f7ed] text-[#208368] dark:bg-[#29a383]/15 dark:text-[#6ee7b7] dark:border-[#29a383]/25',
+  Prüfung: 'bg-[#fef9c3] text-[#854d0e] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
+  Beschädigt: 'bg-[#ffedd5] text-[#9a3412] dark:bg-[#f97316]/15 dark:text-[#fdba74] dark:border-[#f97316]/25',
+  Defekt: 'bg-[#fce1e1] text-[#e7000b] dark:bg-[#e54666]/15 dark:text-[#fca5a5] dark:border-[#e54666]/25',
 }
 
 function belongsToStyle(value?: string) {
@@ -639,6 +649,39 @@ function belongsToStyle(value?: string) {
   }
 
   return 'bg-secondary text-secondary-foreground'
+}
+
+const deleteTarget = ref<Material | null>(null)
+const deleteDialogOpen = computed({
+  get: () => deleteTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open) {
+      deleteTarget.value = null
+    }
+  },
+})
+
+function requestDelete(material: Material) {
+  deleteTarget.value = material
+}
+
+function removeMaterialById(items: Material[], targetId: number): Material[] {
+  return items
+    .filter(item => item.id !== targetId)
+    .map(item => (
+      item.children?.length
+        ? { ...item, children: removeMaterialById(item.children, targetId) }
+        : item
+    ))
+}
+
+function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target) return
+
+  materials.value = removeMaterialById(materials.value, target.id)
+  emit('delete', target)
+  deleteTarget.value = null
 }
 
 function isRowExpanded(material: Material) {
@@ -814,7 +857,7 @@ function isRowExpanded(material: Material) {
             @change-status="emit('changeStatus', row.material)"
             @report-damage="emit('reportDamage', row.material)"
             @details="emit('details', row.material)"
-            @delete="emit('delete', row.material)"
+            @delete="requestDelete(row.material)"
           >
             <TableRow
               class="group h-14 border-b-0 font-medium hover:bg-secondary/70"
@@ -954,7 +997,7 @@ function isRowExpanded(material: Material) {
                                  hover:bg-destructive/10
                                  hover:text-destructive"
                           aria-label="Löschen"
-                          @click="emit('delete', row.material)"
+                          @click="requestDelete(row.material)"
                         >
                           <Trash2 class="size-4" />
                         </Button>
@@ -1066,6 +1109,32 @@ function isRowExpanded(material: Material) {
 
       </div>
     </div>
+
+    <AlertDialog v-model:open="deleteDialogOpen">
+      <AlertDialogContent @close-auto-focus.prevent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            „{{ deleteTarget?.name }}“ löschen?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {{
+              deleteTarget?.children?.length
+                ? 'Diese Gruppe und alle darin enthaltenen Materialien werden unwiderruflich gelöscht.'
+                : 'Dieses Material wird unwiderruflich aus der Materialliste entfernt.'
+            }}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
+          <AlertDialogAction
+            :class="buttonVariants({ variant: 'destructive' })"
+            @click="confirmDelete"
+          >
+            Löschen
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
 
   </div>
 </template>

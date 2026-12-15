@@ -12,6 +12,7 @@ import {
 
 import {
   SidebarMenu,
+  SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
 
@@ -30,39 +31,48 @@ const { logout, frontendOnly } = useCurrentUser()
 <template>
   <SidebarMenu>
     <SidebarMenuItem>
-      <div class="flex w-full min-w-0 items-center gap-2 p-2">
+      <div class="flex w-full min-w-0 items-center gap-1 p-1">
 
-        <!-- Profilbild -->
-        <Avatar class="size-8 shrink-0 rounded-lg">
-          <AvatarImage
-            :src="user.avatar || defaultAvatar"
-            :alt="user.name"
-          />
-
-          <AvatarFallback>
-            <img
-              :src="defaultAvatar"
-              alt="Standardprofilbild"
-              class="h-full w-full object-contain"
-            />
-          </AvatarFallback>
-        </Avatar>
-
-        <!-- Benutzerinformationen -->
-        <div
-          class="grid min-w-0 flex-1 text-left text-sm leading-tight
-                 group-data-[collapsible=icon]:hidden"
+        <SidebarMenuButton
+          as-child
+          size="lg"
+          tooltip="Profil"
+          class="min-w-0 flex-1"
         >
-          <span class="truncate font-medium">
-            {{ user.name }}
-          </span>
+          <NuxtLink to="/user">
+            <!-- Profilbild -->
+            <Avatar class="size-8 shrink-0 rounded-lg">
+              <AvatarImage
+                :src="user.avatar || defaultAvatar"
+                :alt="user.name"
+              />
 
-          <span class="truncate text-xs">
-            {{ user.type }}
-            <span class="mx-1">·</span>
-            {{ user.role }}
-          </span>
-        </div>
+              <AvatarFallback>
+                <img
+                  :src="defaultAvatar"
+                  alt="Standardprofilbild"
+                  class="h-full w-full object-contain"
+                />
+              </AvatarFallback>
+            </Avatar>
+
+            <!-- Benutzerinformationen -->
+            <div
+              class="grid min-w-0 flex-1 text-left text-sm leading-tight
+                     group-data-[collapsible=icon]:hidden"
+            >
+              <span class="truncate font-medium">
+                {{ user.name }}
+              </span>
+
+              <span class="truncate text-xs">
+                {{ user.type }}
+                <span class="mx-1">·</span>
+                {{ user.role }}
+              </span>
+            </div>
+          </NuxtLink>
+        </SidebarMenuButton>
 
         <!-- Frontend Development Badge -->
         <span

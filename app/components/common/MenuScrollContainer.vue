@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
   <div class="relative overflow-hidden">
     <div
       v-show="canScrollUp"
-      class="absolute inset-x-0 top-0 z-10 flex h-8 cursor-default items-start justify-center bg-linear-to-b from-background via-background/85 to-transparent pt-1.5"
+      class="absolute inset-x-0 top-0 z-10 flex h-8 cursor-default items-start justify-center bg-linear-to-b from-popover via-popover/85 to-transparent pt-1.5"
       aria-hidden="true"
       @mouseenter="startAutoScroll(-1)"
       @mouseleave="stopAutoScroll"
@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
 
     <div
       v-show="canScrollDown"
-      class="absolute inset-x-0 bottom-0 z-10 flex h-8 cursor-default items-end justify-center bg-linear-to-t from-background via-background/85 to-transparent pb-1.5"
+      class="absolute inset-x-0 bottom-0 z-10 flex h-8 cursor-default items-end justify-center bg-linear-to-t from-popover via-popover/85 to-transparent pb-1.5"
       aria-hidden="true"
       @mouseenter="startAutoScroll(1)"
       @mouseleave="stopAutoScroll"

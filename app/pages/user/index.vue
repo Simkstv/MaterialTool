@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { useColorMode } from '@vueuse/core'
 
 import {
   Pencil,
@@ -7,10 +8,18 @@ import {
   ShieldHalf,
   ShieldCheck,
   Clock4,
+  Sun,
+  Moon,
+  Monitor,
 } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs'
 
 import {
   Card,
@@ -58,6 +67,10 @@ const {
   setAvatar,
   setTwoFactorEnabled,
 } = useCurrentUser()
+
+const colorMode = useColorMode({
+  emitAuto: true,
+})
 
 // --------------------------------------------------
 // Modals
@@ -517,6 +530,44 @@ const accountDetails = computed(() => [
               Organisationseinheit, Rolle und Benutzergruppe
               werden über die Benutzerverwaltung vergeben.
             </p>
+
+          </CardContent>
+        </Card>
+
+        <!-- Erscheinungsbild -->
+
+        <Card class="gap-4 rounded-[14px] shadow-none">
+
+          <CardHeader class="gap-1">
+            <CardTitle class="text-lg font-semibold leading-[27px]">
+              Erscheinungsbild
+            </CardTitle>
+
+            <CardDescription class="text-sm leading-[21px]">
+              Wähle zwischen hellem, dunklem oder System-Design.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent class="flex flex-col gap-4">
+
+            <Separator />
+
+            <Tabs v-model="colorMode">
+              <TabsList class="grid w-full grid-cols-3">
+                <TabsTrigger value="light">
+                  <Sun class="size-4" />
+                  Hell
+                </TabsTrigger>
+                <TabsTrigger value="dark">
+                  <Moon class="size-4" />
+                  Dunkel
+                </TabsTrigger>
+                <TabsTrigger value="auto">
+                  <Monitor class="size-4" />
+                  System
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
 
           </CardContent>
         </Card>
