@@ -1,11 +1,29 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { CalendarRange, Plus } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { CalendarRange, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import PlanerBlock, {
   type PlanerBlockSize,
   type PlanerBlockType,
 } from './PlanerBlock.vue'
+import PlanerBlockModal, {
+  type PlanerAnchorRect,
+  type PlanerModalBlock,
+} from './PlanerBlockModal.vue'
 
 interface PlanerEvent {
   id: string
@@ -15,6 +33,7 @@ interface PlanerEvent {
   endMinutes: number
   type: PlanerBlockType
   people: string[]
+  recipeId?: string
   preferredCol?: number
 }
 
@@ -285,6 +304,7 @@ interface DragState {
   floatingWidth: number
   floatingHeight: number
   hasMoved: boolean
+  duplicateOnDrop: boolean
   startClientX: number
   startClientY: number
 }
@@ -351,10 +371,306 @@ const activeDrag = ref<DragState | null>(null)
 const marquee = ref<MarqueeState | null>(null)
 const selectedIds = ref<string[]>([])
 const isShiftPressed = ref(false)
+const editModalOpen = ref(false)
+const editModalBlock = ref<PlanerModalBlock | null>(null)
+const editAnchorRect = ref<PlanerAnchorRect | null>(null)
+const draftCreateBlock = ref<PlanerEvent | null>(null)
+
+const MAX_HISTORY = 50
+const undoStack = ref<PlanerEvent[][]>([])
+const redoStack = ref<PlanerEvent[][]>([])
+
+function cloneEvents(list: PlanerEvent[]): PlanerEvent[] {
+  return list.map(ev => ({
+    ...ev,
+    people: [...ev.people],
+  }))
+}
+
+function commitEvents(nextEvents: PlanerEvent[]) {
+  undoStack.value = [...undoStack.value.slice(-(MAX_HISTORY - 1)), cloneEvents(events.value)]
+  redoStack.value = []
+  events.value = nextEvents
+}
+
+function undo() {
+  const prev = undoStack.value[undoStack.value.length - 1]
+  if (!prev) return
+  undoStack.value = undoStack.value.slice(0, -1)
+  redoStack.value = [...redoStack.value.slice(-(MAX_HISTORY - 1)), cloneEvents(events.value)]
+  events.value = prev
+  const validIds = new Set(prev.map(ev => ev.id))
+  selectedIds.value = selectedIds.value.filter(id => validIds.has(id))
+}
+
+function redo() {
+  const next = redoStack.value[redoStack.value.length - 1]
+  if (!next) return
+  redoStack.value = redoStack.value.slice(0, -1)
+  undoStack.value = [...undoStack.value.slice(-(MAX_HISTORY - 1)), cloneEvents(events.value)]
+  events.value = next
+  const validIds = new Set(next.map(ev => ev.id))
+  selectedIds.value = selectedIds.value.filter(id => validIds.has(id))
+}
+
+watch(editModalOpen, (isOpen) => {
+  if (!isOpen) {
+    draftCreateBlock.value = null
+  }
+})
+
+function toAnchorRect(rect?: DOMRect | null): PlanerAnchorRect | null {
+  if (!rect) return null
+  return {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+  }
+}
+
+function openEditModal(ev: PlanerEvent, anchorEl?: HTMLElement | null) {
+  editAnchorRect.value = toAnchorRect(
+    anchorEl?.getBoundingClientRect() ??
+    bodyScrollRef.value?.querySelector<HTMLElement>(`[data-planer-block-id="${ev.id}"]`)?.getBoundingClientRect(),
+  )
+  editModalBlock.value = {
+    id: ev.id,
+    dayId: ev.dayId,
+    title: ev.title,
+    startMinutes: ev.startMinutes,
+    endMinutes: ev.endMinutes,
+    type: ev.type,
+    people: [...ev.people],
+    recipeId: ev.recipeId,
+  }
+  editModalOpen.value = true
+}
+
+function openCreateModal(event: MouseEvent) {
+  editAnchorRect.value = toAnchorRect((event.currentTarget as HTMLElement | null)?.getBoundingClientRect())
+  editModalBlock.value = {
+    dayId: days[0]!.id,
+    title: '',
+    startMinutes: 10 * 60,
+    endMinutes: 11 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob'],
+  }
+  editModalOpen.value = true
+}
+
+function openCreateModalAt(
+  dayId: string,
+  startMinutes: number,
+  endMinutes: number,
+  anchorEl?: HTMLElement | null,
+) {
+  editAnchorRect.value = toAnchorRect(anchorEl?.getBoundingClientRect())
+  editModalBlock.value = {
+    dayId,
+    title: '',
+    startMinutes,
+    endMinutes,
+    type: 'Programm',
+    people: ['Jacob'],
+  }
+  editModalOpen.value = true
+}
+
+async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
+  if (editModalOpen.value) return
+
+  const target = event.target as HTMLElement | null
+  if (target?.closest('[data-planer-block-id]')) return
+
+  const dayEl = dayColumnRefs.get(dayId)
+  if (!dayEl) return
+
+  const dayRect = dayEl.getBoundingClientRect()
+  const yInTimeline = event.clientY - dayRect.top - TIMELINE_PADDING_Y
+  if (yInTimeline < 0 || yInTimeline > TIMELINE_HEIGHT_PX) return
+
+  const rawMinutes = DAY_START_MINUTES + (yInTimeline / PIXELS_PER_HOUR) * 60
+  const slotStart = Math.max(
+    DAY_START_MINUTES,
+    Math.min(
+      DAY_END_MINUTES - SNAP_MINUTES,
+      Math.floor(rawMinutes / SNAP_MINUTES) * SNAP_MINUTES,
+    ),
+  )
+
+  const dayEvents = events.value.filter(ev => ev.dayId === dayId)
+  const isSlotOccupied = dayEvents.some(
+    ev => ev.startMinutes < slotStart + SNAP_MINUTES && ev.endMinutes > slotStart,
+  )
+
+  let startMinutes = slotStart
+  let endMinutes = Math.min(DAY_END_MINUTES, slotStart + 60)
+
+  if (!isSlotOccupied) {
+    let gapStart = DAY_START_MINUTES
+    let gapEnd = DAY_END_MINUTES
+    for (const ev of dayEvents) {
+      if (ev.endMinutes <= slotStart && ev.endMinutes > gapStart) {
+        gapStart = ev.endMinutes
+      }
+      if (ev.startMinutes >= slotStart + SNAP_MINUTES && ev.startMinutes < gapEnd) {
+        gapEnd = ev.startMinutes
+      }
+    }
+    const gapDuration = gapEnd - gapStart
+    if (gapDuration >= SNAP_MINUTES) {
+      const duration = Math.min(60, gapDuration)
+      startMinutes = Math.max(gapStart, Math.min(gapEnd - duration, slotStart))
+      endMinutes = startMinutes + duration
+    }
+  }
+
+  draftCreateBlock.value = {
+    id: '__draft__',
+    dayId,
+    title: '(Kein Titel)',
+    startMinutes,
+    endMinutes,
+    type: 'Programm',
+    people: ['Jacob'],
+  }
+
+  await nextTick()
+  const draftEl = dayEl.querySelector<HTMLElement>('[data-planer-block-id="__draft__"]')
+  openCreateModalAt(dayId, startMinutes, endMinutes, draftEl)
+}
+
+function handleSaveModalBlock(payload: PlanerModalBlock) {
+  if (payload.id) {
+    commitEvents(events.value.map(ev => (
+      ev.id === payload.id
+        ? {
+            ...ev,
+            dayId: payload.dayId,
+            title: payload.title,
+            startMinutes: payload.startMinutes,
+            endMinutes: payload.endMinutes,
+            type: payload.type,
+            people: payload.people,
+            recipeId: payload.recipeId,
+          }
+        : ev
+    )))
+    return
+  }
+
+  commitEvents([
+    ...events.value,
+    {
+      id: `block-${Date.now()}`,
+      dayId: payload.dayId,
+      title: payload.title,
+      startMinutes: payload.startMinutes,
+      endMinutes: payload.endMinutes,
+      type: payload.type,
+      people: payload.people,
+      recipeId: payload.recipeId,
+    },
+  ])
+}
+
+function handleDeleteModalBlock(id: string) {
+  commitEvents(events.value.filter(ev => ev.id !== id))
+  selectedIds.value = selectedIds.value.filter(selectedId => selectedId !== id)
+}
+
+function duplicateEventsByIds(ids: string[]) {
+  const idSet = new Set(ids)
+  const sources = events.value.filter(ev => idSet.has(ev.id))
+  if (sources.length === 0) return
+
+  const baseTs = Date.now()
+  const copies: PlanerEvent[] = sources.map((ev, index) => ({
+    ...ev,
+    id: `block-${baseTs}-${index}`,
+    people: [...ev.people],
+    preferredCol: undefined,
+  }))
+
+  commitEvents([...events.value, ...copies])
+  selectedIds.value = copies.map(c => c.id)
+}
+
+function resolveContextIds(itemId: string): string[] {
+  return selectedIds.value.includes(itemId) && selectedIds.value.length > 1
+    ? [...selectedIds.value]
+    : [itemId]
+}
+
+const suppressContextMenuAutoFocus = ref(false)
+
+function openEditModalFromMenu(ev: PlanerEvent) {
+  suppressContextMenuAutoFocus.value = true
+  window.setTimeout(() => {
+    suppressContextMenuAutoFocus.value = false
+    openEditModal(ev)
+  }, 180)
+}
+
+function handleContextDelete(itemId: string) {
+  const deleteSet = new Set(resolveContextIds(itemId))
+  commitEvents(events.value.filter(ev => !deleteSet.has(ev.id)))
+  selectedIds.value = selectedIds.value.filter(id => !deleteSet.has(id))
+}
 
 function handleKeyChange(event: KeyboardEvent) {
   isShiftPressed.value = event.shiftKey
-  if (event.type === 'keydown' && event.key === 'Escape') {
+  if (event.type !== 'keydown') return
+
+  if (event.key === 'Escape') {
+    selectedIds.value = []
+    return
+  }
+
+  if (editModalOpen.value || activeDrag.value) return
+
+  const target = event.target as HTMLElement | null
+  const isTypingTarget = Boolean(
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable),
+  )
+  if (isTypingTarget) return
+
+  const isMod = event.metaKey || event.ctrlKey
+  const key = event.key.toLowerCase()
+
+  if (isMod && key === 'z') {
+    event.preventDefault()
+    if (event.shiftKey) {
+      redo()
+    }
+    else {
+      undo()
+    }
+    return
+  }
+
+  if (isMod && key === 'y') {
+    event.preventDefault()
+    redo()
+    return
+  }
+
+  if (isMod && key === 'd' && selectedIds.value.length > 0) {
+    event.preventDefault()
+    duplicateEventsByIds(selectedIds.value)
+    return
+  }
+
+  if ((event.key === 'Backspace' || event.key === 'Delete') && selectedIds.value.length > 0) {
+    event.preventDefault()
+    const deleteSet = new Set(selectedIds.value)
+    commitEvents(events.value.filter(ev => !deleteSet.has(ev.id)))
     selectedIds.value = []
   }
 }
@@ -425,20 +741,23 @@ const marqueeBox = computed(() => {
 
 function layoutDayEvents(dayId: string): PositionedEvent[] {
   const drag = activeDrag.value
-  const orderById = new Map(events.value.map((ev, index) => [ev.id, index]))
+  const sourceEvents = draftCreateBlock.value ? [...events.value, draftCreateBlock.value] : events.value
+  const orderById = new Map(sourceEvents.map((ev, index) => [ev.id, index]))
 
-  const dayEvents = events.value
+  const dayEvents = sourceEvents
     .map((ev) => {
       if (drag && drag.hasMoved) {
         if (drag.mode === 'move') {
-          const origin = drag.multiOrigins.find(o => o.id === ev.id)
-          if (origin) {
-            const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
-            return {
-              ...ev,
-              dayId: nextDay?.id ?? ev.dayId,
-              startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
-              endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+          if (!drag.duplicateOnDrop) {
+            const origin = drag.multiOrigins.find(o => o.id === ev.id)
+            if (origin) {
+              const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+              return {
+                ...ev,
+                dayId: nextDay?.id ?? ev.dayId,
+                startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+                endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+              }
             }
           }
         }
@@ -509,6 +828,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
         drag &&
         drag.mode === 'move' &&
         drag.hasMoved &&
+        !drag.duplicateOnDrop &&
         drag.multiOrigins.some(o => o.id === ev.id),
       )
 
@@ -577,6 +897,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
         drag &&
         drag.mode === 'move' &&
         drag.hasMoved &&
+        !drag.duplicateOnDrop &&
         drag.multiOrigins.some(o => o.id === ev.id),
       )
 
@@ -663,9 +984,9 @@ function buildOriginsForIds(ids: string[]): DragItemOrigin[] {
 }
 
 function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
-  if (pointerEvent.button !== 0) return
+  if (pointerEvent.button !== 0 || ev.id === '__draft__') return
 
-  const blockEl = (pointerEvent.currentTarget as HTMLElement)?.parentElement
+  const blockEl = (pointerEvent.currentTarget as HTMLElement)?.closest('[data-planer-block-id]') as HTMLElement | null
   const rect = blockEl?.getBoundingClientRect()
   if (!rect) return
 
@@ -709,6 +1030,7 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
     floatingWidth: rect.width,
     floatingHeight: rect.height,
     hasMoved: false,
+    duplicateOnDrop: pointerEvent.altKey,
     startClientX: pointerEvent.clientX,
     startClientY: pointerEvent.clientY,
   }
@@ -717,7 +1039,7 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
 }
 
 function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: PointerEvent) {
-  if (pointerEvent.button !== 0) return
+  if (pointerEvent.button !== 0 || ev.id === '__draft__') return
 
   // Freeze current column positions for overlapping blocks on this day during resize.
   const currentDayLayout = positionedByDay.value[ev.dayId] ?? []
@@ -783,6 +1105,7 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
     floatingWidth: rect?.width ?? 220,
     floatingHeight: rect?.height ?? ev.heightPx,
     hasMoved: false,
+    duplicateOnDrop: false,
     startClientX: pointerEvent.clientX,
     startClientY: pointerEvent.clientY,
   }
@@ -808,6 +1131,8 @@ function handlePointerMove(pointerEvent: PointerEvent) {
   }
 
   if (drag.mode === 'move') {
+    drag.duplicateOnDrop = pointerEvent.altKey
+    document.body.style.cursor = drag.duplicateOnDrop ? 'copy' : 'grabbing'
     drag.floatingX = pointerEvent.clientX - drag.pointerOffsetX
     drag.floatingY = pointerEvent.clientY - drag.pointerOffsetY
 
@@ -873,53 +1198,90 @@ function handlePointerUp(pointerEvent: PointerEvent) {
     }
     else {
       selectedIds.value = [drag.eventId]
+      const clickedEvent = events.value.find(ev => ev.id === drag.eventId)
+      if (clickedEvent) {
+        openEditModal(clickedEvent)
+      }
     }
     activeDrag.value = null
     return
   }
 
   if (drag && drag.hasMoved) {
-    events.value = events.value.map((ev) => {
-      if (drag.mode === 'move') {
-        const origin = drag.multiOrigins.find(o => o.id === ev.id)
-        if (origin) {
-          const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
-          return {
-            ...ev,
-            dayId: nextDay?.id ?? ev.dayId,
-            startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
-            endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
-            preferredCol: undefined,
+    if (drag.mode === 'move' && drag.duplicateOnDrop) {
+      const baseTs = Date.now()
+      const newCopies: PlanerEvent[] = []
+      drag.multiOrigins.forEach((origin, index) => {
+        const source = events.value.find(ev => ev.id === origin.id)
+        if (!source) return
+        const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+        newCopies.push({
+          ...source,
+          id: `block-${baseTs}-${index}`,
+          dayId: nextDay?.id ?? source.dayId,
+          startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+          endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+          people: [...source.people],
+          preferredCol: undefined,
+        })
+      })
+      if (newCopies.length > 0) {
+        commitEvents([...events.value, ...newCopies])
+        selectedIds.value = newCopies.map(c => c.id)
+      }
+      activeDrag.value = null
+      return
+    }
+
+    const didChange = drag.mode === 'move'
+      ? (drag.previewDeltaDay !== 0 || drag.previewDeltaMinutes !== 0)
+      : drag.shiftActive
+        ? (drag.previewBoundary !== drag.originBoundary)
+        : (drag.previewDeltaMinutes !== 0)
+
+    if (didChange) {
+      commitEvents(events.value.map((ev) => {
+        if (drag.mode === 'move') {
+          const origin = drag.multiOrigins.find(o => o.id === ev.id)
+          if (origin) {
+            const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+            return {
+              ...ev,
+              dayId: nextDay?.id ?? ev.dayId,
+              startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+              endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+              preferredCol: undefined,
+            }
           }
         }
-      }
-      else if (drag.shiftActive) {
-        const isUpper = drag.upperIds.includes(ev.id)
-        const isLower = drag.lowerIds.includes(ev.id)
-        if (isUpper || isLower) {
-          return {
-            ...ev,
-            startMinutes: isLower ? drag.previewBoundary : ev.startMinutes,
-            endMinutes: isUpper ? drag.previewBoundary : ev.endMinutes,
+        else if (drag.shiftActive) {
+          const isUpper = drag.upperIds.includes(ev.id)
+          const isLower = drag.lowerIds.includes(ev.id)
+          if (isUpper || isLower) {
+            return {
+              ...ev,
+              startMinutes: isLower ? drag.previewBoundary : ev.startMinutes,
+              endMinutes: isUpper ? drag.previewBoundary : ev.endMinutes,
+            }
           }
         }
-      }
-      else {
-        const origin = drag.multiOrigins.find(o => o.id === ev.id)
-        if (origin) {
-          return {
-            ...ev,
-            startMinutes: drag.mode === 'resize-top'
-              ? origin.startMinutes + drag.previewDeltaMinutes
-              : origin.startMinutes,
-            endMinutes: drag.mode === 'resize-bottom'
-              ? origin.endMinutes + drag.previewDeltaMinutes
-              : origin.endMinutes,
+        else {
+          const origin = drag.multiOrigins.find(o => o.id === ev.id)
+          if (origin) {
+            return {
+              ...ev,
+              startMinutes: drag.mode === 'resize-top'
+                ? origin.startMinutes + drag.previewDeltaMinutes
+                : origin.startMinutes,
+              endMinutes: drag.mode === 'resize-bottom'
+                ? origin.endMinutes + drag.previewDeltaMinutes
+                : origin.endMinutes,
+            }
           }
         }
-      }
-      return ev
-    })
+        return ev
+      }))
+    }
   }
 
   activeDrag.value = null
@@ -928,7 +1290,7 @@ function handlePointerUp(pointerEvent: PointerEvent) {
 // Marquee (frame) selection
 
 function startMarquee(pointerEvent: PointerEvent) {
-  if (pointerEvent.button !== 0) return
+  if (pointerEvent.button !== 0 || editModalOpen.value) return
 
   const additive = pointerEvent.shiftKey || pointerEvent.metaKey || pointerEvent.ctrlKey
   marquee.value = {
@@ -1027,13 +1389,50 @@ onBeforeUnmount(() => {
   <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
     <!-- Kopf der Wochenplanung -->
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-4">
-      <Button
-        variant="outline"
-        size="sm"
-      >
-        <Plus class="size-4" />
-        Block hinzufügen
-      </Button>
+      <div class="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          @click="openCreateModal"
+        >
+          <Plus class="size-4" />
+          Block hinzufügen
+        </Button>
+
+        <TooltipProvider :delay-duration="300">
+          <div class="flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Rückgängig"
+                  :disabled="undoStack.length === 0"
+                  @click="undo"
+                >
+                  <Undo2 class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Rückgängig (⌘Z)</TooltipContent>
+            </Tooltip>
+
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Wiederholen"
+                  :disabled="redoStack.length === 0"
+                  @click="redo"
+                >
+                  <Redo2 class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Wiederholen (⇧⌘Z)</TooltipContent>
+            </Tooltip>
+          </div>
+        </TooltipProvider>
+      </div>
 
       <Button
         variant="outline"
@@ -1090,7 +1489,7 @@ onBeforeUnmount(() => {
           :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
         >
           <!-- Zeitachse -->
-          <div class="sticky left-0 z-20 relative w-[68px] shrink-0 border-r border-border bg-background">
+          <div class="sticky left-0 z-20 w-[68px] shrink-0 border-r border-border bg-background">
             <div
               v-for="(tick, idx) in timeTicks"
               :key="tick"
@@ -1110,6 +1509,7 @@ onBeforeUnmount(() => {
             :key="day.id"
             :ref="el => setDayColumnRef(day.id, el as HTMLElement | null)"
             class="relative min-w-[220px] flex-1 border-r border-border px-3 last:border-r-0"
+            @dblclick="handleDayDoubleClick(day.id, $event)"
           >
             <div class="relative h-full w-full">
               <div
@@ -1117,24 +1517,67 @@ onBeforeUnmount(() => {
                 :key="item.id"
                 :data-planer-block-id="item.id"
                 class="absolute"
+                :class="item.id === '__draft__' ? 'pointer-events-none opacity-85' : ''"
                 :style="blockStyle(item)"
               >
                 <PlanerBlock
+                  v-if="item.id === '__draft__'"
                   :title="item.title"
                   :time="item.timeLabel"
                   :type="item.type"
                   :size="item.size"
                   :compact="item.compact"
                   :people="item.people"
-                  :can-roll-top="item.canRollTop"
-                  :can-roll-bottom="item.canRollBottom"
-                  :shift-pressed="isShiftPressed"
-                  :is-selected="selectedIds.includes(item.id)"
-                  :is-placeholder="item.isPlaceholder"
+                  :can-roll-top="false"
+                  :can-roll-bottom="false"
+                  :shift-pressed="false"
+                  :is-selected="false"
+                  :is-placeholder="false"
                   class="h-full"
-                  @start-move="startMove(item, $event)"
-                  @start-resize="(edge, e) => startResize(item, edge, e)"
                 />
+                <ContextMenu v-else>
+                  <ContextMenuTrigger as-child>
+                    <PlanerBlock
+                      :title="item.title"
+                      :time="item.timeLabel"
+                      :type="item.type"
+                      :size="item.size"
+                      :compact="item.compact"
+                      :people="item.people"
+                      :can-roll-top="item.canRollTop"
+                      :can-roll-bottom="item.canRollBottom"
+                      :shift-pressed="isShiftPressed"
+                      :is-selected="selectedIds.includes(item.id)"
+                      :is-placeholder="item.isPlaceholder"
+                      class="h-full"
+                      @start-move="startMove(item, $event)"
+                      @start-resize="(edge, e) => startResize(item, edge, e)"
+                    />
+                  </ContextMenuTrigger>
+                  <ContextMenuContent
+                    class="w-48"
+                    @close-auto-focus="(e) => { if (editModalOpen || suppressContextMenuAutoFocus) e.preventDefault() }"
+                  >
+                    <ContextMenuItem @select="openEditModalFromMenu(item)">
+                      <Pencil />
+                      Bearbeiten
+                    </ContextMenuItem>
+                    <ContextMenuItem @select="duplicateEventsByIds(resolveContextIds(item.id))">
+                      <Copy />
+                      Duplizieren
+                      <ContextMenuShortcut>⌘D</ContextMenuShortcut>
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      variant="destructive"
+                      @select="handleContextDelete(item.id)"
+                    >
+                      <Trash2 />
+                      Löschen
+                      <ContextMenuShortcut>⌫</ContextMenuShortcut>
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               </div>
             </div>
           </div>
@@ -1159,7 +1602,7 @@ onBeforeUnmount(() => {
         v-if="activeDrag && activeDrag.hasMoved"
         aria-hidden="true"
         class="pointer-events-auto fixed inset-0 z-[99] select-none"
-        :class="activeDrag.mode === 'move' ? 'cursor-grabbing' : 'cursor-ns-resize'"
+        :class="activeDrag.mode === 'move' ? (activeDrag.duplicateOnDrop ? 'cursor-copy' : 'cursor-grabbing') : 'cursor-ns-resize'"
       />
       <div
         v-for="floatingItem in activeFloatingEvents"
@@ -1184,5 +1627,14 @@ onBeforeUnmount(() => {
         />
       </div>
     </Teleport>
+
+    <PlanerBlockModal
+      v-model:open="editModalOpen"
+      :block="editModalBlock"
+      :anchor-rect="editAnchorRect"
+      :days="days"
+      @save="handleSaveModalBlock"
+      @delete="handleDeleteModalBlock"
+    />
   </div>
 </template>
