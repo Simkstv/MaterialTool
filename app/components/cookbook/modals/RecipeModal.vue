@@ -370,20 +370,6 @@ onBeforeUnmount(() => {
   cleanupDragListeners()
 })
 
-function addStep() {
-  form.steps.push({
-    id: `step-${Date.now()}`,
-    title: `Schritt ${form.steps.length + 1}`,
-    segments: [],
-  })
-}
-
-function removeStep(index: number) {
-  if (form.steps.length <= 1) return
-
-  form.steps.splice(index, 1)
-}
-
 function handleImageUpload(event: Event) {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0]
@@ -886,22 +872,8 @@ function handleSave() {
             :step-number="index + 1"
             :step="step"
             :ingredients="form.ingredients"
-            :can-remove="form.steps.length > 1"
-            @update:title="title => { step.title = title }"
             @update:segments="segments => { step.segments = segments }"
-            @remove="removeStep(index)"
           />
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="w-fit"
-            @click="addStep"
-          >
-            <Plus class="size-4" />
-            Schritt hinzufügen
-          </Button>
         </div>
 
       </div>

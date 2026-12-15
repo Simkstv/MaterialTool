@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Plus, Trash2 } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
@@ -28,22 +28,14 @@ export interface RecipeStep {
   segments: StepSegment[]
 }
 
-const props = withDefaults(
-  defineProps<{
-    stepNumber: number
-    step: RecipeStep
-    ingredients: RecipeIngredientRef[]
-    canRemove?: boolean
-  }>(),
-  {
-    canRemove: false,
-  },
-)
+const props = defineProps<{
+  stepNumber: number
+  step: RecipeStep
+  ingredients: RecipeIngredientRef[]
+}>()
 
 const emit = defineEmits<{
-  'update:title': [title: string]
   'update:segments': [segments: StepSegment[]]
-  remove: []
 }>()
 
 const editorRef = ref<HTMLDivElement | null>(null)
@@ -544,42 +536,23 @@ onMounted(() => {
           {{ stepNumber }}
         </span>
 
-        <input
-          :value="step.title"
-          type="text"
-          aria-label="Schritt-Titel"
-          placeholder="Schritt-Titel ..."
-          class="min-w-0 flex-1 bg-transparent text-sm font-semibold text-foreground outline-none placeholder:text-muted-foreground"
-          @input="emit('update:title', ($event.target as HTMLInputElement).value)"
-        />
-      </div>
-
-      <div class="flex shrink-0 items-center gap-2">
-        <span
-          v-if="usedIngredientCount > 0"
-          class="text-xs text-muted-foreground"
-        >
-          {{ usedIngredientCount }} {{ usedIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}
+        <span class="truncate text-sm font-semibold text-foreground">
+          {{ step.title }}
         </span>
-
-        <Button
-          v-if="canRemove"
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Schritt entfernen"
-          class="text-muted-foreground hover:text-destructive"
-          @click="emit('remove')"
-        >
-          <Trash2 class="size-3.5" />
-        </Button>
       </div>
+
+      <span
+        v-if="usedIngredientCount > 0"
+        class="shrink-0 text-xs text-muted-foreground"
+      >
+        {{ usedIngredientCount }} {{ usedIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}
+      </span>
     </div>
 
     <!-- Step Editor Box + Popover -->
     <Popover v-model:open="popoverOpen">
       <div
-        class="relative flex min-h-[140px] flex-col justify-between gap-3 rounded-lg border bg-background p-3 transition-shadow focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-3"
+        class="group relative flex min-h-[140px] flex-col justify-between gap-3 rounded-lg border bg-background p-3 transition-shadow focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-3"
       >
         <div class="relative min-h-[84px]">
           <PopoverAnchor
@@ -621,7 +594,10 @@ onMounted(() => {
           />
         </div>
 
-        <div class="flex items-center justify-end gap-2">
+        <div
+          class="flex items-center justify-end gap-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          :class="{ 'opacity-100': popoverOpen }"
+        >
           <span class="text-xs text-muted-foreground">
             @ auf Tastatur oder
           </span>
