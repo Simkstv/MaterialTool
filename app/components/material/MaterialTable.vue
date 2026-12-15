@@ -507,6 +507,14 @@ function requestDetails(material: Material) {
   emit('details', material)
 }
 
+function handleRowDoubleClick(material: Material, event: MouseEvent) {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
+    return
+  }
+  requestDetails(material)
+}
+
 const deleteTarget = ref<Material | null>(null)
 const deleteDialogOpen = computed({
   get: () => deleteTarget.value !== null,
@@ -717,6 +725,7 @@ function isRowExpanded(material: Material) {
           >
             <TableRow
               class="group h-14 border-b-0 font-medium hover:bg-secondary/70"
+              @dblclick="handleRowDoubleClick(row.material, $event)"
             >
 
               <!-- Item -->

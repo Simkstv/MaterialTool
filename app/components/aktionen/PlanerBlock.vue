@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 
@@ -9,6 +9,7 @@ export type PlanerBlockSize = 'Default' | 'Small' | 'Tiny'
 const props = withDefaults(
   defineProps<{
     title?: string
+    recipeName?: string
     time?: string
     type?: PlanerBlockType
     size?: PlanerBlockSize
@@ -56,11 +57,92 @@ const selectedTypeClasses: Record<PlanerBlockType, string> = {
   Neutral: 'bg-[#ffd19a] ring-[1.5px] ring-inset ring-[#582d1d]/35 dark:bg-[#f97316]/30 dark:ring-[#fed7aa]/40',
 }
 
-const visiblePeople = computed(() => {
-  if (props.compact && props.people.length > 1) {
-    return [props.people[0]!, `+${props.people.length - 1}`]
+const badgesContainerRef = ref<HTMLElement | null>(null)
+const measureBadgeRefs = ref<HTMLElement[]>([])
+const measureMoreRef = ref<HTMLElement | null>(null)
+const visibleCount = ref(props.people.length)
+
+function recomputeVisibleBadges() {
+  const container = badgesContainerRef.value
+  const total = props.people.length
+  if (!container || total === 0 || props.size !== 'Default') {
+    visibleCount.value = total
+    return
   }
-  return props.people
+
+  const containerWidth = container.clientWidth
+  if (containerWidth <= 0) {
+    visibleCount.value = total
+    return
+  }
+
+  const gap = 4
+  const badgeWidths = props.people.map((_, idx) => measureBadgeRefs.value[idx]?.offsetWidth ?? 0)
+  const fullWidth = badgeWidths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, total - 1)
+  if (fullWidth <= containerWidth) {
+    visibleCount.value = total
+    return
+  }
+
+  const moreWidth = measureMoreRef.value?.offsetWidth ?? 28
+  let nextVisible = 0
+  let accWidth = 0
+
+  for (let i = 0; i < total; i++) {
+    const nextW = badgeWidths[i] ?? 0
+    const widthWithBadgeAndMore = accWidth + (i > 0 ? gap : 0) + nextW + gap + moreWidth
+    if (widthWithBadgeAndMore <= containerWidth) {
+      accWidth += (i > 0 ? gap : 0) + nextW
+      nextVisible = i + 1
+    }
+    else {
+      break
+    }
+  }
+
+  visibleCount.value = nextVisible
+}
+
+let badgesResizeObserver: ResizeObserver | null = null
+
+onMounted(async () => {
+  await nextTick()
+  recomputeVisibleBadges()
+  if (typeof ResizeObserver !== 'undefined') {
+    badgesResizeObserver = new ResizeObserver(() => {
+      recomputeVisibleBadges()
+    })
+    if (badgesContainerRef.value) {
+      badgesResizeObserver.observe(badgesContainerRef.value)
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  badgesResizeObserver?.disconnect()
+})
+
+watch(
+  () => [props.people, props.size] as const,
+  async () => {
+    await nextTick()
+    if (badgesResizeObserver && badgesContainerRef.value) {
+      badgesResizeObserver.disconnect()
+      badgesResizeObserver.observe(badgesContainerRef.value)
+    }
+    recomputeVisibleBadges()
+  },
+  { deep: true },
+)
+
+const visiblePeople = computed(() => {
+  if (props.people.length === 0) return []
+  const count = Math.min(visibleCount.value, props.people.length)
+  if (count >= props.people.length) {
+    return props.people
+  }
+  const hiddenCount = props.people.length - count
+  return [...props.people.slice(0, count), `+${hiddenCount}`]
 })
 </script>
 
@@ -109,9 +191,15 @@ const visiblePeople = computed(() => {
         <p
           class="min-w-0 truncate text-sm leading-5"
           :class="props.size !== 'Tiny' && 'w-full'"
-          :title="props.title"
+          :title="props.recipeName ? `${props.title} · ${props.recipeName}` : props.title"
         >
-          {{ props.title }}
+          <span>{{ props.title }}</span>
+          <span
+            v-if="props.recipeName"
+            class="font-normal opacity-75"
+          >
+            · {{ props.recipeName }}
+          </span>
         </p>
         <p class="shrink-0 text-xs leading-4 opacity-60">
           {{ props.time }}
@@ -119,16 +207,42 @@ const visiblePeople = computed(() => {
       </div>
 
       <div
-        v-if="props.size === 'Default' && visiblePeople.length"
-        class="flex w-full flex-wrap items-center gap-1 overflow-hidden"
+        v-if="props.size === 'Default' && props.people.length"
+        ref="badgesContainerRef"
+        class="relative flex w-full flex-nowrap items-center gap-1 overflow-hidden"
       >
         <Badge
           v-for="person in visiblePeople"
           :key="person"
-          class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
+          class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
         >
           {{ person }}
         </Badge>
+
+        <!-- Hidden measurement row for dynamic 1-line badge overflow -->
+        <div
+          aria-hidden="true"
+          class="pointer-events-none invisible absolute left-0 top-0 flex items-center gap-1 whitespace-nowrap"
+        >
+          <span
+            v-for="(person, idx) in props.people"
+            :key="`measure-${idx}-${person}`"
+            :ref="el => { if (el) measureBadgeRefs[idx] = el as HTMLElement }"
+            class="inline-flex shrink-0"
+          >
+            <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
+              {{ person }}
+            </Badge>
+          </span>
+          <span
+            ref="measureMoreRef"
+            class="inline-flex shrink-0"
+          >
+            <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
+              +{{ Math.max(1, props.people.length - 1) }}
+            </Badge>
+          </span>
+        </div>
       </div>
     </div>
 

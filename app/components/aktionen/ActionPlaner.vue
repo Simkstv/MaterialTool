@@ -34,6 +34,7 @@ interface PlanerEvent {
   type: PlanerBlockType
   people: string[]
   recipeId?: string
+  recipeName?: string
   preferredCol?: number
 }
 
@@ -443,6 +444,7 @@ function openEditModal(ev: PlanerEvent, anchorEl?: HTMLElement | null) {
     type: ev.type,
     people: [...ev.people],
     recipeId: ev.recipeId,
+    recipeName: ev.recipeName,
   }
   editModalOpen.value = true
 }
@@ -455,7 +457,7 @@ function openCreateModal(event: MouseEvent) {
     startMinutes: 10 * 60,
     endMinutes: 11 * 60 + 30,
     type: 'Programm',
-    people: ['Jacob'],
+    people: [],
   }
   editModalOpen.value = true
 }
@@ -473,7 +475,7 @@ function openCreateModalAt(
     startMinutes,
     endMinutes,
     type: 'Programm',
-    people: ['Jacob'],
+    people: [],
   }
   editModalOpen.value = true
 }
@@ -534,7 +536,7 @@ async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
     startMinutes,
     endMinutes,
     type: 'Programm',
-    people: ['Jacob'],
+    people: [],
   }
 
   await nextTick()
@@ -555,6 +557,7 @@ function handleSaveModalBlock(payload: PlanerModalBlock) {
             type: payload.type,
             people: payload.people,
             recipeId: payload.recipeId,
+            recipeName: payload.recipeName,
           }
         : ev
     )))
@@ -572,6 +575,7 @@ function handleSaveModalBlock(payload: PlanerModalBlock) {
       type: payload.type,
       people: payload.people,
       recipeId: payload.recipeId,
+      recipeName: payload.recipeName,
     },
   ])
 }
@@ -1539,6 +1543,7 @@ onBeforeUnmount(() => {
                   <ContextMenuTrigger as-child>
                     <PlanerBlock
                       :title="item.title"
+                      :recipe-name="item.recipeName"
                       :time="item.timeLabel"
                       :type="item.type"
                       :size="item.size"
@@ -1618,6 +1623,7 @@ onBeforeUnmount(() => {
       >
         <PlanerBlock
           :title="floatingItem.title"
+          :recipe-name="floatingItem.recipeName"
           :time="floatingItem.timeLabel"
           :type="floatingItem.type"
           :size="floatingItem.size"

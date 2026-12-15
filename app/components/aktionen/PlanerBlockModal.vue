@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -23,11 +24,19 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Popover,
   PopoverAnchor,
   PopoverContent,
+  PopoverTrigger,
 } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -52,6 +61,7 @@ export interface PlanerModalBlock {
   type: PlanerBlockType
   people: string[]
   recipeId?: string
+  recipeName?: string
 }
 
 export interface PlanerAnchorRect {
@@ -74,6 +84,7 @@ interface RecipeOption {
   id: string
   name: string
   diet: string
+  imageUrl?: string
 }
 
 const props = defineProps<{
@@ -162,8 +173,12 @@ const form = reactive({
   recipeId: undefined as string | undefined,
 })
 
+const dayPickerOpen = ref(false)
 const peopleOpen = ref(false)
 const peopleAnchorRef = ref<HTMLElement | null>(null)
+const peopleInputRef = ref<HTMLInputElement | null>(null)
+const peopleItemRefs = ref<HTMLElement[]>([])
+const highlightedPersonIndex = ref(-1)
 const personQuery = ref('')
 const recipeOpen = ref(false)
 const recipeAnchorRef = ref<HTMLElement | null>(null)
@@ -185,9 +200,11 @@ watch(
     form.people = [...block.people]
     form.recipeId = block.recipeId
     personQuery.value = ''
+    highlightedPersonIndex.value = -1
     recipeQuery.value = ''
     startEditingText.value = null
     endEditingText.value = null
+    dayPickerOpen.value = false
     peopleOpen.value = false
     recipeOpen.value = false
   },
@@ -333,6 +350,74 @@ function addPersonFromInput() {
   }
 }
 
+function focusPeopleInput() {
+  peopleOpen.value = true
+  nextTick(() => {
+    peopleInputRef.value?.focus()
+  })
+}
+
+watch(personQuery, () => {
+  highlightedPersonIndex.value = -1
+})
+
+watch(peopleOpen, (isOpen) => {
+  if (!isOpen) {
+    highlightedPersonIndex.value = -1
+  }
+})
+
+function handlePeopleKeydown(event: KeyboardEvent) {
+  const list = filteredPeople.value
+
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (!peopleOpen.value) {
+      peopleOpen.value = true
+    }
+    if (list.length === 0) return
+    const nextIdx = highlightedPersonIndex.value < list.length - 1
+      ? highlightedPersonIndex.value + 1
+      : 0
+    highlightedPersonIndex.value = nextIdx
+    nextTick(() => {
+      peopleItemRefs.value[nextIdx]?.scrollIntoView({ block: 'nearest' })
+    })
+    return
+  }
+
+  if (event.key === 'ArrowUp') {
+    if (!peopleOpen.value || list.length === 0) return
+    event.preventDefault()
+    const nextIdx = highlightedPersonIndex.value > 0
+      ? highlightedPersonIndex.value - 1
+      : -1
+    highlightedPersonIndex.value = nextIdx
+    if (nextIdx >= 0) {
+      nextTick(() => {
+        peopleItemRefs.value[nextIdx]?.scrollIntoView({ block: 'nearest' })
+      })
+    }
+    return
+  }
+
+  if (event.key === 'Escape' && peopleOpen.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    peopleOpen.value = false
+    return
+  }
+
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    if (peopleOpen.value && highlightedPersonIndex.value >= 0 && list[highlightedPersonIndex.value]) {
+      togglePerson(list[highlightedPersonIndex.value]!)
+      return
+    }
+    addPersonFromInput()
+  }
+}
+
 function handlePersonBackspace() {
   if (personQuery.value === '' && form.people.length > 0) {
     form.people = form.people.slice(0, -1)
@@ -357,11 +442,12 @@ function selectRecipe(recipe: RecipeOption) {
   recipeQuery.value = ''
 }
 
-function handleRecipeCreated(data: { name: string; tags: string[] }) {
+function handleRecipeCreated(data: { name: string; tags: string[]; image?: File | null }) {
   const newRecipe: RecipeOption = {
     id: `recipe-${Date.now()}`,
     name: data.name.trim(),
     diet: data.tags.length ? data.tags.join(' · ') : 'Rezept',
+    imageUrl: data.image ? URL.createObjectURL(data.image) : undefined,
   }
   availableRecipes.value = [newRecipe, ...availableRecipes.value]
   form.recipeId = newRecipe.id
@@ -378,6 +464,7 @@ function save() {
     type: form.type,
     people: [...form.people],
     recipeId: form.type === 'Essen' ? form.recipeId : undefined,
+    recipeName: form.type === 'Essen' ? selectedRecipe.value?.name : undefined,
   })
   open.value = false
 }
@@ -413,7 +500,7 @@ function removeBlock() {
       avoid-collisions
       class="flex max-h-[calc(100dvh-2rem)] w-[480px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[14px] bg-background p-0 shadow-lg"
       @open-auto-focus="(e) => { if (form.id) e.preventDefault() }"
-      @interact-outside="(e) => { if (recipeModalOpen) e.preventDefault() }"
+      @interact-outside="(e) => { if (recipeModalOpen || dayPickerOpen) e.preventDefault() }"
     >
       <!-- Header (Title Input + Close + Blocktyp Tabs) -->
       <div class="flex shrink-0 flex-col border-b border-border">
@@ -482,14 +569,40 @@ function removeBlock() {
             >
               <ChevronLeft class="size-4" />
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              class="flex-1 justify-center font-medium"
-            >
-              {{ currentDayLabel }}
-            </Button>
+            <DropdownMenu v-model:open="dayPickerOpen">
+              <DropdownMenuTrigger as-child>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="flex-1 justify-center font-medium"
+                >
+                  {{ currentDayLabel }}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="center"
+                side="bottom"
+                :side-offset="6"
+                class="w-[220px]"
+              >
+                <DropdownMenuRadioGroup v-model="form.dayId">
+                  <DropdownMenuRadioItem
+                    v-for="day in days"
+                    :key="day.id"
+                    :value="day.id"
+                  >
+                    <template #indicator-icon>
+                      <Check class="size-4" />
+                    </template>
+                    <span class="flex items-baseline gap-1.5 truncate">
+                      <span class="font-medium">{{ day.label }}</span>
+                      <span class="text-xs text-muted-foreground">{{ day.date }}</span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               type="button"
               variant="outline"
@@ -581,7 +694,7 @@ function removeBlock() {
             <div
               ref="peopleAnchorRef"
               class="flex min-h-10 w-full cursor-text items-center gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
-              @click="peopleOpen = true"
+              @click="focusPeopleInput"
             >
               <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                 <Badge
@@ -602,12 +715,13 @@ function removeBlock() {
                 </Badge>
 
                 <input
+                  ref="peopleInputRef"
                   v-model="personQuery"
                   type="text"
                   :placeholder="form.people.length ? 'Weitere …' : 'Verantwortliche hinzufügen'"
                   class="min-w-[100px] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                   @focus="peopleOpen = true"
-                  @keydown.enter.prevent="addPersonFromInput"
+                  @keydown="handlePeopleKeydown"
                   @keydown.backspace="handlePersonBackspace"
                 >
               </div>
@@ -620,7 +734,7 @@ function removeBlock() {
             align="start"
             :collision-padding="16"
             avoid-collisions
-            class="w-(--reka-popover-trigger-width) p-1"
+            class="w-(--reka-popover-trigger-width) overflow-hidden p-0"
             @open-auto-focus.prevent
             @interact-outside="(e) => { if (peopleAnchorRef?.contains(e.target as Node)) e.preventDefault() }"
           >
@@ -629,10 +743,13 @@ function removeBlock() {
               max-height="216px"
             >
               <button
-                v-for="person in filteredPeople"
+                v-for="(person, idx) in filteredPeople"
                 :key="person.id"
+                :ref="el => { if (el) peopleItemRefs[idx] = el as HTMLElement }"
                 type="button"
                 class="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent"
+                :class="highlightedPersonIndex === idx && 'bg-accent text-accent-foreground'"
+                @mouseenter="highlightedPersonIndex = idx"
                 @click="togglePerson(person)"
               >
                 <Avatar class="size-8 shrink-0">
@@ -686,7 +803,7 @@ function removeBlock() {
                   align="start"
                   :collision-padding="16"
                   avoid-collisions
-                  class="w-(--reka-popover-trigger-width) p-1"
+                  class="w-(--reka-popover-trigger-width) overflow-hidden p-0"
                   @open-auto-focus.prevent
                   @interact-outside="(e) => { if (recipeAnchorRef?.contains(e.target as Node)) e.preventDefault() }"
                 >
@@ -701,8 +818,14 @@ function removeBlock() {
                       class="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent"
                       @click="selectRecipe(recipe)"
                     >
-                      <div class="flex size-10 shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground">
-                        <UtensilsCrossed class="size-4" />
+                      <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
+                        <img
+                          v-if="recipe.imageUrl"
+                          :src="recipe.imageUrl"
+                          :alt="recipe.name"
+                          class="size-full object-cover"
+                        >
+                        <UtensilsCrossed v-else class="size-4" />
                       </div>
 
                       <div class="flex min-w-0 flex-1 flex-col">
@@ -744,8 +867,14 @@ function removeBlock() {
               v-if="selectedRecipe"
               class="flex items-center gap-3 rounded-lg border border-border bg-card p-2"
             >
-              <div class="flex size-12 shrink-0 items-center justify-center rounded-md bg-secondary text-muted-foreground">
-                <UtensilsCrossed class="size-5" />
+              <div class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
+                <img
+                  v-if="selectedRecipe.imageUrl"
+                  :src="selectedRecipe.imageUrl"
+                  :alt="selectedRecipe.name"
+                  class="size-full object-cover"
+                >
+                <UtensilsCrossed v-else class="size-5" />
               </div>
 
               <div class="flex min-w-0 flex-1 flex-col">
