@@ -91,7 +91,6 @@ const columns: DataTableColumn[] = [
   { key: 'item', label: 'Item', colClass: 'min-w-65' },
   { key: 'quantity', label: 'Menge', colClass: 'w-20' },
   { key: 'belongsTo', label: 'Gehört zu', colClass: 'w-35' },
-  { key: 'category', label: 'Kategorie', colClass: 'w-35' },
   { key: 'location', label: 'Lagerort', colClass: 'w-60' },
   { key: 'status', label: 'Status', colClass: 'w-35' },
   { key: 'condition', label: 'Zustand', colClass: 'w-25' },
@@ -731,7 +730,7 @@ function isRowExpanded(material: Material) {
 
           <TableRow v-if="visibleRows.length === 0">
             <TableCell
-              :colspan="8"
+              :colspan="columns.length"
               class="h-32 text-center text-muted-foreground"
             >
               Keine Materialien gefunden.
@@ -795,34 +794,6 @@ function isRowExpanded(material: Material) {
 
               </TableCell>
 
-              <!-- Category -->
-
-              <TableCell>
-                <div class="flex items-center gap-1">
-
-                  <Badge
-                    variant="outline"
-                    class="h-5.5 gap-1 bg-background"
-                  >
-                    <component
-                      :is="categories[row.material.category].icon"
-                      class="size-3"
-                    />
-
-                    {{ categories[row.material.category].label }}
-                  </Badge>
-
-                  <Badge
-                    v-if="row.material.isContainer && row.material.id === 1"
-                    variant="outline"
-                    class="h-5.5 bg-background"
-                  >
-                    Kiste
-                  </Badge>
-
-                </div>
-              </TableCell>
-
               <!-- Location -->
 
               <TableCell>
@@ -868,7 +839,7 @@ function isRowExpanded(material: Material) {
                   class="flex items-center gap-2 transition-opacity
                          pointer-fine:opacity-0
                          group-hover:opacity-100
-                         group-focus-within:opacity-100"
+                         focus-within:opacity-100"
                 >
 
                   <Button

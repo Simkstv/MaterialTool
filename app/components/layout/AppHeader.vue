@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
-import { SidebarTrigger } from '@/components/ui/sidebar'
+import { ChevronLeft, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 
 import {
   Breadcrumb,
@@ -24,7 +26,22 @@ interface HeaderConfig {
   breadcrumbs?: BreadcrumbEntry[]
 }
 
+const props = withDefaults(
+  defineProps<{
+    showBack?: boolean
+    backLabel?: string
+    backTo?: string
+  }>(),
+  {
+    showBack: false,
+    backLabel: 'Zurück',
+    backTo: undefined,
+  },
+)
+
 const route = useRoute()
+const router = useRouter()
+const { open } = useSidebar()
 
 const header = computed<HeaderConfig>(() => {
   return (route.meta.header as HeaderConfig | undefined) ?? {}
@@ -33,27 +50,51 @@ const header = computed<HeaderConfig>(() => {
 const breadcrumbs = computed(() => {
   return header.value.breadcrumbs ?? []
 })
+
+const backTarget = computed(() => header.value.back?.to ?? props.backTo)
+const backText = computed(() => header.value.back?.label ?? props.backLabel)
 </script>
 
 <template>
   <header
-    class="flex min-h-14 w-full shrink-0 items-center gap-6 border-b border-border bg-background px-4 py-2"
+    class="flex h-[42px] w-full shrink-0 items-center gap-1.5 border-b border-border bg-background px-4 py-1.5"
   >
-
     <!-- Sidebar Trigger -->
-    <SidebarTrigger
-      class="size-9 shrink-0 rounded-lg border border-border bg-background shadow-xs"
+    <SidebarTrigger>
+      <PanelLeftClose v-if="open" />
+      <PanelLeftOpen v-else />
+    </SidebarTrigger>
+
+    <Separator
+      v-if="props.showBack || breadcrumbs.length"
+      orientation="vertical"
     />
 
     <!-- Back Navigation -->
-    <NuxtLink
-      v-if="header.back"
-      :to="header.back.to"
-      class="flex items-center gap-2 text-sm font-medium text-foreground hover:text-muted-foreground"
-    >
-      <ArrowLeft class="size-4" />
-      {{ header.back.label }}
-    </NuxtLink>
+    <template v-if="props.showBack">
+      <Button
+        v-if="backTarget"
+        as-child
+        variant="ghost"
+        size="xs"
+      >
+        <NuxtLink :to="backTarget">
+          <ChevronLeft />
+          {{ backText }}
+        </NuxtLink>
+      </Button>
+
+      <Button
+        v-else
+        type="button"
+        variant="ghost"
+        size="xs"
+        @click="router.back()"
+      >
+        <ChevronLeft />
+        {{ backText }}
+      </Button>
+    </template>
 
     <!-- Breadcrumbs -->
     <Breadcrumb v-if="breadcrumbs.length" class="min-w-0">
@@ -89,6 +130,5 @@ const breadcrumbs = computed(() => {
         </template>
       </BreadcrumbList>
     </Breadcrumb>
-
   </header>
 </template>
