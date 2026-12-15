@@ -638,7 +638,7 @@ function isRowExpanded(material: Material) {
           <DropdownMenuTrigger as-child>
             <Button
               variant="outline"
-              class="h-9 gap-0 rounded-lg p-0!"
+              class="gap-0 rounded-lg p-0!"
             >
               <span class="flex items-center gap-1.5 px-2.5">
                 <ListFilter class="size-4" />
@@ -914,7 +914,7 @@ function isRowExpanded(material: Material) {
               v-if="typeof page === 'number'"
               variant="ghost"
               size="icon"
-              class="size-7 rounded-md font-medium"
+              class="size-7 font-medium"
               :class="currentPage === page
                 ? 'bg-background text-foreground hover:bg-background'
                 : 'text-muted-foreground'"

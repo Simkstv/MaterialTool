@@ -180,7 +180,7 @@ function save() {
           <Button
             type="button"
             variant="outline"
-            class="h-9 rounded-[10px] px-2.5"
+            class="rounded-[10px] px-2.5"
             :disabled="preventClose || loading"
             @click="cancel"
           >
@@ -189,7 +189,7 @@ function save() {
 
           <Button
             type="button"
-            class="h-9 rounded-[10px] px-2.5"
+            class="rounded-[10px] px-2.5"
             :disabled="disabled || loading"
             @click="save"
           >

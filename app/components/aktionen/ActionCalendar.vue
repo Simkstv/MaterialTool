@@ -378,8 +378,7 @@ function deleteBlock() {
       <div class="flex items-center gap-2">
         <Button
           variant="outline"
-          size="icon"
-          class="size-8"
+          size="icon-sm"
           aria-label="Vorheriger Zeitraum"
           @click="navigate(-1)"
         >
@@ -388,8 +387,7 @@ function deleteBlock() {
 
         <Button
           variant="outline"
-          size="icon"
-          class="size-8"
+          size="icon-sm"
           aria-label="Nächster Zeitraum"
           @click="navigate(1)"
         >

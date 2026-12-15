@@ -181,8 +181,7 @@ const accountDetails = computed(() => [
               type="button"
               variant="outline"
               size="icon"
-              class="absolute right-0 top-2 size-7
-                     rounded-md bg-background"
+              class="absolute right-0 top-2 size-7 bg-background"
               aria-label="Profilbild ändern"
             >
               <Pencil class="size-4" />

@@ -90,6 +90,7 @@ const imageFile = ref<File | null>(null)
 const imagePreview = ref('')
 const newTag = ref('')
 const addingTag = ref(false)
+const tagInputRef = ref<HTMLInputElement | null>(null)
 const confirmCloseOpen = ref(false)
 
 const categories = [
@@ -182,6 +183,18 @@ function toggleTag(tag: string) {
   } else {
     form.tags.push(tag)
   }
+}
+
+function startAddingTag() {
+  addingTag.value = true
+  nextTick(() => {
+    tagInputRef.value?.focus()
+  })
+}
+
+function cancelAddTag() {
+  newTag.value = ''
+  addingTag.value = false
 }
 
 function addTag() {
@@ -575,11 +588,12 @@ function handleSave() {
         <div class="flex flex-col gap-2">
           <Label>Tags</Label>
 
-          <div class="flex flex-wrap gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             <button
               v-for="tag in availableTags"
               :key="tag"
               type="button"
+              class="inline-flex"
               :aria-pressed="form.tags.includes(tag)"
               @click="toggleTag(tag)"
             >
@@ -592,33 +606,33 @@ function handleSave() {
               </Badge>
             </button>
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              class="rounded-full"
-              @click="addingTag = !addingTag"
-            >
-              <Plus class="size-3" />
-              hinzufügen
-            </Button>
-          </div>
-
-          <div v-if="addingTag" class="flex gap-2">
-            <Input
+            <input
+              v-if="addingTag"
+              ref="tagInputRef"
               v-model="newTag"
-              placeholder="Neuer Tag"
+              type="text"
+              placeholder="Tag …"
+              aria-label="Neuer Tag"
+              class="h-[22px] w-24 rounded-full border border-ring bg-background px-2.5 text-xs outline-none ring-ring/50 ring-3"
               @keydown.enter.prevent="addTag"
-            />
-
-            <Button
-              type="button"
-              size="icon"
-              aria-label="Tag hinzufügen"
-              @click="addTag"
+              @keydown.escape.prevent="cancelAddTag"
+              @blur="cancelAddTag"
             >
-              <Plus class="size-4" />
-            </Button>
+
+            <button
+              v-else
+              type="button"
+              class="inline-flex"
+              @click="startAddingTag"
+            >
+              <Badge
+                variant="outline"
+                class="border-dashed text-muted-foreground hover:border-foreground hover:text-foreground"
+              >
+                <Plus />
+                hinzufügen
+              </Badge>
+            </button>
           </div>
         </div>
       </aside>

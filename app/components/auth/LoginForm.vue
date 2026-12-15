@@ -169,7 +169,8 @@ async function handleLogin() {
             <Field>
               <Button
                 type="submit"
-                class="h-10 w-full"
+                size="lg"
+                class="w-full"
                 :disabled="loading"
               >
                 <LoaderCircle

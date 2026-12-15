@@ -129,7 +129,7 @@ async function handleResetPassword() {
             <Field>
               <Button
                 type="submit"
-                class="h-9 w-full rounded-lg"
+                class="w-full rounded-lg"
                 :disabled="loading || !!successMessage"
               >
                 <LoaderCircle

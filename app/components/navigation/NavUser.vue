@@ -80,9 +80,8 @@ const { logout, frontendOnly } = useCurrentUser()
         <Button
           v-else
           variant="ghost"
-          size="icon"
-          class="size-8 shrink-0
-                 hover:bg-destructive/10
+          size="icon-sm"
+          class="hover:bg-destructive/10
                  hover:text-destructive
                  group-data-[collapsible=icon]:hidden"
           aria-label="Abmelden"
