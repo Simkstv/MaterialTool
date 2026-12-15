@@ -59,8 +59,8 @@ import { type MaterialIconName } from './MaterialIcons.vue'
 // Types
 
 type MaterialCategory = 'zelt' | 'kueche' | 'tools' | 'sonstiges'
-type MaterialStatus = 'Im Lager' | 'Außer Haus' | 'Beschädigt'
-type MaterialCondition = 'Intakt' | 'Defekt'
+type MaterialStatus = 'Im Lager' | 'In Reparatur' | 'Außer Haus' | 'Beschädigt'
+type MaterialCondition = 'Intakt' | 'Prüfung' | 'Beschädigt' | 'Defekt'
 
 interface Material {
   id: number
@@ -140,6 +140,7 @@ const tabs = [
 
 const internalActiveTab = ref('alles')
 const internalSearch = ref('')
+const internalLocationFilter = ref<string>('all')
 const internalStatusFilter = ref<MaterialStatus | 'all'>('all')
 const internalConditionFilter = ref<MaterialCondition | 'all'>('all')
 
@@ -154,6 +155,13 @@ const search = computed({
   get: () => props.search ?? internalSearch.value,
   set: (value: string) => {
     internalSearch.value = value
+  },
+})
+
+const locationFilter = computed({
+  get: () => props.locationFilter ?? internalLocationFilter.value,
+  set: (value: string) => {
+    internalLocationFilter.value = value
   },
 })
 
@@ -297,6 +305,7 @@ const props = defineProps<{
   items?: Material[]
   activeTab?: string
   search?: string
+  locationFilter?: string
   statusFilter?: MaterialStatus | 'all'
   conditionFilter?: MaterialCondition | 'all'
   hideToolbar?: boolean
@@ -339,6 +348,9 @@ function matchesFilters(material: Material) {
       material.category === activeTab.value) &&
 
     (!query || searchableText.includes(query)) &&
+
+    (locationFilter.value === 'all' ||
+      material.location.toLowerCase() === locationFilter.value.toLowerCase()) &&
 
     (statusFilter.value === 'all' ||
       material.status === statusFilter.value) &&
@@ -406,11 +418,13 @@ const filteredMaterials = computed(() =>
 )
 
 function resetFilters() {
+  locationFilter.value = 'all'
   statusFilter.value = 'all'
   conditionFilter.value = 'all'
 }
 
 const hasFilters = computed(() =>
+  locationFilter.value !== 'all' ||
   statusFilter.value !== 'all' ||
   conditionFilter.value !== 'all',
 )
@@ -550,14 +564,18 @@ const visibleRows = computed<MaterialRow[]>(() => {
 
 // Badge styling
 
-const statusStyles = {
+const statusStyles: Record<MaterialStatus, { badge: string; dot: string }> = {
   'Im Lager': {
     badge: 'bg-[#e6f7ed] text-[#193b2d]',
     dot: 'bg-[#29a383]',
   },
+  'In Reparatur': {
+    badge: 'bg-[#fef9c3] text-[#713f12]',
+    dot: 'bg-[#f5d90a]',
+  },
   'Außer Haus': {
     badge: 'bg-[#e6f4fe] text-[#193b2d]',
-    dot: 'bg-[#6e56cf]',
+    dot: 'bg-[#0090ff]',
   },
   'Beschädigt': {
     badge: 'bg-[#fce7eb] text-[#193b2d]',
@@ -565,8 +583,10 @@ const statusStyles = {
   },
 }
 
-const conditionStyles = {
+const conditionStyles: Record<MaterialCondition, string> = {
   Intakt: 'bg-[#e6f7ed] text-[#208368]',
+  Prüfung: 'bg-[#fef9c3] text-[#854d0e]',
+  Beschädigt: 'bg-[#ffedd5] text-[#9a3412]',
   Defekt: 'bg-[#fce1e1] text-[#e7000b]',
 }
 

@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
       >
         <table
           data-slot="table"
-          :class="cn('w-full table-fixed caption-bottom text-sm', props.tableClass)"
+          :class="cn('w-full table-fixed border-separate border-spacing-0 caption-bottom text-sm', props.tableClass)"
         >
           <colgroup>
             <col
@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
     >
       <table
         data-slot="table"
-        :class="cn('w-full table-fixed caption-bottom text-sm', props.tableClass)"
+        :class="cn('w-full table-fixed border-separate border-spacing-0 caption-bottom text-sm', props.tableClass)"
       >
         <colgroup>
           <col
