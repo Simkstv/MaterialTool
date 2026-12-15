@@ -9,7 +9,7 @@ import {
   SelectViewport,
   useForwardPropsEmits,
 } from "reka-ui"
-import { SelectScrollDownButton, SelectScrollUpButton } from "."
+import MenuScrollContainer from "@/components/common/MenuScrollContainer.vue"
 
 defineOptions({
   inheritAttrs: false,
@@ -41,11 +41,14 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       )
       "
     >
-      <SelectScrollUpButton />
-      <SelectViewport :class="cn('max-h-[min(264px,var(--reka-select-content-available-height))] overflow-y-auto p-1', position === 'popper' && 'w-full min-w-(--reka-select-trigger-width) scroll-my-1')">
-        <slot />
-      </SelectViewport>
-      <SelectScrollDownButton />
+      <MenuScrollContainer
+        available-height-var="--reka-select-content-available-height"
+        :class="cn(position === 'popper' && 'w-full min-w-(--reka-select-trigger-width)')"
+      >
+        <SelectViewport class="p-0">
+          <slot />
+        </SelectViewport>
+      </MenuScrollContainer>
     </SelectContent>
   </SelectPortal>
 </template>

@@ -25,7 +25,9 @@ const viewportRef = ref<HTMLElement | null>(null)
 const canScrollUp = ref(false)
 const canScrollDown = ref(false)
 
-let scrollInterval: ReturnType<typeof setInterval> | null = null
+let scrollRafId: number | null = null
+let lastFrameTime = 0
+let scrollRemainder = 0
 let resizeObserver: ResizeObserver | null = null
 let mutationObserver: MutationObserver | null = null
 
@@ -42,17 +44,32 @@ function startAutoScroll(direction: -1 | 1) {
   const el = viewportRef.value
   if (!el) return
 
-  el.scrollBy({ top: direction * 8 })
-  scrollInterval = setInterval(() => {
-    el.scrollBy({ top: direction * 8 })
-    updateScrollState()
-  }, 30)
+  lastFrameTime = performance.now()
+  scrollRemainder = 0
+
+  const step = (now: number) => {
+    const dt = Math.min(50, now - lastFrameTime)
+    lastFrameTime = now
+
+    const rawDelta = (direction * 240 * dt) / 1000 + scrollRemainder
+    const px = Math.trunc(rawDelta)
+    scrollRemainder = rawDelta - px
+
+    if (px !== 0) {
+      el.scrollTop += px
+      updateScrollState()
+    }
+
+    scrollRafId = requestAnimationFrame(step)
+  }
+
+  scrollRafId = requestAnimationFrame(step)
 }
 
 function stopAutoScroll() {
-  if (scrollInterval) {
-    clearInterval(scrollInterval)
-    scrollInterval = null
+  if (scrollRafId !== null) {
+    cancelAnimationFrame(scrollRafId)
+    scrollRafId = null
   }
 }
 
@@ -91,7 +108,7 @@ onBeforeUnmount(() => {
 
     <div
       ref="viewportRef"
-      :class="cn('scroll-py-1 overflow-x-hidden overflow-y-auto p-1', props.class)"
+      :class="cn('scroll-py-1 overflow-x-hidden overflow-y-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', props.class)"
       :style="{ maxHeight: computedMaxHeight }"
       @scroll="updateScrollState"
     >
