@@ -2,29 +2,30 @@
 import { ChevronDown, ChevronUp } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import GroupLine, { type GroupLinePosition } from './GroupLine.vue'
+import GroupLine, {
+  type GroupLinePosition,
+  type GroupLineVariant,
+} from './GroupLine.vue'
 import { type MaterialIconName } from './MaterialIcons.vue'
 import MaterialIconWrapper from './MaterialIconWrapper.vue'
 
-export type TableCellMaterialVariante =
-  | 'Item'
-  | 'Group'
-  | 'Nested Item'
-  | 'Nested Group'
-  | 'Nested Nested Item'
-
 export type TableCellMaterialState = 'Default' | 'Open'
+
+export interface TableCellMaterialLine {
+  variant: GroupLineVariant
+  position: GroupLinePosition
+  showBranch: boolean
+  hidden?: boolean
+}
 
 const props = withDefaults(
   defineProps<{
     name?: string
     kategorie?: string
     icon?: MaterialIconName
-    variante?: TableCellMaterialVariante
+    isGroup?: boolean
     state?: TableCellMaterialState
-    linePosition?: GroupLinePosition
-    nestedLinePosition?: GroupLinePosition
-    parentIsLast?: boolean
+    lines?: TableCellMaterialLine[]
     expandDisabled?: boolean
     class?: string
   }>(),
@@ -32,11 +33,9 @@ const props = withDefaults(
     name: 'Name',
     kategorie: 'Kategorie',
     icon: 'Kothe',
-    variante: 'Item',
+    isGroup: false,
     state: 'Default',
-    linePosition: 'First',
-    nestedLinePosition: 'First',
-    parentIsLast: false,
+    lines: () => [],
     expandDisabled: false,
   },
 )
@@ -44,49 +43,39 @@ const props = withDefaults(
 const emit = defineEmits<{
   toggle: []
 }>()
-
-const isGroup = computed(() => props.variante === 'Group')
-const isNestedGroup = computed(() => props.variante === 'Nested Group')
-const isExpandable = computed(() => isGroup.value || isNestedGroup.value)
-const hasOuterLine = computed(() =>
-  props.variante === 'Nested Item' ||
-  props.variante === 'Nested Group' ||
-  props.variante === 'Nested Nested Item',
-)
 </script>
 
 <template>
   <div
     :class="cn(
       'flex h-14 w-full min-w-0 items-center',
-      props.variante === 'Item' && 'gap-2 pl-12',
-      props.variante === 'Group' && 'gap-2 pl-2',
+      props.lines.length === 0 && !props.isGroup && 'gap-2 pl-12',
+      props.lines.length === 0 && props.isGroup && 'gap-2 pl-2',
       props.class,
     )"
   >
-    <GroupLine
-      v-if="hasOuterLine && !(props.variante === 'Nested Nested Item' && props.parentIsLast)"
-      variant="Group"
-      :position="props.variante === 'Nested Nested Item' ? 'Middle' : props.linePosition"
-      :show-branch="props.variante !== 'Nested Nested Item'"
-    />
-    <div
-      v-else-if="props.variante === 'Nested Nested Item' && props.parentIsLast"
-      class="h-14 w-12 shrink-0"
-      aria-hidden="true"
-    />
-
-    <GroupLine
-      v-if="props.variante === 'Nested Nested Item'"
-      variant="Nested Group"
-      :position="props.nestedLinePosition"
-    />
+    <template
+      v-for="(line, index) in props.lines"
+      :key="index"
+    >
+      <div
+        v-if="line.hidden"
+        :class="line.variant === 'Group' ? 'h-14 w-12 shrink-0' : 'h-14 w-10 shrink-0'"
+        aria-hidden="true"
+      />
+      <GroupLine
+        v-else
+        :variant="line.variant"
+        :position="line.position"
+        :show-branch="line.showBranch"
+      />
+    </template>
 
     <div
       class="flex h-full min-w-0 flex-1 items-center gap-2"
     >
       <Button
-        v-if="isExpandable"
+        v-if="props.isGroup"
         variant="ghost"
         size="icon-sm"
         :aria-expanded="props.state === 'Open'"

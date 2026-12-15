@@ -31,7 +31,6 @@ import {
   Check,
   Search,
   Plus,
-  Download,
 } from '@lucide/vue'
 
 type MaterialStatus = 'Im Lager' | 'In Reparatur' | 'Außer Haus' | 'Beschädigt'
@@ -127,10 +126,6 @@ function resetFilters() {
 function createMaterial() {
   console.log('Material erstellen')
 }
-
-function exportMaterials() {
-  console.log('Material exportieren')
-}
 </script>
 
 <template>
@@ -140,15 +135,6 @@ function exportMaterials() {
     :tabs="tabs"
   >
     <template #actions>
-      <Button
-        variant="outline"
-        size="sm"
-        @click="exportMaterials"
-      >
-        <Download class="size-4" />
-        Exportieren
-      </Button>
-
       <Button
         size="sm"
         @click="createMaterial"
@@ -176,7 +162,6 @@ function exportMaterials() {
               <Badge
                 v-if="activeFilterBadges.length > 2"
                 variant="secondary"
-                class="rounded-sm px-1.5 font-normal"
               >
                 {{ activeFilterBadges.length }} aktiv
               </Badge>
@@ -186,7 +171,6 @@ function exportMaterials() {
                   v-for="item in activeFilterBadges"
                   :key="item.key"
                   variant="secondary"
-                  class="rounded-sm px-1.5 font-normal"
                 >
                   <span
                     v-if="item.dotClass"

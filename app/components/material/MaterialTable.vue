@@ -52,8 +52,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 import MaterialContextMenu from './MaterialContextMenu.vue'
-import TableCellMaterial, { type TableCellMaterialVariante } from './TableCellMaterial.vue'
-import { type GroupLinePosition } from './GroupLine.vue'
+import TableCellMaterial, { type TableCellMaterialLine } from './TableCellMaterial.vue'
+import { type GroupLinePosition, type GroupLineVariant } from './GroupLine.vue'
 import { type MaterialIconName } from './MaterialIcons.vue'
 
 // Types
@@ -79,12 +79,9 @@ interface Material {
 
 interface MaterialRow {
   material: Material
-  variante: TableCellMaterialVariante
-  isChild: boolean
-  linePosition: GroupLinePosition
-  nestedLinePosition: GroupLinePosition
-  parentIsLast: boolean
-  separatorOffsetClass: 'left-0' | 'left-12' | 'left-[88px]'
+  isGroup: boolean
+  lines: TableCellMaterialLine[]
+  separatorOffsetPx: number
 }
 
 const columns: DataTableColumn[] = [
@@ -495,70 +492,79 @@ watch(totalPages, () => {
 // Visible table rows
 
 function getLinePosition(index: number, total: number): GroupLinePosition {
+  if (total === 1) return 'Single'
   if (index === total - 1) return 'Last'
   if (index === 0) return 'First'
   return 'Middle'
 }
 
-const visibleRows = computed<MaterialRow[]>(() => {
-  const rows: MaterialRow[] = []
+function getSeparatorOffsetPx(
+  depth: number,
+  isOpen: boolean,
+  isLast: boolean,
+  lineIsLastStack: boolean[],
+): number {
+  if (depth === 0) return 0
+  if (isOpen || !isLast) return 48 + (depth - 1) * 40
 
-  for (const material of paginatedMaterials.value) {
-    const children = material.children ?? []
-    const isGroup = Boolean(material.isContainer || children.length)
-
-    rows.push({
-      material,
-      variante: isGroup ? 'Group' : 'Item',
-      isChild: false,
-      linePosition: 'First',
-      nestedLinePosition: 'First',
-      parentIsLast: false,
-      separatorOffsetClass: 'left-0',
-    })
-
-    if (children.length && (isExpanded(material.id) || isFiltering.value)) {
-      children.forEach((child, childIndex) => {
-        const grandChildren = child.children ?? []
-        const isNestedGroup = Boolean(child.isContainer || grandChildren.length)
-        const childLinePosition = getLinePosition(childIndex, children.length)
-        const childIsLast = childIndex === children.length - 1
-        const childIsOpen = Boolean(grandChildren.length && (isExpanded(child.id) || isFiltering.value))
-
-        rows.push({
-          material: child,
-          variante: isNestedGroup ? 'Nested Group' : 'Nested Item',
-          isChild: true,
-          linePosition: childLinePosition,
-          nestedLinePosition: 'First',
-          parentIsLast: false,
-          separatorOffsetClass: !childIsLast || childIsOpen ? 'left-12' : 'left-0',
-        })
-
-        if (childIsOpen) {
-          grandChildren.forEach((grandChild, grandIndex) => {
-            const grandLinePosition = getLinePosition(grandIndex, grandChildren.length)
-            const grandIsLast = grandIndex === grandChildren.length - 1
-            let separatorOffsetClass: 'left-0' | 'left-12' | 'left-[88px]' = 'left-[88px]'
-            if (grandIsLast) {
-              separatorOffsetClass = childIsLast ? 'left-0' : 'left-12'
-            }
-
-            rows.push({
-              material: grandChild,
-              variante: 'Nested Nested Item',
-              isChild: true,
-              linePosition: childLinePosition,
-              nestedLinePosition: grandLinePosition,
-              parentIsLast: childIsLast,
-              separatorOffsetClass,
-            })
-          })
-        }
-      })
+  for (let k = lineIsLastStack.length - 1; k >= 0; k -= 1) {
+    if (!lineIsLastStack[k]) {
+      return 48 + k * 40
     }
   }
 
+  return 0
+}
+
+function appendMaterialRows(
+  items: Material[],
+  depth: number,
+  lineIsLastStack: boolean[],
+  rows: MaterialRow[],
+) {
+  items.forEach((material, index) => {
+    const children = material.children ?? []
+    const isGroup = Boolean(material.isContainer || children.length)
+    const isLast = index === items.length - 1
+    const isOpen = Boolean(children.length && (isExpanded(material.id) || isFiltering.value))
+
+    const lines: TableCellMaterialLine[] = []
+    for (let level = 0; level < depth; level += 1) {
+      const variant: GroupLineVariant = level === 0 ? 'Group' : 'Nested Group'
+      if (level < depth - 1) {
+        lines.push({
+          variant,
+          position: 'Middle',
+          showBranch: false,
+          hidden: lineIsLastStack[level],
+        })
+      }
+      else {
+        lines.push({
+          variant,
+          position: getLinePosition(index, items.length),
+          showBranch: true,
+        })
+      }
+    }
+
+    rows.push({
+      material,
+      isGroup,
+      lines,
+      separatorOffsetPx: getSeparatorOffsetPx(depth, isOpen, isLast, lineIsLastStack),
+    })
+
+    if (isOpen) {
+      const nextStack = depth >= 1 ? [...lineIsLastStack, isLast] : lineIsLastStack
+      appendMaterialRows(children, depth + 1, nextStack, rows)
+    }
+  })
+}
+
+const visibleRows = computed<MaterialRow[]>(() => {
+  const rows: MaterialRow[] = []
+  appendMaterialRows(paginatedMaterials.value, 0, [], rows)
   return rows
 })
 
@@ -776,18 +782,16 @@ function isRowExpanded(material: Material) {
                   :name="row.material.name"
                   :kategorie="row.material.subCategory ?? categories[row.material.category].label"
                   :icon="resolveMaterialIcon(row.material)"
-                  :variante="row.variante"
+                  :is-group="row.isGroup"
                   :state="isRowExpanded(row.material) ? 'Open' : 'Default'"
-                  :line-position="row.linePosition"
-                  :nested-line-position="row.nestedLinePosition"
-                  :parent-is-last="row.parentIsLast"
+                  :lines="row.lines"
                   :expand-disabled="!row.material.children?.length || isFiltering"
                   @toggle="toggleExpanded(row.material.id)"
                 />
                 <div
                   v-if="rowIndex < visibleRows.length - 1"
                   class="pointer-events-none absolute bottom-0 right-0 h-px bg-border"
-                  :class="row.separatorOffsetClass"
+                  :style="{ left: `${row.separatorOffsetPx}px` }"
                   aria-hidden="true"
                 />
               </TableCell>

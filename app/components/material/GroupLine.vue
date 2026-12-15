@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { cn } from '@/lib/utils'
 
-export type GroupLinePosition = 'First' | 'Middle' | 'Last'
+export type GroupLinePosition = 'First' | 'Middle' | 'Last' | 'Single'
 export type GroupLineVariant = 'Group' | 'Nested Group'
 
 const props = withDefaults(
@@ -32,12 +32,12 @@ const props = withDefaults(
       <div
         class="absolute left-4 w-px bg-border"
         :class="[
-          props.position === 'First' ? 'top-2' : '-top-px',
-          props.position === 'Last' ? 'bottom-1/2' : '-bottom-px',
+          props.position === 'First' || props.position === 'Single' ? 'top-3' : '-top-px',
+          props.position === 'Last' || props.position === 'Single' ? 'bottom-1/2' : '-bottom-px',
         ]"
       />
       <div
-        v-if="props.showBranch && props.position === 'Last'"
+        v-if="props.showBranch && (props.position === 'Last' || props.position === 'Single')"
         class="absolute left-4 right-0 top-1/2 h-px bg-border"
       />
     </div>
