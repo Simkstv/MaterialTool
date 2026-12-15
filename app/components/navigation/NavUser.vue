@@ -31,13 +31,18 @@ const { logout, frontendOnly } = useCurrentUser()
 <template>
   <SidebarMenu>
     <SidebarMenuItem>
-      <div class="flex w-full min-w-0 items-center gap-1 p-1">
+      <div
+        class="flex w-full min-w-0 items-center gap-1 p-1
+               group-data-[collapsible=icon]:justify-center
+               group-data-[collapsible=icon]:gap-0
+               group-data-[collapsible=icon]:p-0"
+      >
 
         <SidebarMenuButton
           as-child
           size="lg"
           tooltip="Profil"
-          class="min-w-0 flex-1"
+          class="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none"
         >
           <NuxtLink to="/user">
             <!-- Profilbild -->
