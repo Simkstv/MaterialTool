@@ -1,0 +1,1188 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { CalendarRange, Plus } from '@lucide/vue'
+import { Button } from '@/components/ui/button'
+import PlanerBlock, {
+  type PlanerBlockSize,
+  type PlanerBlockType,
+} from './PlanerBlock.vue'
+
+interface PlanerEvent {
+  id: string
+  dayId: string
+  title: string
+  startMinutes: number
+  endMinutes: number
+  type: PlanerBlockType
+  people: string[]
+  preferredCol?: number
+}
+
+interface PositionedEvent extends PlanerEvent {
+  topPx: number
+  heightPx: number
+  colIndex: number
+  colCount: number
+  compact: boolean
+  size: PlanerBlockSize
+  timeLabel: string
+  canRollTop: boolean
+  canRollBottom: boolean
+  isPlaceholder: boolean
+}
+
+const DAY_START_MINUTES = 6 * 60
+const DAY_END_MINUTES = 24 * 60
+const TOTAL_MINUTES = DAY_END_MINUTES - DAY_START_MINUTES
+const SNAP_MINUTES = 15
+const PIXELS_PER_HOUR = 84
+const TIMELINE_HEIGHT_PX = (TOTAL_MINUTES / 60) * PIXELS_PER_HOUR
+// PlanerBlock adds 4px top/bottom padding (py-1), so 8px + 4px = 12px visual padding matching px-3.
+const TIMELINE_PADDING_Y = 8
+
+const timeTicks = [
+  '06:00',
+  '08:00',
+  '10:00',
+  '12:00',
+  '14:00',
+  '16:00',
+  '18:00',
+  '20:00',
+  '22:00',
+  '24:00',
+]
+
+const days = [
+  { id: 'fri', label: 'Freitag', date: '14. Mai' },
+  { id: 'sat', label: 'Samstag', date: '15. Mai' },
+  { id: 'sun', label: 'Sonntag', date: '16. Mai' },
+  { id: 'mon', label: 'Montag', date: '17. Mai' },
+]
+
+const events = ref<PlanerEvent[]>([
+  // Freitag
+  {
+    id: 'anreise',
+    dayId: 'fri',
+    title: 'Anreise',
+    startMinutes: 14 * 60,
+    endMinutes: 15 * 60 + 30,
+    type: 'Neutral',
+    people: ['Jacob'],
+  },
+  {
+    id: 'zelte',
+    dayId: 'fri',
+    title: 'Zelte aufbauen',
+    startMinutes: 16 * 60,
+    endMinutes: 17 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob'],
+  },
+  {
+    id: 'abendessen-fri',
+    dayId: 'fri',
+    title: 'Abendessen',
+    startMinutes: 18 * 60 + 30,
+    endMinutes: 19 * 60 + 30,
+    type: 'Essen',
+    people: ['Jacob'],
+  },
+
+  // Samstag
+  {
+    id: 'fruehstueck-sat',
+    dayId: 'sat',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 30,
+    type: 'Essen',
+    people: ['Jacob'],
+  },
+  {
+    id: 'workshops',
+    dayId: 'sat',
+    title: 'Workshops & Spiele',
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60,
+    type: 'Programm',
+    people: ['Jacob', 'Lea Hoffmann'],
+  },
+  {
+    id: 'werkstatt',
+    dayId: 'sat',
+    title: 'Werkstatt',
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60,
+    type: 'Programm',
+    people: ['Jacob', 'Noah Bauer'],
+  },
+  {
+    id: 'mittagessen-sat',
+    dayId: 'sat',
+    title: 'Mittagessen',
+    startMinutes: 12 * 60 + 30,
+    endMinutes: 13 * 60 + 30,
+    type: 'Essen',
+    people: ['Jacob'],
+  },
+  {
+    id: 'lagerolympiade',
+    dayId: 'sat',
+    title: 'Lagerolympiade',
+    startMinutes: 14 * 60 + 30,
+    endMinutes: 17 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob', 'Lea Hoffmann'],
+  },
+  {
+    id: 'lagerfeuer',
+    dayId: 'sat',
+    title: 'Lagerfeuer',
+    startMinutes: 18 * 60,
+    endMinutes: 19 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob'],
+  },
+
+  // Sonntag
+  {
+    id: 'fruehstueck-sun',
+    dayId: 'sun',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Jacob'],
+  },
+  {
+    id: 'gottesdienst',
+    dayId: 'sun',
+    title: 'Pfingstgottesdienst',
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60,
+    type: 'Programm',
+    people: ['Jacob'],
+  },
+  {
+    id: 'mittagessen-sun',
+    dayId: 'sun',
+    title: 'Mittagessen',
+    startMinutes: 12 * 60 + 30,
+    endMinutes: 13 * 60 + 45,
+    type: 'Essen',
+    people: ['Jacob'],
+  },
+  {
+    id: 'gelaendespiel',
+    dayId: 'sun',
+    title: 'Geländespiel',
+    startMinutes: 14 * 60 + 30,
+    endMinutes: 17 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob'],
+  },
+  {
+    id: 'abendessen-sun',
+    dayId: 'sun',
+    title: 'Abendessen',
+    startMinutes: 18 * 60,
+    endMinutes: 19 * 60 + 15,
+    type: 'Essen',
+    people: ['Jacob', 'Lea Hoffmann'],
+  },
+
+  // Montag
+  {
+    id: 'fruehstueck-mon',
+    dayId: 'mon',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Jacob'],
+  },
+  {
+    id: 'abbau',
+    dayId: 'mon',
+    title: 'Lager abbauen',
+    startMinutes: 10 * 60,
+    endMinutes: 13 * 60,
+    type: 'Neutral',
+    people: ['Jacob'],
+  },
+  {
+    id: 'abreise',
+    dayId: 'mon',
+    title: 'Abreise',
+    startMinutes: 13 * 60 + 30,
+    endMinutes: 14 * 60 + 45,
+    type: 'Neutral',
+    people: ['Jacob'],
+  },
+])
+
+function formatMinutes(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60)
+  const mins = totalMinutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
+}
+
+function formatTimeRange(startMinutes: number, endMinutes: number): string {
+  return `${formatMinutes(startMinutes)}–${formatMinutes(endMinutes)}`
+}
+
+function snapMinutes(minutes: number): number {
+  return Math.round(minutes / SNAP_MINUTES) * SNAP_MINUTES
+}
+
+function resolveBlockSize(heightPx: number): PlanerBlockSize {
+  if (heightPx >= 80) return 'Default'
+  if (heightPx >= 56) return 'Small'
+  return 'Tiny'
+}
+
+// Drag & Resize state
+
+interface DragItemOrigin {
+  id: string
+  dayId: string
+  dayIndex: number
+  startMinutes: number
+  endMinutes: number
+  rect: { left: number; top: number; width: number; height: number }
+}
+
+interface DragState {
+  mode: 'move' | 'resize-top' | 'resize-bottom'
+  eventId: string
+  originDayId: string
+  originDayIndex: number
+  originStart: number
+  originEnd: number
+  previewDayId: string
+  previewStart: number
+  previewEnd: number
+  previewDeltaDay: number
+  previewDeltaMinutes: number
+  minDeltaDay: number
+  maxDeltaDay: number
+  minDeltaMinutes: number
+  maxDeltaMinutes: number
+  multiOrigins: DragItemOrigin[]
+  originBoundary: number
+  previewBoundary: number
+  minBoundary: number
+  maxBoundary: number
+  upperIds: string[]
+  lowerIds: string[]
+  shiftActive: boolean
+  pointerOffsetX: number
+  pointerOffsetY: number
+  floatingX: number
+  floatingY: number
+  floatingWidth: number
+  floatingHeight: number
+  hasMoved: boolean
+  startClientX: number
+  startClientY: number
+}
+
+interface MarqueeState {
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+  hasMoved: boolean
+  additive: boolean
+  initialSelectedIds: string[]
+}
+
+const headerScrollRef = ref<HTMLElement | null>(null)
+const bodyScrollRef = ref<HTMLElement | null>(null)
+const scrollbarWidth = ref(0)
+let resizeObserver: ResizeObserver | null = null
+let wasTimelineVisible = false
+
+function scrollToFirstBlock() {
+  const body = bodyScrollRef.value
+  if (!body || events.value.length === 0) return
+
+  const earliestStart = Math.min(...events.value.map(ev => ev.startMinutes))
+  // Colored card starts 4px below block top (py-1), so -8px yields 12px visual top padding matching px-3.
+  const targetTop = Math.max(
+    0,
+    ((earliestStart - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 8,
+  )
+  body.scrollTop = targetTop
+}
+
+function handleBodyResize() {
+  syncScrollbarWidth()
+
+  const body = bodyScrollRef.value
+  if (!body) return
+  const isVisible = body.clientHeight > 0
+  if (isVisible && !wasTimelineVisible) {
+    wasTimelineVisible = true
+    scrollToFirstBlock()
+  }
+  else if (!isVisible) {
+    wasTimelineVisible = false
+  }
+}
+
+function syncScrollbarWidth() {
+  const body = bodyScrollRef.value
+  if (!body) return
+  scrollbarWidth.value = Math.max(0, body.offsetWidth - body.clientWidth)
+}
+
+function handleBodyScroll() {
+  const body = bodyScrollRef.value
+  const header = headerScrollRef.value
+  if (!body || !header) return
+  header.scrollLeft = body.scrollLeft
+}
+
+const dayColumnRefs = new Map<string, HTMLElement>()
+const activeDrag = ref<DragState | null>(null)
+const marquee = ref<MarqueeState | null>(null)
+const selectedIds = ref<string[]>([])
+const isShiftPressed = ref(false)
+
+function handleKeyChange(event: KeyboardEvent) {
+  isShiftPressed.value = event.shiftKey
+  if (event.type === 'keydown' && event.key === 'Escape') {
+    selectedIds.value = []
+  }
+}
+
+function handleWindowBlur() {
+  isShiftPressed.value = false
+}
+
+onMounted(async () => {
+  window.addEventListener('keydown', handleKeyChange)
+  window.addEventListener('keyup', handleKeyChange)
+  window.addEventListener('blur', handleWindowBlur)
+
+  await nextTick()
+  handleBodyResize()
+  if (bodyScrollRef.value) {
+    resizeObserver = new ResizeObserver(handleBodyResize)
+    resizeObserver.observe(bodyScrollRef.value)
+  }
+})
+
+function setDayColumnRef(dayId: string, el: HTMLElement | null) {
+  if (el) {
+    dayColumnRefs.set(dayId, el)
+  }
+  else {
+    dayColumnRefs.delete(dayId)
+  }
+}
+
+const activeFloatingEvents = computed(() => {
+  const drag = activeDrag.value
+  if (!drag || drag.mode !== 'move' || !drag.hasMoved) return []
+
+  const deltaX = drag.floatingX - (drag.multiOrigins.find(o => o.id === drag.eventId)?.rect.left ?? drag.floatingX)
+  const deltaY = drag.floatingY - (drag.multiOrigins.find(o => o.id === drag.eventId)?.rect.top ?? drag.floatingY)
+
+  return drag.multiOrigins
+    .map((origin) => {
+      const found = events.value.find(ev => ev.id === origin.id)
+      if (!found) return null
+      const nextStart = origin.startMinutes + drag.previewDeltaMinutes
+      const nextEnd = origin.endMinutes + drag.previewDeltaMinutes
+      return {
+        ...found,
+        timeLabel: formatTimeRange(nextStart, nextEnd),
+        size: resolveBlockSize(origin.rect.height),
+        left: origin.rect.left + deltaX,
+        top: origin.rect.top + deltaY,
+        width: origin.rect.width,
+        height: origin.rect.height,
+      }
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+})
+
+const marqueeBox = computed(() => {
+  const m = marquee.value
+  if (!m || !m.hasMoved) return null
+  const left = Math.min(m.startX, m.currentX)
+  const top = Math.min(m.startY, m.currentY)
+  const width = Math.abs(m.currentX - m.startX)
+  const height = Math.abs(m.currentY - m.startY)
+  return { left, top, width, height }
+})
+
+// Compute side-by-side column layout per day (Google Calendar overlap clustering)
+
+function layoutDayEvents(dayId: string): PositionedEvent[] {
+  const drag = activeDrag.value
+  const orderById = new Map(events.value.map((ev, index) => [ev.id, index]))
+
+  const dayEvents = events.value
+    .map((ev) => {
+      if (drag && drag.hasMoved) {
+        if (drag.mode === 'move') {
+          const origin = drag.multiOrigins.find(o => o.id === ev.id)
+          if (origin) {
+            const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+            return {
+              ...ev,
+              dayId: nextDay?.id ?? ev.dayId,
+              startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+              endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+            }
+          }
+        }
+        else if (drag.shiftActive) {
+          const isUpper = drag.upperIds.includes(ev.id)
+          const isLower = drag.lowerIds.includes(ev.id)
+          if (isUpper || isLower) {
+            return {
+              ...ev,
+              startMinutes: isLower ? drag.previewBoundary : ev.startMinutes,
+              endMinutes: isUpper ? drag.previewBoundary : ev.endMinutes,
+            }
+          }
+        }
+        else {
+          const origin = drag.multiOrigins.find(o => o.id === ev.id)
+          if (origin) {
+            return {
+              ...ev,
+              startMinutes: drag.mode === 'resize-top'
+                ? origin.startMinutes + drag.previewDeltaMinutes
+                : origin.startMinutes,
+              endMinutes: drag.mode === 'resize-bottom'
+                ? origin.endMinutes + drag.previewDeltaMinutes
+                : origin.endMinutes,
+            }
+          }
+        }
+      }
+      return ev
+    })
+    .filter(ev => ev.dayId === dayId)
+    .sort((a, b) =>
+      a.startMinutes - b.startMinutes ||
+      (orderById.get(a.id) ?? 0) - (orderById.get(b.id) ?? 0),
+    )
+
+  // Group into overlap clusters
+  const clusters: PlanerEvent[][] = []
+  let currentCluster: PlanerEvent[] = []
+  let clusterMaxEnd = -1
+
+  for (const ev of dayEvents) {
+    if (currentCluster.length === 0 || ev.startMinutes < clusterMaxEnd) {
+      currentCluster.push(ev)
+      clusterMaxEnd = Math.max(clusterMaxEnd, ev.endMinutes)
+    }
+    else {
+      clusters.push(currentCluster)
+      currentCluster = [ev]
+      clusterMaxEnd = ev.endMinutes
+    }
+  }
+  if (currentCluster.length > 0) {
+    clusters.push(currentCluster)
+  }
+
+  const positioned: PositionedEvent[] = []
+
+  for (const cluster of clusters) {
+    if (cluster.length === 1) {
+      const ev = cluster[0]!
+      const duration = ev.endMinutes - ev.startMinutes
+      const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
+      const heightPx = Math.max(40, (duration / 60) * PIXELS_PER_HOUR)
+
+      const isMovingPlaceholder = Boolean(
+        drag &&
+        drag.mode === 'move' &&
+        drag.hasMoved &&
+        drag.multiOrigins.some(o => o.id === ev.id),
+      )
+
+      positioned.push({
+        ...ev,
+        topPx,
+        heightPx,
+        colIndex: 0,
+        colCount: 1,
+        compact: false,
+        size: resolveBlockSize(heightPx),
+        timeLabel: formatTimeRange(ev.startMinutes, ev.endMinutes),
+        canRollTop: dayEvents.some(other => other.id !== ev.id && other.endMinutes === ev.startMinutes),
+        canRollBottom: dayEvents.some(other => other.id !== ev.id && other.startMinutes === ev.endMinutes),
+        isPlaceholder: isMovingPlaceholder,
+      })
+      continue
+    }
+
+    // Keep stable column order within an overlap cluster so resizing top/bottom never swaps left/right.
+    const orderedCluster = [...cluster].sort((a, b) =>
+      (a.preferredCol ?? Number.MAX_SAFE_INTEGER) - (b.preferredCol ?? Number.MAX_SAFE_INTEGER) ||
+      (orderById.get(a.id) ?? 0) - (orderById.get(b.id) ?? 0),
+    )
+
+    const colIntervals: Array<Array<{ start: number; end: number }>> = []
+    const assignments: Array<{ ev: PlanerEvent; colIndex: number }> = []
+
+    const fitsInCol = (col: number, ev: PlanerEvent) =>
+      !(colIntervals[col] ?? []).some(
+        other => ev.startMinutes < other.end && ev.endMinutes > other.start,
+      )
+
+    for (const ev of orderedCluster) {
+      let assignedCol = -1
+      if (ev.preferredCol !== undefined && fitsInCol(ev.preferredCol, ev)) {
+        assignedCol = ev.preferredCol
+      }
+      else {
+        assignedCol = colIntervals.findIndex((_, col) => fitsInCol(col, ev))
+      }
+
+      if (assignedCol === -1) {
+        assignedCol = colIntervals.length
+      }
+
+      while (colIntervals.length <= assignedCol) {
+        colIntervals.push([])
+      }
+      colIntervals[assignedCol]!.push({ start: ev.startMinutes, end: ev.endMinutes })
+      assignments.push({ ev, colIndex: assignedCol })
+    }
+
+    // Compact out any empty columns so blocks always span the full available width.
+    const usedCols = Array.from(new Set(assignments.map(a => a.colIndex))).sort((a, b) => a - b)
+    const compactedColMap = new Map(usedCols.map((col, idx) => [col, idx]))
+    const colCount = Math.max(1, usedCols.length)
+
+    for (const { ev, colIndex } of assignments) {
+      const duration = ev.endMinutes - ev.startMinutes
+      const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
+      const heightPx = Math.max(40, (duration / 60) * PIXELS_PER_HOUR)
+      const normalizedCol = compactedColMap.get(colIndex) ?? 0
+
+      const isMovingPlaceholder = Boolean(
+        drag &&
+        drag.mode === 'move' &&
+        drag.hasMoved &&
+        drag.multiOrigins.some(o => o.id === ev.id),
+      )
+
+      positioned.push({
+        ...ev,
+        topPx,
+        heightPx,
+        colIndex: normalizedCol,
+        colCount,
+        compact: colCount > 1,
+        size: resolveBlockSize(heightPx),
+        timeLabel: formatTimeRange(ev.startMinutes, ev.endMinutes),
+        canRollTop: dayEvents.some(other => other.id !== ev.id && other.endMinutes === ev.startMinutes),
+        canRollBottom: dayEvents.some(other => other.id !== ev.id && other.startMinutes === ev.endMinutes),
+        isPlaceholder: isMovingPlaceholder,
+      })
+    }
+  }
+
+  return positioned
+}
+
+const positionedByDay = computed<Record<string, PositionedEvent[]>>(() => {
+  const result: Record<string, PositionedEvent[]> = {}
+  for (const day of days) {
+    result[day.id] = layoutDayEvents(day.id)
+  }
+  return result
+})
+
+function blockStyle(item: PositionedEvent) {
+  const gapPx = 8
+  const colWidthExpr = item.colCount === 1
+    ? '100%'
+    : `calc((100% - ${(item.colCount - 1) * gapPx}px) / ${item.colCount})`
+  const leftExpr = item.colIndex === 0
+    ? '0px'
+    : `calc(${item.colIndex} * ((100% - ${(item.colCount - 1) * gapPx}px) / ${item.colCount} + ${gapPx}px))`
+
+  return {
+    top: `${item.topPx}px`,
+    height: `${item.heightPx}px`,
+    left: leftExpr,
+    width: colWidthExpr,
+  }
+}
+
+function getDayAtClientX(clientX: number, fallbackDayId: string): string {
+  for (const day of days) {
+    const el = dayColumnRefs.get(day.id)
+    if (!el) continue
+    const rect = el.getBoundingClientRect()
+    if (clientX >= rect.left && clientX <= rect.right) {
+      return day.id
+    }
+  }
+  return fallbackDayId
+}
+
+function getDayIndex(dayId: string): number {
+  return Math.max(0, days.findIndex(d => d.id === dayId))
+}
+
+function buildOriginsForIds(ids: string[]): DragItemOrigin[] {
+  const bodyEl = bodyScrollRef.value
+  return ids
+    .map((id) => {
+      const ev = events.value.find(item => item.id === id)
+      if (!ev) return null
+      const blockEl = bodyEl?.querySelector<HTMLElement>(`[data-planer-block-id="${id}"]`)
+      const rect = blockEl?.getBoundingClientRect()
+      return {
+        id: ev.id,
+        dayId: ev.dayId,
+        dayIndex: getDayIndex(ev.dayId),
+        startMinutes: ev.startMinutes,
+        endMinutes: ev.endMinutes,
+        rect: rect
+          ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+          : { left: 0, top: 0, width: 220, height: 84 },
+      }
+    })
+    .filter((item): item is DragItemOrigin => item !== null)
+}
+
+function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
+  if (pointerEvent.button !== 0) return
+
+  const blockEl = (pointerEvent.currentTarget as HTMLElement)?.parentElement
+  const rect = blockEl?.getBoundingClientRect()
+  if (!rect) return
+
+  const activeIds = selectedIds.value.includes(ev.id) && selectedIds.value.length > 1
+    ? [...selectedIds.value]
+    : [ev.id]
+  const multiOrigins = buildOriginsForIds(activeIds)
+  const minDayIndex = Math.min(...multiOrigins.map(o => o.dayIndex))
+  const maxDayIndex = Math.max(...multiOrigins.map(o => o.dayIndex))
+  const minStart = Math.min(...multiOrigins.map(o => o.startMinutes))
+  const maxEnd = Math.max(...multiOrigins.map(o => o.endMinutes))
+
+  activeDrag.value = {
+    mode: 'move',
+    eventId: ev.id,
+    originDayId: ev.dayId,
+    originDayIndex: getDayIndex(ev.dayId),
+    originStart: ev.startMinutes,
+    originEnd: ev.endMinutes,
+    previewDayId: ev.dayId,
+    previewStart: ev.startMinutes,
+    previewEnd: ev.endMinutes,
+    previewDeltaDay: 0,
+    previewDeltaMinutes: 0,
+    minDeltaDay: -minDayIndex,
+    maxDeltaDay: (days.length - 1) - maxDayIndex,
+    minDeltaMinutes: DAY_START_MINUTES - minStart,
+    maxDeltaMinutes: DAY_END_MINUTES - maxEnd,
+    multiOrigins,
+    originBoundary: 0,
+    previewBoundary: 0,
+    minBoundary: DAY_START_MINUTES,
+    maxBoundary: DAY_END_MINUTES,
+    upperIds: [],
+    lowerIds: [],
+    shiftActive: false,
+    pointerOffsetX: pointerEvent.clientX - rect.left,
+    pointerOffsetY: pointerEvent.clientY - rect.top,
+    floatingX: rect.left,
+    floatingY: rect.top,
+    floatingWidth: rect.width,
+    floatingHeight: rect.height,
+    hasMoved: false,
+    startClientX: pointerEvent.clientX,
+    startClientY: pointerEvent.clientY,
+  }
+
+  attachWindowDragListeners()
+}
+
+function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: PointerEvent) {
+  if (pointerEvent.button !== 0) return
+
+  // Freeze current column positions for overlapping blocks on this day during resize.
+  const currentDayLayout = positionedByDay.value[ev.dayId] ?? []
+  const colById = new Map(
+    currentDayLayout
+      .filter(item => item.colCount > 1)
+      .map(item => [item.id, item.colIndex]),
+  )
+  events.value = events.value.map(item => (
+    item.dayId === ev.dayId
+      ? { ...item, preferredCol: colById.get(item.id) }
+      : item
+  ))
+
+  const blockEl = (pointerEvent.currentTarget as HTMLElement)?.parentElement
+  const rect = blockEl?.getBoundingClientRect()
+
+  const activeIds = selectedIds.value.includes(ev.id) && selectedIds.value.length > 1
+    ? [...selectedIds.value]
+    : [ev.id]
+  const multiOrigins = buildOriginsForIds(activeIds)
+  const minDeltaMinutes = edge === 'top'
+    ? Math.max(...multiOrigins.map(o => DAY_START_MINUTES - o.startMinutes))
+    : Math.max(...multiOrigins.map(o => (o.startMinutes + SNAP_MINUTES) - o.endMinutes))
+  const maxDeltaMinutes = edge === 'top'
+    ? Math.min(...multiOrigins.map(o => (o.endMinutes - SNAP_MINUTES) - o.startMinutes))
+    : Math.min(...multiOrigins.map(o => DAY_END_MINUTES - o.endMinutes))
+
+  const boundary = edge === 'top' ? ev.startMinutes : ev.endMinutes
+  const sameDayEvents = events.value.filter(item => item.dayId === ev.dayId)
+  const upperBlocks = sameDayEvents.filter(item => item.endMinutes === boundary)
+  const lowerBlocks = sameDayEvents.filter(item => item.startMinutes === boundary)
+  const canRoll = activeIds.length === 1 && upperBlocks.length > 0 && lowerBlocks.length > 0
+
+  activeDrag.value = {
+    mode: edge === 'top' ? 'resize-top' : 'resize-bottom',
+    eventId: ev.id,
+    originDayId: ev.dayId,
+    originDayIndex: getDayIndex(ev.dayId),
+    originStart: ev.startMinutes,
+    originEnd: ev.endMinutes,
+    previewDayId: ev.dayId,
+    previewStart: ev.startMinutes,
+    previewEnd: ev.endMinutes,
+    previewDeltaDay: 0,
+    previewDeltaMinutes: 0,
+    minDeltaDay: 0,
+    maxDeltaDay: 0,
+    minDeltaMinutes,
+    maxDeltaMinutes,
+    multiOrigins,
+    originBoundary: boundary,
+    previewBoundary: boundary,
+    minBoundary: canRoll ? Math.max(...upperBlocks.map(b => b.startMinutes + SNAP_MINUTES)) : DAY_START_MINUTES,
+    maxBoundary: canRoll ? Math.min(...lowerBlocks.map(b => b.endMinutes - SNAP_MINUTES)) : DAY_END_MINUTES,
+    upperIds: canRoll ? upperBlocks.map(b => b.id) : [],
+    lowerIds: canRoll ? lowerBlocks.map(b => b.id) : [],
+    shiftActive: pointerEvent.shiftKey && canRoll,
+    pointerOffsetX: 0,
+    pointerOffsetY: 0,
+    floatingX: rect?.left ?? 0,
+    floatingY: rect?.top ?? 0,
+    floatingWidth: rect?.width ?? 220,
+    floatingHeight: rect?.height ?? ev.heightPx,
+    hasMoved: false,
+    startClientX: pointerEvent.clientX,
+    startClientY: pointerEvent.clientY,
+  }
+
+  attachWindowDragListeners()
+}
+
+function handlePointerMove(pointerEvent: PointerEvent) {
+  const drag = activeDrag.value
+  if (!drag) return
+
+  const dx = pointerEvent.clientX - drag.startClientX
+  const dy = pointerEvent.clientY - drag.startClientY
+
+  if (!drag.hasMoved && Math.hypot(dx, dy) < 4) {
+    return
+  }
+
+  if (!drag.hasMoved) {
+    drag.hasMoved = true
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = drag.mode === 'move' ? 'grabbing' : 'ns-resize'
+  }
+
+  if (drag.mode === 'move') {
+    drag.floatingX = pointerEvent.clientX - drag.pointerOffsetX
+    drag.floatingY = pointerEvent.clientY - drag.pointerOffsetY
+
+    const targetDayId = getDayAtClientX(pointerEvent.clientX, drag.previewDayId)
+    const dayEl = dayColumnRefs.get(targetDayId)
+    if (!dayEl) return
+
+    const dayRect = dayEl.getBoundingClientRect()
+    const blockTopInTimeline = drag.floatingY - dayRect.top - TIMELINE_PADDING_Y
+    const rawStart = DAY_START_MINUTES + (blockTopInTimeline / PIXELS_PER_HOUR) * 60
+    const rawDeltaMinutes = snapMinutes(rawStart - drag.originStart)
+    const rawDeltaDay = getDayIndex(targetDayId) - drag.originDayIndex
+
+    drag.previewDeltaDay = Math.max(drag.minDeltaDay, Math.min(drag.maxDeltaDay, rawDeltaDay))
+    drag.previewDeltaMinutes = Math.max(drag.minDeltaMinutes, Math.min(drag.maxDeltaMinutes, rawDeltaMinutes))
+    drag.previewDayId = days[drag.originDayIndex + drag.previewDeltaDay]?.id ?? targetDayId
+    drag.previewStart = drag.originStart + drag.previewDeltaMinutes
+    drag.previewEnd = drag.originEnd + drag.previewDeltaMinutes
+    return
+  }
+
+  const deltaMinutes = snapMinutes((dy / PIXELS_PER_HOUR) * 60)
+  const useRolling =
+    pointerEvent.shiftKey &&
+    drag.upperIds.length > 0 &&
+    drag.lowerIds.length > 0
+
+  drag.shiftActive = useRolling
+
+  if (useRolling) {
+    drag.previewBoundary = Math.max(
+      drag.minBoundary,
+      Math.min(drag.maxBoundary, drag.originBoundary + deltaMinutes),
+    )
+    return
+  }
+
+  drag.previewDeltaMinutes = Math.max(
+    drag.minDeltaMinutes,
+    Math.min(drag.maxDeltaMinutes, deltaMinutes),
+  )
+  if (drag.mode === 'resize-top') {
+    drag.previewStart = drag.originStart + drag.previewDeltaMinutes
+  }
+  else if (drag.mode === 'resize-bottom') {
+    drag.previewEnd = drag.originEnd + drag.previewDeltaMinutes
+  }
+}
+
+function handlePointerUp(pointerEvent: PointerEvent) {
+  const drag = activeDrag.value
+  cleanupDragListeners()
+
+  if (drag && !drag.hasMoved && drag.mode === 'move') {
+    const isMultiToggle = pointerEvent.shiftKey || pointerEvent.metaKey || pointerEvent.ctrlKey
+    if (isMultiToggle) {
+      if (selectedIds.value.includes(drag.eventId)) {
+        selectedIds.value = selectedIds.value.filter(id => id !== drag.eventId)
+      }
+      else {
+        selectedIds.value = [...selectedIds.value, drag.eventId]
+      }
+    }
+    else {
+      selectedIds.value = [drag.eventId]
+    }
+    activeDrag.value = null
+    return
+  }
+
+  if (drag && drag.hasMoved) {
+    events.value = events.value.map((ev) => {
+      if (drag.mode === 'move') {
+        const origin = drag.multiOrigins.find(o => o.id === ev.id)
+        if (origin) {
+          const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+          return {
+            ...ev,
+            dayId: nextDay?.id ?? ev.dayId,
+            startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+            endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+            preferredCol: undefined,
+          }
+        }
+      }
+      else if (drag.shiftActive) {
+        const isUpper = drag.upperIds.includes(ev.id)
+        const isLower = drag.lowerIds.includes(ev.id)
+        if (isUpper || isLower) {
+          return {
+            ...ev,
+            startMinutes: isLower ? drag.previewBoundary : ev.startMinutes,
+            endMinutes: isUpper ? drag.previewBoundary : ev.endMinutes,
+          }
+        }
+      }
+      else {
+        const origin = drag.multiOrigins.find(o => o.id === ev.id)
+        if (origin) {
+          return {
+            ...ev,
+            startMinutes: drag.mode === 'resize-top'
+              ? origin.startMinutes + drag.previewDeltaMinutes
+              : origin.startMinutes,
+            endMinutes: drag.mode === 'resize-bottom'
+              ? origin.endMinutes + drag.previewDeltaMinutes
+              : origin.endMinutes,
+          }
+        }
+      }
+      return ev
+    })
+  }
+
+  activeDrag.value = null
+}
+
+// Marquee (frame) selection
+
+function startMarquee(pointerEvent: PointerEvent) {
+  if (pointerEvent.button !== 0) return
+
+  const additive = pointerEvent.shiftKey || pointerEvent.metaKey || pointerEvent.ctrlKey
+  marquee.value = {
+    startX: pointerEvent.clientX,
+    startY: pointerEvent.clientY,
+    currentX: pointerEvent.clientX,
+    currentY: pointerEvent.clientY,
+    hasMoved: false,
+    additive,
+    initialSelectedIds: [...selectedIds.value],
+  }
+
+  window.addEventListener('pointermove', handleMarqueeMove)
+  window.addEventListener('pointerup', handleMarqueeUp)
+  window.addEventListener('pointercancel', handleMarqueeUp)
+}
+
+function handleMarqueeMove(pointerEvent: PointerEvent) {
+  const m = marquee.value
+  if (!m) return
+
+  m.currentX = pointerEvent.clientX
+  m.currentY = pointerEvent.clientY
+
+  if (!m.hasMoved && Math.hypot(m.currentX - m.startX, m.currentY - m.startY) >= 4) {
+    m.hasMoved = true
+    document.body.style.userSelect = 'none'
+  }
+
+  if (!m.hasMoved || !bodyScrollRef.value) return
+
+  const left = Math.min(m.startX, m.currentX)
+  const right = Math.max(m.startX, m.currentX)
+  const top = Math.min(m.startY, m.currentY)
+  const bottom = Math.max(m.startY, m.currentY)
+
+  const hitIds: string[] = []
+  const blockEls = bodyScrollRef.value.querySelectorAll<HTMLElement>('[data-planer-block-id]')
+  blockEls.forEach((el) => {
+    const id = el.dataset.planerBlockId
+    if (!id) return
+    const rect = el.getBoundingClientRect()
+    const intersects = rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top
+    if (intersects) {
+      hitIds.push(id)
+    }
+  })
+
+  selectedIds.value = m.additive
+    ? Array.from(new Set([...m.initialSelectedIds, ...hitIds]))
+    : hitIds
+}
+
+function handleMarqueeUp() {
+  const m = marquee.value
+  cleanupMarqueeListeners()
+
+  if (m && !m.hasMoved && !m.additive) {
+    selectedIds.value = []
+  }
+  marquee.value = null
+}
+
+function cleanupMarqueeListeners() {
+  window.removeEventListener('pointermove', handleMarqueeMove)
+  window.removeEventListener('pointerup', handleMarqueeUp)
+  window.removeEventListener('pointercancel', handleMarqueeUp)
+  document.body.style.userSelect = ''
+}
+
+function attachWindowDragListeners() {
+  window.addEventListener('pointermove', handlePointerMove)
+  window.addEventListener('pointerup', handlePointerUp)
+  window.addEventListener('pointercancel', handlePointerUp)
+}
+
+function cleanupDragListeners() {
+  window.removeEventListener('pointermove', handlePointerMove)
+  window.removeEventListener('pointerup', handlePointerUp)
+  window.removeEventListener('pointercancel', handlePointerUp)
+  document.body.style.userSelect = ''
+  document.body.style.cursor = ''
+}
+
+onBeforeUnmount(() => {
+  cleanupDragListeners()
+  cleanupMarqueeListeners()
+  resizeObserver?.disconnect()
+  window.removeEventListener('keydown', handleKeyChange)
+  window.removeEventListener('keyup', handleKeyChange)
+  window.removeEventListener('blur', handleWindowBlur)
+})
+</script>
+
+<template>
+  <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
+    <!-- Kopf der Wochenplanung -->
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-4">
+      <Button
+        variant="outline"
+        size="sm"
+      >
+        <Plus class="size-4" />
+        Block hinzufügen
+      </Button>
+
+      <Button
+        variant="outline"
+        size="sm"
+      >
+        <CalendarRange class="size-4" />
+        14.–17. Mai 2027
+      </Button>
+    </div>
+
+    <!-- Zeitachse und Lagertage -->
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-border bg-background">
+      <!-- Fixed Header (scrollbar starts below this) -->
+      <div
+        class="shrink-0 border-b border-border bg-background"
+        :style="{ paddingRight: `${scrollbarWidth}px` }"
+      >
+        <div
+          ref="headerScrollRef"
+          class="overflow-hidden"
+        >
+          <div class="flex min-w-[948px] items-stretch">
+            <div class="flex h-[38px] w-[68px] shrink-0 items-center border-r border-border px-2">
+              <span class="text-sm font-semibold leading-5 text-foreground">
+                Zeit
+              </span>
+            </div>
+
+            <div
+              v-for="day in days"
+              :key="day.id"
+              class="flex h-[38px] min-w-[220px] flex-1 items-center justify-between border-r border-border px-5 last:border-r-0"
+            >
+              <span class="text-sm font-semibold leading-5 text-foreground">
+                {{ day.label }}
+              </span>
+              <span class="text-xs font-normal leading-4 text-muted-foreground">
+                {{ day.date }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scrollable Timeline Body -->
+      <div
+        ref="bodyScrollRef"
+        class="min-h-0 flex-1 overflow-auto select-none"
+        @scroll="handleBodyScroll"
+        @pointerdown="startMarquee"
+      >
+        <div
+          class="flex min-w-[948px] items-stretch"
+          :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+        >
+          <!-- Zeitachse -->
+          <div class="sticky left-0 z-20 relative w-[68px] shrink-0 border-r border-border bg-background">
+            <div
+              v-for="(tick, idx) in timeTicks"
+              :key="tick"
+              class="absolute right-0 flex -translate-y-1/2 items-center gap-1.5"
+              :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
+            >
+              <span class="font-mono text-xs font-medium leading-4 text-muted-foreground">
+                {{ tick }}
+              </span>
+              <span class="h-px w-1.5 bg-border" aria-hidden="true" />
+            </div>
+          </div>
+
+          <!-- Lagertage -->
+          <div
+            v-for="day in days"
+            :key="day.id"
+            :ref="el => setDayColumnRef(day.id, el as HTMLElement | null)"
+            class="relative min-w-[220px] flex-1 border-r border-border px-3 last:border-r-0"
+          >
+            <div class="relative h-full w-full">
+              <div
+                v-for="item in positionedByDay[day.id]"
+                :key="item.id"
+                :data-planer-block-id="item.id"
+                class="absolute"
+                :style="blockStyle(item)"
+              >
+                <PlanerBlock
+                  :title="item.title"
+                  :time="item.timeLabel"
+                  :type="item.type"
+                  :size="item.size"
+                  :compact="item.compact"
+                  :people="item.people"
+                  :can-roll-top="item.canRollTop"
+                  :can-roll-bottom="item.canRollBottom"
+                  :shift-pressed="isShiftPressed"
+                  :is-selected="selectedIds.includes(item.id)"
+                  :is-placeholder="item.isPlaceholder"
+                  class="h-full"
+                  @start-move="startMove(item, $event)"
+                  @start-resize="(edge, e) => startResize(item, edge, e)"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Drag & Marquee Overlays -->
+    <Teleport to="body">
+      <div
+        v-if="marqueeBox"
+        aria-hidden="true"
+        class="pointer-events-none fixed z-[95] rounded-xs border border-primary/70 bg-primary/10"
+        :style="{
+          left: `${marqueeBox.left}px`,
+          top: `${marqueeBox.top}px`,
+          width: `${marqueeBox.width}px`,
+          height: `${marqueeBox.height}px`,
+        }"
+      />
+      <div
+        v-if="activeDrag && activeDrag.hasMoved"
+        aria-hidden="true"
+        class="pointer-events-auto fixed inset-0 z-[99] select-none"
+        :class="activeDrag.mode === 'move' ? 'cursor-grabbing' : 'cursor-ns-resize'"
+      />
+      <div
+        v-for="floatingItem in activeFloatingEvents"
+        :key="floatingItem.id"
+        aria-hidden="true"
+        class="pointer-events-none fixed z-[100]"
+        :style="{
+          top: `${floatingItem.top}px`,
+          left: `${floatingItem.left}px`,
+          width: `${floatingItem.width}px`,
+          height: `${floatingItem.height}px`,
+        }"
+      >
+        <PlanerBlock
+          :title="floatingItem.title"
+          :time="floatingItem.timeLabel"
+          :type="floatingItem.type"
+          :size="floatingItem.size"
+          :people="floatingItem.people"
+          is-floating
+          class="h-full"
+        />
+      </div>
+    </Teleport>
+  </div>
+</template>

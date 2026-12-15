@@ -2,13 +2,12 @@
 import {
   LayoutGrid,
   CalendarDays,
-  Plus,
   Package,
   UsersRound,
 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
-import ActionCalendar from '@/components/aktionen/ActionCalendar.vue'
+import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
 
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
@@ -53,7 +52,10 @@ const tabs = [
   >
 
     <template #actions>
-      <Button @click="">
+      <Button
+        variant="outline"
+        size="sm"
+      >
         Einstellungen
       </Button>
     </template>
@@ -65,19 +67,9 @@ const tabs = [
       </div>
     </TabsContent>
 
-    <!-- Kalender -->
-    <TabsContent value="calendar" class="m-0 pt-4">
-      <template>
-        <div class="flex min-w-0 flex-col gap-6">
-
-          <h1 class="text-2xl font-bold">
-            Aktionen
-          </h1>
-
-          <ActionCalendar />
-
-        </div>
-      </template>
+    <!-- Planer -->
+    <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-4">
+      <ActionPlaner />
     </TabsContent>
 
     <!-- Materialliste -->
