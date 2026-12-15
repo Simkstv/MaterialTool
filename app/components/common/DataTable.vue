@@ -18,10 +18,12 @@ export interface DataTableColumn {
 const props = withDefaults(
   defineProps<{
     columns: DataTableColumn[]
+    empty?: boolean
     tableClass?: HTMLAttributes['class']
     class?: HTMLAttributes['class']
   }>(),
   {
+    empty: false,
     tableClass: '',
     class: '',
   },
@@ -118,10 +120,19 @@ onBeforeUnmount(() => {
     <div
       ref="bodyScrollRef"
       data-slot="table-container"
-      class="min-h-0 flex-1 overflow-auto"
+      :class="cn(
+        'min-h-0 flex-1 overflow-auto',
+        props.empty && $slots.empty && 'flex flex-col',
+      )"
       @scroll="handleBodyScroll"
     >
+      <slot
+        v-if="props.empty && $slots.empty"
+        name="empty"
+      />
+
       <table
+        v-else
         data-slot="table"
         :class="cn('w-full table-fixed border-separate border-spacing-0 caption-bottom text-sm', props.tableClass)"
       >

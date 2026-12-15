@@ -27,6 +27,15 @@ import {
   TableCell,
   TableRow,
 } from '@/components/ui/table'
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
+import materialEmptyBoat from '@/assets/img/emptyStates/material-empty-1.jpg'
+import materialEmptyPepps from '@/assets/img/emptyStates/material-empty-pepps.png'
 
 import {
   Tabs,
@@ -50,11 +59,18 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 
 import MaterialContextMenu from './MaterialContextMenu.vue'
 import TableCellMaterial, { type TableCellMaterialLine } from './TableCellMaterial.vue'
 import { type GroupLinePosition, type GroupLineVariant } from './GroupLine.vue'
 import { type MaterialIconName } from './MaterialIcons.vue'
+import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 
 // Types
 
@@ -329,22 +345,20 @@ function toggleExpanded(id: number) {
 // Filtering
 
 function matchesFilters(material: Material) {
-  const query = search.value.trim().toLowerCase()
-
-  const searchableText = [
+  const searchableFields = [
     material.name,
     material.belongsTo,
     material.location,
     categories[material.category].label,
     material.status,
     material.condition,
-  ].filter(Boolean).join(' ').toLowerCase()
+  ]
 
   return (
     (activeTab.value === 'alles' ||
       material.category === activeTab.value) &&
 
-    (!query || searchableText.includes(query)) &&
+    matchesFuzzyQuery(search.value, searchableFields) &&
 
     (locationFilter.value === 'all' ||
       material.location.toLowerCase() === locationFilter.value.toLowerCase()) &&
@@ -568,6 +582,25 @@ const visibleRows = computed<MaterialRow[]>(() => {
   return rows
 })
 
+const emptyStateImages = [
+  { src: materialEmptyBoat, alt: 'Kein Material gefunden' },
+  { src: materialEmptyPepps, alt: 'Gar nix mehr?' },
+] as const
+
+const emptyImageIndex = ref(1)
+
+watch(
+  () => visibleRows.value.length === 0,
+  (isEmpty) => {
+    if (isEmpty) {
+      emptyImageIndex.value = (emptyImageIndex.value + 1) % emptyStateImages.length
+    }
+  },
+  { immediate: true },
+)
+
+const currentEmptyImage = computed(() => emptyStateImages[emptyImageIndex.value]!)
+
 // Badge styling
 
 const statusStyles: Record<MaterialStatus, { badge: string; dot: string }> = {
@@ -750,18 +783,30 @@ function isRowExpanded(material: Material) {
 
     <DataTable
       :columns="columns"
+      :empty="visibleRows.length === 0"
       table-class="min-w-[1100px]"
     >
-      <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
+      <template #empty>
+        <Empty>
+          <EmptyHeader class="max-w-md">
+            <EmptyMedia class="mb-4">
+              <img
+                :src="currentEmptyImage.src"
+                :alt="currentEmptyImage.alt"
+                class="size-52 rounded-xl object-cover"
+              >
+            </EmptyMedia>
+            <EmptyTitle>
+              {{ search.trim() ? `Kein Treffer für "${search.trim()}" gefunden!` : 'Keine Materialien gefunden!' }}
+            </EmptyTitle>
+            <EmptyDescription>
+              Füge Material hinzu, um eine Materialliste zu starten oder suche nach etwas Sinnvollem.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </template>
 
-          <TableRow v-if="visibleRows.length === 0">
-            <TableCell
-              :colspan="columns.length"
-              class="h-32 text-center text-muted-foreground"
-            >
-              Keine Materialien gefunden.
-            </TableCell>
-          </TableRow>
+      <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
 
           <MaterialContextMenu
             v-for="(row, rowIndex) in visibleRows"
@@ -859,49 +904,67 @@ function isRowExpanded(material: Material) {
               <!-- Actions -->
 
               <TableCell>
-                <div
-                  class="flex items-center gap-2 transition-opacity
-                         pointer-fine:opacity-0
-                         group-hover:opacity-100
-                         focus-within:opacity-100"
-                >
-
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="size-7"
-                    title="Details anzeigen"
-                    aria-label="Details anzeigen"
-                    @click="emit('details', row.material)"
+                <TooltipProvider :delay-duration="250">
+                  <div
+                    class="flex items-center gap-2 transition-opacity
+                           pointer-fine:opacity-0
+                           group-hover:opacity-100
+                           has-[:focus-visible]:opacity-100"
                   >
-                    <Info class="size-4" />
-                  </Button>
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          class="size-7"
+                          aria-label="Details anzeigen"
+                          @click="emit('details', row.material)"
+                        >
+                          <Info class="size-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Details anzeigen
+                      </TooltipContent>
+                    </Tooltip>
 
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="size-7"
-                    title="Bearbeiten"
-                    aria-label="Bearbeiten"
-                    @click="emit('edit', row.material)"
-                  >
-                    <Pencil class="size-4" />
-                  </Button>
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          class="size-7"
+                          aria-label="Bearbeiten"
+                          @click="emit('edit', row.material)"
+                        >
+                          <Pencil class="size-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Bearbeiten
+                      </TooltipContent>
+                    </Tooltip>
 
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="size-7 text-destructive
-                           hover:bg-destructive/10
-                           hover:text-destructive"
-                    title="Löschen"
-                    aria-label="Löschen"
-                    @click="emit('delete', row.material)"
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
-
-                </div>
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          class="size-7 text-destructive
+                                 hover:bg-destructive/10
+                                 hover:text-destructive"
+                          aria-label="Löschen"
+                          @click="emit('delete', row.material)"
+                        >
+                          <Trash2 class="size-4" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        Löschen
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+                </TooltipProvider>
               </TableCell>
 
             </TableRow>
