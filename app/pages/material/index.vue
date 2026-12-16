@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+
 import PageHeader from '@/components/common/PageHeader.vue'
 import MaterialTable from '@/components/material/MaterialTable.vue'
+import MaterialEditSidebar from '@/components/material/MaterialEditSidebar.vue'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,10 +34,27 @@ import {
   Check,
   Search,
   Plus,
+  X,
 } from '@lucide/vue'
 
-type MaterialStatus = 'Im Lager' | 'In Reparatur' | 'Außer Haus' | 'Beschädigt'
-type MaterialCondition = 'Intakt' | 'Prüfung' | 'Beschädigt' | 'Defekt'
+import type {
+  MaterialStatus,
+  MaterialCondition,
+} from '@/components/material/materialConfig'
+
+// --------------------------------
+// Edit Mode
+// --------------------------------
+
+const editMode = ref(false)
+
+function createMaterial() {
+  editMode.value = !editMode.value
+}
+
+// --------------------------------
+// Tabs
+// --------------------------------
 
 const tabs = [
   { label: 'Alles', value: 'alles', icon: LayoutGrid },
@@ -44,16 +64,33 @@ const tabs = [
   { label: 'Sonstiges', value: 'sonstiges', icon: Blocks },
 ]
 
+// --------------------------------
+// Lagerorte
+// --------------------------------
+
 const materialkellerLocations = [
   { label: 'Vorne', value: 'Materialkeller / vorne' },
   { label: 'Hinten', value: 'Materialkeller / hinten' },
   { label: 'Stangenlager', value: 'Materialkeller / Stangenlager' },
 ]
 
-const statusOptions: Array<{ label: MaterialStatus; dotClass: string }> = [
+const locations = [
+  'Gruppenraum',
+  ...materialkellerLocations.map(loc => loc.value),
+]
+
+// --------------------------------
+// Filteroptionen
+// --------------------------------
+
+const statusOptions: Array<{
+  label: MaterialStatus
+  dotClass: string
+}> = [
   { label: 'Im Lager', dotClass: 'bg-[#29a383]' },
   { label: 'In Reparatur', dotClass: 'bg-[#f5d90a]' },
   { label: 'Außer Haus', dotClass: 'bg-[#0090ff]' },
+  { label: 'Beschädigt', dotClass: 'bg-[#e54666]' },
 ]
 
 const conditionOptions: MaterialCondition[] = [
@@ -63,11 +100,20 @@ const conditionOptions: MaterialCondition[] = [
   'Defekt',
 ]
 
+// --------------------------------
+// States
+// --------------------------------
+
 const activeTab = ref('alles')
 const search = ref('')
+
 const locationFilter = ref<string>('all')
 const statusFilter = ref<MaterialStatus | 'all'>('all')
 const conditionFilter = ref<MaterialCondition | 'all'>('all')
+
+// --------------------------------
+// Aktive Filter
+// --------------------------------
 
 const hasFilters = computed(() =>
   locationFilter.value !== 'all' ||
@@ -76,18 +122,30 @@ const hasFilters = computed(() =>
 )
 
 const activeFilterBadges = computed(() => {
-  const list: Array<{ key: string; label: string; dotClass?: string }> = []
+  const list: Array<{
+    key: string
+    label: string
+    dotClass?: string
+  }> = []
 
   if (locationFilter.value !== 'all') {
-    const subMatch = materialkellerLocations.find(loc => loc.value === locationFilter.value)
+    const subMatch = materialkellerLocations.find(
+      loc => loc.value === locationFilter.value,
+    )
+
     list.push({
       key: 'location',
-      label: subMatch ? `Materialkeller · ${subMatch.label}` : locationFilter.value,
+      label: subMatch
+        ? `Materialkeller · ${subMatch.label}`
+        : locationFilter.value,
     })
   }
 
   if (statusFilter.value !== 'all') {
-    const statusMatch = statusOptions.find(opt => opt.label === statusFilter.value)
+    const statusMatch = statusOptions.find(
+      opt => opt.label === statusFilter.value,
+    )
+
     list.push({
       key: 'status',
       label: statusFilter.value,
@@ -105,16 +163,23 @@ const activeFilterBadges = computed(() => {
   return list
 })
 
+// --------------------------------
+// Filterfunktionen
+// --------------------------------
+
 function toggleLocation(value: string) {
-  locationFilter.value = locationFilter.value === value ? 'all' : value
+  locationFilter.value =
+    locationFilter.value === value ? 'all' : value
 }
 
 function toggleStatus(value: MaterialStatus) {
-  statusFilter.value = statusFilter.value === value ? 'all' : value
+  statusFilter.value =
+    statusFilter.value === value ? 'all' : value
 }
 
 function toggleCondition(value: MaterialCondition) {
-  conditionFilter.value = conditionFilter.value === value ? 'all' : value
+  conditionFilter.value =
+    conditionFilter.value === value ? 'all' : value
 }
 
 function resetFilters() {
@@ -123,8 +188,14 @@ function resetFilters() {
   conditionFilter.value = 'all'
 }
 
-function createMaterial() {
-  console.log('Material erstellen')
+// --------------------------------
+// Material hinzufügen
+// --------------------------------
+
+function handleCreateMaterial(material: unknown) {
+  console.log('Neues Material:', material)
+
+  // TODO: Material über die API speichern
 }
 </script>
 
@@ -134,17 +205,31 @@ function createMaterial() {
     title="Material"
     :tabs="tabs"
   >
+    <!-- Header Actions -->
     <template #actions>
       <Button
         size="sm"
+        :variant="editMode ? 'outline' : 'default'"
         @click="createMaterial"
       >
-        <Plus class="size-4" />
-        hinzufügen
+        <X
+          v-if="editMode"
+          class="size-4"
+        />
+
+        <Plus
+          v-else
+          class="size-4"
+        />
+
+        {{ editMode ? 'Schließen' : 'Hinzufügen' }}
       </Button>
     </template>
 
+    <!-- Tab Actions -->
     <template #tab-actions>
+
+      <!-- Filter -->
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button
@@ -154,10 +239,15 @@ function createMaterial() {
             :class="{ 'border-dashed': hasFilters }"
           >
             <ListFilter class="size-4" />
+
             Filter
 
+            <!-- Aktive Filter Badges -->
             <template v-if="activeFilterBadges.length > 0">
-              <Separator orientation="vertical" class="mx-0.5 h-4" />
+              <Separator
+                orientation="vertical"
+                class="mx-0.5 h-4"
+              />
 
               <Badge
                 v-if="activeFilterBadges.length > 2"
@@ -177,26 +267,39 @@ function createMaterial() {
                     class="size-1.5 shrink-0 rounded-full"
                     :class="item.dotClass"
                   />
+
                   {{ item.label }}
                 </Badge>
               </template>
             </template>
 
-            <ChevronDown class="size-4 text-muted-foreground" />
+            <ChevronDown
+              class="size-4 text-muted-foreground"
+            />
           </Button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent align="end" class="w-44">
-          <DropdownMenuLabel>Lagerort</DropdownMenuLabel>
+        <DropdownMenuContent
+          align="end"
+          class="w-44"
+        >
+          <!-- Lagerort -->
+          <DropdownMenuLabel>
+            Lagerort
+          </DropdownMenuLabel>
 
-          <DropdownMenuItem @select="toggleLocation('Gruppenraum')">
+          <DropdownMenuItem
+            @select="toggleLocation('Gruppenraum')"
+          >
             Gruppenraum
+
             <Check
               v-if="locationFilter === 'Gruppenraum'"
               class="ml-auto size-4"
             />
           </DropdownMenuItem>
 
+          <!-- Materialkeller -->
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
               Materialkeller
@@ -210,6 +313,7 @@ function createMaterial() {
                   @select="toggleLocation(loc.value)"
                 >
                   {{ loc.label }}
+
                   <Check
                     v-if="locationFilter === loc.value"
                     class="ml-auto size-4"
@@ -221,7 +325,10 @@ function createMaterial() {
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuLabel>Status</DropdownMenuLabel>
+          <!-- Status -->
+          <DropdownMenuLabel>
+            Status
+          </DropdownMenuLabel>
 
           <DropdownMenuItem
             v-for="status in statusOptions"
@@ -232,7 +339,9 @@ function createMaterial() {
               class="size-2 shrink-0 rounded-full"
               :class="status.dotClass"
             />
+
             {{ status.label }}
+
             <Check
               v-if="statusFilter === status.label"
               class="ml-auto size-4"
@@ -241,7 +350,10 @@ function createMaterial() {
 
           <DropdownMenuSeparator />
 
-          <DropdownMenuLabel>Zustand</DropdownMenuLabel>
+          <!-- Zustand -->
+          <DropdownMenuLabel>
+            Zustand
+          </DropdownMenuLabel>
 
           <DropdownMenuItem
             v-for="condition in conditionOptions"
@@ -249,6 +361,7 @@ function createMaterial() {
             @select="toggleCondition(condition)"
           >
             {{ condition }}
+
             <Check
               v-if="conditionFilter === condition"
               class="ml-auto size-4"
@@ -257,6 +370,7 @@ function createMaterial() {
 
           <DropdownMenuSeparator />
 
+          <!-- Filter zurücksetzen -->
           <DropdownMenuItem
             variant="destructive"
             @select="resetFilters"
@@ -266,11 +380,13 @@ function createMaterial() {
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <!-- Suche -->
       <div class="relative w-60 max-w-full">
         <Search
           class="pointer-events-none absolute left-3 top-1/2
                  size-4 -translate-y-1/2 text-muted-foreground"
         />
+
         <Input
           v-model="search"
           placeholder="Suche nach Material"
@@ -280,18 +396,36 @@ function createMaterial() {
       </div>
     </template>
 
-    <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col">
-      <MaterialTable
-        :active-tab="activeTab"
-        :search="search"
-        :location-filter="locationFilter"
-        :status-filter="statusFilter"
-        :condition-filter="conditionFilter"
-        hide-toolbar
-        @details="material => console.log('Details', material)"
-        @edit="material => console.log('Bearbeiten', material)"
-        @delete="material => console.log('Löschen', material)"
+    <!-- Page Content -->
+    <div
+      class="flex min-h-0 w-full min-w-0 flex-1 gap-4"
+    >
+
+      <!-- Materialtabelle -->
+      <div
+        class="flex min-h-0 min-w-0 flex-1
+               flex-col overflow-hidden"
+      >
+        <MaterialTable
+          :active-tab="activeTab"
+          :search="search"
+          :location-filter="locationFilter"
+          :status-filter="statusFilter"
+          :condition-filter="conditionFilter"
+          hide-toolbar
+          @details="material => console.log('Details', material)"
+          @edit="material => console.log('Bearbeiten', material)"
+          @delete="material => console.log('Löschen', material)"
+        />
+      </div>
+
+      <!-- Material Edit Sidebar -->
+      <MaterialEditSidebar
+        v-if="editMode"
+        :locations="locations"
+        @submit="handleCreateMaterial"
       />
+
     </div>
   </PageHeader>
 </template>
