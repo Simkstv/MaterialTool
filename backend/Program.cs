@@ -1,4 +1,3 @@
-
 using System.Diagnostics;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -15,25 +14,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 
 // --------------------------------------------------
-// Initial Password Command
+// Application Builder
 // --------------------------------------------------
 
-var passwordCommand =
-  args.Length > 0 && args[0] == "--set-password";
-
-if (passwordCommand && args.Length != 2)
-{
-  Console.Error.WriteLine(
-    "Aufruf: dotnet run -- --set-password E-MAIL"
-  );
-
-  Environment.ExitCode = 1;
-  return;
-}
-
-var builder = WebApplication.CreateBuilder(
-  passwordCommand ? Array.Empty<string>() : args
-);
+var builder = WebApplication.CreateBuilder(args);
 
 // --------------------------------------------------
 // Database
@@ -47,47 +31,23 @@ builder.Services.AddSingleton<DatabaseService>();
 // --------------------------------------------------
 
 builder.Services.AddScoped<UserRepository>();
+builder.Services.AddScoped<MaterialRepository>();
 
 // --------------------------------------------------
-// Authentication Services
+// Services
 // --------------------------------------------------
 
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<MaterialService>();
+
+// --------------------------------------------------
+// Password Hashing
+// --------------------------------------------------
 
 builder.Services.AddScoped<
   IPasswordHasher<AuthUser>,
   PasswordHasher<AuthUser>
 >();
-
-// --------------------------------------------------
-// Initial Password Setup
-// --------------------------------------------------
-
-if (passwordCommand)
-{
-  if (!builder.Environment.IsDevelopment())
-  {
-    Console.Error.WriteLine(
-      "Dieser Befehl ist nur im Development-Modus verfügbar."
-    );
-
-    Environment.ExitCode = 1;
-    return;
-  }
-
-  await using var bootstrapApp = builder.Build();
-
-  await using var scope =
-    bootstrapApp.Services.CreateAsyncScope();
-
-  Environment.ExitCode =
-    await InitialPasswordCommand.RunAsync(
-      scope.ServiceProvider,
-      args[1]
-    );
-
-  return;
-}
 
 // --------------------------------------------------
 // Frontend Configuration
@@ -155,6 +115,10 @@ builder.Services
       }
     };
   });
+
+// --------------------------------------------------
+// Authorization
+// --------------------------------------------------
 
 builder.Services.AddAuthorization();
 
@@ -286,10 +250,15 @@ app.Use(async (context, next) =>
 });
 
 // --------------------------------------------------
-// Authentication and Authorization
+// Rate Limiting Middleware
 // --------------------------------------------------
 
 app.UseRateLimiter();
+
+// --------------------------------------------------
+// Authentication and Authorization Middleware
+// --------------------------------------------------
+
 app.UseAuthentication();
 app.UseAuthorization();
 
