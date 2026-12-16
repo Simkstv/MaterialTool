@@ -6,34 +6,95 @@ namespace Backend.Services;
 
 public sealed class MaterialService(
   MaterialRepository materials,
-  UserRepository users
+  PermissionService permissions
 )
 {
-  public async Task<List<Materials>> GetAllAsync(
+  // --------------------------------------------------
+  // Alle Materialien einer Organisation abrufen
+  // --------------------------------------------------
+
+  public async Task<List<Material>> GetAllAsync(
     ulong userId,
     ulong organizationId,
     CancellationToken ct = default
   )
   {
-    var permissions = await users.GetOrganizationPermissionsAsync(
+    await permissions.RequireOrganizationPermissionAsync(
       userId,
+      organizationId,
+      "Material.view",
+      ct
+    );
+
+    var result = await materials.GetAllAsync(
       organizationId,
       ct
     );
 
-    if (
-      !permissions.Contains("Material.view") && !permissions.Contains("Material.all")
-    )
-    {
-      thwor new AppException(
-        StatusCodes.Status403Forbidden,
-        "MATERIAL_ACCES_DENIED",
-        "Du hast keine Berechtigung, Material anzusehen."
-      );
-    }
-    return await materials.GetAllAsync(
-      organizationId,
-      ct
+    return BuildMaterialTree(result);
+  }
+
+  // --------------------------------------------------
+  // Verschachtelte Materialstruktur erstellen
+  // --------------------------------------------------
+
+  private static List<Material> BuildMaterialTree(
+    List<Material> materials
+  )
+  {
+    var lookup = materials.ToDictionary(
+      material => material.Id
     );
+
+    var rootMaterials = new List<Material>();
+
+    // Ungültige zyklische Zuordnungen erkennen
+    foreach (var material in materials)
+    {
+      var visited = new HashSet<uint>
+      {
+        material.Id
+      };
+
+      var current = material;
+
+      while (
+        current.ParentId is uint parentId &&
+        lookup.TryGetValue(parentId, out var parent)
+      )
+      {
+        if (!visited.Add(parent.Id))
+        {
+          throw new AppException(
+            StatusCodes.Status500InternalServerError,
+            "INVALID_MATERIAL_HIERARCHY",
+            "Die Materialstruktur ist ungültig."
+          );
+        }
+
+        current = parent;
+      }
+    }
+
+    // Materialien ihren Containern zuordnen
+    foreach (var material in materials)
+    {
+      if (
+        material.ParentId.HasValue &&
+        lookup.TryGetValue(
+          material.ParentId.Value,
+          out var parent
+        )
+      )
+      {
+        parent.Children.Add(material);
+      }
+      else
+      {
+        rootMaterials.Add(material);
+      }
+    }
+
+    return rootMaterials;
   }
 }

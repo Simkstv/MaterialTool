@@ -10,6 +10,7 @@ using Backend.Services;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -32,6 +33,7 @@ builder.Services.AddSingleton<DatabaseService>();
 
 builder.Services.AddScoped<UserRepository>();
 builder.Services.AddScoped<MaterialRepository>();
+builder.Services.AddScoped<AuditLogRepository>();
 
 // --------------------------------------------------
 // Services
@@ -39,6 +41,9 @@ builder.Services.AddScoped<MaterialRepository>();
 
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<MaterialService>();
+builder.Services.AddScoped<PermissionService>();
+builder.Services.AddScoped<AuthAuditService>();
+builder.Services.AddSingleton<LoginAttemptLimiter>();
 
 // --------------------------------------------------
 // Password Hashing
@@ -85,7 +90,20 @@ builder.Services
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = false;
 
-    // Benutzerkonto überprüfen
+    // API-Anfragen erhalten Statuscodes statt Weiterleitungen.
+    options.Events.OnRedirectToLogin = context =>
+    {
+      context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+      return Task.CompletedTask;
+    };
+
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+      context.Response.StatusCode = StatusCodes.Status403Forbidden;
+      return Task.CompletedTask;
+    };
+
+    // Benutzerkonto und Session-Stamp überprüfen
     options.Events.OnValidatePrincipal = async context =>
     {
       var users = context.HttpContext.RequestServices
@@ -101,10 +119,14 @@ builder.Services
           )
         : null;
 
+      var stamp = context.Principal?
+        .FindFirstValue(SessionStamp.ClaimName);
+
       if (
         user is null ||
         !user.IsActive ||
-        user.PasswordHash is null
+        string.IsNullOrEmpty(user.PasswordHash) ||
+        !SessionStamp.Matches(user.PasswordHash, stamp)
       )
       {
         context.RejectPrincipal();
@@ -120,7 +142,12 @@ builder.Services
 // Authorization
 // --------------------------------------------------
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+  options.FallbackPolicy = new AuthorizationPolicyBuilder()
+    .RequireAuthenticatedUser()
+    .Build();
+});
 
 // --------------------------------------------------
 // Rate Limiting
@@ -131,9 +158,11 @@ builder.Services.AddRateLimiter(options =>
   options.RejectionStatusCode =
     StatusCodes.Status429TooManyRequests;
 
+  // Gemeinsame Obergrenze als Schutz der Backend-Ressourcen.
+  // Die Kontogrenze wird zusätzlich im AuthService geprüft.
   options.AddFixedWindowLimiter("login", limiter =>
   {
-    limiter.PermitLimit = 10;
+    limiter.PermitLimit = 120;
     limiter.Window = TimeSpan.FromMinutes(1);
     limiter.QueueLimit = 0;
 
@@ -205,7 +234,7 @@ app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
-  app.MapOpenApi();
+  app.MapOpenApi().AllowAnonymous();
 }
 
 // --------------------------------------------------

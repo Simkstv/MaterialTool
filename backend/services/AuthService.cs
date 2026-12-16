@@ -1,17 +1,18 @@
-
 using Backend.Models;
 using Backend.Repositories;
 using Microsoft.AspNetCore.Identity;
 
 namespace Backend.Services;
 
-public sealed class AuthService
+public sealed class AuthService(
+  UserRepository users,
+  IPasswordHasher<AuthUser> passwordHasher,
+  LoginAttemptLimiter loginLimiter,
+  AuthAuditService audit
+)
 {
-  private readonly UserRepository _users;
-  private readonly IPasswordHasher<AuthUser> _passwordHasher;
-
-  // Dummy-Hash zur Reduzierung von Timing-Unterschieden
-  // bei nicht existierenden Benutzerkonten.
+  // Dummy-Hash reduziert zeitliche Unterschiede bei unbekannten,
+  // inaktiven oder vorübergehend begrenzten Konten.
   private static readonly AuthUser DummyUser = new();
 
   private static readonly string DummyHash =
@@ -20,25 +21,11 @@ public sealed class AuthService
       Guid.NewGuid().ToString()
     );
 
-  public AuthService(
-    UserRepository users,
-    IPasswordHasher<AuthUser> passwordHasher
-  )
-  {
-    _users = users;
-    _passwordHasher = passwordHasher;
-  }
-
-  // --------------------------------------------------
-  // Benutzer authentifizieren
-  // --------------------------------------------------
-
   public async Task<AuthUser?> AuthenticateAsync(
     LoginRequest request,
     CancellationToken ct = default
   )
   {
-    // Eingaben überprüfen
     if (
       string.IsNullOrWhiteSpace(request.Email) ||
       string.IsNullOrEmpty(request.Password)
@@ -47,49 +34,76 @@ public sealed class AuthService
       return null;
     }
 
-    // Benutzer anhand der E-Mail-Adresse suchen
-    var user = await _users.FindByEmailAsync(
+    var user = await users.FindByEmailAsync(
       request.Email.Trim(),
       ct
     );
 
-    // Passwort-Hash bestimmen
-    var hash = user?.PasswordHash ?? DummyHash;
+    // Begrenzung nach der kanonischen Datenbank-ID,
+    // nicht nach der frei eingegebenen Schreibweise der E-Mail.
+    var permitted = user is null ||
+      loginLimiter.TryAcquire(user.Id);
 
-    // Passwort überprüfen
+    var canVerify =
+      permitted &&
+      user is { IsActive: true } &&
+      !string.IsNullOrEmpty(user.PasswordHash);
+
+    var hash = canVerify ? user!.PasswordHash! : DummyHash;
+
     PasswordVerificationResult result;
 
     try
     {
-      result = _passwordHasher.VerifyHashedPassword(
-        user ?? DummyUser,
+      result = passwordHasher.VerifyHashedPassword(
+        canVerify ? user! : DummyUser,
         hash,
         request.Password
       );
     }
     catch (FormatException)
     {
+      result = PasswordVerificationResult.Failed;
+    }
+
+    if (!permitted)
+    {
+      await audit.RecordAsync(
+        "Auth.login.throttled",
+        user?.Id,
+        false,
+        ct
+      );
+
+      // Gleiche externe Antwort wie bei einem falschen Passwort.
       return null;
     }
 
-    // Kontostatus und Passwort überprüfen
     if (
+      !canVerify ||
       user is null ||
-      !user.IsActive ||
-      string.IsNullOrEmpty(user.PasswordHash) ||
       result == PasswordVerificationResult.Failed
     )
     {
+      await audit.RecordAsync(
+        "Auth.login.failed",
+        user?.Id,
+        false,
+        ct
+      );
+
       return null;
     }
 
-    // Letzte erfolgreiche Anmeldung speichern
-    await _users.RecordLoginAsync(
+    await users.RecordLoginAsync(user.Id, ct);
+
+    await audit.RecordAsync(
+      "Auth.login.success",
       user.Id,
+      true,
       ct
     );
 
-    // Authentifizierten Benutzer zurückgeben
     return user;
   }
 }

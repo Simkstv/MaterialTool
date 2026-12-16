@@ -1,4 +1,3 @@
-
 using System.Globalization;
 using System.Security.Claims;
 
@@ -22,7 +21,8 @@ namespace Backend.Controllers;
 )]
 public sealed class AuthController(
   AuthService auth,
-  UserRepository users
+  UserRepository users,
+  AuthAuditService audit
 ) : ControllerBase
 {
   // --------------------------------------------------
@@ -59,6 +59,11 @@ public sealed class AuthController(
       new Claim(
         ClaimTypes.Name,
         $"{user.FirstName} {user.LastName}"
+      ),
+
+      new Claim(
+        SessionStamp.ClaimName,
+        SessionStamp.Create(user.PasswordHash!)
       )
     };
 
@@ -180,11 +185,19 @@ public sealed class AuthController(
 
   [HttpPost("logout")]
   [AllowAnonymous]
-  public async Task<IActionResult> Logout()
+  public async Task<IActionResult> Logout(CancellationToken ct)
   {
+    var authenticated = User.Identity?.IsAuthenticated == true;
+    var subject = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
     await HttpContext.SignOutAsync(
       CookieAuthenticationDefaults.AuthenticationScheme
     );
+
+    if (authenticated && ulong.TryParse(subject, out var userId))
+    {
+      await audit.RecordAsync("Auth.logout", userId, true, ct);
+    }
 
     return NoContent();
   }
