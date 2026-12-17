@@ -206,7 +206,7 @@ function handleCreateMaterial(material: unknown) {
   >
     <!-- Header Actions -->
     <template #actions>
-      <Button
+      <!-- <Button
         size="sm"
         :variant="editMode ? 'outline' : 'default'"
         @click="createMaterial"
@@ -222,7 +222,7 @@ function handleCreateMaterial(material: unknown) {
         />
 
         {{ editMode ? 'Schließen' : 'Hinzufügen' }}
-      </Button>
+      </Button> -->
     </template>
 
     <!-- Tab Actions -->
