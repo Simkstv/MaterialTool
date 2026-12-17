@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import MaterialTable from '@/components/material/MaterialTable.vue'
-import MaterialEditSidebar from '@/components/material/MaterialEditSidebar.vue'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -418,14 +417,6 @@ function handleCreateMaterial(material: unknown) {
           @delete="material => console.log('Löschen', material)"
         />
       </div>
-
-      <!-- Material Edit Sidebar -->
-      <MaterialEditSidebar
-        v-if="editMode"
-        :locations="locations"
-        @submit="handleCreateMaterial"
-      />
-
     </div>
   </PageHeader>
 </template>
