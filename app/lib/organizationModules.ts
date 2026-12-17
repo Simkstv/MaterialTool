@@ -4,10 +4,10 @@ import {
   CookingPot,
   Package,
   ScanLine,
+  UserRoundCog,
   TriangleAlert,
   ListTodo,
   Database,
-  UserRoundCog,
 } from '@lucide/vue'
 
 export const organizationModules = [
@@ -44,35 +44,11 @@ export const organizationModules = [
     icon: ScanLine,
   },
   {
-    key: 'damages',
-    title: 'Schäden',
-    description: 'Schadensmeldungen verwalten',
-    group: 'Verwaltung',
-    url: '/damages',
-    icon: TriangleAlert,
-  },
-  {
-    key: 'inventur',
-    title: 'Inventur',
-    description: 'Materialbestände überprüfen',
-    group: 'Verwaltung',
-    url: '/inventur',
-    icon: ListTodo,
-  },
-  {
-    key: 'stammdata',
-    title: 'Stammdaten',
-    description: 'Organisationsbezogene Stammdaten',
-    group: 'Verwaltung',
-    url: '/stammdata',
-    icon: Database,
-  },
-  {
-    key: 'admin',
-    title: 'Admin',
-    description: 'Organisation verwalten',
-    group: 'Verwaltung',
-    url: '/admin',
+    key: 'group',
+    title: 'Gruppen',
+    description: 'Gruppen verwalten',
+    group: 'Material & Lager',
+    url: '/group',
     icon: UserRoundCog,
   },
 ] as const

@@ -1,3 +1,12 @@
+import type { Component } from 'vue'
+
+import {
+  LayoutGrid,
+  BrickWallShield,
+  ShieldKeyhole,
+  ShieldBan,
+} from '@lucide/vue'
+
 export type PermissionScope = 'platform' | 'organization'
 
 export interface AccessRule {
@@ -6,7 +15,34 @@ export interface AccessRule {
   mode?: 'all' | 'any'
 }
 
-export const accessMap: Partial<Record<string, AccessRule>> = {
+export interface NavigationMeta {
+  title: string
+  group: string
+  icon: Component
+}
+
+export type AccessMapEntry = {
+  navigation?: NavigationMeta
+} & (
+  AccessRule | {
+    scope?: never
+    permissions?: never
+    mode?: never
+  }
+)
+
+export const accessMap: Partial<Record<string, AccessMapEntry>> = {
+
+  // Übersicht
+
+  '/dashboard': {
+    navigation: {
+      title: 'Übersicht',
+      group: '',
+      icon: LayoutGrid,
+    },
+  },
+
   // Tool-Verwaltung
 
   '/toolverwaltung': {
@@ -19,19 +55,34 @@ export const accessMap: Partial<Record<string, AccessRule>> = {
     mode: 'any',
   },
 
-  '/toolverwaltung/tooladministration': {
+  '/toolverwaltung/ToolAdministration': {
     scope: 'platform',
     permissions: ['Platform.settings.view'],
+    navigation: {
+      title: 'Tool-Administration',
+      group: 'Tool Verwaltung',
+      icon: BrickWallShield,
+    },
   },
 
-  '/toolverwaltung/stammadministration': {
+  '/toolverwaltung/StammAdministration': {
     scope: 'platform',
     permissions: ['Organization.view'],
+    navigation: {
+      title: 'Stamm-Administration',
+      group: 'Tool Verwaltung',
+      icon: ShieldKeyhole,
+    },
   },
 
-  '/toolverwaltung/useradministration': {
+  '/toolverwaltung/UserAdministration': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
+    navigation: {
+      title: 'User-Administration',
+      group: 'Tool Verwaltung',
+      icon: ShieldBan,
+    },
   },
 }
 
@@ -41,8 +92,19 @@ function normalizePath(path: string): string {
     .toLowerCase() || '/'
 }
 
-export function getAccessRule(path: string) {
-  return accessMap[normalizePath(path)]
+const normalizedAccessMap = new Map(
+  Object.entries(accessMap).map(([path, entry]) => [
+    normalizePath(path),
+    entry,
+  ] as const),
+)
+
+export function getAccessRule(path: string): AccessRule | undefined {
+  const entry = normalizedAccessMap.get(normalizePath(path))
+
+  if (!entry?.scope) return undefined
+
+  return entry
 }
 
 export function isProtectedPath(path: string): boolean {

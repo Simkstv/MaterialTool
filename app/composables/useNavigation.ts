@@ -1,0 +1,85 @@
+import { computed } from 'vue'
+import type { Component } from 'vue'
+
+import { accessMap } from '@/lib/accessMap'
+import { organizationModules } from '@/lib/organizationModules'
+
+import { usePermissions } from '@/composables/usePermissions'
+import { useOrganizationModules } from '@/composables/useOrganizationModules'
+
+interface NavigationItem {
+  title: string
+  url: string
+  icon: Component
+}
+
+interface NavigationGroup {
+  label: string
+  items: NavigationItem[]
+}
+
+export function useNavigation() {
+  const { canAccessRoute } = usePermissions()
+  const { isNavigationEnabled } = useOrganizationModules()
+
+  const navigation = computed<NavigationGroup[]>(() => {
+
+    // Feste Navigationseinträge aus der AccessMap
+    const systemItems = Object.entries(accessMap)
+      .flatMap(([url, rule]) => {
+        if (!rule?.navigation) return []
+
+        return [{
+          ...rule.navigation,
+          url,
+        }]
+      })
+
+    // Navigationseinträge zusammenführen
+    const items = [
+      ...systemItems.filter(item => item.group === ''),
+      ...organizationModules,
+      ...systemItems.filter(item => item.group !== ''),
+    ]
+
+    // Navigation gruppieren
+    const groups = new Map<string, NavigationGroup>()
+    const seen = new Set<string>()
+
+    for (const item of items) {
+
+      // Berechtigungen überprüfen
+      if (!canAccessRoute(item.url)) continue
+
+      // Modulstatus überprüfen
+      if (!isNavigationEnabled(item.url)) continue
+
+      // Doppelte Navigationseinträge verhindern
+      const path = item.url.toLowerCase()
+
+      if (seen.has(path)) continue
+      seen.add(path)
+
+      // Gruppe erstellen
+      if (!groups.has(item.group)) {
+        groups.set(item.group, {
+          label: item.group,
+          items: [],
+        })
+      }
+
+      // Navigationseintrag hinzufügen
+      groups.get(item.group)!.items.push({
+        title: item.title,
+        url: item.url,
+        icon: item.icon,
+      })
+    }
+
+    return Array.from(groups.values())
+  })
+
+  return {
+    navigation,
+  }
+}

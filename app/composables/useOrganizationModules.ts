@@ -14,11 +14,8 @@ export function useOrganizationModules() {
       actions: false,
       cookbook: false,
       material: true,
+      group: true,
       scanner: true,
-      damages: false,
-      inventur: false,
-      stammdata: false,
-      admin: false,
     }),
   )
 
