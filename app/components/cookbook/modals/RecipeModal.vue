@@ -1284,7 +1284,7 @@ function handleSave() {
           </div>
 
           <!-- Navigation -->
-          <Tabs v-model="activeTab" class="w-full gap-0">
+          <Tabs v-model="activeTab" class="w-full gap-0 pb-3">
             <TabsList variant="nav">
               <TabsTrigger value="ingredients" variant="nav">
                 <Carrot class="size-4" />

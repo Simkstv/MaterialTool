@@ -44,7 +44,7 @@ const route = useRoute()
               as-child
               :tooltip="item.title"
               :is-active="route.path === item.url"
-              class="h-10 gap-3"
+              class="h-10 gap-3 text-muted-foreground hover:text-sidebar-foreground data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground"
             >
               <NuxtLink :to="item.url">
                 <component :is="item.icon" />

@@ -572,7 +572,7 @@ function isRowExpanded(material: Material) {
         class="min-w-0"
       >
         <div class="max-w-full overflow-x-auto">
-          <TabsList variant="nav" class="pb-0">
+          <TabsList variant="nav">
 
             <TabsTrigger
               v-for="tab in tabs"

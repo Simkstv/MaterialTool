@@ -41,7 +41,7 @@ const selectedTab = computed({
 
     <header
       :class="cn(
-        'flex w-full shrink-0 flex-col gap-4 bg-background',
+        'flex w-full shrink-0 flex-col gap-4 border-b border-border bg-background pb-3',
         props.class
       )"
     >
@@ -81,7 +81,7 @@ const selectedTab = computed({
       <!-- Tabs and secondary actions -->
       <div
         v-if="tabs.length || $slots['tab-actions']"
-        class="flex flex-wrap items-end justify-between gap-4"
+        class="flex flex-wrap items-center justify-between gap-4"
       >
 
         <!-- Dynamic tab navigation -->
@@ -129,11 +129,6 @@ const selectedTab = computed({
             </TabsTrigger>
 
           </TabsList>
-
-          <div
-            class="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-border"
-            aria-hidden="true"
-          />
 
         </div>
 

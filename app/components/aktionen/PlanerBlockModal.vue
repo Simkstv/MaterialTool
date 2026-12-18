@@ -540,7 +540,7 @@ function removeBlock() {
 
         <Tabs
           v-model="form.type"
-          class="w-full gap-0 px-4"
+          class="w-full gap-0 px-4 pb-3"
         >
           <TabsList variant="nav">
             <TabsTrigger
