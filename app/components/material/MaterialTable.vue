@@ -190,6 +190,7 @@ function createMaterial(
   }
 }
 
+// TODO(backend): Platzhalter-Materialliste später über Material-API laden
 const exampleMaterials: Material[] = [
   createMaterial(1, 'Kothe 1', {
     subCategory: 'Zelte',
@@ -571,17 +572,13 @@ function isRowExpanded(material: Material) {
         class="min-w-0"
       >
         <div class="max-w-full overflow-x-auto">
-          <TabsList class="h-9 w-max gap-0 rounded-lg bg-secondary p-1">
+          <TabsList variant="nav" class="pb-0">
 
             <TabsTrigger
               v-for="tab in tabs"
               :key="tab.value"
               :value="tab.value"
-              class="h-7 flex-none gap-1.5 rounded-md border-0 px-3
-                     text-sm font-medium shadow-none
-                     data-[state=active]:bg-background
-                     data-[state=active]:text-foreground
-                     data-[state=active]:shadow-none"
+              variant="nav"
             >
               <component
                 :is="tab.icon"

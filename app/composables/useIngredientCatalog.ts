@@ -10,6 +10,7 @@ export interface CatalogIngredient {
   aliases?: string[]
 }
 
+// TODO(backend): Zutatenkatalog (BASE_INGREDIENTS + customIngredients in localStorage) später über Backend-API laden/speichern
 const BASE_INGREDIENTS: CatalogIngredient[] = [
   // Obst, Gemüse & Kräuter
   { name: 'Zwiebeln', defaultUnit: 'kg', category: 'Obst, Gemüse & Kräuter', defaultType: 'Normal' },

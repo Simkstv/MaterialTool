@@ -94,8 +94,8 @@ const selectedTab = computed({
         >
 
           <TabsList
-            class="relative z-10 flex h-[29px] w-max justify-start
-                   gap-0 rounded-none bg-transparent p-0"
+            variant="nav"
+            class="relative z-10"
           >
 
             <TabsTrigger
@@ -103,19 +103,7 @@ const selectedTab = computed({
               :key="tab.value"
               :value="tab.value"
               :disabled="tab.disabled"
-              class="h-[29px] flex-none gap-1.5
-                     rounded-none border-0 border-b
-                     border-transparent bg-transparent
-                     px-2.5 pt-1 pb-[5px] text-sm font-medium
-                     leading-5 text-muted-foreground shadow-none
-                     transition-colors hover:text-foreground
-
-                     data-[state=active]:border-foreground
-                     data-[state=active]:bg-transparent
-                     data-[state=active]:text-foreground
-                     data-[state=active]:shadow-none
-
-                     dark:data-[state=active]:bg-transparent"
+              variant="nav"
             >
 
               <!-- Tab icon -->

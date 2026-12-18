@@ -76,6 +76,7 @@ const timeTicks = [
   '24:00',
 ]
 
+// TODO(backend): Platzhalter-Tage und -Blöcke später durch Aktions-/Planer-API ersetzen
 const days = [
   { id: 'fri', label: 'Freitag', date: '14. Mai' },
   { id: 'sat', label: 'Samstag', date: '15. Mai' },

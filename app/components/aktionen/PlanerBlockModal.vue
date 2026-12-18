@@ -19,7 +19,8 @@ import {
 } from '@lucide/vue'
 
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { defaultAvatar, profileImages } from '@/lib/profileImages'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -77,6 +78,7 @@ interface PersonOption {
   shortName: string
   role: string
   initials: string
+  avatar: string
   avatarClass: string
 }
 
@@ -104,6 +106,11 @@ const DAY_START_MINUTES = 6 * 60
 const DAY_END_MINUTES = 24 * 60
 const STEP_MINUTES = 15
 
+function getProfileAvatar(name: string) {
+  return profileImages.find(image => image.name === name)?.url ?? defaultAvatar
+}
+
+// TODO(backend): Platzhalter-Personenliste später über Benutzer-/Helfenden-API laden
 const availablePeople: PersonOption[] = [
   {
     id: 'benjamin',
@@ -111,6 +118,7 @@ const availablePeople: PersonOption[] = [
     shortName: 'Benjamin',
     role: 'AK Programm',
     initials: 'BK',
+    avatar: getProfileAvatar('Woodbadge'),
     avatarClass: 'bg-sky-100 text-sky-700',
   },
   {
@@ -119,6 +127,7 @@ const availablePeople: PersonOption[] = [
     shortName: 'Simon',
     role: 'AK Material',
     initials: 'SO',
+    avatar: getProfileAvatar('Leiter'),
     avatarClass: 'bg-indigo-100 text-indigo-700',
   },
   {
@@ -127,6 +136,7 @@ const availablePeople: PersonOption[] = [
     shortName: 'Jacob',
     role: 'Aktionsleitung',
     initials: 'JH',
+    avatar: getProfileAvatar('Rover'),
     avatarClass: 'bg-emerald-100 text-emerald-700',
   },
   {
@@ -135,6 +145,7 @@ const availablePeople: PersonOption[] = [
     shortName: 'Theresa',
     role: 'AK Küche',
     initials: 'TB',
+    avatar: getProfileAvatar('Pfadfinder'),
     avatarClass: 'bg-amber-100 text-amber-700',
   },
   {
@@ -143,6 +154,7 @@ const availablePeople: PersonOption[] = [
     shortName: 'Lea Hoffmann',
     role: 'AK Programm',
     initials: 'LH',
+    avatar: getProfileAvatar('Jungpfadfinder'),
     avatarClass: 'bg-rose-100 text-rose-700',
   },
   {
@@ -151,10 +163,12 @@ const availablePeople: PersonOption[] = [
     shortName: 'Noah Bauer',
     role: 'AK Technik',
     initials: 'NB',
+    avatar: getProfileAvatar('Woelflinge'),
     avatarClass: 'bg-violet-100 text-violet-700',
   },
 ]
 
+// TODO(backend): Platzhalter-Rezeptliste später über Kochbuch-API laden
 const availableRecipes = ref<RecipeOption[]>([
   { id: 'linsencurry', name: 'Linsencurry', diet: 'Vegetarisch · Laktosefrei' },
   { id: 'lagerdoener', name: 'Lagerdöner', diet: 'Vegetarisch' },
@@ -528,24 +542,27 @@ function removeBlock() {
           v-model="form.type"
           class="w-full gap-0 px-4"
         >
-          <TabsList class="flex h-[29px] w-max justify-start gap-0 rounded-none bg-transparent p-0">
+          <TabsList variant="nav">
             <TabsTrigger
               value="Programm"
-              class="h-[29px] flex-none gap-1.5 rounded-none border-0 border-b border-transparent bg-transparent px-2.5 pt-1 pb-[5px] text-sm font-medium text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+              variant="nav"
+              class="data-[state=active]:bg-[#e6e7ff] data-[state=active]:text-[#272962] dark:data-[state=active]:bg-[#5b5bd6]/20 dark:data-[state=active]:text-[#c4c8ff]"
             >
               <Rocket class="size-4" />
               Programm
             </TabsTrigger>
             <TabsTrigger
               value="Essen"
-              class="h-[29px] flex-none gap-1.5 rounded-none border-0 border-b border-transparent bg-transparent px-2.5 pt-1 pb-[5px] text-sm font-medium text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+              variant="nav"
+              class="data-[state=active]:bg-[#d6f1df] data-[state=active]:text-[#193b2d] dark:data-[state=active]:bg-[#29a383]/20 dark:data-[state=active]:text-[#a7f3d0]"
             >
               <Utensils class="size-4" />
               Essen
             </TabsTrigger>
             <TabsTrigger
               value="Neutral"
-              class="h-[29px] flex-none gap-1.5 rounded-none border-0 border-b border-transparent bg-transparent px-2.5 pt-1 pb-[5px] text-sm font-medium text-muted-foreground shadow-none data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
+              variant="nav"
+              class="data-[state=active]:bg-[#ffdfb5] data-[state=active]:text-[#582d1d] dark:data-[state=active]:bg-[#f97316]/20 dark:data-[state=active]:text-[#fed7aa]"
             >
               <Flag class="size-4" />
               Neutral
@@ -753,6 +770,10 @@ function removeBlock() {
                 @click="togglePerson(person)"
               >
                 <Avatar class="size-8 shrink-0">
+                  <AvatarImage
+                    :src="person.avatar"
+                    :alt="person.name"
+                  />
                   <AvatarFallback :class="person.avatarClass">
                     {{ person.initials }}
                   </AvatarFallback>

@@ -60,6 +60,7 @@ const tabs = [
       </Button>
     </template>
 
+    <!-- TODO(backend): Platzhalter-Inhalt für Übersicht durch echte Aktionsdaten ersetzen -->
     <!-- Übersicht -->
     <TabsContent value="overview" class="m-0 pt-4">
       <div>
@@ -72,6 +73,7 @@ const tabs = [
       <ActionPlaner />
     </TabsContent>
 
+    <!-- TODO(backend): Platzhalter-Inhalte für Materialliste, Helfende & Teilnehmende umsetzen -->
     <!-- Materialliste -->
     <TabsContent value="materiallist" class="m-0 pt-4">
       <div>

@@ -48,6 +48,11 @@ import {
   PopoverContent,
 } from '@/components/ui/popover'
 import { Separator } from '@/components/ui/separator'
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs'
 
 import {
   Select,
@@ -116,6 +121,7 @@ const categories = [
   'Snack',
 ]
 
+// TODO(backend): Platzhalter-Tags später über Kochbuch-/Tag-API laden
 const availableTags = ref([
   'Vegetarisch',
   'Vegan',
@@ -1278,35 +1284,19 @@ function handleSave() {
           </div>
 
           <!-- Navigation -->
-          <nav class="flex gap-2">
-            <button
-              type="button"
-              class="flex items-center gap-1.5
-                     border-b px-2.5 pb-2 text-sm font-medium"
-              :class="activeTab === 'ingredients'
-                ? 'border-foreground text-foreground'
-                : 'border-transparent text-muted-foreground'"
-              :aria-pressed="activeTab === 'ingredients'"
-              @click="activeTab = 'ingredients'"
-            >
-              <Carrot class="size-4" />
-              Zutaten
-            </button>
+          <Tabs v-model="activeTab" class="w-full gap-0">
+            <TabsList variant="nav">
+              <TabsTrigger value="ingredients" variant="nav">
+                <Carrot class="size-4" />
+                Zutaten
+              </TabsTrigger>
 
-            <button
-              type="button"
-              class="flex items-center gap-1.5
-                     border-b px-2.5 pb-2 text-sm font-medium"
-              :class="activeTab === 'instructions'
-                ? 'border-foreground text-foreground'
-                : 'border-transparent text-muted-foreground'"
-              :aria-pressed="activeTab === 'instructions'"
-              @click="activeTab = 'instructions'"
-            >
-              <BookOpenText class="size-4" />
-              Anleitung
-            </button>
-          </nav>
+              <TabsTrigger value="instructions" variant="nav">
+                <BookOpenText class="size-4" />
+                Anleitung
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
         </header>
 
         <!-- Zutaten -->
