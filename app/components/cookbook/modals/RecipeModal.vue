@@ -28,6 +28,7 @@ import {
 
 import AppModal from '@/components/common/AppModal.vue'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
+import { useDragWiggle } from '@/composables/useDragWiggle'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -109,7 +110,7 @@ const availableTags = ref([
   'Gluten frei',
 ])
 
-const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'TL', 'EL']
+const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'EL', 'TL', 'Dose', 'Kästen']
 
 const ingredientCategories = [
   { label: 'Obst, Gemüse & Kräuter', icon: Carrot },
@@ -243,6 +244,7 @@ const dragPosition = ref<{ x: number; y: number } | null>(null)
 const dragOffset = ref({ x: 0, y: 0 })
 const dragRowWidth = ref(0)
 const dragRowHeight = ref(36)
+const dragWiggle = useDragWiggle()
 const ingredientListRef = ref<HTMLElement | null>(null)
 let lastSwapTime = 0
 
@@ -317,8 +319,16 @@ function updateDragOverFromClientY() {
   }
 }
 
+function handleIngredientListScroll() {
+  if (draggingIndex.value !== null) {
+    updateDragOverFromClientY()
+  }
+}
+
 function handlePointerMove(event: PointerEvent) {
   if (draggingIndex.value === null) return
+  dragWiggle.update(event.clientX, event.clientY)
+
   dragPosition.value = {
     x: event.clientX - dragOffset.value.x,
     y: event.clientY - dragOffset.value.y,
@@ -330,6 +340,7 @@ function cleanupDragListeners() {
   window.removeEventListener('pointermove', handlePointerMove)
   window.removeEventListener('pointerup', handlePointerUp)
   window.removeEventListener('pointercancel', handlePointerUp)
+  dragWiggle.reset()
   document.body.style.userSelect = ''
   document.body.style.cursor = ''
 }
@@ -347,6 +358,7 @@ function startDrag(index: number, event: PointerEvent) {
 
   const rect = rowEl.getBoundingClientRect()
   lastSwapTime = 0
+  dragWiggle.start(event.clientX, event.clientY)
   draggingIndex.value = index
   dragRowWidth.value = rect.width
   dragRowHeight.value = rect.height
@@ -688,6 +700,7 @@ function handleSave() {
         <div
           v-if="activeTab === 'ingredients'"
           class="flex min-h-0 flex-1 flex-col overflow-auto px-4 pb-5"
+          @scroll="handleIngredientListScroll"
         >
           <div ref="ingredientListRef" class="flex min-w-[600px] flex-col gap-1.5">
 
@@ -722,10 +735,9 @@ function handleSave() {
               >
                 <div
                   v-if="draggingIndex === index"
-                  class="pointer-events-none absolute inset-0 flex items-center rounded-lg border-2 border-dashed border-primary/50 bg-primary/5 px-3 text-xs font-medium text-primary"
-                >
-                  {{ ingredient.name.trim() ? `${ingredient.name} — hier einordnen` : 'Hier einordnen' }}
-                </div>
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-0 rounded-md bg-muted/65"
+                />
 
                 <div
                   class="grid grid-cols-[minmax(0,1fr)_144px_148px_90px] items-center gap-2 rounded-md"
@@ -903,16 +915,18 @@ function handleSave() {
     <div
       v-if="draggingIndex !== null"
       aria-hidden="true"
-      class="pointer-events-auto fixed inset-0 z-[99] cursor-grabbing select-none"
+      class="pointer-events-none fixed inset-0 z-[99] cursor-grabbing select-none"
     />
     <div
       v-if="draggedIngredient && dragPosition"
       aria-hidden="true"
       class="pointer-events-none fixed z-[100] grid grid-cols-[minmax(0,1fr)_144px_148px_90px] items-center gap-2 rounded-2xl bg-background p-2 shadow-md"
+      :class="dragWiggle.transitionClass.value"
       :style="{
         top: `${dragPosition.y - 8}px`,
         left: `${dragPosition.x - 8}px`,
         width: `${dragRowWidth + 16}px`,
+        ...dragWiggle.getWiggleStyle(dragPosition.x - 8, dragPosition.y - 8, dragRowHeight + 16),
       }"
     >
       <Input

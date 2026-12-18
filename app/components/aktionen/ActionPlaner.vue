@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CalendarRange, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { useDragWiggle } from '@/composables/useDragWiggle'
 import {
   Tooltip,
   TooltipContent,
@@ -304,6 +305,7 @@ interface DragState {
   floatingY: number
   floatingWidth: number
   floatingHeight: number
+  dayInnerWidthByDayId: Record<string, number>
   hasMoved: boolean
   duplicateOnDrop: boolean
   startClientX: number
@@ -365,10 +367,16 @@ function handleBodyScroll() {
   const header = headerScrollRef.value
   if (!body || !header) return
   header.scrollLeft = body.scrollLeft
+
+  const drag = activeDrag.value
+  if (drag && drag.mode === 'move' && drag.hasMoved) {
+    updateMovePreview(dragWiggle.pointerX.value, dragWiggle.pointerY.value)
+  }
 }
 
 const dayColumnRefs = new Map<string, HTMLElement>()
 const activeDrag = ref<DragState | null>(null)
+const dragWiggle = useDragWiggle()
 const marquee = ref<MarqueeState | null>(null)
 const selectedIds = ref<string[]>([])
 const isShiftPressed = ref(false)
@@ -417,6 +425,7 @@ function redo() {
 watch(editModalOpen, (isOpen) => {
   if (!isOpen) {
     draftCreateBlock.value = null
+    selectedIds.value = []
   }
 })
 
@@ -683,10 +692,20 @@ function handleWindowBlur() {
   isShiftPressed.value = false
 }
 
+function handleGlobalPointerDown(event: PointerEvent) {
+  if (selectedIds.value.length === 0) return
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  if (bodyScrollRef.value?.contains(target)) return
+  if (target.closest('[data-slot="context-menu-content"], [data-slot="popover-content"], [data-slot="dialog-content"]')) return
+  selectedIds.value = []
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyChange)
   window.addEventListener('keyup', handleKeyChange)
   window.addEventListener('blur', handleWindowBlur)
+  window.addEventListener('pointerdown', handleGlobalPointerDown)
 
   await nextTick()
   handleBodyResize()
@@ -718,17 +737,51 @@ const activeFloatingEvents = computed(() => {
       if (!found) return null
       const nextStart = origin.startMinutes + drag.previewDeltaMinutes
       const nextEnd = origin.endMinutes + drag.previewDeltaMinutes
+      const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+      const targetPos = nextDay
+        ? positionedByDay.value[nextDay.id]?.find(p => p.id === origin.id)
+        : undefined
+      const innerWidth = (nextDay ? drag.dayInnerWidthByDayId[nextDay.id] : undefined) ?? origin.rect.width
+      const colCount = targetPos?.colCount ?? 1
+      const colIndex = targetPos?.colIndex ?? 0
+      const gapPx = 8
+      const targetWidth = drag.duplicateOnDrop
+        ? origin.rect.width
+        : (colCount === 1 ? innerWidth : (innerWidth - (colCount - 1) * gapPx) / colCount)
+
+      const widthDiff = origin.rect.width - targetWidth
+      // Scale toward the target column opening (left edge for col 0, right edge for last col).
+      const colOffset = colCount > 1 ? widthDiff * (colIndex / (colCount - 1)) : widthDiff * 0.5
+
       return {
         ...found,
         timeLabel: formatTimeRange(nextStart, nextEnd),
-        size: resolveBlockSize(origin.rect.height),
-        left: origin.rect.left + deltaX,
+        size: targetPos?.size ?? resolveBlockSize(origin.rect.height),
+        compact: targetPos?.compact ?? (found.people.length > 1 && colCount > 1),
+        baseLeft: origin.rect.left + deltaX,
+        baseWidth: origin.rect.width,
+        offsetLeft: colOffset,
         top: origin.rect.top + deltaY,
-        width: origin.rect.width,
+        width: targetWidth,
         height: origin.rect.height,
       }
     })
     .filter((item): item is NonNullable<typeof item> => item !== null)
+})
+
+const activeFloatingBounds = computed(() => {
+  const items = activeFloatingEvents.value
+  if (items.length === 0) return null
+  const left = Math.min(...items.map(i => i.baseLeft))
+  const top = Math.min(...items.map(i => i.top))
+  const right = Math.max(...items.map(i => i.baseLeft + i.baseWidth))
+  const bottom = Math.max(...items.map(i => i.top + i.height))
+  return {
+    left,
+    top,
+    width: right - left,
+    height: bottom - top,
+  }
 })
 
 const marqueeBox = computed(() => {
@@ -932,6 +985,20 @@ const positionedByDay = computed<Record<string, PositionedEvent[]>>(() => {
   return result
 })
 
+const PLANER_BLOCK_MOTION = {
+  resize: '85ms cubic-bezier(0.22, 1.2, 0.36, 1)',
+  layout: '120ms cubic-bezier(0.22, 1, 0.36, 1)',
+} as const
+
+const BLOCK_TRANSITION = [
+  `top ${PLANER_BLOCK_MOTION.resize}`,
+  `height ${PLANER_BLOCK_MOTION.resize}`,
+  `left ${PLANER_BLOCK_MOTION.layout}`,
+  `width ${PLANER_BLOCK_MOTION.layout}`,
+].join(', ')
+
+const FLOATING_ITEM_TRANSITION = `width ${PLANER_BLOCK_MOTION.layout}, left ${PLANER_BLOCK_MOTION.layout}`
+
 function blockStyle(item: PositionedEvent) {
   const gapPx = 8
   const colWidthExpr = item.colCount === 1
@@ -946,6 +1013,7 @@ function blockStyle(item: PositionedEvent) {
     height: `${item.heightPx}px`,
     left: leftExpr,
     width: colWidthExpr,
+    transition: item.isPlaceholder || dragWiggle.isReducedMotion.value ? 'none' : BLOCK_TRANSITION,
   }
 }
 
@@ -1003,6 +1071,14 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
   const minStart = Math.min(...multiOrigins.map(o => o.startMinutes))
   const maxEnd = Math.max(...multiOrigins.map(o => o.endMinutes))
 
+  const dayInnerWidthByDayId: Record<string, number> = {}
+  for (const day of days) {
+    const el = dayColumnRefs.get(day.id)
+    if (el) {
+      dayInnerWidthByDayId[day.id] = Math.max(80, el.clientWidth - 24)
+    }
+  }
+
   activeDrag.value = {
     mode: 'move',
     eventId: ev.id,
@@ -1033,6 +1109,7 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
     floatingY: rect.top,
     floatingWidth: rect.width,
     floatingHeight: rect.height,
+    dayInnerWidthByDayId,
     hasMoved: false,
     duplicateOnDrop: pointerEvent.altKey,
     startClientX: pointerEvent.clientX,
@@ -1040,6 +1117,7 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
   }
 
   attachWindowDragListeners()
+  dragWiggle.start(pointerEvent.clientX, pointerEvent.clientY)
 }
 
 function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: PointerEvent) {
@@ -1078,6 +1156,14 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
   const lowerBlocks = sameDayEvents.filter(item => item.startMinutes === boundary)
   const canRoll = activeIds.length === 1 && upperBlocks.length > 0 && lowerBlocks.length > 0
 
+  const dayInnerWidthByDayId: Record<string, number> = {}
+  for (const day of days) {
+    const el = dayColumnRefs.get(day.id)
+    if (el) {
+      dayInnerWidthByDayId[day.id] = Math.max(80, el.clientWidth - 24)
+    }
+  }
+
   activeDrag.value = {
     mode: edge === 'top' ? 'resize-top' : 'resize-bottom',
     eventId: ev.id,
@@ -1108,6 +1194,7 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
     floatingY: rect?.top ?? 0,
     floatingWidth: rect?.width ?? 220,
     floatingHeight: rect?.height ?? ev.heightPx,
+    dayInnerWidthByDayId: {},
     hasMoved: false,
     duplicateOnDrop: false,
     startClientX: pointerEvent.clientX,
@@ -1115,6 +1202,84 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
   }
 
   attachWindowDragListeners()
+  dragWiggle.start(pointerEvent.clientX, pointerEvent.clientY)
+}
+
+const EDGE_SCROLL_THRESHOLD_PX = 48
+const EDGE_SCROLL_MAX_SPEED = 14
+let autoScrollRaf: number | null = null
+
+function stopAutoScroll() {
+  if (autoScrollRaf !== null) {
+    cancelAnimationFrame(autoScrollRaf)
+    autoScrollRaf = null
+  }
+}
+
+function getEdgeScrollDelta(): number {
+  const drag = activeDrag.value
+  const body = bodyScrollRef.value
+  if (!drag || drag.mode !== 'move' || !drag.hasMoved || !body) return 0
+
+  const rect = body.getBoundingClientRect()
+  const py = dragWiggle.pointerY.value
+
+  if (py < rect.top + EDGE_SCROLL_THRESHOLD_PX && body.scrollTop > 0) {
+    const intensity = Math.min(1, (rect.top + EDGE_SCROLL_THRESHOLD_PX - py) / EDGE_SCROLL_THRESHOLD_PX)
+    return -Math.max(2, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
+  }
+
+  if (py > rect.bottom - EDGE_SCROLL_THRESHOLD_PX && body.scrollTop + body.clientHeight < body.scrollHeight) {
+    const intensity = Math.min(1, (py - (rect.bottom - EDGE_SCROLL_THRESHOLD_PX)) / EDGE_SCROLL_THRESHOLD_PX)
+    return Math.max(2, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
+  }
+
+  return 0
+}
+
+function stepAutoScroll() {
+  const delta = getEdgeScrollDelta()
+  const body = bodyScrollRef.value
+  if (delta === 0 || !body) {
+    autoScrollRaf = null
+    return
+  }
+
+  body.scrollTop += delta
+  autoScrollRaf = requestAnimationFrame(stepAutoScroll)
+}
+
+function updateEdgeAutoScroll() {
+  const delta = getEdgeScrollDelta()
+  if (delta !== 0) {
+    if (autoScrollRaf === null) {
+      autoScrollRaf = requestAnimationFrame(stepAutoScroll)
+    }
+  }
+  else {
+    stopAutoScroll()
+  }
+}
+
+function updateMovePreview(clientX: number, clientY: number) {
+  const drag = activeDrag.value
+  if (!drag || drag.mode !== 'move') return
+
+  const targetDayId = getDayAtClientX(clientX, drag.previewDayId)
+  const dayEl = dayColumnRefs.get(targetDayId)
+  if (!dayEl) return
+
+  const dayRect = dayEl.getBoundingClientRect()
+  const blockTopInTimeline = drag.floatingY - dayRect.top - TIMELINE_PADDING_Y
+  const rawStart = DAY_START_MINUTES + (blockTopInTimeline / PIXELS_PER_HOUR) * 60
+  const rawDeltaMinutes = snapMinutes(rawStart - drag.originStart)
+  const rawDeltaDay = getDayIndex(targetDayId) - drag.originDayIndex
+
+  drag.previewDeltaDay = Math.max(drag.minDeltaDay, Math.min(drag.maxDeltaDay, rawDeltaDay))
+  drag.previewDeltaMinutes = Math.max(drag.minDeltaMinutes, Math.min(drag.maxDeltaMinutes, rawDeltaMinutes))
+  drag.previewDayId = days[drag.originDayIndex + drag.previewDeltaDay]?.id ?? targetDayId
+  drag.previewStart = drag.originStart + drag.previewDeltaMinutes
+  drag.previewEnd = drag.originEnd + drag.previewDeltaMinutes
 }
 
 function handlePointerMove(pointerEvent: PointerEvent) {
@@ -1135,26 +1300,13 @@ function handlePointerMove(pointerEvent: PointerEvent) {
   }
 
   if (drag.mode === 'move') {
+    dragWiggle.update(pointerEvent.clientX, pointerEvent.clientY)
     drag.duplicateOnDrop = pointerEvent.altKey
     document.body.style.cursor = drag.duplicateOnDrop ? 'copy' : 'grabbing'
     drag.floatingX = pointerEvent.clientX - drag.pointerOffsetX
     drag.floatingY = pointerEvent.clientY - drag.pointerOffsetY
-
-    const targetDayId = getDayAtClientX(pointerEvent.clientX, drag.previewDayId)
-    const dayEl = dayColumnRefs.get(targetDayId)
-    if (!dayEl) return
-
-    const dayRect = dayEl.getBoundingClientRect()
-    const blockTopInTimeline = drag.floatingY - dayRect.top - TIMELINE_PADDING_Y
-    const rawStart = DAY_START_MINUTES + (blockTopInTimeline / PIXELS_PER_HOUR) * 60
-    const rawDeltaMinutes = snapMinutes(rawStart - drag.originStart)
-    const rawDeltaDay = getDayIndex(targetDayId) - drag.originDayIndex
-
-    drag.previewDeltaDay = Math.max(drag.minDeltaDay, Math.min(drag.maxDeltaDay, rawDeltaDay))
-    drag.previewDeltaMinutes = Math.max(drag.minDeltaMinutes, Math.min(drag.maxDeltaMinutes, rawDeltaMinutes))
-    drag.previewDayId = days[drag.originDayIndex + drag.previewDeltaDay]?.id ?? targetDayId
-    drag.previewStart = drag.originStart + drag.previewDeltaMinutes
-    drag.previewEnd = drag.originEnd + drag.previewDeltaMinutes
+    updateMovePreview(pointerEvent.clientX, pointerEvent.clientY)
+    updateEdgeAutoScroll()
     return
   }
 
@@ -1375,6 +1527,8 @@ function cleanupDragListeners() {
   window.removeEventListener('pointermove', handlePointerMove)
   window.removeEventListener('pointerup', handlePointerUp)
   window.removeEventListener('pointercancel', handlePointerUp)
+  stopAutoScroll()
+  dragWiggle.reset()
   document.body.style.userSelect = ''
   document.body.style.cursor = ''
 }
@@ -1386,6 +1540,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeyChange)
   window.removeEventListener('keyup', handleKeyChange)
   window.removeEventListener('blur', handleWindowBlur)
+  window.removeEventListener('pointerdown', handleGlobalPointerDown)
 })
 </script>
 
@@ -1515,7 +1670,10 @@ onBeforeUnmount(() => {
             class="relative min-w-[220px] flex-1 border-r border-border px-3 last:border-r-0"
             @dblclick="handleDayDoubleClick(day.id, $event)"
           >
-            <div class="relative h-full w-full">
+            <div
+              class="relative h-full w-full"
+              :class="{ 'pointer-events-none': activeDrag?.hasMoved }"
+            >
               <div
                 v-for="item in positionedByDay[day.id]"
                 :key="item.id"
@@ -1606,31 +1764,48 @@ onBeforeUnmount(() => {
       <div
         v-if="activeDrag && activeDrag.hasMoved"
         aria-hidden="true"
-        class="pointer-events-auto fixed inset-0 z-[99] select-none"
-        :class="activeDrag.mode === 'move' ? (activeDrag.duplicateOnDrop ? 'cursor-copy' : 'cursor-grabbing') : 'cursor-ns-resize'"
+        class="fixed inset-0 z-[99] select-none"
+        :class="activeDrag.mode === 'move'
+          ? (activeDrag.duplicateOnDrop ? 'pointer-events-none cursor-copy' : 'pointer-events-none cursor-grabbing')
+          : 'pointer-events-auto cursor-ns-resize'"
       />
       <div
-        v-for="floatingItem in activeFloatingEvents"
-        :key="floatingItem.id"
+        v-if="activeFloatingBounds && activeFloatingEvents.length"
         aria-hidden="true"
         class="pointer-events-none fixed z-[100]"
+        :class="dragWiggle.transitionClass.value"
         :style="{
-          top: `${floatingItem.top}px`,
-          left: `${floatingItem.left}px`,
-          width: `${floatingItem.width}px`,
-          height: `${floatingItem.height}px`,
+          top: `${activeFloatingBounds.top}px`,
+          left: `${activeFloatingBounds.left}px`,
+          width: `${activeFloatingBounds.width}px`,
+          height: `${activeFloatingBounds.height}px`,
+          ...dragWiggle.getWiggleStyle(activeFloatingBounds.left, activeFloatingBounds.top, activeFloatingBounds.height),
         }"
       >
-        <PlanerBlock
-          :title="floatingItem.title"
-          :recipe-name="floatingItem.recipeName"
-          :time="floatingItem.timeLabel"
-          :type="floatingItem.type"
-          :size="floatingItem.size"
-          :people="floatingItem.people"
-          is-floating
-          class="h-full"
-        />
+        <div
+          v-for="floatingItem in activeFloatingEvents"
+          :key="floatingItem.id"
+          class="absolute"
+          :style="{
+            top: `${floatingItem.top - activeFloatingBounds.top}px`,
+            left: `${floatingItem.baseLeft - activeFloatingBounds.left + floatingItem.offsetLeft}px`,
+            width: `${floatingItem.width}px`,
+            height: `${floatingItem.height}px`,
+            transition: dragWiggle.isReducedMotion.value ? 'none' : FLOATING_ITEM_TRANSITION,
+          }"
+        >
+          <PlanerBlock
+            :title="floatingItem.title"
+            :recipe-name="floatingItem.recipeName"
+            :time="floatingItem.timeLabel"
+            :type="floatingItem.type"
+            :size="floatingItem.size"
+            :compact="floatingItem.compact"
+            :people="floatingItem.people"
+            is-floating
+            class="h-full"
+          />
+        </div>
       </div>
     </Teleport>
 
