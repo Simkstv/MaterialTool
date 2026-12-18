@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Plus } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Plus, Trash2 } from '@lucide/vue'
+import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
@@ -32,15 +33,45 @@ const props = defineProps<{
   stepNumber: number
   step: RecipeStep
   ingredients: RecipeIngredientRef[]
+  canDelete?: boolean
 }>()
 
 const emit = defineEmits<{
+  'update:title': [title: string]
   'update:segments': [segments: StepSegment[]]
+  'remove': []
 }>()
+
+const titleInputRef = ref<HTMLInputElement | null>(null)
+const confirmingDelete = ref(false)
+let confirmDeleteTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelConfirmDelete() {
+  if (confirmDeleteTimer) {
+    clearTimeout(confirmDeleteTimer)
+    confirmDeleteTimer = null
+  }
+  confirmingDelete.value = false
+}
+
+function handleRemoveClick() {
+  if (isEmpty.value || confirmingDelete.value) {
+    cancelConfirmDelete()
+    emit('remove')
+    return
+  }
+
+  confirmingDelete.value = true
+  confirmDeleteTimer = setTimeout(() => {
+    confirmingDelete.value = false
+    confirmDeleteTimer = null
+  }, 3000)
+}
 
 const editorRef = ref<HTMLDivElement | null>(null)
 const isFocused = ref(false)
 const popoverOpen = ref(false)
+const isAtMention = ref(false)
 const searchQuery = ref('')
 const editingPillEl = ref<HTMLElement | null>(null)
 const selectedIngredientIndex = ref<number | null>(null)
@@ -59,11 +90,23 @@ const validIngredients = computed(() =>
 )
 
 const filteredIngredients = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
+  const q = searchQuery.value.trim()
   if (!q) return validIngredients.value
   return validIngredients.value.filter(item =>
-    item.name.toLowerCase().includes(q),
+    matchesFuzzyQuery(q, [item.name]),
   )
+})
+
+const inlineCompletionSuffix = computed(() => {
+  if (!popoverOpen.value || !mentionRange.value) return ''
+  const q = searchQuery.value
+  if (!q) return ''
+  const top = filteredIngredients.value[0]
+  if (!top) return ''
+  if (top.name.toLowerCase().startsWith(q.toLowerCase())) {
+    return top.name.slice(q.length)
+  }
+  return ''
 })
 
 const usedIngredientCount = computed(() =>
@@ -87,27 +130,21 @@ function getIngredientLabel(ingredientIndex: number, amount: number) {
   return `${amount} ${ing.unit} ${ing.name}`.trim()
 }
 
-function createPillElement(ingredientIndex: number, amount: number, isOpen = false) {
+function createPillElement(ingredientIndex: number, amount: number) {
   const pill = document.createElement('span')
   pill.contentEditable = 'false'
+  pill.title = 'Klicken zum Anpassen'
   pill.dataset.ingredientIndex = String(ingredientIndex)
   pill.dataset.amount = String(amount)
   pill.className = [
-    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 mx-0.5',
-    'bg-[#e6f7ed] text-[#193b2d] text-sm font-medium leading-5',
-    'cursor-pointer select-none align-baseline transition-colors hover:bg-[#d7f2e2]',
+    'inline-flex items-center rounded-md border border-border px-1.5 py-0 mx-0.5',
+    'bg-muted/70 text-foreground text-sm font-medium leading-[22px]',
+    'cursor-pointer select-none align-baseline transition-colors hover:bg-foreground/12 hover:border-foreground/30',
   ].join(' ')
 
   const textSpan = document.createElement('span')
   textSpan.textContent = getIngredientLabel(ingredientIndex, amount)
   pill.appendChild(textSpan)
-
-  const iconSpan = document.createElement('span')
-  iconSpan.className = 'inline-flex size-3.5 items-center justify-center'
-  iconSpan.innerHTML = isOpen
-    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-3.5"><path d="m18 15-6-6-6 6"/></svg>'
-    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-3.5"><path d="m6 9 6 6 6-6"/></svg>'
-  pill.appendChild(iconSpan)
 
   return pill
 }
@@ -208,7 +245,40 @@ function saveCaretRange() {
   }
 }
 
-function detectAtMention() {
+function findAutoMentionMatch(beforeCaret: string): { raw: string; query: string } | null {
+  const twoWordMatch = beforeCaret.match(/(?:^|[\s,(])([^\s@]+\s+[^\s@]+)$/)
+  if (twoWordMatch) {
+    const candidate = twoWordMatch[1]!
+    if (candidate.length >= 2 && validIngredients.value.some(item => matchesFuzzyQuery(candidate, [item.name]))) {
+      return { raw: candidate, query: candidate }
+    }
+  }
+
+  const oneWordMatch = beforeCaret.match(/(?:^|[\s,(])([^\s@]{2,})$/)
+  if (oneWordMatch) {
+    const candidate = oneWordMatch[1]!
+    if (validIngredients.value.some(item => matchesFuzzyQuery(candidate, [item.name]))) {
+      return { raw: candidate, query: candidate }
+    }
+  }
+
+  return null
+}
+
+function openMentionForRange(mRange: Range, query: string, explicitAt: boolean) {
+  mentionRange.value = mRange
+  isAtMention.value = explicitAt
+  editingPillEl.value = null
+  selectedIngredientIndex.value = null
+  searchQuery.value = query
+  highlightedIndex.value = explicitAt ? null : 0
+  initDraftAmounts()
+  updateAnchorFromRect(mRange.getBoundingClientRect())
+  updateHintFromRange(mRange)
+  popoverOpen.value = true
+}
+
+function detectMention() {
   const selection = window.getSelection()
   if (!selection || selection.rangeCount === 0) return
 
@@ -218,6 +288,7 @@ function detectAtMention() {
   if (range.startContainer.nodeType !== Node.TEXT_NODE) {
     if (mentionRange.value) {
       mentionRange.value = null
+      isAtMention.value = false
       popoverOpen.value = false
     }
     return
@@ -225,27 +296,32 @@ function detectAtMention() {
 
   const textNode = range.startContainer as Text
   const beforeCaret = (textNode.textContent ?? '').slice(0, range.startOffset)
-  const match = beforeCaret.match(/@([^\s@]*)$/)
+  const atMatch = beforeCaret.match(/@([^\s@]*)$/)
 
-  if (match) {
-    const startOffset = range.startOffset - match[0].length
+  if (atMatch) {
+    const startOffset = range.startOffset - atMatch[0].length
     const mRange = document.createRange()
     mRange.setStart(textNode, startOffset)
     mRange.setEnd(textNode, range.startOffset)
-    mentionRange.value = mRange
     savedRange.value = range.cloneRange()
-    editingPillEl.value = null
-    selectedIngredientIndex.value = null
-    searchQuery.value = match[1] ?? ''
-    highlightedIndex.value = null
-    initDraftAmounts()
-    updateAnchorFromRect(mRange.getBoundingClientRect())
-    if (!searchQuery.value) {
-      updateHintFromRange(mRange)
-    }
-    popoverOpen.value = true
-  } else if (mentionRange.value) {
+    openMentionForRange(mRange, atMatch[1] ?? '', true)
+    return
+  }
+
+  const autoMatch = findAutoMentionMatch(beforeCaret)
+  if (autoMatch) {
+    const startOffset = range.startOffset - autoMatch.raw.length
+    const mRange = document.createRange()
+    mRange.setStart(textNode, startOffset)
+    mRange.setEnd(textNode, range.startOffset)
+    savedRange.value = range.cloneRange()
+    openMentionForRange(mRange, autoMatch.query, false)
+    return
+  }
+
+  if (mentionRange.value) {
     mentionRange.value = null
+    isAtMention.value = false
     popoverOpen.value = false
   }
 }
@@ -253,7 +329,7 @@ function detectAtMention() {
 function handleEditorInput() {
   saveCaretRange()
   syncDomToSegments()
-  detectAtMention()
+  detectMention()
 }
 
 function handleEditorClick(event: MouseEvent) {
@@ -313,6 +389,7 @@ function openFromButton() {
 
   editingPillEl.value = null
   selectedIngredientIndex.value = null
+  isAtMention.value = true
   searchQuery.value = ''
   initDraftAmounts()
 
@@ -401,6 +478,7 @@ function selectIngredient(ingredientIndex: number) {
   }
 
   popoverOpen.value = false
+  isAtMention.value = false
   searchQuery.value = ''
 
   nextTick(() => {
@@ -488,6 +566,16 @@ function closeAndFocusEditor() {
 function handleEditorKeydown(event: KeyboardEvent) {
   if (!popoverOpen.value) return
 
+  if ((event.key === 'Tab' || event.key === 'Enter') && filteredIngredients.value.length > 0) {
+    const targetListIndex = highlightedIndex.value ?? 0
+    const targetItem = filteredIngredients.value[targetListIndex] ?? filteredIngredients.value[0]
+    if (targetItem) {
+      event.preventDefault()
+      selectIngredient(targetItem.index)
+      return
+    }
+  }
+
   if (event.key === 'ArrowDown' && filteredIngredients.value.length > 0) {
     event.preventDefault()
     focusMenuItem(0)
@@ -503,58 +591,135 @@ watch(popoverOpen, (isOpen) => {
   }
 })
 
+function syncPillElementsFromProps() {
+  const el = editorRef.value
+  if (!el) return
+  const ingredientSegments = props.step.segments.filter(
+    (s): s is Extract<StepSegment, { type: 'ingredient' }> => s.type === 'ingredient',
+  )
+  el.querySelectorAll<HTMLElement>('[data-ingredient-index]').forEach((pill, i) => {
+    const seg = ingredientSegments[i]
+    const idx = seg ? seg.ingredientIndex : Number(pill.dataset.ingredientIndex)
+    const amt = seg ? seg.amount : Number(pill.dataset.amount ?? 0)
+    pill.dataset.ingredientIndex = String(idx)
+    pill.dataset.amount = String(amt)
+    const textSpan = pill.querySelector('span')
+    if (textSpan) {
+      textSpan.textContent = getIngredientLabel(idx, amt)
+    }
+  })
+}
+
 watch(
-  () => props.ingredients,
+  [() => props.ingredients, () => props.step.segments],
   () => {
-    const el = editorRef.value
-    if (!el) return
-    el.querySelectorAll<HTMLElement>('[data-ingredient-index]').forEach((pill) => {
-      const idx = Number(pill.dataset.ingredientIndex)
-      const amt = Number(pill.dataset.amount ?? 0)
-      const textSpan = pill.querySelector('span')
-      if (textSpan) {
-        textSpan.textContent = getIngredientLabel(idx, amt)
-      }
-    })
+    if (usedIngredientCount.value === 0) return
+    syncPillElementsFromProps()
   },
   { deep: true },
 )
 
+let hadSelectedPills = false
+
+function updateSelectedPills() {
+  if (!isFocused.value && !hadSelectedPills) return
+
+  const el = editorRef.value
+  if (!el) return
+
+  const selection = window.getSelection()
+  const range =
+    selection &&
+    selection.rangeCount > 0 &&
+    !selection.isCollapsed &&
+    el.contains(selection.getRangeAt(0).commonAncestorContainer)
+      ? selection.getRangeAt(0)
+      : null
+
+  if (!range && !hadSelectedPills) return
+
+  let anySelected = false
+  el.querySelectorAll<HTMLElement>('[data-ingredient-index]').forEach((pill) => {
+    const isSelected = Boolean(range && range.intersectsNode(pill))
+    if (isSelected) anySelected = true
+    pill.classList.toggle('bg-muted/70', !isSelected)
+    pill.classList.toggle('border-border', !isSelected)
+    pill.classList.toggle('text-foreground', !isSelected)
+    pill.classList.toggle('bg-blue-200/85', isSelected)
+    pill.classList.toggle('border-blue-500/60', isSelected)
+    pill.classList.toggle('text-blue-950', isSelected)
+    pill.classList.toggle('ring-2', isSelected)
+    pill.classList.toggle('ring-blue-500/60', isSelected)
+  })
+  hadSelectedPills = anySelected
+}
+
 onMounted(() => {
   renderSegmentsToDom()
+  document.addEventListener('selectionchange', updateSelectedPills)
+})
+
+onBeforeUnmount(() => {
+  cancelConfirmDelete()
+  document.removeEventListener('selectionchange', updateSelectedPills)
+})
+
+defineExpose({
+  focusTitle: () => {
+    titleInputRef.value?.focus()
+    titleInputRef.value?.select()
+  },
 })
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
+  <div class="group/step flex flex-col gap-2">
     <!-- Step Header -->
     <div class="flex items-center justify-between gap-2">
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <span
-          class="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground"
+          class="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
         >
           {{ stepNumber }}
         </span>
 
-        <span class="truncate text-sm font-semibold text-foreground">
-          {{ step.title }}
-        </span>
+        <input
+          ref="titleInputRef"
+          :value="step.title"
+          type="text"
+          :placeholder="`Schritt ${stepNumber}`"
+          aria-label="Titel des Schritts"
+          class="h-8 w-full max-w-[220px] min-w-0 truncate rounded-md border border-transparent bg-transparent px-1 py-1 text-sm font-semibold text-foreground transition-[color,box-shadow,background-color,border-color,padding] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:bg-muted/50 focus:border-ring focus:bg-background focus:px-3 focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
+          @input="emit('update:title', ($event.target as HTMLInputElement).value)"
+          @keydown.enter.prevent="editorRef?.focus()"
+        >
       </div>
 
-      <span
-        v-if="usedIngredientCount > 0"
-        class="shrink-0 text-xs text-muted-foreground"
+      <Button
+        v-if="canDelete"
+        type="button"
+        :variant="confirmingDelete ? 'destructive' : 'ghost'"
+        :size="confirmingDelete ? 'xs' : 'icon-sm'"
+        :aria-label="confirmingDelete ? 'Schritt wirklich löschen' : 'Schritt entfernen'"
+        :title="confirmingDelete ? 'Erneut klicken zum Löschen' : 'Schritt entfernen'"
+        :class="confirmingDelete
+          ? 'shrink-0 opacity-100'
+          : 'size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/step:opacity-100 focus-visible:opacity-100'"
+        @click="handleRemoveClick"
+        @blur="cancelConfirmDelete"
+        @keydown.escape.prevent="cancelConfirmDelete"
       >
-        {{ usedIngredientCount }} {{ usedIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}
-      </span>
+        <Trash2 class="size-3.5" />
+        <span v-if="confirmingDelete">Löschen?</span>
+      </Button>
     </div>
 
     <!-- Step Editor Box + Popover -->
     <Popover v-model:open="popoverOpen">
       <div
-        class="group relative flex min-h-[140px] flex-col justify-between gap-3 rounded-lg border bg-background p-3 transition-shadow focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-3"
+        class="group relative flex min-h-[96px] flex-col justify-between gap-2.5 rounded-lg border bg-background px-4 py-3.5 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20"
       >
-        <div class="relative min-h-[84px]">
+        <div class="relative min-h-[56px]">
           <PopoverAnchor
             class="pointer-events-none absolute"
             :style="anchorStyle"
@@ -562,13 +727,13 @@ onMounted(() => {
 
           <span
             v-if="isEmpty"
-            class="pointer-events-none absolute inset-0 text-sm leading-7 text-muted-foreground"
+            class="pointer-events-none absolute inset-0 text-sm leading-8 text-muted-foreground"
           >
             Beschreibung hinzufügen ...
           </span>
 
           <span
-            v-if="popoverOpen && mentionRange && !searchQuery"
+            v-if="popoverOpen && mentionRange && isAtMention && !searchQuery"
             class="pointer-events-none absolute text-sm italic leading-none text-muted-foreground"
             :style="{
               top: hintStyle.top,
@@ -577,6 +742,16 @@ onMounted(() => {
           >
             Im Menü suchen
           </span>
+          <span
+            v-else-if="inlineCompletionSuffix"
+            class="pointer-events-none absolute text-sm leading-none text-muted-foreground"
+            :style="{
+              top: hintStyle.top,
+              left: hintStyle.left,
+            }"
+          >
+            {{ inlineCompletionSuffix }}
+          </span>
 
           <div
             ref="editorRef"
@@ -584,7 +759,7 @@ onMounted(() => {
             role="textbox"
             aria-multiline="true"
             :aria-label="`Beschreibung für ${step.title || `Schritt ${stepNumber}`}`"
-            class="min-h-[84px] w-full text-sm leading-7 text-foreground outline-none"
+            class="min-h-[56px] w-full text-sm leading-8 text-foreground outline-none"
             @focus="isFocused = true"
             @blur="isFocused = false; saveCaretRange()"
             @input="handleEditorInput"
@@ -595,23 +770,32 @@ onMounted(() => {
         </div>
 
         <div
-          class="flex items-center justify-end gap-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-          :class="{ 'opacity-100': popoverOpen }"
+          class="flex items-center justify-between gap-2"
         >
-          <span class="text-xs text-muted-foreground">
-            @ auf Tastatur oder
-          </span>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            @mousedown.prevent
-            @click="openFromButton"
+          <span
+            v-if="usedIngredientCount > 0"
+            class="text-xs text-muted-foreground"
           >
-            <Plus class="size-3.5" />
-            Zutat hinzufügen
-          </Button>
+            {{ usedIngredientCount }} {{ usedIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}
+          </span>
+          <span v-else />
+
+          <div
+            class="flex items-center gap-2 opacity-0 transition-opacity group-hover/step:opacity-100 group-focus-within/step:opacity-100"
+            :class="{ 'opacity-100': popoverOpen }"
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              class="text-muted-foreground hover:text-foreground"
+              @mousedown.prevent
+              @click="openFromButton"
+            >
+              <Plus class="size-3.5" />
+              Zutat
+            </Button>
+          </div>
         </div>
       </div>
 

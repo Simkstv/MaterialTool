@@ -49,6 +49,8 @@ interface PositionedEvent extends PlanerEvent {
   timeLabel: string
   canRollTop: boolean
   canRollBottom: boolean
+  seamTop: boolean
+  seamBottom: boolean
   isPlaceholder: boolean
 }
 
@@ -738,29 +740,31 @@ const activeFloatingEvents = computed(() => {
       const nextStart = origin.startMinutes + drag.previewDeltaMinutes
       const nextEnd = origin.endMinutes + drag.previewDeltaMinutes
       const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+      const lookupId = drag.duplicateOnDrop ? `__dup_preview_${origin.id}` : origin.id
       const targetPos = nextDay
-        ? positionedByDay.value[nextDay.id]?.find(p => p.id === origin.id)
+        ? positionedByDay.value[nextDay.id]?.find(p => p.id === lookupId)
         : undefined
       const innerWidth = (nextDay ? drag.dayInnerWidthByDayId[nextDay.id] : undefined) ?? origin.rect.width
       const colCount = targetPos?.colCount ?? 1
-      const colIndex = targetPos?.colIndex ?? 0
       const gapPx = 8
-      const targetWidth = drag.duplicateOnDrop
-        ? origin.rect.width
-        : (colCount === 1 ? innerWidth : (innerWidth - (colCount - 1) * gapPx) / colCount)
+      const targetWidth = colCount === 1 ? innerWidth : (innerWidth - (colCount - 1) * gapPx) / colCount
 
+      const baseLeft = origin.rect.left + deltaX
       const widthDiff = origin.rect.width - targetWidth
-      // Scale toward the target column opening (left edge for col 0, right edge for last col).
-      const colOffset = colCount > 1 ? widthDiff * (colIndex / (colCount - 1)) : widthDiff * 0.5
+      // Scale toward the mouse pointer so the grabbed point stays under the cursor.
+      const grabRatioX = origin.rect.width > 0
+        ? Math.max(0, Math.min(1, (dragWiggle.pointerX.value - baseLeft) / origin.rect.width))
+        : 0.5
+      const pointerOffset = widthDiff * grabRatioX
 
       return {
         ...found,
         timeLabel: formatTimeRange(nextStart, nextEnd),
         size: targetPos?.size ?? resolveBlockSize(origin.rect.height),
         compact: targetPos?.compact ?? (found.people.length > 1 && colCount > 1),
-        baseLeft: origin.rect.left + deltaX,
+        baseLeft,
         baseWidth: origin.rect.width,
-        offsetLeft: colOffset,
+        offsetLeft: pointerOffset,
         top: origin.rect.top + deltaY,
         width: targetWidth,
         height: origin.rect.height,
@@ -796,9 +800,34 @@ const marqueeBox = computed(() => {
 
 // Compute side-by-side column layout per day (Google Calendar overlap clustering)
 
+function isMovingPlaceholderId(evId: string, drag: DragState | null): boolean {
+  if (!drag || drag.mode !== 'move' || !drag.hasMoved) return false
+  return drag.duplicateOnDrop
+    ? evId.startsWith('__dup_preview_')
+    : drag.multiOrigins.some(o => o.id === evId)
+}
+
 function layoutDayEvents(dayId: string): PositionedEvent[] {
   const drag = activeDrag.value
-  const sourceEvents = draftCreateBlock.value ? [...events.value, draftCreateBlock.value] : events.value
+  const duplicatePreviews: PlanerEvent[] = []
+  if (drag && drag.hasMoved && drag.mode === 'move' && drag.duplicateOnDrop) {
+    for (const origin of drag.multiOrigins) {
+      const original = events.value.find(ev => ev.id === origin.id)
+      const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+      if (!original || !nextDay || nextDay.id !== dayId) continue
+      duplicatePreviews.push({
+        ...original,
+        id: `__dup_preview_${origin.id}`,
+        dayId: nextDay.id,
+        startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+        endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+        preferredCol: undefined,
+      })
+    }
+  }
+
+  const baseEvents = draftCreateBlock.value ? [...events.value, draftCreateBlock.value] : events.value
+  const sourceEvents = duplicatePreviews.length > 0 ? [...baseEvents, ...duplicatePreviews] : baseEvents
   const orderById = new Map(sourceEvents.map((ev, index) => [ev.id, index]))
 
   const dayEvents = sourceEvents
@@ -881,13 +910,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
       const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
       const heightPx = Math.max(40, (duration / 60) * PIXELS_PER_HOUR)
 
-      const isMovingPlaceholder = Boolean(
-        drag &&
-        drag.mode === 'move' &&
-        drag.hasMoved &&
-        !drag.duplicateOnDrop &&
-        drag.multiOrigins.some(o => o.id === ev.id),
-      )
+      const isMovingPlaceholder = isMovingPlaceholderId(ev.id, drag)
 
       positioned.push({
         ...ev,
@@ -900,6 +923,8 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
         timeLabel: formatTimeRange(ev.startMinutes, ev.endMinutes),
         canRollTop: dayEvents.some(other => other.id !== ev.id && other.endMinutes === ev.startMinutes),
         canRollBottom: dayEvents.some(other => other.id !== ev.id && other.startMinutes === ev.endMinutes),
+        seamTop: false,
+        seamBottom: false,
         isPlaceholder: isMovingPlaceholder,
       })
       continue
@@ -950,13 +975,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
       const heightPx = Math.max(40, (duration / 60) * PIXELS_PER_HOUR)
       const normalizedCol = compactedColMap.get(colIndex) ?? 0
 
-      const isMovingPlaceholder = Boolean(
-        drag &&
-        drag.mode === 'move' &&
-        drag.hasMoved &&
-        !drag.duplicateOnDrop &&
-        drag.multiOrigins.some(o => o.id === ev.id),
-      )
+      const isMovingPlaceholder = isMovingPlaceholderId(ev.id, drag)
 
       positioned.push({
         ...ev,
@@ -969,8 +988,23 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
         timeLabel: formatTimeRange(ev.startMinutes, ev.endMinutes),
         canRollTop: dayEvents.some(other => other.id !== ev.id && other.endMinutes === ev.startMinutes),
         canRollBottom: dayEvents.some(other => other.id !== ev.id && other.startMinutes === ev.endMinutes),
+        seamTop: false,
+        seamBottom: false,
         isPlaceholder: isMovingPlaceholder,
       })
+    }
+  }
+
+  // Assign each Shift seam handle to the full-width block at that boundary when possible.
+  for (const item of positioned) {
+    if (item.canRollBottom) {
+      const upperHasFull = positioned.some(p => p.endMinutes === item.endMinutes && p.colCount === 1)
+      const lowerHasFull = positioned.some(p => p.startMinutes === item.endMinutes && p.colCount === 1)
+      item.seamBottom = upperHasFull || !lowerHasFull
+    }
+    if (item.canRollTop) {
+      const upperHasFull = positioned.some(p => p.endMinutes === item.startMinutes && p.colCount === 1)
+      item.seamTop = !upperHasFull && item.colCount === 1
     }
   }
 
@@ -1709,6 +1743,8 @@ onBeforeUnmount(() => {
                       :people="item.people"
                       :can-roll-top="item.canRollTop"
                       :can-roll-bottom="item.canRollBottom"
+                      :seam-top="item.seamTop"
+                      :seam-bottom="item.seamBottom"
                       :shift-pressed="isShiftPressed"
                       :is-selected="selectedIds.includes(item.id)"
                       :is-placeholder="item.isPlaceholder"
@@ -1779,7 +1815,7 @@ onBeforeUnmount(() => {
           left: `${activeFloatingBounds.left}px`,
           width: `${activeFloatingBounds.width}px`,
           height: `${activeFloatingBounds.height}px`,
-          ...dragWiggle.getWiggleStyle(activeFloatingBounds.left, activeFloatingBounds.top, activeFloatingBounds.height),
+          ...dragWiggle.getWiggleStyle(activeFloatingBounds.left, activeFloatingBounds.top, activeFloatingBounds.height, activeFloatingBounds.width),
         }"
       >
         <div

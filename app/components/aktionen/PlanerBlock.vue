@@ -18,6 +18,8 @@ const props = withDefaults(
     heightPx?: number
     canRollTop?: boolean
     canRollBottom?: boolean
+    seamTop?: boolean
+    seamBottom?: boolean
     shiftPressed?: boolean
     isSelected?: boolean
     isPlaceholder?: boolean
@@ -33,6 +35,8 @@ const props = withDefaults(
     people: () => ['Jacob'],
     canRollTop: false,
     canRollBottom: false,
+    seamTop: false,
+    seamBottom: false,
     shiftPressed: false,
     isSelected: false,
     isPlaceholder: false,
@@ -57,6 +61,12 @@ const selectedTypeClasses: Record<PlanerBlockType, string> = {
   Neutral: 'bg-[#ffd19a] ring-[1.5px] ring-inset ring-[#582d1d]/35 dark:bg-[#f97316]/30 dark:ring-[#fed7aa]/40',
 }
 
+const floatingRingClasses: Record<PlanerBlockType, string> = {
+  Programm: 'ring-[1.5px] ring-inset ring-[#272962]/30 dark:ring-[#c4c8ff]/35',
+  Essen: 'ring-[1.5px] ring-inset ring-[#193b2d]/30 dark:ring-[#a7f3d0]/35',
+  Neutral: 'ring-[1.5px] ring-inset ring-[#582d1d]/30 dark:ring-[#fed7aa]/35',
+}
+
 const badgesContainerRef = ref<HTMLElement | null>(null)
 const measureBadgeRefs = ref<HTMLElement[]>([])
 const measureMoreRef = ref<HTMLElement | null>(null)
@@ -78,6 +88,10 @@ function recomputeVisibleBadges() {
 
   const gap = 4
   const badgeWidths = props.people.map((_, idx) => measureBadgeRefs.value[idx]?.offsetWidth ?? 0)
+  if (badgeWidths.some(w => w <= 0)) {
+    nextTick(recomputeVisibleBadges)
+    return
+  }
   const fullWidth = badgeWidths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, total - 1)
   if (fullWidth <= containerWidth) {
     visibleCount.value = total
@@ -123,13 +137,21 @@ onBeforeUnmount(() => {
 })
 
 watch(
+  badgesContainerRef,
+  async (el) => {
+    badgesResizeObserver?.disconnect()
+    if (!el) return
+    await nextTick()
+    badgesResizeObserver?.observe(el)
+    recomputeVisibleBadges()
+  },
+  { flush: 'post' },
+)
+
+watch(
   () => [props.people, props.size] as const,
   async () => {
     await nextTick()
-    if (badgesResizeObserver && badgesContainerRef.value) {
-      badgesResizeObserver.disconnect()
-      badgesResizeObserver.observe(badgesContainerRef.value)
-    }
     recomputeVisibleBadges()
   },
   { deep: true },
@@ -151,24 +173,31 @@ const visiblePeople = computed(() => {
     :class="cn('relative flex w-full flex-col items-start py-1 select-none', props.class)"
     :style="props.heightPx ? { height: `${props.heightPx}px` } : undefined"
   >
-    <!-- Top DragHandleWrapper (inside card by default; hidden when Shift rolling is owned by upper block) -->
+    <!-- Top DragHandleWrapper (inside card by default; centered on seam when Shift + seamTop) -->
     <div
-      v-if="!(props.shiftPressed && props.canRollTop)"
+      v-if="!props.shiftPressed || !props.canRollTop || props.seamTop"
       :class="cn(
-        'group/handle absolute inset-x-0 top-0 z-20 flex cursor-ns-resize items-start justify-center pt-[6px]',
-        props.size === 'Tiny' ? 'h-2' : 'h-3',
+        'group/handle absolute inset-x-0 z-20 flex cursor-ns-resize justify-center',
+        props.shiftPressed && props.seamTop
+          ? '-top-1.5 h-3 items-center'
+          : ['top-0 items-start pt-[6px]', props.size === 'Tiny' ? 'h-2' : 'h-3'],
         (isPlaceholder || isFloating) && 'pointer-events-none',
       )"
       aria-hidden="true"
       @pointerdown.stop="emit('startResize', 'top', $event)"
     >
-      <div class="h-0.5 w-4 rounded-full bg-foreground/30 opacity-0 transition-opacity group-hover/handle:opacity-100" />
+      <div
+        :class="cn(
+          'h-0.5 w-4 rounded-full transition-opacity group-hover/handle:opacity-100',
+          props.shiftPressed && props.seamTop ? 'bg-foreground/45 opacity-100' : 'bg-foreground/30 opacity-0',
+        )"
+      />
     </div>
 
     <!-- Placeholder state -->
     <div
       v-if="isPlaceholder"
-      class="w-full flex-1 rounded-[10px] border-2 border-dashed border-primary/40 bg-primary/5"
+      class="w-full flex-1 rounded-[10px] bg-muted/65"
     />
 
     <!-- Card body -->
@@ -176,7 +205,7 @@ const visiblePeople = computed(() => {
       v-else
       :class="cn(
         'flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-[10px] px-2 py-1.5 transition-colors',
-        isFloating ? 'cursor-grabbing shadow-lg ring-1 ring-black/5' : 'cursor-pointer',
+        isFloating ? ['cursor-grabbing shadow-lg', floatingRingClasses[props.type]] : 'cursor-pointer',
         typeClasses[props.type],
         isSelected && !isFloating && selectedTypeClasses[props.type],
       )"
@@ -222,7 +251,7 @@ const visiblePeople = computed(() => {
         <!-- Hidden measurement row for dynamic 1-line badge overflow -->
         <div
           aria-hidden="true"
-          class="pointer-events-none invisible absolute left-0 top-0 flex items-center gap-1 whitespace-nowrap"
+          class="pointer-events-none invisible absolute left-0 top-0 flex w-max items-center gap-1 whitespace-nowrap"
         >
           <span
             v-for="(person, idx) in props.people"
@@ -246,11 +275,12 @@ const visiblePeople = computed(() => {
       </div>
     </div>
 
-    <!-- Bottom DragHandleWrapper (inside card by default; centered on seam when Shift + adjacent) -->
+    <!-- Bottom DragHandleWrapper (inside card by default; centered on seam when Shift + seamBottom) -->
     <div
+      v-if="!props.shiftPressed || !props.canRollBottom || props.seamBottom"
       :class="cn(
         'group/handle absolute inset-x-0 z-20 flex cursor-ns-resize justify-center',
-        props.shiftPressed && props.canRollBottom
+        props.shiftPressed && props.seamBottom
           ? '-bottom-1.5 h-3 items-center'
           : ['bottom-0 items-end pb-[6px]', props.size === 'Tiny' ? 'h-2' : 'h-3'],
         (isPlaceholder || isFloating) && 'pointer-events-none',
@@ -260,8 +290,8 @@ const visiblePeople = computed(() => {
     >
       <div
         :class="cn(
-          'h-0.5 w-4 rounded-full opacity-0 transition-opacity group-hover/handle:opacity-100',
-          props.shiftPressed && props.canRollBottom ? 'bg-foreground/45' : 'bg-foreground/30',
+          'h-0.5 w-4 rounded-full transition-opacity group-hover/handle:opacity-100',
+          props.shiftPressed && props.seamBottom ? 'bg-foreground/45 opacity-100' : 'bg-foreground/30 opacity-0',
         )"
       />
     </div>
