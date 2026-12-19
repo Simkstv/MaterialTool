@@ -41,13 +41,11 @@ import MaterialIconWrapper from './MaterialIconWrapper.vue'
 import TableCellMaterial from './TableCellMaterial.vue'
 import {
   type Material,
-  type MaterialCondition,
   type MaterialRow,
   type MaterialStatus,
   appendMaterialRows,
   belongsToStyle,
   categories,
-  conditionStyles,
   resolveMaterialIcon,
   statusStyles,
 } from './materialConfig'
@@ -69,7 +67,6 @@ const contentColumns: DataTableColumn[] = [
   { key: 'quantity', label: 'Menge', colClass: 'w-20' },
   { key: 'targetQuantity', label: 'Soll', colClass: 'w-20' },
   { key: 'status', label: 'Status', colClass: 'w-35' },
-  { key: 'condition', label: 'Zustand', colClass: 'w-25' },
 ]
 
 const expandedIds = ref<number[]>([])
@@ -117,7 +114,7 @@ function countContentStats(items: Material[]): { total: number; intact: number }
   return items.reduce(
     (acc, item) => {
       acc.total += 1
-      if (item.condition === 'Intakt') {
+      if (item.status === 'Im Lager' || item.status === 'Außer Haus') {
         acc.intact += 1
       }
       if (item.children?.length) {
@@ -137,16 +134,13 @@ const contentStats = computed(() =>
 
 const statusIcons: Record<MaterialStatus, typeof Warehouse> = {
   'Im Lager': Warehouse,
-  'In Reparatur': Wrench,
   'Außer Haus': Truck,
+  'In Reparatur': Wrench,
+  'Überprüfen': CircleAlert,
   'Beschädigt': AlertTriangle,
-}
-
-const conditionIcons: Record<MaterialCondition, typeof CircleCheck> = {
-  Intakt: CircleCheck,
-  Prüfung: CircleAlert,
-  Beschädigt: AlertTriangle,
-  Defekt: XCircle,
+  'Defekt': XCircle,
+  'Verbraucht': Package,
+  'Leer': CircleAlert,
 }
 
 const belongsToIcon = computed(() => {
@@ -247,7 +241,9 @@ const metadataItems = computed(() => {
             <Card class="flex-row items-center gap-2 rounded-[10px] p-3 shadow-none">
               <div
                 class="flex size-8 shrink-0 items-center justify-center rounded-[6px]"
-                :class="statusStyles[material.status].badge"
+                :class="material.status === 'Im Lager'
+                  ? 'bg-secondary text-[#208368] dark:text-[#6ee7b7]'
+                  : statusStyles[material.status].badge"
               >
                 <component
                   :is="statusIcons[material.status]"
@@ -261,28 +257,6 @@ const metadataItems = computed(() => {
                 </span>
                 <span class="truncate text-sm font-bold leading-5 text-card-foreground">
                   {{ material.status }}
-                </span>
-              </div>
-            </Card>
-
-            <!-- Zustand -->
-            <Card class="flex-row items-center gap-2 rounded-[10px] p-3 shadow-none">
-              <div
-                class="flex size-8 shrink-0 items-center justify-center rounded-[6px]"
-                :class="conditionStyles[material.condition]"
-              >
-                <component
-                  :is="conditionIcons[material.condition]"
-                  class="size-4"
-                />
-              </div>
-
-              <div class="flex min-w-0 flex-1 flex-col items-start">
-                <span class="text-xs font-medium leading-4 text-muted-foreground">
-                  Zustand
-                </span>
-                <span class="truncate text-sm font-bold leading-5 text-card-foreground">
-                  {{ material.condition }}
                 </span>
               </div>
             </Card>
@@ -344,7 +318,7 @@ const metadataItems = computed(() => {
                 <TableRow
                   v-for="(row, rowIndex) in contentRows"
                   :key="row.material.id"
-                  class="h-14 border-b-0 font-medium hover:bg-secondary/70"
+                  class="h-14 border-b-0 font-medium hover:bg-muted/50"
                 >
                   <!-- Item -->
                   <TableCell class="relative p-0">
@@ -383,16 +357,6 @@ const metadataItems = computed(() => {
                         :class="statusStyles[row.material.status].dot"
                       />
                       {{ row.material.status }}
-                    </Badge>
-                  </TableCell>
-
-                  <!-- Zustand -->
-                  <TableCell>
-                    <Badge
-                      class="h-5.5 border-transparent"
-                      :class="conditionStyles[row.material.condition]"
-                    >
-                      {{ row.material.condition }}
                     </Badge>
                   </TableCell>
                 </TableRow>

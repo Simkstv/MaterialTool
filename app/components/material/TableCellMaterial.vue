@@ -27,6 +27,7 @@ const props = withDefaults(
     state?: TableCellMaterialState
     lines?: TableCellMaterialLine[]
     expandDisabled?: boolean
+    compactLeft?: boolean
     class?: string
   }>(),
   {
@@ -37,6 +38,7 @@ const props = withDefaults(
     state: 'Default',
     lines: () => [],
     expandDisabled: false,
+    compactLeft: false,
   },
 )
 
@@ -49,7 +51,7 @@ const emit = defineEmits<{
   <div
     :class="cn(
       'flex h-14 w-full min-w-0 items-center',
-      props.lines.length === 0 && !props.isGroup && 'gap-2 pl-12',
+      props.lines.length === 0 && !props.isGroup && (props.compactLeft ? 'gap-2 pl-3' : 'gap-2 pl-12'),
       props.lines.length === 0 && props.isGroup && 'gap-2 pl-2',
       props.class,
     )"

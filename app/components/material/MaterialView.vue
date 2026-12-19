@@ -1,0 +1,335 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+
+import PageHeader from '@/components/common/PageHeader.vue'
+import MaterialTable from '@/components/material/MaterialTable.vue'
+
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Separator } from '@/components/ui/separator'
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+
+import {
+  LayoutGrid,
+  Tent,
+  Utensils,
+  Hammer,
+  SoapDispenserDroplet,
+  Blocks,
+  ListFilter,
+  ChevronDown,
+  Check,
+  Search,
+  Plus,
+} from '@lucide/vue'
+
+import type {
+  MaterialStatus,
+} from '@/components/material/materialConfig'
+
+const props = defineProps<{
+  mode: 'items' | 'groups'
+  title: string
+  addLabel: string
+}>()
+
+const tabs = [
+  { label: 'Alles', value: 'alles', icon: LayoutGrid },
+  { label: 'Zelte', value: 'zelt', icon: Tent },
+  { label: 'Küche', value: 'kueche', icon: Utensils },
+  { label: 'Werkzeuge & Technik', value: 'tools', icon: Hammer },
+  { label: 'Hygiene', value: 'hygiene', icon: SoapDispenserDroplet },
+  { label: 'Sonstiges', value: 'sonstiges', icon: Blocks },
+]
+
+const materialkellerLocations = [
+  { label: 'Vorne', value: 'Materialkeller / vorne' },
+  { label: 'Hinten', value: 'Materialkeller / hinten' },
+  { label: 'Stangenlager', value: 'Materialkeller / Stangenlager' },
+]
+
+const statusOptions: Array<{
+  label: MaterialStatus
+  dotClass: string
+}> = [
+  { label: 'Im Lager', dotClass: 'bg-[#29a383]' },
+  { label: 'Außer Haus', dotClass: 'bg-[#0090ff]' },
+  { label: 'In Reparatur', dotClass: 'bg-[#f5d90a]' },
+  { label: 'Überprüfen', dotClass: 'bg-[#eab308]' },
+  { label: 'Beschädigt', dotClass: 'bg-[#f97316]' },
+  { label: 'Defekt', dotClass: 'bg-[#e7000b]' },
+  { label: 'Verbraucht', dotClass: 'bg-muted-foreground' },
+  { label: 'Leer', dotClass: 'bg-[#e11d48]' },
+]
+
+const activeTab = ref('alles')
+const search = ref('')
+
+const locationFilter = ref<string>('all')
+const statusFilter = ref<MaterialStatus | 'all'>('all')
+
+const hasFilters = computed(() =>
+  locationFilter.value !== 'all' ||
+  statusFilter.value !== 'all',
+)
+
+const activeFilterBadges = computed(() => {
+  const list: Array<{
+    key: string
+    label: string
+    dotClass?: string
+  }> = []
+
+  if (locationFilter.value !== 'all') {
+    const subMatch = materialkellerLocations.find(
+      loc => loc.value === locationFilter.value,
+    )
+
+    list.push({
+      key: 'location',
+      label: subMatch
+        ? `Materialkeller · ${subMatch.label}`
+        : locationFilter.value,
+    })
+  }
+
+  if (statusFilter.value !== 'all') {
+    const statusMatch = statusOptions.find(
+      opt => opt.label === statusFilter.value,
+    )
+
+    list.push({
+      key: 'status',
+      label: statusFilter.value,
+      dotClass: statusMatch?.dotClass,
+    })
+  }
+
+  return list
+})
+
+function toggleLocation(value: string) {
+  locationFilter.value =
+    locationFilter.value === value ? 'all' : value
+}
+
+function toggleStatus(value: MaterialStatus) {
+  statusFilter.value =
+    statusFilter.value === value ? 'all' : value
+}
+
+function resetFilters() {
+  locationFilter.value = 'all'
+  statusFilter.value = 'all'
+}
+
+function handleCreateClick() {
+  console.log(props.mode === 'groups' ? 'Neue Gruppe anlegen' : 'Neues Material anlegen')
+  // TODO(backend): Erstellung von Material / Materialgruppe anbinden
+}
+</script>
+
+<template>
+  <PageHeader
+    v-model="activeTab"
+    :title="title"
+    :tabs="tabs"
+    :show-border="false"
+  >
+    <!-- Header Actions -->
+    <template #actions>
+      <Button
+        size="sm"
+        @click="handleCreateClick"
+      >
+        <Plus class="size-4" />
+        {{ addLabel }}
+      </Button>
+    </template>
+
+    <!-- Tab Actions -->
+    <template #tab-actions>
+      <!-- Filter -->
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button
+            variant="outline"
+            size="sm"
+            class="px-2.5"
+            :class="{ 'border-dashed': hasFilters }"
+          >
+            <ListFilter class="size-4" />
+
+            Filter
+
+            <!-- Aktive Filter Badges -->
+            <template v-if="activeFilterBadges.length > 0">
+              <Separator
+                orientation="vertical"
+                class="mx-0.5 h-4"
+              />
+
+              <Badge
+                v-if="activeFilterBadges.length > 2"
+                variant="secondary"
+              >
+                {{ activeFilterBadges.length }} aktiv
+              </Badge>
+
+              <template v-else>
+                <Badge
+                  v-for="item in activeFilterBadges"
+                  :key="item.key"
+                  variant="secondary"
+                >
+                  <span
+                    v-if="item.dotClass"
+                    class="size-1.5 shrink-0 rounded-full"
+                    :class="item.dotClass"
+                  />
+
+                  {{ item.label }}
+                </Badge>
+              </template>
+            </template>
+
+            <ChevronDown
+              class="size-4 text-muted-foreground"
+            />
+          </Button>
+        </DropdownMenuTrigger>
+
+        <DropdownMenuContent
+          align="end"
+          class="w-48"
+        >
+          <!-- Lagerort -->
+          <DropdownMenuLabel>
+            Lagerort
+          </DropdownMenuLabel>
+
+          <DropdownMenuItem
+            @select="toggleLocation('Gruppenraum')"
+          >
+            Gruppenraum
+
+            <Check
+              v-if="locationFilter === 'Gruppenraum'"
+              class="ml-auto size-4"
+            />
+          </DropdownMenuItem>
+
+          <!-- Materialkeller -->
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              Materialkeller
+            </DropdownMenuSubTrigger>
+
+            <DropdownMenuPortal>
+              <DropdownMenuSubContent class="w-36">
+                <DropdownMenuItem
+                  v-for="loc in materialkellerLocations"
+                  :key="loc.value"
+                  @select="toggleLocation(loc.value)"
+                >
+                  {{ loc.label }}
+
+                  <Check
+                    v-if="locationFilter === loc.value"
+                    class="ml-auto size-4"
+                  />
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>
+
+          <DropdownMenuSeparator />
+
+          <!-- Status -->
+          <DropdownMenuLabel>
+            Status
+          </DropdownMenuLabel>
+
+          <DropdownMenuItem
+            v-for="status in statusOptions"
+            :key="status.label"
+            @select="toggleStatus(status.label)"
+          >
+            <span
+              class="size-2 shrink-0 rounded-full"
+              :class="status.dotClass"
+            />
+
+            {{ status.label }}
+
+            <Check
+              v-if="statusFilter === status.label"
+              class="ml-auto size-4"
+            />
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+
+          <!-- Filter zurücksetzen -->
+          <DropdownMenuItem
+            variant="destructive"
+            @select="resetFilters"
+          >
+            Filter zurücksetzen
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <!-- Suche -->
+      <div class="relative w-60 max-w-full">
+        <Search
+          class="pointer-events-none absolute left-3 top-1/2
+                 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+
+        <Input
+          v-model="search"
+          :placeholder="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
+          :aria-label="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
+          class="h-8 rounded-lg pl-8.5"
+        />
+      </div>
+    </template>
+
+    <!-- Page Content -->
+    <div
+      class="flex min-h-0 w-full min-w-0 flex-1 gap-4"
+    >
+      <!-- Materialtabelle -->
+      <div
+        class="flex min-h-0 min-w-0 flex-1
+               flex-col overflow-hidden"
+      >
+        <MaterialTable
+          :active-tab="activeTab"
+          :search="search"
+          :location-filter="locationFilter"
+          :status-filter="statusFilter"
+          :view-mode="mode"
+          hide-toolbar
+          @details="material => console.log('Details', material)"
+          @edit="material => console.log('Bearbeiten', material)"
+          @delete="material => console.log('Löschen', material)"
+        />
+      </div>
+    </div>
+  </PageHeader>
+</template>

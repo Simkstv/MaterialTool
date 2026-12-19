@@ -2,9 +2,21 @@ import { type TableCellMaterialLine } from './TableCellMaterial.vue'
 import { type GroupLinePosition, type GroupLineVariant } from './GroupLine.vue'
 import { type MaterialIconName } from './MaterialIcons.vue'
 
-export type MaterialCategory = 'zelt' | 'kueche' | 'tools' | 'sonstiges'
-export type MaterialStatus = 'Im Lager' | 'In Reparatur' | 'Außer Haus' | 'Beschädigt'
-export type MaterialCondition = 'Intakt' | 'Prüfung' | 'Beschädigt' | 'Defekt'
+export type MaterialCategory = 'zelt' | 'kueche' | 'tools' | 'hygiene' | 'sonstiges'
+export type MaterialStatus =
+  | 'Im Lager'
+  | 'Außer Haus'
+  | 'In Reparatur'
+  | 'Überprüfen'
+  | 'Beschädigt'
+  | 'Defekt'
+  | 'Verbraucht'
+  | 'Leer'
+
+export interface MaterialBooking {
+  actionName: string
+  dateRange: string
+}
 
 export interface Material {
   id: number
@@ -17,7 +29,7 @@ export interface Material {
   icon?: MaterialIconName
   location: string
   status: MaterialStatus
-  condition: MaterialCondition
+  nextBooking?: MaterialBooking
   organization?: string
   damageLock?: string
   inventoryNumber?: string
@@ -36,44 +48,46 @@ export const categories: Record<MaterialCategory, { label: string }> = {
   zelt: { label: 'Zelt' },
   kueche: { label: 'Küche' },
   tools: { label: 'Werkzeug' },
+  hygiene: { label: 'Hygiene' },
   sonstiges: { label: 'Sonstiges' },
 }
 
 export const statusStyles: Record<MaterialStatus, { badge: string; dot: string }> = {
   'Im Lager': {
-    badge: 'bg-[#e6f7ed] text-[#193b2d] dark:bg-[#29a383]/15 dark:text-[#6ee7b7] dark:border-[#29a383]/25',
+    badge: 'bg-transparent px-0 text-foreground',
     dot: 'bg-[#29a383]',
-  },
-  'In Reparatur': {
-    badge: 'bg-[#fef9c3] text-[#713f12] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
-    dot: 'bg-[#f5d90a]',
   },
   'Außer Haus': {
     badge: 'bg-[#e6f4fe] text-[#193b2d] dark:bg-[#0090ff]/15 dark:text-[#7dd3fc] dark:border-[#0090ff]/25',
     dot: 'bg-[#0090ff]',
   },
+  'In Reparatur': {
+    badge: 'bg-[#fef9c3] text-[#713f12] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
+    dot: 'bg-[#f5d90a]',
+  },
+  'Überprüfen': {
+    badge: 'bg-[#fef9c3] text-[#854d0e] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
+    dot: 'bg-[#eab308]',
+  },
   'Beschädigt': {
-    badge: 'bg-[#fce7eb] text-[#193b2d] dark:bg-[#e54666]/15 dark:text-[#fda4af] dark:border-[#e54666]/25',
-    dot: 'bg-[#e54666]',
+    badge: 'bg-[#ffedd5] text-[#9a3412] dark:bg-[#f97316]/15 dark:text-[#fdba74] dark:border-[#f97316]/25',
+    dot: 'bg-[#f97316]',
+  },
+  'Defekt': {
+    badge: 'bg-[#fce1e1] text-[#e7000b] dark:bg-[#e54666]/15 dark:text-[#fca5a5] dark:border-[#e54666]/25',
+    dot: 'bg-[#e7000b]',
+  },
+  'Verbraucht': {
+    badge: 'bg-secondary text-secondary-foreground',
+    dot: 'bg-muted-foreground',
+  },
+  'Leer': {
+    badge: 'bg-[#fce7eb] text-[#9f1239] dark:bg-[#e54666]/15 dark:text-[#fda4af] dark:border-[#e54666]/25',
+    dot: 'bg-[#e11d48]',
   },
 }
 
-export const conditionStyles: Record<MaterialCondition, string> = {
-  Intakt: 'bg-[#e6f7ed] text-[#208368] dark:bg-[#29a383]/15 dark:text-[#6ee7b7] dark:border-[#29a383]/25',
-  Prüfung: 'bg-[#fef9c3] text-[#854d0e] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
-  Beschädigt: 'bg-[#ffedd5] text-[#9a3412] dark:bg-[#f97316]/15 dark:text-[#fdba74] dark:border-[#f97316]/25',
-  Defekt: 'bg-[#fce1e1] text-[#e7000b] dark:bg-[#e54666]/15 dark:text-[#fca5a5] dark:border-[#e54666]/25',
-}
-
-export function belongsToStyle(value?: string): string {
-  if (value?.startsWith('Kothe')) {
-    return 'bg-[#e5484d] text-white'
-  }
-
-  if (value?.startsWith('Sudan')) {
-    return 'bg-[#0090ff] text-white'
-  }
-
+export function belongsToStyle(_value?: string): string {
   return 'bg-secondary text-secondary-foreground'
 }
 
@@ -81,6 +95,7 @@ const categoryFallbackIcons: Record<MaterialCategory, MaterialIconName> = {
   zelt: 'Kothe',
   kueche: 'Besteck',
   tools: 'Hammer',
+  hygiene: 'Papier',
   sonstiges: 'Papier',
 }
 

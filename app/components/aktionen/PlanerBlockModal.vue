@@ -518,7 +518,7 @@ function removeBlock() {
     >
       <!-- Header (Title Input + Close + Blocktyp Tabs) -->
       <div class="flex shrink-0 flex-col border-b border-border">
-        <div class="flex items-center justify-between gap-2 px-4 pt-3 pb-2">
+        <div class="flex items-center justify-between gap-2 px-4 py-3">
           <Input
             v-model="form.title"
             aria-label="Blocktitel"

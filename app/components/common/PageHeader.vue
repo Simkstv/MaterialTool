@@ -21,9 +21,11 @@ const props = withDefaults(defineProps<{
   title: string
   icon?: Component
   tabs?: PageTab[]
+  showBorder?: boolean
   class?: HTMLAttributes['class']
 }>(), {
   tabs: () => [],
+  showBorder: true,
 })
 
 const activeTab = defineModel<string>()
@@ -41,7 +43,8 @@ const selectedTab = computed({
 
     <header
       :class="cn(
-        'flex w-full shrink-0 flex-col gap-4 border-b border-border bg-background pb-3',
+        'flex w-full shrink-0 flex-col gap-4 bg-background',
+        props.showBorder && 'border-b border-border pb-3',
         props.class
       )"
     >

@@ -11,9 +11,10 @@ export function useOrganizationModules() {
   const modules = useState<OrganizationModuleSettings>(
     'organization-modules',
     () => ({
-      actions: false,
-      cookbook: false,
+      actions: true,
+      cookbook: true,
       material: true,
+      materialGroups: true,
       group: true,
       scanner: true,
     }),

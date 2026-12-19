@@ -5,8 +5,10 @@ import {
   Tent,
   Utensils,
   Hammer,
+  SoapDispenserDroplet,
   Blocks,
   Search,
+  Calendar,
   ListFilter,
   ChevronDown,
   ChevronLeft,
@@ -43,13 +45,11 @@ import TableCellMaterial from './TableCellMaterial.vue'
 import {
   type Material,
   type MaterialCategory,
-  type MaterialCondition,
   type MaterialRow,
   type MaterialStatus,
   appendMaterialRows,
   belongsToStyle,
   categories,
-  conditionStyles,
   resolveMaterialIcon,
   statusStyles,
 } from './materialConfig'
@@ -93,15 +93,42 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
-const columns: DataTableColumn[] = [
-  { key: 'item', label: 'Item', colClass: 'min-w-65' },
-  { key: 'quantity', label: 'Menge', colClass: 'w-20' },
-  { key: 'belongsTo', label: 'Gehört zu', colClass: 'w-35' },
-  { key: 'location', label: 'Lagerort', colClass: 'w-60' },
-  { key: 'status', label: 'Status', colClass: 'w-35' },
-  { key: 'condition', label: 'Zustand', colClass: 'w-25' },
+const isGroupsMode = computed(() => props.viewMode === 'groups')
+const showQuantity = computed(() => !isGroupsMode.value)
+const showBelongsTo = computed(() => props.viewMode === 'items')
+const showLocation = computed(() => !isGroupsMode.value)
+
+const columns = computed<DataTableColumn[]>(() => [
+  {
+    key: 'item',
+    label: 'Item',
+    colClass: isGroupsMode.value
+      ? 'w-[36%]'
+      : showBelongsTo.value
+        ? 'w-[26%]'
+        : 'w-[28%]',
+  },
+  ...(showQuantity.value
+    ? [{ key: 'quantity', label: 'Menge', colClass: 'w-20' }]
+    : []),
+  ...(showBelongsTo.value
+    ? [{ key: 'belongsTo', label: 'Gehört zu', colClass: 'w-[13%]' }]
+    : []),
+  ...(showLocation.value
+    ? [{ key: 'location', label: 'Lagerort' }]
+    : []),
+  {
+    key: 'status',
+    label: 'Status',
+    colClass: isGroupsMode.value
+      ? 'w-[20%]'
+      : showBelongsTo.value
+        ? 'w-[13%]'
+        : 'w-[15%]',
+  },
+  { key: 'booking', label: 'Buchung' },
   { key: 'actions', label: 'Aktionen', colClass: 'w-30' },
-]
+])
 
 // Events
 
@@ -120,6 +147,7 @@ const tabs = [
   { label: 'Zelte', value: 'zelt', icon: Tent },
   { label: 'Küche', value: 'kueche', icon: Utensils },
   { label: 'Werkzeug & Technik', value: 'tools', icon: Hammer },
+  { label: 'Hygiene', value: 'hygiene', icon: SoapDispenserDroplet },
   { label: 'Sonstiges', value: 'sonstiges', icon: Blocks },
 ]
 
@@ -129,7 +157,6 @@ const internalActiveTab = ref('alles')
 const internalSearch = ref('')
 const internalLocationFilter = ref<string>('all')
 const internalStatusFilter = ref<MaterialStatus | 'all'>('all')
-const internalConditionFilter = ref<MaterialCondition | 'all'>('all')
 
 const activeTab = computed({
   get: () => props.activeTab ?? internalActiveTab.value,
@@ -159,13 +186,6 @@ const statusFilter = computed({
   },
 })
 
-const conditionFilter = computed({
-  get: () => props.conditionFilter ?? internalConditionFilter.value,
-  set: (value: MaterialCondition | 'all') => {
-    internalConditionFilter.value = value
-  },
-})
-
 const currentPage = ref(1)
 const pageSize = ref('30')
 
@@ -185,7 +205,6 @@ function createMaterial(
     category: 'zelt',
     location: 'Materialkeller / vorne',
     status: 'Im Lager',
-    condition: 'Intakt',
     ...overrides,
   }
 }
@@ -196,19 +215,33 @@ const exampleMaterials: Material[] = [
     subCategory: 'Zelte',
     icon: 'Kothe',
     isContainer: true,
+    nextBooking: {
+      actionName: 'Pfingstlager',
+      dateRange: '14.–17. Mai',
+    },
     children: [
       createMaterial(10, 'Kiste Kothe 1', {
         belongsTo: 'Kothe 1',
         subCategory: 'Zelte / Kiste',
         icon: 'Kiste',
         isContainer: true,
+        nextBooking: {
+          actionName: 'Pfingstlager',
+          dateRange: '14.–17. Mai',
+        },
         children: [
           ...Array.from({ length: 4 }, (_, index) =>
             createMaterial(101 + index, 'Kothenblatt', {
               belongsTo: 'Kothe 1',
               subCategory: 'Zelte / Material',
               icon: 'Kothenblatt',
-              condition: index === 1 ? 'Defekt' : 'Intakt',
+              status: index === 1 ? 'Defekt' : 'Im Lager',
+              nextBooking: index === 1
+                ? undefined
+                : {
+                    actionName: 'Pfingstlager',
+                    dateRange: '14.–17. Mai',
+                  },
             }),
           ),
           createMaterial(107, 'Heringe', {
@@ -216,6 +249,10 @@ const exampleMaterials: Material[] = [
             subCategory: 'Zelte / Material',
             icon: 'Heringe',
             quantity: 8,
+            nextBooking: {
+              actionName: 'Pfingstlager',
+              dateRange: '14.–17. Mai',
+            },
           }),
         ],
       }),
@@ -231,6 +268,10 @@ const exampleMaterials: Material[] = [
         icon: 'Stangen',
         quantity: 4,
         location: 'Materialkeller / Stangenlager',
+        nextBooking: {
+          actionName: 'Pfingstlager',
+          dateRange: '14.–17. Mai',
+        },
       }),
     ],
   }),
@@ -255,6 +296,10 @@ const exampleMaterials: Material[] = [
     subCategory: 'Zelte',
     icon: 'Sudan',
     isContainer: true,
+    nextBooking: {
+      actionName: 'Sommerlager',
+      dateRange: '18.–25. Juli',
+    },
   }),
 
   createMaterial(6, 'Jurte 1', {
@@ -275,6 +320,10 @@ const exampleMaterials: Material[] = [
     icon: 'Topf',
     location: 'Materialkeller / hinten',
     status: 'Außer Haus',
+    nextBooking: {
+      actionName: 'Stufenwochenende',
+      dateRange: '05.–07. Juni',
+    },
   }),
 
   createMaterial(9, 'Outdoor Lichterkette', {
@@ -289,15 +338,17 @@ const exampleMaterials: Material[] = [
   }),
 ]
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   items?: Material[]
   activeTab?: string
   search?: string
   locationFilter?: string
   statusFilter?: MaterialStatus | 'all'
-  conditionFilter?: MaterialCondition | 'all'
   hideToolbar?: boolean
-}>()
+  viewMode?: 'all' | 'items' | 'groups'
+}>(), {
+  viewMode: 'all',
+})
 
 const materials = computed(() => props.items ?? exampleMaterials)
 
@@ -326,7 +377,8 @@ function matchesFilters(material: Material) {
     material.location,
     categories[material.category].label,
     material.status,
-    material.condition,
+    material.nextBooking?.actionName,
+    material.nextBooking?.dateRange,
   ]
 
   return (
@@ -339,10 +391,7 @@ function matchesFilters(material: Material) {
       material.location.toLowerCase() === locationFilter.value.toLowerCase()) &&
 
     (statusFilter.value === 'all' ||
-      material.status === statusFilter.value) &&
-
-    (conditionFilter.value === 'all' ||
-      material.condition === conditionFilter.value)
+      material.status === statusFilter.value)
   )
 }
 
@@ -361,22 +410,45 @@ function filterMaterialTree(material: Material): Material | null {
   }
 }
 
-const filteredMaterials = computed(() =>
-  materials.value
+function collectSingleMaterials(items: Material[]): Material[] {
+  const result: Material[] = []
+  for (const item of items) {
+    const hasChildren = Boolean(item.children?.length)
+    if (!item.isContainer && !hasChildren) {
+      result.push({ ...item, children: undefined })
+    }
+    if (hasChildren) {
+      result.push(...collectSingleMaterials(item.children!))
+    }
+  }
+  return result
+}
+
+const filteredMaterials = computed(() => {
+  if (props.viewMode === 'items') {
+    return collectSingleMaterials(materials.value).filter(matchesFilters)
+  }
+
+  if (props.viewMode === 'groups') {
+    return materials.value
+      .filter(m => m.isContainer || Boolean(m.children?.length))
+      .map(filterMaterialTree)
+      .filter((material): material is Material => material !== null)
+  }
+
+  return materials.value
     .map(filterMaterialTree)
-    .filter((material): material is Material => material !== null),
-)
+    .filter((material): material is Material => material !== null)
+})
 
 function resetFilters() {
   locationFilter.value = 'all'
   statusFilter.value = 'all'
-  conditionFilter.value = 'all'
 }
 
 const hasFilters = computed(() =>
   locationFilter.value !== 'all' ||
-  statusFilter.value !== 'all' ||
-  conditionFilter.value !== 'all',
+  statusFilter.value !== 'all',
 )
 
 const isFiltering = computed(() =>
@@ -432,7 +504,7 @@ function changePage(page: number) {
 }
 
 watch(
-  [activeTab, search, statusFilter, conditionFilter, pageSize],
+  [activeTab, search, statusFilter, pageSize],
   () => {
     currentPage.value = 1
   },
@@ -629,28 +701,12 @@ function isRowExpanded(material: Material) {
 
             <DropdownMenuItem
               v-for="status in (
-                ['Im Lager', 'Außer Haus', 'Beschädigt'] as const
+                ['Im Lager', 'Außer Haus', 'In Reparatur', 'Überprüfen', 'Beschädigt', 'Defekt', 'Verbraucht', 'Leer'] as const
               )"
               :key="status"
               @select="statusFilter = status"
             >
               {{ status }}
-            </DropdownMenuItem>
-
-            <DropdownMenuSeparator />
-
-            <DropdownMenuLabel>Zustand</DropdownMenuLabel>
-
-            <DropdownMenuItem @select="conditionFilter = 'all'">
-              Alle Zustände
-            </DropdownMenuItem>
-
-            <DropdownMenuItem @select="conditionFilter = 'Intakt'">
-              Intakt
-            </DropdownMenuItem>
-
-            <DropdownMenuItem @select="conditionFilter = 'Defekt'">
-              Defekt
             </DropdownMenuItem>
 
             <DropdownMenuSeparator />
@@ -688,7 +744,7 @@ function isRowExpanded(material: Material) {
     <DataTable
       :columns="columns"
       :empty="visibleRows.length === 0"
-      table-class="min-w-[1100px]"
+      :table-class="isGroupsMode ? 'min-w-[760px]' : 'min-w-[1100px]'"
     >
       <template #empty>
         <Empty>
@@ -721,7 +777,7 @@ function isRowExpanded(material: Material) {
             @delete="requestDelete(row.material)"
           >
             <TableRow
-              class="group h-14 border-b-0 font-medium hover:bg-secondary/70"
+              class="group h-14 border-b-0 font-medium hover:bg-muted/50"
               @dblclick="handleRowDoubleClick(row.material, $event)"
             >
 
@@ -736,25 +792,26 @@ function isRowExpanded(material: Material) {
                   :state="isRowExpanded(row.material) ? 'Open' : 'Default'"
                   :lines="row.lines"
                   :expand-disabled="!row.material.children?.length || isFiltering"
+                  :compact-left="props.viewMode === 'items'"
                   @toggle="toggleExpanded(row.material.id)"
                 />
                 <div
                   v-if="rowIndex < visibleRows.length - 1"
                   class="pointer-events-none absolute bottom-0 right-0 h-px bg-border"
-                  :style="{ left: `${row.separatorOffsetPx}px` }"
+                  :style="{ left: props.viewMode === 'items' ? '0px' : `${row.separatorOffsetPx}px` }"
                   aria-hidden="true"
                 />
               </TableCell>
 
               <!-- Quantity -->
 
-              <TableCell>
+              <TableCell v-if="showQuantity">
                 {{ row.material.quantity }}
               </TableCell>
 
               <!-- Belongs to -->
 
-              <TableCell>
+              <TableCell v-if="showBelongsTo">
 
                 <Badge
                   v-if="row.material.belongsTo"
@@ -770,7 +827,7 @@ function isRowExpanded(material: Material) {
 
               <!-- Location -->
 
-              <TableCell>
+              <TableCell v-if="showLocation">
                 <div
                   class="truncate"
                   :title="row.material.location"
@@ -795,15 +852,30 @@ function isRowExpanded(material: Material) {
                 </Badge>
               </TableCell>
 
-              <!-- Condition -->
+              <!-- Next booking -->
 
               <TableCell>
-                <Badge
-                  class="h-5.5 border-transparent"
-                  :class="conditionStyles[row.material.condition]"
+                <div
+                  v-if="row.material.nextBooking"
+                  class="flex min-w-0 items-center gap-2"
+                  :title="`${row.material.nextBooking.actionName} (${row.material.nextBooking.dateRange})`"
                 >
-                  {{ row.material.condition }}
-                </Badge>
+                  <Calendar class="size-4 shrink-0 text-muted-foreground" />
+                  <div class="flex min-w-0 flex-col">
+                    <span class="truncate text-sm leading-5 font-medium text-foreground">
+                      {{ row.material.nextBooking.actionName }}
+                    </span>
+                    <span class="truncate text-xs leading-4 font-normal text-muted-foreground">
+                      {{ row.material.nextBooking.dateRange }}
+                    </span>
+                  </div>
+                </div>
+                <span
+                  v-else
+                  class="text-muted-foreground"
+                >
+                  -
+                </span>
               </TableCell>
 
               <!-- Actions -->
