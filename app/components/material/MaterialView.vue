@@ -65,14 +65,14 @@ const statusOptions: Array<{
   label: MaterialStatus
   dotClass: string
 }> = [
-  { label: 'Im Lager', dotClass: 'bg-[#29a383]' },
-  { label: 'Außer Haus', dotClass: 'bg-[#0090ff]' },
-  { label: 'In Reparatur', dotClass: 'bg-[#f5d90a]' },
-  { label: 'Überprüfen', dotClass: 'bg-[#eab308]' },
-  { label: 'Beschädigt', dotClass: 'bg-[#f97316]' },
-  { label: 'Defekt', dotClass: 'bg-[#e7000b]' },
+  { label: 'Im Lager', dotClass: 'bg-status-in-stock-dot' },
+  { label: 'Außer Haus', dotClass: 'bg-status-out-dot' },
+  { label: 'In Reparatur', dotClass: 'bg-status-repair-dot' },
+  { label: 'Überprüfen', dotClass: 'bg-status-check-dot' },
+  { label: 'Beschädigt', dotClass: 'bg-status-damaged-dot' },
+  { label: 'Defekt', dotClass: 'bg-status-defect-dot' },
   { label: 'Verbraucht', dotClass: 'bg-muted-foreground' },
-  { label: 'Leer', dotClass: 'bg-[#e11d48]' },
+  { label: 'Leer', dotClass: 'bg-status-empty-dot' },
 ]
 
 const activeTab = ref('alles')

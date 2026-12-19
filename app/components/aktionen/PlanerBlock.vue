@@ -50,21 +50,21 @@ const emit = defineEmits<{
 }>()
 
 const typeClasses: Record<PlanerBlockType, string> = {
-  Programm: 'bg-[#e6e7ff] text-[#272962] hover:bg-[#dadcff] dark:bg-[#5b5bd6]/20 dark:text-[#c4c8ff] dark:hover:bg-[#5b5bd6]/30',
-  Essen: 'bg-[#d6f1df] text-[#193b2d] hover:bg-[#c4e8d1] dark:bg-[#29a383]/20 dark:text-[#a7f3d0] dark:hover:bg-[#29a383]/30',
-  Neutral: 'bg-[#ffdfb5] text-[#582d1d] hover:bg-[#ffd19a] dark:bg-[#f97316]/20 dark:text-[#fed7aa] dark:hover:bg-[#f97316]/30',
+  Programm: 'bg-brand-indigo text-brand-indigo-foreground hover:bg-brand-indigo-hover',
+  Essen: 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint-hover',
+  Neutral: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover',
 }
 
 const selectedTypeClasses: Record<PlanerBlockType, string> = {
-  Programm: 'bg-[#dadcff] ring-[1.5px] ring-inset ring-[#272962]/35 dark:bg-[#5b5bd6]/30 dark:ring-[#c4c8ff]/40',
-  Essen: 'bg-[#c4e8d1] ring-[1.5px] ring-inset ring-[#193b2d]/35 dark:bg-[#29a383]/30 dark:ring-[#a7f3d0]/40',
-  Neutral: 'bg-[#ffd19a] ring-[1.5px] ring-inset ring-[#582d1d]/35 dark:bg-[#f97316]/30 dark:ring-[#fed7aa]/40',
+  Programm: 'bg-brand-indigo-hover ring-[1.5px] ring-inset ring-brand-indigo-ring',
+  Essen: 'bg-brand-mint-hover ring-[1.5px] ring-inset ring-brand-mint-ring',
+  Neutral: 'bg-brand-amber-hover ring-[1.5px] ring-inset ring-brand-amber-ring',
 }
 
 const floatingRingClasses: Record<PlanerBlockType, string> = {
-  Programm: 'ring-[1.5px] ring-inset ring-[#272962]/30 dark:ring-[#c4c8ff]/35',
-  Essen: 'ring-[1.5px] ring-inset ring-[#193b2d]/30 dark:ring-[#a7f3d0]/35',
-  Neutral: 'ring-[1.5px] ring-inset ring-[#582d1d]/30 dark:ring-[#fed7aa]/35',
+  Programm: 'ring-[1.5px] ring-inset ring-brand-indigo-ring',
+  Essen: 'ring-[1.5px] ring-inset ring-brand-mint-ring',
+  Neutral: 'ring-[1.5px] ring-inset ring-brand-amber-ring',
 }
 
 const badgesContainerRef = ref<HTMLElement | null>(null)
@@ -197,14 +197,14 @@ const visiblePeople = computed(() => {
     <!-- Placeholder state -->
     <div
       v-if="isPlaceholder"
-      class="w-full flex-1 rounded-[10px] bg-muted/65"
+      class="w-full flex-1 rounded-lg bg-muted/65"
     />
 
     <!-- Card body -->
     <div
       v-else
       :class="cn(
-        'flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-[10px] px-2 py-1.5 transition-colors',
+        'flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-lg px-2 py-1.5 transition-colors',
         isFloating ? ['cursor-grabbing shadow-lg', floatingRingClasses[props.type]] : 'cursor-pointer',
         typeClasses[props.type],
         isSelected && !isFloating && selectedTypeClasses[props.type],

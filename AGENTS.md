@@ -34,6 +34,7 @@ Diese Datei definiert die verbindlichen Arbeitsregeln für alle Coding-Agents in
 - **Light & Dark Mode:** Keine Farben verwenden, die im `.dark`-Modus kaputtgehen; semantische Tokens funktionieren automatisch in beiden Modi.
 - **Icons:** Ausschließlich `@lucide/vue` verwenden (keine gemischten Icon-Libraries).
 - **Figma-Abgleich:** Wenn ein Figma-Link oder Node vorhanden ist, zuerst Design-Kontext/Variablen/Screenshot über Figma MCP abrufen und gegen die bestehenden `shadcn-vue`-Komponenten und Tokens mappen.
+- **Designsprache beachten:** Die abgeleitete visuelle und funktionale Stilrichtung (Layout, Abstände, Radii, Farbhierarchie, Status-/Planer-Farben, Tonalität, Do’s & Don’ts) ist in [docs/design-language.md](docs/design-language.md) dokumentiert und bei neuen Views/Komponenten verbindlich einzuhalten.
 
 ---
 

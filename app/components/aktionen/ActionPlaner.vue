@@ -1638,7 +1638,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Zeitachse und Lagertage -->
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[10px] border border-border bg-background">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
       <!-- Fixed Header (scrollbar starts below this) -->
       <div
         class="shrink-0 border-b border-border bg-background"

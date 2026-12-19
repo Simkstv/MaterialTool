@@ -97,7 +97,7 @@ function save() {
       :show-close-button="false"
       :class="cn(
         'flex w-[calc(100%_-_2rem)] flex-col gap-0',
-        'overflow-hidden rounded-[14px]',
+        'overflow-hidden rounded-xl',
         'border bg-background p-0 shadow-lg',
         'max-h-[90dvh]',
         sizeClasses[size],
@@ -135,7 +135,7 @@ function save() {
             type="button"
             variant="ghost"
             size="icon"
-            class="size-9 shrink-0 rounded-[10px]"
+            class="size-9 shrink-0 rounded-lg"
             aria-label="Schließen"
             :disabled="preventClose || loading"
             @click="cancel"
@@ -180,7 +180,7 @@ function save() {
           <Button
             type="button"
             variant="outline"
-            class="rounded-[10px] px-2.5"
+            class="rounded-lg px-2.5"
             :disabled="preventClose || loading"
             @click="cancel"
           >
@@ -189,7 +189,7 @@ function save() {
 
           <Button
             type="button"
-            class="rounded-[10px] px-2.5"
+            class="rounded-lg px-2.5"
             :disabled="disabled || loading"
             @click="save"
           >

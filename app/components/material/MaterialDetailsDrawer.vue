@@ -193,9 +193,9 @@ const metadataItems = computed(() => {
           <!-- Übersicht · Drei Karten -->
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <!-- Gehört zu -->
-            <Card class="flex-row items-center gap-2 rounded-[10px] p-3 shadow-none">
+            <Card class="flex-row items-center gap-2 rounded-lg p-3 shadow-none">
               <div
-                class="flex size-8 shrink-0 items-center justify-center rounded-[6px]"
+                class="flex size-8 shrink-0 items-center justify-center rounded-sm"
                 :class="belongsToStyle(material.belongsTo)"
               >
                 <component
@@ -238,11 +238,11 @@ const metadataItems = computed(() => {
             </Card>
 
             <!-- Status -->
-            <Card class="flex-row items-center gap-2 rounded-[10px] p-3 shadow-none">
+            <Card class="flex-row items-center gap-2 rounded-lg p-3 shadow-none">
               <div
-                class="flex size-8 shrink-0 items-center justify-center rounded-[6px]"
+                class="flex size-8 shrink-0 items-center justify-center rounded-sm"
                 :class="material.status === 'Im Lager'
-                  ? 'bg-secondary text-[#208368] dark:text-[#6ee7b7]'
+                  ? 'bg-secondary text-status-in-stock-foreground'
                   : statusStyles[material.status].badge"
               >
                 <component
@@ -263,7 +263,7 @@ const metadataItems = computed(() => {
           </div>
 
           <!-- Stammdatenraster -->
-          <Card class="rounded-[10px] p-4 shadow-none">
+          <Card class="rounded-lg p-4 shadow-none">
             <div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3">
               <div
                 v-for="item in metadataItems"

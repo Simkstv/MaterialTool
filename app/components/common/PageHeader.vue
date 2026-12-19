@@ -60,7 +60,7 @@ const selectedTab = computed({
             v-if="icon"
             class="flex size-8 shrink-0 items-center
                    justify-center rounded-lg
-                   bg-[#2b9a66] text-white"
+                   bg-brand-mint-solid text-white"
           >
             <component :is="icon" class="size-5" />
           </div>

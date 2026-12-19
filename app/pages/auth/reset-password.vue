@@ -22,7 +22,7 @@ definePageMeta({
       <div class="flex items-center justify-center gap-2 text-white">
         <div
           class="flex size-6 items-center justify-center
-                 rounded-lg bg-neutral-900"
+                 rounded-lg bg-primary text-primary-foreground"
         >
           <Tent class="size-4" />
         </div>

@@ -118,9 +118,9 @@ async function handleResetPassword() {
             <div
               v-if="successMessage"
               role="status"
-              class="rounded-lg border border-green-600/30
-                     bg-green-600/10 p-3 text-sm
-                     text-green-700"
+              class="rounded-lg border border-brand-mint-ring
+                     bg-brand-mint p-3 text-sm
+                     text-brand-mint-foreground"
             >
               {{ successMessage }}
             </div>

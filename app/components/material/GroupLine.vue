@@ -30,7 +30,7 @@ const props = withDefaults(
   >
     <div class="relative h-full w-8 shrink-0">
       <div
-        class="absolute left-4 w-px bg-border dark:bg-neutral-800"
+        class="absolute left-4 w-px bg-border"
         :class="[
           props.position === 'First' || props.position === 'Single' ? 'top-3' : 'top-0',
           props.position === 'Last' || props.position === 'Single' ? 'bottom-1/2' : 'bottom-0',
@@ -38,7 +38,7 @@ const props = withDefaults(
       />
       <div
         v-if="props.showBranch && (props.position === 'Last' || props.position === 'Single')"
-        class="absolute left-[17px] right-0 top-1/2 h-px -translate-y-px bg-border dark:bg-neutral-800"
+        class="absolute left-[17px] right-0 top-1/2 h-px -translate-y-px bg-border"
       />
     </div>
   </div>

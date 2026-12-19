@@ -128,7 +128,7 @@ const availablePeople: PersonOption[] = [
     role: 'AK Material',
     initials: 'SO',
     avatar: getProfileAvatar('Leiter'),
-    avatarClass: 'bg-indigo-100 text-indigo-700',
+    avatarClass: 'bg-brand-indigo text-brand-indigo-foreground',
   },
   {
     id: 'jacob',
@@ -137,7 +137,7 @@ const availablePeople: PersonOption[] = [
     role: 'Aktionsleitung',
     initials: 'JH',
     avatar: getProfileAvatar('Rover'),
-    avatarClass: 'bg-emerald-100 text-emerald-700',
+    avatarClass: 'bg-brand-mint text-brand-mint-foreground',
   },
   {
     id: 'theresa',
@@ -146,7 +146,7 @@ const availablePeople: PersonOption[] = [
     role: 'AK Küche',
     initials: 'TB',
     avatar: getProfileAvatar('Pfadfinder'),
-    avatarClass: 'bg-amber-100 text-amber-700',
+    avatarClass: 'bg-brand-amber text-brand-amber-foreground',
   },
   {
     id: 'lea',
@@ -512,7 +512,7 @@ function removeBlock() {
       :side-offset="10"
       :collision-padding="16"
       avoid-collisions
-      class="flex max-h-[calc(100dvh-2rem)] w-[480px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-[14px] bg-background p-0 shadow-lg"
+      class="flex max-h-[calc(100dvh-2rem)] w-[480px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl bg-background p-0 shadow-lg"
       @open-auto-focus="(e) => { if (form.id) e.preventDefault() }"
       @interact-outside="(e) => { if (recipeModalOpen || dayPickerOpen) e.preventDefault() }"
     >
@@ -530,7 +530,7 @@ function removeBlock() {
             type="button"
             variant="ghost"
             size="icon"
-            class="size-9 shrink-0 rounded-[10px]"
+            class="size-9 shrink-0 rounded-lg"
             aria-label="Schließen"
             @click="open = false"
           >
@@ -546,7 +546,7 @@ function removeBlock() {
             <TabsTrigger
               value="Programm"
               variant="nav"
-              class="data-[state=active]:bg-[#e6e7ff] data-[state=active]:text-[#272962] dark:data-[state=active]:bg-[#5b5bd6]/20 dark:data-[state=active]:text-[#c4c8ff]"
+              class="data-[state=active]:bg-brand-indigo data-[state=active]:text-brand-indigo-foreground"
             >
               <Rocket class="size-4" />
               Programm
@@ -554,7 +554,7 @@ function removeBlock() {
             <TabsTrigger
               value="Essen"
               variant="nav"
-              class="data-[state=active]:bg-[#d6f1df] data-[state=active]:text-[#193b2d] dark:data-[state=active]:bg-[#29a383]/20 dark:data-[state=active]:text-[#a7f3d0]"
+              class="data-[state=active]:bg-brand-mint data-[state=active]:text-brand-mint-foreground"
             >
               <Utensils class="size-4" />
               Essen
@@ -562,7 +562,7 @@ function removeBlock() {
             <TabsTrigger
               value="Neutral"
               variant="nav"
-              class="data-[state=active]:bg-[#ffdfb5] data-[state=active]:text-[#582d1d] dark:data-[state=active]:bg-[#f97316]/20 dark:data-[state=active]:text-[#fed7aa]"
+              class="data-[state=active]:bg-brand-amber data-[state=active]:text-brand-amber-foreground"
             >
               <Flag class="size-4" />
               Neutral

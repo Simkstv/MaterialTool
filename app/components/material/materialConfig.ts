@@ -55,35 +55,35 @@ export const categories: Record<MaterialCategory, { label: string }> = {
 export const statusStyles: Record<MaterialStatus, { badge: string; dot: string }> = {
   'Im Lager': {
     badge: 'bg-transparent px-0 text-foreground',
-    dot: 'bg-[#29a383]',
+    dot: 'bg-status-in-stock-dot',
   },
   'Außer Haus': {
-    badge: 'bg-[#e6f4fe] text-[#193b2d] dark:bg-[#0090ff]/15 dark:text-[#7dd3fc] dark:border-[#0090ff]/25',
-    dot: 'bg-[#0090ff]',
+    badge: 'bg-status-out text-status-out-foreground border-status-out-border',
+    dot: 'bg-status-out-dot',
   },
   'In Reparatur': {
-    badge: 'bg-[#fef9c3] text-[#713f12] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
-    dot: 'bg-[#f5d90a]',
+    badge: 'bg-status-repair text-status-repair-foreground border-status-repair-border',
+    dot: 'bg-status-repair-dot',
   },
   'Überprüfen': {
-    badge: 'bg-[#fef9c3] text-[#854d0e] dark:bg-[#f5d90a]/15 dark:text-[#fde047] dark:border-[#f5d90a]/25',
-    dot: 'bg-[#eab308]',
+    badge: 'bg-status-check text-status-check-foreground border-status-check-border',
+    dot: 'bg-status-check-dot',
   },
   'Beschädigt': {
-    badge: 'bg-[#ffedd5] text-[#9a3412] dark:bg-[#f97316]/15 dark:text-[#fdba74] dark:border-[#f97316]/25',
-    dot: 'bg-[#f97316]',
+    badge: 'bg-status-damaged text-status-damaged-foreground border-status-damaged-border',
+    dot: 'bg-status-damaged-dot',
   },
   'Defekt': {
-    badge: 'bg-[#fce1e1] text-[#e7000b] dark:bg-[#e54666]/15 dark:text-[#fca5a5] dark:border-[#e54666]/25',
-    dot: 'bg-[#e7000b]',
+    badge: 'bg-status-defect text-status-defect-foreground border-status-defect-border',
+    dot: 'bg-status-defect-dot',
   },
   'Verbraucht': {
     badge: 'bg-secondary text-secondary-foreground',
     dot: 'bg-muted-foreground',
   },
   'Leer': {
-    badge: 'bg-[#fce7eb] text-[#9f1239] dark:bg-[#e54666]/15 dark:text-[#fda4af] dark:border-[#e54666]/25',
-    dot: 'bg-[#e11d48]',
+    badge: 'bg-status-empty text-status-empty-foreground border-status-empty-border',
+    dot: 'bg-status-empty-dot',
   },
 }
 

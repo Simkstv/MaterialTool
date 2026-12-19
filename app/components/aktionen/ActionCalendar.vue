@@ -54,18 +54,18 @@ const hours = Array.from(
 const blockTypes = {
   program: {
     label: 'Programm',
-    class: 'bg-violet-50 border-violet-200 dark:bg-violet-950/40 dark:border-violet-800',
-    dot: 'bg-violet-300',
+    class: 'bg-brand-indigo border-brand-indigo-ring text-brand-indigo-foreground',
+    dot: 'bg-brand-indigo-foreground',
   },
   meal: {
     label: 'Mahlzeit',
-    class: 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950/40 dark:border-yellow-800',
-    dot: 'bg-yellow-300',
+    class: 'bg-brand-mint border-brand-mint-ring text-brand-mint-foreground',
+    dot: 'bg-brand-mint-foreground',
   },
   organization: {
     label: 'Start & Abschluss',
-    class: 'bg-green-50 border-green-200 dark:bg-green-950/40 dark:border-green-800',
-    dot: 'bg-green-300',
+    class: 'bg-brand-amber border-brand-amber-ring text-brand-amber-foreground',
+    dot: 'bg-brand-amber-foreground',
   },
 }
 

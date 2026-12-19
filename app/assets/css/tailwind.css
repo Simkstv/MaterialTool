@@ -41,6 +41,47 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  /* App-Farben (Akzent- & Kategorie-Palette) */
+  --color-brand-indigo: var(--brand-indigo);
+  --color-brand-indigo-hover: var(--brand-indigo-hover);
+  --color-brand-indigo-foreground: var(--brand-indigo-foreground);
+  --color-brand-indigo-ring: var(--brand-indigo-ring);
+  --color-brand-mint: var(--brand-mint);
+  --color-brand-mint-hover: var(--brand-mint-hover);
+  --color-brand-mint-foreground: var(--brand-mint-foreground);
+  --color-brand-mint-ring: var(--brand-mint-ring);
+  --color-brand-mint-solid: var(--brand-mint-solid);
+  --color-brand-amber: var(--brand-amber);
+  --color-brand-amber-hover: var(--brand-amber-hover);
+  --color-brand-amber-foreground: var(--brand-amber-foreground);
+  --color-brand-amber-ring: var(--brand-amber-ring);
+  /* Status-Farben (Material & Zustände) */
+  --color-status-in-stock-dot: var(--status-in-stock-dot);
+  --color-status-in-stock-foreground: var(--status-in-stock-foreground);
+  --color-status-out: var(--status-out);
+  --color-status-out-foreground: var(--status-out-foreground);
+  --color-status-out-border: var(--status-out-border);
+  --color-status-out-dot: var(--status-out-dot);
+  --color-status-repair: var(--status-repair);
+  --color-status-repair-foreground: var(--status-repair-foreground);
+  --color-status-repair-border: var(--status-repair-border);
+  --color-status-repair-dot: var(--status-repair-dot);
+  --color-status-check: var(--status-check);
+  --color-status-check-foreground: var(--status-check-foreground);
+  --color-status-check-border: var(--status-check-border);
+  --color-status-check-dot: var(--status-check-dot);
+  --color-status-damaged: var(--status-damaged);
+  --color-status-damaged-foreground: var(--status-damaged-foreground);
+  --color-status-damaged-border: var(--status-damaged-border);
+  --color-status-damaged-dot: var(--status-damaged-dot);
+  --color-status-defect: var(--status-defect);
+  --color-status-defect-foreground: var(--status-defect-foreground);
+  --color-status-defect-border: var(--status-defect-border);
+  --color-status-defect-dot: var(--status-defect-dot);
+  --color-status-empty: var(--status-empty);
+  --color-status-empty-foreground: var(--status-empty-foreground);
+  --color-status-empty-border: var(--status-empty-border);
+  --color-status-empty-dot: var(--status-empty-dot);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -84,6 +125,47 @@
   --sidebar-ring: oklch(0.708 0 0);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
+  /* App-Farben (Light) */
+  --brand-indigo: #e6e7ff;
+  --brand-indigo-hover: #dadcff;
+  --brand-indigo-foreground: #272962;
+  --brand-indigo-ring: rgb(39 41 98 / 35%);
+  --brand-mint: #d6f1df;
+  --brand-mint-hover: #c4e8d1;
+  --brand-mint-foreground: #193b2d;
+  --brand-mint-ring: rgb(25 59 45 / 35%);
+  --brand-mint-solid: #2b9a66;
+  --brand-amber: #ffdfb5;
+  --brand-amber-hover: #ffd19a;
+  --brand-amber-foreground: #582d1d;
+  --brand-amber-ring: rgb(88 45 29 / 35%);
+  /* Status-Farben (Light) */
+  --status-in-stock-dot: #29a383;
+  --status-in-stock-foreground: #208368;
+  --status-out: #e6f4fe;
+  --status-out-foreground: #193b2d;
+  --status-out-border: transparent;
+  --status-out-dot: #0090ff;
+  --status-repair: #fef9c3;
+  --status-repair-foreground: #713f12;
+  --status-repair-border: transparent;
+  --status-repair-dot: #f5d90a;
+  --status-check: #fef9c3;
+  --status-check-foreground: #854d0e;
+  --status-check-border: transparent;
+  --status-check-dot: #eab308;
+  --status-damaged: #ffedd5;
+  --status-damaged-foreground: #9a3412;
+  --status-damaged-border: transparent;
+  --status-damaged-dot: #f97316;
+  --status-defect: #fce1e1;
+  --status-defect-foreground: #e7000b;
+  --status-defect-border: transparent;
+  --status-defect-dot: #e7000b;
+  --status-empty: #fce7eb;
+  --status-empty-foreground: #9f1239;
+  --status-empty-border: transparent;
+  --status-empty-dot: #e11d48;
 }
 
 .dark {
@@ -119,6 +201,47 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  /* App-Farben (Dark) */
+  --brand-indigo: rgb(91 91 214 / 20%);
+  --brand-indigo-hover: rgb(91 91 214 / 30%);
+  --brand-indigo-foreground: #c4c8ff;
+  --brand-indigo-ring: rgb(196 200 255 / 40%);
+  --brand-mint: rgb(41 163 131 / 20%);
+  --brand-mint-hover: rgb(41 163 131 / 30%);
+  --brand-mint-foreground: #a7f3d0;
+  --brand-mint-ring: rgb(167 243 208 / 40%);
+  --brand-mint-solid: #2b9a66;
+  --brand-amber: rgb(249 115 22 / 20%);
+  --brand-amber-hover: rgb(249 115 22 / 30%);
+  --brand-amber-foreground: #fed7aa;
+  --brand-amber-ring: rgb(254 215 170 / 40%);
+  /* Status-Farben (Dark) */
+  --status-in-stock-dot: #29a383;
+  --status-in-stock-foreground: #6ee7b7;
+  --status-out: rgb(0 144 255 / 15%);
+  --status-out-foreground: #7dd3fc;
+  --status-out-border: rgb(0 144 255 / 25%);
+  --status-out-dot: #0090ff;
+  --status-repair: rgb(245 217 10 / 15%);
+  --status-repair-foreground: #fde047;
+  --status-repair-border: rgb(245 217 10 / 25%);
+  --status-repair-dot: #f5d90a;
+  --status-check: rgb(245 217 10 / 15%);
+  --status-check-foreground: #fde047;
+  --status-check-border: rgb(245 217 10 / 25%);
+  --status-check-dot: #eab308;
+  --status-damaged: rgb(249 115 22 / 15%);
+  --status-damaged-foreground: #fdba74;
+  --status-damaged-border: rgb(249 115 22 / 25%);
+  --status-damaged-dot: #f97316;
+  --status-defect: rgb(229 70 102 / 15%);
+  --status-defect-foreground: #fca5a5;
+  --status-defect-border: rgb(229 70 102 / 25%);
+  --status-defect-dot: #e7000b;
+  --status-empty: rgb(229 70 102 / 15%);
+  --status-empty-foreground: #fda4af;
+  --status-empty-border: rgb(229 70 102 / 25%);
+  --status-empty-dot: #e11d48;
 }
 
 @layer base {

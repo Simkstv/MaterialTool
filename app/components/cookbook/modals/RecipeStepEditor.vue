@@ -645,11 +645,11 @@ function updateSelectedPills() {
     pill.classList.toggle('bg-muted/70', !isSelected)
     pill.classList.toggle('border-border', !isSelected)
     pill.classList.toggle('text-foreground', !isSelected)
-    pill.classList.toggle('bg-blue-200/85', isSelected)
-    pill.classList.toggle('border-blue-500/60', isSelected)
-    pill.classList.toggle('text-blue-950', isSelected)
+    pill.classList.toggle('bg-brand-indigo', isSelected)
+    pill.classList.toggle('border-brand-indigo-ring', isSelected)
+    pill.classList.toggle('text-brand-indigo-foreground', isSelected)
     pill.classList.toggle('ring-2', isSelected)
-    pill.classList.toggle('ring-blue-500/60', isSelected)
+    pill.classList.toggle('ring-brand-indigo-ring', isSelected)
   })
   hadSelectedPills = anySelected
 }

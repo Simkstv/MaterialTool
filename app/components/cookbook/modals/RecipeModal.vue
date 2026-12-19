@@ -1437,7 +1437,7 @@ function handleSave() {
                     <template v-if="ingredient.category && getCategoryIcon(ingredient.category)">
                       <span
                         aria-hidden="true"
-                        class="pointer-events-none absolute inset-1 rounded-[5px]"
+                        class="pointer-events-none absolute inset-1 rounded-sm"
                         :class="getCategoryFillClass(ingredient.category)"
                       />
                       <component
@@ -1765,7 +1765,7 @@ function handleSave() {
         class="border-input dark:bg-input/30 flex h-9 w-full items-center rounded-md border bg-transparent p-1 text-sm whitespace-nowrap shadow-xs"
       >
         <div
-          class="flex h-full w-full items-center justify-between gap-1.5 rounded-[5px] px-1.5"
+          class="flex h-full w-full items-center justify-between gap-1.5 rounded-sm px-1.5"
           :class="draggedCategoryIcon && getCategoryColorClass(draggedIngredient.category)"
         >
           <component
