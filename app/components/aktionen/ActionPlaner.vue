@@ -25,6 +25,11 @@ import PlanerBlockModal, {
   type PlanerAnchorRect,
   type PlanerModalBlock,
 } from './PlanerBlockModal.vue'
+import PlanerBlockDrawer, {
+  type PlanerAttachment,
+  type PlanerBlockMaterial,
+  type PlanerDrawerBlock,
+} from './PlanerBlockDrawer.vue'
 
 interface PlanerEvent {
   id: string
@@ -36,6 +41,9 @@ interface PlanerEvent {
   people: string[]
   recipeId?: string
   recipeName?: string
+  notesHtml?: string
+  attachments?: PlanerAttachment[]
+  materials?: PlanerBlockMaterial[]
   preferredCol?: number
 }
 
@@ -396,6 +404,8 @@ function cloneEvents(list: PlanerEvent[]): PlanerEvent[] {
   return list.map(ev => ({
     ...ev,
     people: [...ev.people],
+    attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : undefined,
+    materials: ev.materials ? ev.materials.map(m => ({ ...m })) : undefined,
   }))
 }
 
@@ -442,12 +452,13 @@ function toAnchorRect(rect?: DOMRect | null): PlanerAnchorRect | null {
   }
 }
 
-function openEditModal(ev: PlanerEvent, anchorEl?: HTMLElement | null) {
-  editAnchorRect.value = toAnchorRect(
-    anchorEl?.getBoundingClientRect() ??
-    bodyScrollRef.value?.querySelector<HTMLElement>(`[data-planer-block-id="${ev.id}"]`)?.getBoundingClientRect(),
-  )
-  editModalBlock.value = {
+const editDrawerOpen = ref(false)
+const editDrawerBlockId = ref<string | null>(null)
+const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
+  if (!editDrawerBlockId.value) return null
+  const ev = events.value.find(item => item.id === editDrawerBlockId.value)
+  if (!ev) return null
+  return {
     id: ev.id,
     dayId: ev.dayId,
     title: ev.title,
@@ -457,8 +468,43 @@ function openEditModal(ev: PlanerEvent, anchorEl?: HTMLElement | null) {
     people: [...ev.people],
     recipeId: ev.recipeId,
     recipeName: ev.recipeName,
+    notesHtml: ev.notesHtml ?? '',
+    attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : [],
+    materials: ev.materials ? ev.materials.map(m => ({ ...m })) : [],
   }
-  editModalOpen.value = true
+})
+
+watch(editDrawerOpen, (isOpen) => {
+  if (!isOpen) {
+    editDrawerBlockId.value = null
+    selectedIds.value = []
+  }
+})
+
+function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null) {
+  editDrawerBlockId.value = ev.id
+  editDrawerOpen.value = true
+}
+
+function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
+  events.value = events.value.map(ev => (
+    ev.id === payload.id
+      ? {
+          ...ev,
+          dayId: payload.dayId,
+          title: payload.title,
+          startMinutes: payload.startMinutes,
+          endMinutes: payload.endMinutes,
+          type: payload.type,
+          people: [...payload.people],
+          recipeId: payload.recipeId,
+          recipeName: payload.recipeName,
+          notesHtml: payload.notesHtml,
+          attachments: payload.attachments?.map(a => ({ ...a })),
+          materials: payload.materials?.map(m => ({ ...m })),
+        }
+      : ev
+  ))
 }
 
 function openCreateModal(event: MouseEvent) {
@@ -590,6 +636,48 @@ function handleSaveModalBlock(payload: PlanerModalBlock) {
       recipeName: payload.recipeName,
     },
   ])
+}
+
+function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
+  let targetId = payload.id
+  if (targetId) {
+    commitEvents(events.value.map(ev => (
+      ev.id === targetId
+        ? {
+            ...ev,
+            dayId: payload.dayId,
+            title: payload.title,
+            startMinutes: payload.startMinutes,
+            endMinutes: payload.endMinutes,
+            type: payload.type,
+            people: payload.people,
+            recipeId: payload.recipeId,
+            recipeName: payload.recipeName,
+          }
+        : ev
+    )))
+  }
+  else {
+    targetId = `block-${Date.now()}`
+    commitEvents([
+      ...events.value,
+      {
+        id: targetId,
+        dayId: payload.dayId,
+        title: payload.title,
+        startMinutes: payload.startMinutes,
+        endMinutes: payload.endMinutes,
+        type: payload.type,
+        people: payload.people,
+        recipeId: payload.recipeId,
+        recipeName: payload.recipeName,
+      },
+    ])
+  }
+
+  draftCreateBlock.value = null
+  editDrawerBlockId.value = targetId
+  editDrawerOpen.value = true
 }
 
 function handleDeleteModalBlock(id: string) {
@@ -1853,6 +1941,16 @@ onBeforeUnmount(() => {
       :days="days"
       @save="handleSaveModalBlock"
       @delete="handleDeleteModalBlock"
+      @more-options="handleMoreOptionsFromModal"
+    />
+
+    <PlanerBlockDrawer
+      v-model:open="editDrawerOpen"
+      :block="editDrawerBlock"
+      :days="days"
+      @update="handleUpdateDrawerBlock"
+      @delete="handleDeleteModalBlock"
+      @duplicate="(id) => duplicateEventsByIds([id])"
     />
   </div>
 </template>

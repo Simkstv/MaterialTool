@@ -100,6 +100,7 @@ const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{
   save: [payload: PlanerModalBlock]
   delete: [id: string]
+  moreOptions: [payload: PlanerModalBlock]
 }>()
 
 const DAY_START_MINUTES = 6 * 60
@@ -468,8 +469,8 @@ function handleRecipeCreated(data: { name: string; tags: string[]; image?: File 
   recipeModalOpen.value = false
 }
 
-function save() {
-  emit('save', {
+function buildPayload(): PlanerModalBlock {
+  return {
     id: form.id,
     dayId: form.dayId,
     title: form.title.trim() || 'Neuer Block',
@@ -479,7 +480,16 @@ function save() {
     people: [...form.people],
     recipeId: form.type === 'Essen' ? form.recipeId : undefined,
     recipeName: form.type === 'Essen' ? selectedRecipe.value?.name : undefined,
-  })
+  }
+}
+
+function save() {
+  emit('save', buildPayload())
+  open.value = false
+}
+
+function openMoreOptions() {
+  emit('moreOptions', buildPayload())
   open.value = false
 }
 
@@ -940,10 +950,10 @@ function removeBlock() {
         <div class="flex items-center gap-2">
           <Button
             type="button"
-            variant="outline"
-            @click="open = false"
+            variant="ghost"
+            @click="openMoreOptions"
           >
-            Abbrechen
+            Weitere Optionen
           </Button>
           <Button
             type="button"

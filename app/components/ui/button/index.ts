@@ -30,10 +30,15 @@ export const buttonVariants = cva(
         "icon-sm": "size-8",
         "icon-lg": "size-10",
       },
+      roundness: {
+        default: "rounded-md",
+        rounded: "rounded-full",
+      },
     },
     defaultVariants: {
       variant: "default",
       size: "default",
+      roundness: "default",
     },
   },
 )

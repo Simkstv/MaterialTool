@@ -25,7 +25,6 @@ import {
   SprayCan,
   CupSoda,
   Tag,
-  Trash2,
   Check,
 } from '@lucide/vue'
 
@@ -1486,10 +1485,10 @@ function handleSave() {
                       variant="ghost"
                       size="icon-sm"
                       aria-label="Zutat entfernen"
-                      class="text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
+                      class="text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
                       @click="removeIngredient(index)"
                     >
-                      <Trash2 class="size-4" />
+                      <X class="size-4" />
                     </Button>
                   </div>
                 </div>
