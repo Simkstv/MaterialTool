@@ -3,7 +3,9 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
+import AuthFooter from '@/components/auth/AuthFooter.vue'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -115,15 +117,13 @@ async function handleResetPassword() {
             </Field>
 
             <!-- Success message -->
-            <div
+            <Alert
               v-if="successMessage"
+              variant="success"
               role="status"
-              class="rounded-lg border border-brand-mint-ring
-                     bg-brand-mint p-3 text-sm
-                     text-brand-mint-foreground"
             >
-              {{ successMessage }}
-            </div>
+              <AlertDescription>{{ successMessage }}</AlertDescription>
+            </Alert>
 
             <!-- Reset button -->
             <Field>
@@ -163,24 +163,6 @@ async function handleResetPassword() {
     </Card>
 
     <!-- Footer -->
-    <div class="mx-auto max-w-[329px] text-center text-xs text-white">
-      <p>
-        <NuxtLink
-          to="/rechtliches/nutzungsbedingungen"
-          class="underline underline-offset-4"
-        >
-          Nutzungsbedingungen
-        </NuxtLink>
-
-        <span class="mx-2">·</span>
-
-        <NuxtLink
-          to="/rechtliches/datenschutz"
-          class="underline underline-offset-4"
-        >
-          Datenschutzerklärung
-        </NuxtLink>
-      </p>
-    </div>
+    <AuthFooter :show-version="false" />
   </div>
 </template>

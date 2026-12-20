@@ -7,7 +7,6 @@ import {
   Hammer,
   SoapDispenserDroplet,
   Blocks,
-  Search,
   Calendar,
   ListFilter,
   ChevronDown,
@@ -18,29 +17,22 @@ import {
   Trash2,
 } from '@lucide/vue'
 
-import { Button, buttonVariants } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 
 import {
   TableBody,
   TableCell,
   TableRow,
 } from '@/components/ui/table'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import MaterialContextMenu from './MaterialContextMenu.vue'
 import MaterialDetailsDrawer from './MaterialDetailsDrawer.vue'
+import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import TableCellMaterial from './TableCellMaterial.vue'
 import {
   type Material,
@@ -54,13 +46,6 @@ import {
   statusStyles,
 } from './materialConfig'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import materialEmptyBoat from '@/assets/img/emptyStates/material-empty-1.jpg'
 import materialEmptyPepps from '@/assets/img/emptyStates/material-empty-pepps.png'
 
@@ -700,9 +685,7 @@ function isRowExpanded(material: Material) {
             </DropdownMenuItem>
 
             <DropdownMenuItem
-              v-for="status in (
-                ['Im Lager', 'Außer Haus', 'In Reparatur', 'Überprüfen', 'Beschädigt', 'Defekt', 'Verbraucht', 'Leer'] as const
-              )"
+              v-for="status in (Object.keys(statusStyles) as MaterialStatus[])"
               :key="status"
               @select="statusFilter = status"
             >
@@ -719,22 +702,13 @@ function isRowExpanded(material: Material) {
         </DropdownMenu>
 
         <!-- Search input -->
-
-        <div class="relative w-60 max-w-full">
-
-          <Search
-            class="pointer-events-none absolute left-3 top-1/2
-                   size-4 -translate-y-1/2 text-muted-foreground"
-          />
-
-          <Input
-            v-model="search"
-            placeholder="Suche nach Material"
-            aria-label="Suche nach Material"
-            class="h-9 rounded-lg pl-8.5"
-          />
-
-        </div>
+        <SearchInput
+          v-model="search"
+          placeholder="Suche nach Material"
+          aria-label="Suche nach Material"
+          wrapper-class="w-60 max-w-full"
+          input-class="h-9 rounded-lg"
+        />
 
       </div>
     </div>
@@ -747,23 +721,12 @@ function isRowExpanded(material: Material) {
       :table-class="isGroupsMode ? 'min-w-[760px]' : 'min-w-[1100px]'"
     >
       <template #empty>
-        <Empty>
-          <EmptyHeader class="max-w-md">
-            <EmptyMedia class="mb-4">
-              <img
-                :src="currentEmptyImage.src"
-                :alt="currentEmptyImage.alt"
-                class="size-52 rounded-xl object-cover"
-              >
-            </EmptyMedia>
-            <EmptyTitle>
-              {{ search.trim() ? `Kein Treffer für "${search.trim()}" gefunden!` : 'Keine Materialien gefunden!' }}
-            </EmptyTitle>
-            <EmptyDescription>
-              Füge Material hinzu, um eine Materialliste zu starten oder suche nach etwas Sinnvollem.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyState
+          :image="currentEmptyImage.src"
+          :image-size="208"
+          :title="search.trim() ? `Kein Treffer für '${search.trim()}' gefunden!` : 'Keine Materialien gefunden!'"
+          description="Füge Material hinzu, um eine Materialliste zu starten oder suche nach etwas Sinnvollem."
+        />
       </template>
 
       <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
@@ -839,17 +802,7 @@ function isRowExpanded(material: Material) {
               <!-- Status -->
 
               <TableCell>
-                <Badge
-                  class="h-5.5 gap-1 border-transparent"
-                  :class="statusStyles[row.material.status].badge"
-                >
-                  <span
-                    class="size-2 shrink-0 rounded-full"
-                    :class="statusStyles[row.material.status].dot"
-                  />
-
-                  {{ row.material.status }}
-                </Badge>
+                <MaterialStatusBadge :status="row.material.status" />
               </TableCell>
 
               <!-- Next booking -->
@@ -1052,31 +1005,14 @@ function isRowExpanded(material: Material) {
       @report-damage="material => emit('reportDamage', material)"
     />
 
-    <AlertDialog v-model:open="deleteDialogOpen">
-      <AlertDialogContent @close-auto-focus.prevent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            „{{ deleteTarget?.name }}“ löschen?
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {{
-              deleteTarget?.children?.length
-                ? 'Diese Gruppe und alle darin enthaltenen Materialien werden unwiderruflich gelöscht.'
-                : 'Dieses Material wird unwiderruflich aus der Materialliste entfernt.'
-            }}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-          <AlertDialogAction
-            :class="buttonVariants({ variant: 'destructive' })"
-            @click="confirmDelete"
-          >
-            Löschen
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ConfirmDialog
+      v-model:open="deleteDialogOpen"
+      :title="`„${deleteTarget?.name}“ löschen?`"
+      :description="deleteTarget?.children?.length
+        ? 'Diese Gruppe und alle darin enthaltenen Materialien werden unwiderruflich gelöscht.'
+        : 'Dieses Material wird unwiderruflich aus der Materialliste entfernt.'"
+      @confirm="confirmDelete"
+    />
 
   </div>
 </template>

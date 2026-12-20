@@ -17,7 +17,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { PlanerDayOption } from './PlanerBlockModal.vue'
+import { formatMinutes } from '@/lib/format'
+import { PLANER_TIME_BOUNDS, type PlanerDayOption } from './planerConfig'
 
 const props = withDefaults(defineProps<{
   days: PlanerDayOption[]
@@ -25,9 +26,9 @@ const props = withDefaults(defineProps<{
   maxMinutes?: number
   stepMinutes?: number
 }>(), {
-  minMinutes: 6 * 60,
-  maxMinutes: 24 * 60,
-  stepMinutes: 15,
+  minMinutes: PLANER_TIME_BOUNDS.dayStartMinutes,
+  maxMinutes: PLANER_TIME_BOUNDS.dayEndMinutes,
+  stepMinutes: PLANER_TIME_BOUNDS.stepMinutes,
 })
 
 const dayId = defineModel<string>('dayId', { required: true })
@@ -74,12 +75,6 @@ function handleDaySelect(value: unknown) {
     dayId.value = nextId
     emit('change')
   }
-}
-
-function formatMinutes(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60)
-  const mins = totalMinutes % 60
-  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
 }
 
 function parseTimeInput(raw: string): number | null {

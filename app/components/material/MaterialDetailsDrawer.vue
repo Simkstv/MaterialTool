@@ -14,15 +14,9 @@ import {
 } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import EmptyState from '@/components/common/EmptyState.vue'
+import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import { Card } from '@/components/ui/card'
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/components/ui/empty'
 import {
   Sheet,
   SheetContent,
@@ -301,17 +295,17 @@ const metadataItems = computed(() => {
               class="max-h-[457px]"
             >
               <template #empty>
-                <Empty class="p-6">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <Package />
-                    </EmptyMedia>
-                    <EmptyTitle>Kein Inhalt vorhanden</EmptyTitle>
-                    <EmptyDescription>
-                      Diesem Material sind keine weiteren Teile zugeordnet.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
+                <EmptyState
+                  compact
+                  title="Kein Inhalt vorhanden"
+                  description="Diesem Material sind keine weiteren Teile zugeordnet."
+                >
+                  <template #media>
+                    <div class="flex size-10 items-center justify-center rounded-lg bg-muted text-foreground">
+                      <Package class="size-5" />
+                    </div>
+                  </template>
+                </EmptyState>
               </template>
 
               <TableBody class="[&_tr:not(:last-child)>td:not(:first-child)]:border-b [&_tr:not(:last-child)>td:not(:first-child)]:border-border">
@@ -348,16 +342,7 @@ const metadataItems = computed(() => {
 
                   <!-- Status -->
                   <TableCell>
-                    <Badge
-                      class="h-5.5 gap-1 border-transparent"
-                      :class="statusStyles[row.material.status].badge"
-                    >
-                      <span
-                        class="size-2 shrink-0 rounded-full"
-                        :class="statusStyles[row.material.status].dot"
-                      />
-                      {{ row.material.status }}
-                    </Badge>
+                    <MaterialStatusBadge :status="row.material.status" />
                   </TableCell>
                 </TableRow>
               </TableBody>

@@ -33,7 +33,7 @@ const emit = defineEmits<{
         : 'bg-secondary',
       props.size === 'md' ? 'h-8 gap-1.5 pl-1 pr-2.5 text-sm' : 'h-6 gap-1 pl-0.5 pr-2 text-xs',
       props.variant !== 'outline' && props.bordered && 'border border-border',
-      props.removable && (props.size === 'md' ? 'pr-2' : 'pr-1.5'),
+      props.removable && (props.size === 'md' ? 'pr-1' : 'pr-0.5'),
     )"
   >
     <Avatar
@@ -60,7 +60,11 @@ const emit = defineEmits<{
       v-if="props.removable"
       type="button"
       :aria-label="`${props.name} entfernen`"
-      class="inline-flex shrink-0 items-center justify-center rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      :class="cn(
+        'inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        props.variant === 'outline' ? 'hover:bg-secondary' : 'hover:bg-foreground/10',
+        props.size === 'md' ? 'size-6' : 'size-5',
+      )"
       @click.stop="emit('remove')"
     >
       <X class="size-3" />

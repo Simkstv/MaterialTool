@@ -4,17 +4,10 @@ import {
   ArrowRightToLine,
   ArrowUpRight,
   Bold,
-  CakeSlice,
-  Candy,
-  Carrot,
   Check,
   ChevronDown,
-  Coffee,
   CookingPot,
   Copy,
-  Croissant,
-  CupSoda,
-  Dna,
   Download,
   Ellipsis,
   FileText,
@@ -23,15 +16,9 @@ import {
   Link2,
   List,
   ListOrdered,
-  Milk,
-  Nut,
   Package,
-  PillBottle,
   Plus,
   Rocket,
-  Search,
-  Soup,
-  SprayCan,
   Tag,
   Tent,
   Trash2,
@@ -39,28 +26,25 @@ import {
   Upload,
   Utensils,
   UtensilsCrossed,
-  Wheat,
   Wifi,
-  Wine,
   X,
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+  Attachment,
+  AttachmentActions,
+  AttachmentContent,
+  AttachmentDescription,
+  AttachmentGroup,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '@/components/ui/attachment'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
@@ -87,11 +71,21 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs'
-import { defaultAvatar, profileImages } from '@/lib/profileImages'
+import { formatFileSize } from '@/lib/format'
+import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { cn } from '@/lib/utils'
 import type { PlanerBlockType } from './PlanerBlock.vue'
-import type { PlanerDayOption } from './PlanerBlockModal.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
+import PlanerPeopleList from './PlanerPeopleList.vue'
+import {
+  PLANER_BLOCK_TYPES,
+  PLANER_PEOPLE,
+  resolvePlanerPerson,
+  usePlanerRecipes,
+  type PersonOption,
+  type PlanerDayOption,
+  type RecipeOption,
+} from './planerConfig'
 
 export interface PlanerAttachment {
   id: string
@@ -127,16 +121,6 @@ export interface PlanerDrawerBlock {
   materials?: PlanerBlockMaterial[]
 }
 
-interface PersonOption {
-  id: string
-  name: string
-  shortName: string
-  role: string
-  initials: string
-  avatar: string
-  avatarClass: string
-}
-
 interface MaterialCatalogItem {
   id: string
   name: string
@@ -152,33 +136,6 @@ export interface MaterialAvailabilityQuery {
   actionStartDate: string
   actionEndDate: string
   excludeActionId?: string
-}
-
-interface RecipeIngredientItem {
-  name: string
-  amount: string
-  category: string
-}
-
-interface RecipeStepSegment {
-  text?: string
-  chip?: string
-}
-
-interface RecipeStepPreview {
-  title: string
-  ingredientCount: number
-  lines: RecipeStepSegment[][]
-}
-
-interface RecipeOption {
-  id: string
-  name: string
-  diet: string
-  portions: number
-  imageUrl?: string
-  ingredients: RecipeIngredientItem[]
-  steps: RecipeStepPreview[]
 }
 
 const props = defineProps<{
@@ -204,20 +161,6 @@ const emit = defineEmits<{
 
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt'
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
-
-function getProfileAvatar(name: string) {
-  return profileImages.find(image => image.name === name)?.url ?? defaultAvatar
-}
-
-// TODO(backend): Platzhalter-Personenliste später über Benutzer-/Helfenden-API laden
-const availablePeople: PersonOption[] = [
-  { id: 'benjamin', name: 'Benjamin Kaczynski', shortName: 'Benjamin', role: 'AK Programm', initials: 'BK', avatar: getProfileAvatar('Woodbadge'), avatarClass: 'bg-sky-100 text-sky-700' },
-  { id: 'maya', name: 'Maya Weber', shortName: 'Maya', role: 'AK Programm', initials: 'MW', avatar: getProfileAvatar('Jungpfadfinder'), avatarClass: 'bg-rose-100 text-rose-700' },
-  { id: 'theresa', name: 'Theresa Brandt', shortName: 'Theresa', role: 'AK Küche', initials: 'TB', avatar: getProfileAvatar('Pfadfinder'), avatarClass: 'bg-brand-amber text-brand-amber-foreground' },
-  { id: 'jacob', name: 'Jacob Hilke', shortName: 'Jacob', role: 'Aktionsleitung', initials: 'JH', avatar: getProfileAvatar('Rover'), avatarClass: 'bg-brand-mint text-brand-mint-foreground' },
-  { id: 'simon', name: 'Simon Ocker', shortName: 'Simon', role: 'AK Material', initials: 'SO', avatar: getProfileAvatar('Leiter'), avatarClass: 'bg-brand-indigo text-brand-indigo-foreground' },
-  { id: 'lea', name: 'Lea Hoffmann', shortName: 'Lea', role: 'AK Programm', initials: 'LH', avatar: getProfileAvatar('Woelflinge'), avatarClass: 'bg-violet-100 text-violet-700' },
-]
 
 // TODO(backend): Platzhalter-Materialliste inkl. Verfügbarkeit später über Lager-/Buchungs-API laden
 // TODO(backend): Durch API-Abfrage gegen den gesamten Aktionszeitraum ersetzen:
@@ -257,111 +200,7 @@ function getMaterialCategoryIcon(label: string) {
   return materialCategories.find(c => c.label === label)?.icon ?? Tag
 }
 
-// TODO(backend): Platzhalter-Rezeptliste später über Kochbuch-API laden
-const availableRecipes = ref<RecipeOption[]>([
-  {
-    id: 'linsencurry',
-    name: 'Linsencurry',
-    diet: 'Vegetarisch · Laktosefrei',
-    portions: 42,
-    ingredients: [
-      { name: 'Rote Linsen', amount: '3,2 kg', category: 'Nudeln, Reis & Co.' },
-      { name: 'Kokosmilch', amount: '10 Dosen', category: 'Konserven' },
-      { name: 'Zwiebeln', amount: '2,1 kg', category: 'Obst & Gemüse' },
-      { name: 'Passierte Tomaten', amount: '6 l', category: 'Konserven' },
-      { name: 'Currypulver', amount: '140 g', category: 'Gewürze' },
-    ],
-    steps: [
-      {
-        title: 'Vorbereitung',
-        ingredientCount: 2,
-        lines: [[
-          { text: 'Die' },
-          { chip: '2,1 kg Zwiebeln' },
-          { text: 'fein würfeln.' },
-          { chip: '3,2 kg Rote Linsen' },
-          { text: 'in einem Sieb gut abspülen.' },
-        ]],
-      },
-      {
-        title: 'Zubereitung',
-        ingredientCount: 3,
-        lines: [
-          [
-            { text: 'Zwiebeln im großen Topf glasig dünsten und' },
-            { chip: '140 g Currypulver' },
-            { text: 'kurz anrösten.' },
-          ],
-          [
-            { text: 'Mit' },
-            { chip: '6 l Passierte Tomaten' },
-            { text: 'und' },
-            { chip: '10 Dosen Kokosmilch' },
-            { text: 'ca. 20 Min. köcheln lassen.' },
-          ],
-        ],
-      },
-    ],
-  },
-  {
-    id: 'lagerdoener',
-    name: 'Lagerdöner',
-    diet: 'Vegetarisch',
-    portions: 42,
-    ingredients: [
-      { name: 'Fladenbrot', amount: '12 Stk.', category: 'Brot / Gebäck' },
-      { name: 'Sojaschnetzel', amount: '2,5 kg', category: 'Konserven' },
-      { name: 'Gurke', amount: '6 Stk.', category: 'Obst & Gemüse' },
-    ],
-    steps: [
-      {
-        title: 'Vorbereitung',
-        ingredientCount: 2,
-        lines: [[
-          { text: 'Die' },
-          { chip: '6 Stk. Gurke' },
-          { text: 'in Scheiben schneiden und' },
-          { chip: '12 Stk. Fladenbrot' },
-          { text: 'aufwärmen.' },
-        ]],
-      },
-    ],
-  },
-  {
-    id: 'kartoffeln',
-    name: 'Kartoffeln mit Quark',
-    diet: 'Vegetarisch',
-    portions: 42,
-    ingredients: [
-      { name: 'Kartoffeln', amount: '10 kg', category: 'Obst & Gemüse' },
-      { name: 'Speisequark', amount: '4 kg', category: 'Milchprodukte' },
-    ],
-    steps: [
-      {
-        title: 'Kochen',
-        ingredientCount: 1,
-        lines: [[{ chip: '10 kg Kartoffeln' }, { text: 'ca. 20 Min. in Salzwasser gar kochen.' }]],
-      },
-    ],
-  },
-  {
-    id: 'bolognese',
-    name: 'Bolognese',
-    diet: 'Vegetarisch',
-    portions: 42,
-    ingredients: [
-      { name: 'Spaghetti', amount: '4,5 kg', category: 'Nudeln, Reis & Co.' },
-      { name: 'Passierte Tomaten', amount: '8 l', category: 'Konserven' },
-    ],
-    steps: [
-      {
-        title: 'Zubereitung',
-        ingredientCount: 1,
-        lines: [[{ chip: '4,5 kg Spaghetti' }, { text: 'al dente kochen und mit Soße servieren.' }]],
-      },
-    ],
-  },
-])
+const { recipes: availableRecipes, addRecipe } = usePlanerRecipes()
 
 const activeTab = ref<'overview' | 'material' | 'recipe'>('overview')
 const dayPickerOpen = ref(false)
@@ -455,14 +294,10 @@ watch(
 )
 
 watch(
-  () => activeTab.value,
-  (tab) => {
-    if (tab === 'overview') {
-      nextTick(() => {
-        if (notesEditorRef.value && draft.value) {
-          notesEditorRef.value.innerHTML = draft.value.notesHtml ?? ''
-        }
-      })
+  notesEditorRef,
+  (el) => {
+    if (el && draft.value) {
+      el.innerHTML = draft.value.notesHtml ?? ''
     }
   },
 )
@@ -477,41 +312,7 @@ function emitUpdate() {
   })
 }
 
-const blockTypeMeta: Record<PlanerBlockType, {
-  label: string
-  class: string
-  headerClass: string
-  dividerClass: string
-  actionButtonClass: string
-  icon: typeof Rocket
-}> = {
-  Programm: {
-    label: 'Programm',
-    class: 'bg-brand-indigo text-brand-indigo-foreground hover:bg-brand-indigo-hover',
-    headerClass: 'bg-brand-indigo text-brand-indigo-foreground',
-    dividerClass: 'bg-brand-indigo-ring/60',
-    actionButtonClass: 'text-brand-indigo-foreground hover:bg-brand-indigo-hover hover:text-brand-indigo-foreground',
-    icon: Rocket,
-  },
-  Essen: {
-    label: 'Essen',
-    class: 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint-hover',
-    headerClass: 'bg-brand-mint text-brand-mint-foreground',
-    dividerClass: 'bg-brand-mint-ring/60',
-    actionButtonClass: 'text-brand-mint-foreground hover:bg-brand-mint-hover hover:text-brand-mint-foreground',
-    icon: Utensils,
-  },
-  Neutral: {
-    label: 'Neutral',
-    class: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover',
-    headerClass: 'bg-brand-amber text-brand-amber-foreground',
-    dividerClass: 'bg-brand-amber-ring/60',
-    actionButtonClass: 'text-brand-amber-foreground hover:bg-brand-amber-hover hover:text-brand-amber-foreground',
-    icon: Flag,
-  },
-}
-
-const currentTypeMeta = computed(() => blockTypeMeta[draft.value?.type ?? 'Programm'])
+const currentTypeMeta = computed(() => PLANER_BLOCK_TYPES[draft.value?.type ?? 'Programm'])
 
 function setBlockType(type: PlanerBlockType) {
   if (!draft.value) return
@@ -529,14 +330,10 @@ function handleTitleInput(event: Event) {
 }
 
 // ── People helpers ──────────────────────────────────────
-function resolvePerson(label: string): PersonOption | undefined {
-  return availablePeople.find(p => p.shortName === label || p.name === label)
-}
-
 const filteredPeople = computed(() => {
   const q = personQuery.value.trim().toLowerCase()
-  if (!q) return availablePeople
-  return availablePeople.filter(p =>
+  if (!q) return PLANER_PEOPLE
+  return PLANER_PEOPLE.filter(p =>
     p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q),
   )
 })
@@ -609,12 +406,6 @@ const isNotesEmpty = computed(() => {
 })
 
 // ── Attachments helpers ─────────────────────────────────
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
-}
-
 function fileBadgeMeta(ext: string): { label: string; class: string } {
   const normalized = ext.toLowerCase()
   if (['doc', 'docx', 'txt', 'md'].includes(normalized)) {
@@ -968,27 +759,9 @@ function handleRecipeCreated(data: {
     ingredients: mappedIngredients,
     steps: mappedSteps,
   }
-  availableRecipes.value = [created, ...availableRecipes.value]
+  addRecipe(created)
   selectRecipe(created)
   recipeModalOpen.value = false
-}
-
-function ingredientCategoryIcon(category: string) {
-  if (category.includes('Obst') || category.includes('Gemüse')) return Carrot
-  if (category.includes('Brot / Gebäck')) return Croissant
-  if (category.includes('Milchprodukte')) return Milk
-  if (category.includes('Brotaufstriche')) return PillBottle
-  if (category.includes('Kaffee') || category.includes('Tee')) return Coffee
-  if (category.includes('Backzutaten')) return CakeSlice
-  if (category.includes('Nudeln') || category.includes('Reis')) return Dna
-  if (category.includes('Nüsse') || category.includes('Kerne')) return Nut
-  if (category.includes('Konserven')) return Soup
-  if (category.includes('Essig') || category.includes('Öl') || category.includes('Soßen')) return Wine
-  if (category.includes('Snack') || category.includes('Süßwaren')) return Candy
-  if (category.includes('Cerialien')) return Wheat
-  if (category.includes('Drogerie')) return SprayCan
-  if (category.includes('Getränke')) return CupSoda
-  return Package
 }
 
 // ── Actions ─────────────────────────────────────────────
@@ -1173,9 +946,9 @@ function confirmDelete() {
                 v-for="label in draft.people"
                 :key="label"
                 :name="label"
-                :avatar="resolvePerson(label)?.avatar"
-                :initials="resolvePerson(label)?.initials"
-                :avatar-class="resolvePerson(label)?.avatarClass"
+                :avatar="resolvePlanerPerson(label)?.avatar"
+                :initials="resolvePlanerPerson(label)?.initials"
+                :avatar-class="resolvePlanerPerson(label)?.avatarClass"
                 variant="outline"
                 removable
                 @remove="removePerson(label)"
@@ -1185,12 +958,12 @@ function confirmDelete() {
                 <PopoverTrigger as-child>
                   <Button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    variant="ghost"
+                    size="icon-sm"
                     roundness="rounded"
+                    aria-label="Verantwortliche hinzufügen"
                   >
-                    <Plus class="size-3.5" />
-                    Hinzufügen
+                    <Plus class="size-4" />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -1199,47 +972,19 @@ function confirmDelete() {
                   class="w-76 overflow-hidden p-0"
                 >
                   <div class="border-b border-border p-1.5">
-                    <div class="flex items-center gap-2 rounded-sm bg-muted/60 px-2 py-1.5">
-                      <Search class="size-3.5 shrink-0 text-muted-foreground" />
-                      <input
-                        v-model="personQuery"
-                        type="text"
-                        placeholder="Person suchen …"
-                        class="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                      >
-                    </div>
+                    <SearchInput
+                      v-model="personQuery"
+                      variant="subtle"
+                      placeholder="Person suchen …"
+                      aria-label="Person suchen"
+                    />
                   </div>
-                  <MenuScrollContainer max-height="220px">
-                    <button
-                      v-for="person in filteredPeople"
-                      :key="person.id"
-                      type="button"
-                      class="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-accent"
-                      @click="togglePerson(person)"
-                    >
-                      <Avatar class="size-7 shrink-0 border-0">
-                        <AvatarImage
-                          :src="person.avatar"
-                          :alt="person.name"
-                        />
-                        <AvatarFallback :class="person.avatarClass">
-                          {{ person.initials }}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div class="flex min-w-0 flex-1 flex-col">
-                        <span class="truncate text-sm font-medium text-foreground">
-                          {{ person.name }}
-                        </span>
-                        <span class="truncate text-xs text-muted-foreground">
-                          {{ person.role }}
-                        </span>
-                      </div>
-                      <Checkbox
-                        :model-value="isPersonSelected(person)"
-                        class="pointer-events-none"
-                      />
-                    </button>
-                  </MenuScrollContainer>
+                  <PlanerPeopleList
+                    :people="filteredPeople"
+                    :selected="draft.people"
+                    max-height="220px"
+                    @toggle="togglePerson"
+                  />
                 </PopoverContent>
               </Popover>
             </div>
@@ -1435,32 +1180,32 @@ function confirmDelete() {
                 </div>
 
                 <!-- Attachment rows -->
-                <div
+                <AttachmentGroup
                   v-if="(draft.attachments?.length ?? 0) > 0"
-                  class="flex flex-col gap-2.5"
+                  class="flex-col gap-2.5"
                 >
-                  <div
+                  <Attachment
                     v-for="att in draft.attachments"
                     :key="att.id"
-                    class="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5"
+                    orientation="horizontal"
+                    size="sm"
+                    class="w-full"
                   >
-                    <div
+                    <AttachmentMedia
                       :class="cn(
-                        'flex size-9 shrink-0 items-center justify-center rounded-md text-[10px] font-bold',
+                        'size-9 rounded-md text-[10px] font-bold',
                         fileBadgeMeta(att.ext).class,
                       )"
                     >
                       {{ fileBadgeMeta(att.ext).label }}
-                    </div>
-                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span class="truncate text-sm font-medium text-foreground">
-                        {{ att.name }}
-                      </span>
-                      <span class="truncate text-xs text-muted-foreground">
+                    </AttachmentMedia>
+                    <AttachmentContent>
+                      <AttachmentTitle>{{ att.name }}</AttachmentTitle>
+                      <AttachmentDescription>
                         {{ att.ext.toUpperCase() }} · {{ att.sizeLabel }} · von {{ att.uploadedBy }}
-                      </span>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-0.5">
+                      </AttachmentDescription>
+                    </AttachmentContent>
+                    <AttachmentActions>
                       <Button
                         v-if="att.url"
                         as="a"
@@ -1481,9 +1226,9 @@ function confirmDelete() {
                       >
                         <Trash2 class="size-3.5" />
                       </Button>
-                    </div>
-                  </div>
-                </div>
+                    </AttachmentActions>
+                  </Attachment>
+                </AttachmentGroup>
 
                 <!-- Empty State Dropzone (compact single-line so Notizen leads visually) -->
                 <button
@@ -1836,7 +1581,7 @@ function confirmDelete() {
                           :title="ing.category"
                         >
                           <component
-                            :is="ingredientCategoryIcon(ing.category)"
+                            :is="resolveIngredientCategoryIcon(ing.category)"
                             class="size-4 shrink-0"
                           />
                           <span class="sr-only">{{ ing.category }}</span>
@@ -1889,16 +1634,12 @@ function confirmDelete() {
               <!-- Empty Recipe State (Search + Neues Rezept) -->
               <template v-else>
                 <div class="flex items-center gap-2.5">
-                  <div class="flex h-9 flex-1 items-center gap-2 rounded-md border border-input bg-background px-3 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-                    <Search class="size-4 shrink-0 text-muted-foreground" />
-                    <input
-                      v-model="recipeQuery"
-                      type="text"
-                      placeholder="Rezept suchen …"
-                      aria-label="Rezept suchen"
-                      class="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    >
-                  </div>
+                  <SearchInput
+                    v-model="recipeQuery"
+                    placeholder="Rezept suchen …"
+                    aria-label="Rezept suchen"
+                    wrapper-class="flex-1"
+                  />
                   <Button
                     type="button"
                     variant="outline"
@@ -1932,26 +1673,14 @@ function confirmDelete() {
           </div>
         </Tabs>
 
-        <!-- Delete Confirmation AlertDialog -->
-        <AlertDialog v-model:open="deleteDialogOpen">
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Block wirklich löschen?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Der Block „{{ draft.title || 'Neuer Block' }}“ wird inkl. aller Notizen, Anhänge und Material-Zuordnungen entfernt.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-              <AlertDialogAction
-                :class="buttonVariants({ variant: 'destructive' })"
-                @click="confirmDelete"
-              >
-                Block löschen
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <!-- Delete Confirmation Dialog -->
+        <ConfirmDialog
+          v-model:open="deleteDialogOpen"
+          title="Block wirklich löschen?"
+          :description="`Der Block „${draft.title || 'Neuer Block'}“ wird inkl. aller Notizen, Anhänge und Material-Zuordnungen entfernt.`"
+          confirm-label="Block löschen"
+          @confirm="confirmDelete"
+        />
 
         <!-- Neues Rezept Modal -->
         <RecipeModal

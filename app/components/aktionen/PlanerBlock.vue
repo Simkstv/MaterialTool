@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import { PLANER_BLOCK_TYPES } from './planerConfig'
 
 export type PlanerBlockType = 'Programm' | 'Essen' | 'Neutral'
 export type PlanerBlockSize = 'Default' | 'Small' | 'Tiny'
@@ -49,23 +50,7 @@ const emit = defineEmits<{
   startResize: [edge: 'top' | 'bottom', event: PointerEvent]
 }>()
 
-const typeClasses: Record<PlanerBlockType, string> = {
-  Programm: 'bg-brand-indigo text-brand-indigo-foreground hover:bg-brand-indigo-hover',
-  Essen: 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint-hover',
-  Neutral: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover',
-}
-
-const selectedTypeClasses: Record<PlanerBlockType, string> = {
-  Programm: 'bg-brand-indigo-hover ring-[1.5px] ring-inset ring-brand-indigo-ring',
-  Essen: 'bg-brand-mint-hover ring-[1.5px] ring-inset ring-brand-mint-ring',
-  Neutral: 'bg-brand-amber-hover ring-[1.5px] ring-inset ring-brand-amber-ring',
-}
-
-const floatingRingClasses: Record<PlanerBlockType, string> = {
-  Programm: 'ring-[1.5px] ring-inset ring-brand-indigo-ring',
-  Essen: 'ring-[1.5px] ring-inset ring-brand-mint-ring',
-  Neutral: 'ring-[1.5px] ring-inset ring-brand-amber-ring',
-}
+const typeMeta = computed(() => PLANER_BLOCK_TYPES[props.type])
 
 const badgesContainerRef = ref<HTMLElement | null>(null)
 const measureBadgeRefs = ref<HTMLElement[]>([])
@@ -205,9 +190,9 @@ const visiblePeople = computed(() => {
       v-else
       :class="cn(
         'flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-lg px-2 py-1.5 transition-colors',
-        isFloating ? ['cursor-grabbing shadow-lg', floatingRingClasses[props.type]] : 'cursor-pointer',
-        typeClasses[props.type],
-        isSelected && !isFloating && selectedTypeClasses[props.type],
+        isFloating ? ['cursor-grabbing shadow-lg', typeMeta.floatingRingClass] : 'cursor-pointer',
+        typeMeta.blockClass,
+        isSelected && !isFloating && typeMeta.selectedClass,
       )"
       @pointerdown.stop="emit('startMove', $event)"
     >

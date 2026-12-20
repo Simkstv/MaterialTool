@@ -2,8 +2,9 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
-import { programData } from '@/lib/commonVariables'
+import AuthFooter from '@/components/auth/AuthFooter.vue'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -162,14 +163,12 @@ async function handleVerification() {
             </Field>
 
             <!-- Error message -->
-            <div
+            <Alert
               v-if="errorMessage"
-              role="alert"
-              class="rounded-lg border border-destructive/30
-                     bg-destructive/10 p-3 text-sm text-destructive"
+              variant="destructive"
             >
-              {{ errorMessage }}
-            </div>
+              <AlertDescription>{{ errorMessage }}</AlertDescription>
+            </Alert>
 
             <!-- Verify button -->
             <Field>
@@ -219,30 +218,6 @@ async function handleVerification() {
     </Card>
 
     <!-- Footer -->
-    <div class="space-y-2 text-center text-xs text-white">
-      <p>
-        <NuxtLink
-          to="/rechtliches/nutzungsbedingungen"
-          class="underline underline-offset-4"
-        >
-          Nutzungsbedingungen
-        </NuxtLink>
-
-        <span class="mx-2">·</span>
-
-        <NuxtLink
-          to="/rechtliches/datenschutz"
-          class="underline underline-offset-4"
-        >
-          Datenschutzerklärung
-        </NuxtLink>
-      </p>
-
-      <p class="opacity-70">
-        {{ programData.programName }} ·
-        {{ programData.programDeveloper }} ·
-        {{ programData.programVersion }}
-      </p>
-    </div>
+    <AuthFooter />
   </div>
 </template>

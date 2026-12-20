@@ -1,8 +1,9 @@
 import { computed } from 'vue'
 import {
   defaultAvatar,
-  profileImages,
+  getProfileAvatar,
 } from '@/lib/profileImages'
+import { formatDateDe } from '@/lib/format'
 import { mockCurrentUser } from '@/mocks/currentUser'
 // Datenstruktur der API
 export interface ApiUser {
@@ -89,9 +90,7 @@ export function useCurrentUser() {
     user.value = {
       ...data,
 
-      avatar: profileImages.find(
-        image => image.name === data.avatarKey,
-      )?.url ?? defaultAvatar,
+      avatar: data.avatarKey ? getProfileAvatar(data.avatarKey) : defaultAvatar,
 
       group: data.platformRoles.length
         ? 'Plattform'
@@ -183,11 +182,11 @@ export function useCurrentUser() {
 
     if (Number.isNaN(date.getTime())) return '–'
 
-    return new Intl.DateTimeFormat('de-DE', {
+    return formatDateDe(date, {
       month: 'long',
       year: 'numeric',
       timeZone: 'UTC',
-    }).format(date)
+    })
   })
 
   // Benutzerinformationen für die Sidebar

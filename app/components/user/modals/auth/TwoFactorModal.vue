@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
-import { Copy, Check, ShieldCheck, Eye, EyeOff } from '@lucide/vue'
+import { Copy, Check, ShieldCheck } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import PasswordInput from '@/components/auth/PasswordInput.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,7 +27,6 @@ const step = ref<1 | 2 | 3>(1)
 const loading = ref(false)
 const error = ref('')
 const password = ref('')
-const showPassword = ref(false)
 const verificationCode = ref('')
 const setup = ref<SetupResponse | null>(null)
 const recoveryCodes = ref<string[]>([])
@@ -189,19 +190,15 @@ function downloadRecoveryCodes() {
         </div>
         <div class="grid gap-1.5">
           <Label for="two-factor-password">Aktuelles Passwort</Label>
-          <div class="relative">
-            <Input id="two-factor-password" v-model="password"
-              :type="showPassword ? 'text' : 'password'" autocomplete="current-password"
-              placeholder="Aktuelles Passwort eingeben" class="h-9 rounded-[10px] pr-10"
-              :disabled="loading" required />
-            <Button type="button" variant="ghost" size="icon"
-              class="absolute inset-y-0 right-0 size-9 text-muted-foreground"
-              :aria-label="showPassword ? 'Passwort ausblenden' : 'Passwort anzeigen'"
-              :aria-pressed="showPassword" :disabled="loading" @click="showPassword = !showPassword">
-              <EyeOff v-if="showPassword" class="size-4" />
-              <Eye v-else class="size-4" />
-            </Button>
-          </div>
+          <PasswordInput
+            id="two-factor-password"
+            v-model="password"
+            placeholder="Aktuelles Passwort eingeben"
+            autocomplete="current-password"
+            input-class="h-9 rounded-[10px]"
+            :disabled="loading"
+            required
+          />
         </div>
       </form>
 
@@ -276,7 +273,12 @@ function downloadRecoveryCodes() {
           </p>
         </div>
       </div>
-      <p v-if="error" role="alert" class="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">{{ error }}</p>
+      <Alert
+        v-if="error"
+        variant="destructive"
+      >
+        <AlertDescription>{{ error }}</AlertDescription>
+      </Alert>
     </div>
     <template #footer>
       <Button v-if="step !== 3" type="button" variant="outline" class="rounded-[10px]" :disabled="loading" @click="modalOpen = false">Abbrechen</Button>

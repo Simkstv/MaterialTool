@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CalendarRange, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useDragWiggle } from '@/composables/useDragWiggle'
+import { formatMinutes } from '@/lib/format'
 import {
   Tooltip,
   TooltipContent,
@@ -254,12 +255,6 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
 ])
-
-function formatMinutes(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60)
-  const mins = totalMinutes % 60
-  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
-}
 
 function formatTimeRange(startMinutes: number, endMinutes: number): string {
   return `${formatMinutes(startMinutes)}–${formatMinutes(endMinutes)}`

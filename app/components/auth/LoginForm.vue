@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
-import { Eye, EyeOff, LoaderCircle } from '@lucide/vue'
+import { LoaderCircle } from '@lucide/vue'
 
+import AuthFooter from '@/components/auth/AuthFooter.vue'
+import PasswordInput from '@/components/auth/PasswordInput.vue'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { programData, profileImages, defaultAvatar } from '@/lib/commonVariables'
 
 import {
   Card,
@@ -32,7 +34,6 @@ const password = ref('')
 
 // States
 const loading = ref(false)
-const showPassword = ref(false)
 const errorMessage = ref('')
 
 // Login
@@ -121,49 +122,23 @@ async function handleLogin() {
                 </NuxtLink>
               </div>
 
-              <div class="relative">
-                <Input
-                  id="password"
-                  v-model="password"
-                  :type="showPassword ? 'text' : 'password'"
-                  placeholder="Passwort eingeben"
-                  autocomplete="current-password"
-                  class="pr-10"
-                  :disabled="loading"
-                  required
-                />
-
-                <button
-                  type="button"
-                  class="absolute inset-y-0 right-0 flex
-                         items-center px-3 text-muted-foreground
-                         hover:text-foreground"
-                  :aria-label="showPassword
-                    ? 'Passwort verbergen'
-                    : 'Passwort anzeigen'"
-                  @click="showPassword = !showPassword"
-                >
-                  <EyeOff
-                    v-if="showPassword"
-                    class="size-4"
-                  />
-
-                  <Eye
-                    v-else
-                    class="size-4"
-                  />
-                </button>
-              </div>
+              <PasswordInput
+                id="password"
+                v-model="password"
+                placeholder="Passwort eingeben"
+                autocomplete="current-password"
+                :disabled="loading"
+                required
+              />
             </Field>
 
             <!-- Error message -->
-            <div
+            <Alert
               v-if="errorMessage"
-              role="alert"
-              class="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+              variant="destructive"
             >
-              {{ errorMessage }}
-            </div>
+              <AlertDescription>{{ errorMessage }}</AlertDescription>
+            </Alert>
 
             <!-- Login button -->
             <Field>
@@ -200,28 +175,6 @@ async function handleLogin() {
     </Card>
 
     <!-- Footer -->
-    <div class="space-y-2 text-center text-xs text-white">
-      <p>
-        <NuxtLink
-          to="/rechtliches/nutzungsbedingungen"
-          class="underline underline-offset-4"
-        >
-          Nutzungsbedingungen
-        </NuxtLink>
-
-        <span class="mx-2">·</span>
-
-        <NuxtLink
-          to="/rechtliches/datenschutz"
-          class="underline underline-offset-4"
-        >
-          Datenschutzerklärung
-        </NuxtLink>
-      </p>
-
-      <p class="opacity-70">
-        {{ programData.programName }} · {{ programData.programDeveloper }} · {{ programData.programVersion }}
-      </p>
-    </div>
+    <AuthFooter />
   </div>
 </template>

@@ -10,26 +10,20 @@ import {
   Carrot,
   BookOpenText,
   GripVertical,
-  Croissant,
-  Milk,
-  PillBottle,
-  Coffee,
-  CakeSlice,
-  Dna,
-  Nut,
-  Soup,
-  Wine,
-  Candy,
-  Wheat,
-  Package,
-  SprayCan,
-  CupSoda,
   Tag,
   Check,
 } from '@lucide/vue'
 
 import AppModal from '@/components/common/AppModal.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
+import {
+  getCategoryColorClass,
+  getCategoryFillClass,
+  getCategoryIcon,
+  getCategoryTextClass,
+  ingredientCategories,
+} from '@/lib/ingredientCategories'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import {
@@ -37,7 +31,7 @@ import {
   type CatalogIngredient,
 } from '@/composables/useIngredientCatalog'
 
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -68,17 +62,6 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
 } from '@/components/ui/number-field'
-
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 
 interface Ingredient {
   id: string
@@ -130,24 +113,6 @@ const availableTags = ref([
 
 const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'EL', 'TL', 'Dose', 'Kästen']
 
-const ingredientCategories = [
-  { label: 'Obst, Gemüse & Kräuter', icon: Carrot, fillClass: 'bg-emerald-500/12', textClass: 'text-emerald-700 dark:text-emerald-400' },
-  { label: 'Brot / Gebäck', icon: Croissant, fillClass: 'bg-amber-500/12', textClass: 'text-amber-700 dark:text-amber-400' },
-  { label: 'Milchprodukte, Käse, Eier & Co.', icon: Milk, fillClass: 'bg-yellow-500/15', textClass: 'text-yellow-700 dark:text-yellow-400' },
-  { label: 'Brotaufstriche & Co.', icon: PillBottle, fillClass: 'bg-yellow-500/15', textClass: 'text-yellow-700 dark:text-yellow-400' },
-  { label: 'Kaffee & Tee', icon: Coffee, fillClass: 'bg-orange-500/12', textClass: 'text-orange-700 dark:text-orange-400' },
-  { label: 'Backzutaten', icon: CakeSlice, fillClass: 'bg-amber-500/12', textClass: 'text-amber-700 dark:text-amber-400' },
-  { label: 'Nudeln, Reis & Co.', icon: Dna, fillClass: 'bg-rose-500/12', textClass: 'text-rose-700 dark:text-rose-400' },
-  { label: 'Nüsse, Kerne & Trockenobst', icon: Nut, fillClass: 'bg-orange-500/12', textClass: 'text-orange-700 dark:text-orange-400' },
-  { label: 'Konserven / Fertiggerichte', icon: Soup, fillClass: 'bg-rose-500/12', textClass: 'text-rose-700 dark:text-rose-400' },
-  { label: 'Essig, Öl & Soßen', icon: Wine, fillClass: 'bg-rose-500/12', textClass: 'text-rose-700 dark:text-rose-400' },
-  { label: 'Snack & Süßwaren', icon: Candy, fillClass: 'bg-pink-500/12', textClass: 'text-pink-700 dark:text-pink-400' },
-  { label: 'Cerialien', icon: Wheat, fillClass: 'bg-amber-500/12', textClass: 'text-amber-700 dark:text-amber-400' },
-  { label: 'Gewürze', icon: Package, fillClass: 'bg-violet-500/12', textClass: 'text-violet-700 dark:text-violet-400' },
-  { label: 'Drogerie', icon: SprayCan, fillClass: 'bg-slate-500/12', textClass: 'text-slate-700 dark:text-slate-400' },
-  { label: 'Getränke', icon: CupSoda, fillClass: 'bg-sky-500/12', textClass: 'text-sky-700 dark:text-sky-400' },
-]
-
 const ingredientTypes = [
   'Normal',
   'Bio',
@@ -179,27 +144,6 @@ const ingredientTypeDotClasses: Record<string, string> = {
   Bio: 'bg-teal-500',
   Regional: 'bg-sky-500',
   Normal: 'bg-muted-foreground/50',
-}
-
-const categoryByLabel = new Map(
-  ingredientCategories.map(c => [c.label, c] as const),
-)
-
-function getCategoryFillClass(label: string) {
-  return categoryByLabel.get(label)?.fillClass ?? 'bg-muted'
-}
-
-function getCategoryTextClass(label: string) {
-  return categoryByLabel.get(label)?.textClass ?? 'text-muted-foreground'
-}
-
-function getCategoryColorClass(label: string) {
-  const found = categoryByLabel.get(label)
-  return found ? `${found.fillClass} ${found.textClass}` : 'bg-muted text-muted-foreground'
-}
-
-function getCategoryIcon(label: string) {
-  return categoryByLabel.get(label)?.icon ?? null
 }
 
 function getIngredientTypeDotClass(type: string) {
@@ -1695,25 +1639,14 @@ function handleSave() {
     </div>
   </AppModal>
 
-  <AlertDialog v-model:open="confirmCloseOpen">
-    <AlertDialogContent>
-      <AlertDialogHeader>
-        <AlertDialogTitle>Änderungen verwerfen?</AlertDialogTitle>
-        <AlertDialogDescription>
-          Alle ungespeicherten Eingaben für dieses Rezept gehen dabei verloren.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel>Weiter bearbeiten</AlertDialogCancel>
-        <AlertDialogAction
-          :class="buttonVariants({ variant: 'destructive' })"
-          @click="confirmDiscardClose"
-        >
-          Verwerfen
-        </AlertDialogAction>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>
+  <ConfirmDialog
+    v-model:open="confirmCloseOpen"
+    title="Änderungen verwerfen?"
+    description="Alle ungespeicherten Eingaben für dieses Rezept gehen dabei verloren."
+    cancel-label="Weiter bearbeiten"
+    confirm-label="Verwerfen"
+    @confirm="confirmDiscardClose"
+  />
   <Teleport to="body">
     <div
       v-if="draggingIndex !== null"

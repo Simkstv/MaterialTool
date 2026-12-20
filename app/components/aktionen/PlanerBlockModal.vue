@@ -7,7 +7,6 @@ import {
   Flag,
   Plus,
   Rocket,
-  Search,
   Trash2,
   Utensils,
   UtensilsCrossed,
@@ -15,11 +14,9 @@ import {
 } from '@lucide/vue'
 
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { defaultAvatar, profileImages } from '@/lib/profileImages'
-import { Badge } from '@/components/ui/badge'
+import PersonTag from '@/components/common/PersonTag.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Popover,
@@ -35,12 +32,17 @@ import {
 } from '@/components/ui/tabs'
 import { type PlanerBlockType } from './PlanerBlock.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
+import PlanerPeopleList from './PlanerPeopleList.vue'
+import {
+  PLANER_PEOPLE,
+  resolvePlanerPerson,
+  usePlanerRecipes,
+  type PersonOption,
+  type PlanerDayOption,
+  type RecipeOption,
+} from './planerConfig'
 
-export interface PlanerDayOption {
-  id: string
-  label: string
-  date: string
-}
+export type { PlanerDayOption }
 
 export interface PlanerModalBlock {
   id?: string
@@ -61,23 +63,6 @@ export interface PlanerAnchorRect {
   height: number
 }
 
-interface PersonOption {
-  id: string
-  name: string
-  shortName: string
-  role: string
-  initials: string
-  avatar: string
-  avatarClass: string
-}
-
-interface RecipeOption {
-  id: string
-  name: string
-  diet: string
-  imageUrl?: string
-}
-
 const props = defineProps<{
   block: PlanerModalBlock | null
   anchorRect: PlanerAnchorRect | null
@@ -92,75 +77,7 @@ const emit = defineEmits<{
   moreOptions: [payload: PlanerModalBlock]
 }>()
 
-function getProfileAvatar(name: string) {
-  return profileImages.find(image => image.name === name)?.url ?? defaultAvatar
-}
-
-// TODO(backend): Platzhalter-Personenliste später über Benutzer-/Helfenden-API laden
-const availablePeople: PersonOption[] = [
-  {
-    id: 'benjamin',
-    name: 'Benjamin Kaczynski',
-    shortName: 'Benjamin',
-    role: 'AK Programm',
-    initials: 'BK',
-    avatar: getProfileAvatar('Woodbadge'),
-    avatarClass: 'bg-sky-100 text-sky-700',
-  },
-  {
-    id: 'simon',
-    name: 'Simon Ocker',
-    shortName: 'Simon',
-    role: 'AK Material',
-    initials: 'SO',
-    avatar: getProfileAvatar('Leiter'),
-    avatarClass: 'bg-brand-indigo text-brand-indigo-foreground',
-  },
-  {
-    id: 'jacob',
-    name: 'Jacob Hilke',
-    shortName: 'Jacob',
-    role: 'Aktionsleitung',
-    initials: 'JH',
-    avatar: getProfileAvatar('Rover'),
-    avatarClass: 'bg-brand-mint text-brand-mint-foreground',
-  },
-  {
-    id: 'theresa',
-    name: 'Theresa Brandt',
-    shortName: 'Theresa',
-    role: 'AK Küche',
-    initials: 'TB',
-    avatar: getProfileAvatar('Pfadfinder'),
-    avatarClass: 'bg-brand-amber text-brand-amber-foreground',
-  },
-  {
-    id: 'lea',
-    name: 'Lea Hoffmann',
-    shortName: 'Lea Hoffmann',
-    role: 'AK Programm',
-    initials: 'LH',
-    avatar: getProfileAvatar('Jungpfadfinder'),
-    avatarClass: 'bg-rose-100 text-rose-700',
-  },
-  {
-    id: 'noah',
-    name: 'Noah Bauer',
-    shortName: 'Noah Bauer',
-    role: 'AK Technik',
-    initials: 'NB',
-    avatar: getProfileAvatar('Woelflinge'),
-    avatarClass: 'bg-violet-100 text-violet-700',
-  },
-]
-
-// TODO(backend): Platzhalter-Rezeptliste später über Kochbuch-API laden
-const availableRecipes = ref<RecipeOption[]>([
-  { id: 'linsencurry', name: 'Linsencurry', diet: 'Vegetarisch · Laktosefrei' },
-  { id: 'lagerdoener', name: 'Lagerdöner', diet: 'Vegetarisch' },
-  { id: 'kartoffeln', name: 'Kartoffeln mit Quark', diet: 'Vegetarisch' },
-  { id: 'bolognese', name: 'Bolognese', diet: 'Vegetarisch' },
-])
+const { recipes: availableRecipes, addRecipe, findRecipe } = usePlanerRecipes()
 
 const form = reactive({
   id: '' as string | undefined,
@@ -209,8 +126,8 @@ watch(
 
 const filteredPeople = computed(() => {
   const q = personQuery.value.trim().toLowerCase()
-  if (!q) return availablePeople
-  return availablePeople.filter(p =>
+  if (!q) return PLANER_PEOPLE
+  return PLANER_PEOPLE.filter(p =>
     p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q),
   )
 })
@@ -324,9 +241,7 @@ const filteredRecipes = computed(() => {
   )
 })
 
-const selectedRecipe = computed(() =>
-  availableRecipes.value.find(r => r.id === form.recipeId) ?? null,
-)
+const selectedRecipe = computed(() => findRecipe(form.recipeId))
 
 function selectRecipe(recipe: RecipeOption) {
   form.recipeId = recipe.id
@@ -340,8 +255,11 @@ function handleRecipeCreated(data: { name: string; tags: string[]; image?: File 
     name: data.name.trim(),
     diet: data.tags.length ? data.tags.join(' · ') : 'Rezept',
     imageUrl: data.image ? URL.createObjectURL(data.image) : undefined,
+    portions: 42,
+    ingredients: [],
+    steps: [],
   }
-  availableRecipes.value = [newRecipe, ...availableRecipes.value]
+  addRecipe(newRecipe)
   form.recipeId = newRecipe.id
   recipeModalOpen.value = false
 }
@@ -478,22 +396,17 @@ function removeBlock() {
               @click="focusPeopleInput"
             >
               <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                <Badge
+                <PersonTag
                   v-for="person in form.people"
                   :key="person"
-                  variant="secondary"
-                  class="gap-1 pr-1"
-                >
-                  {{ person }}
-                  <button
-                    type="button"
-                    class="rounded-full p-0.5 hover:bg-muted-foreground/20"
-                    :aria-label="`${person} entfernen`"
-                    @click.stop="removePerson(person)"
-                  >
-                    <X class="size-3" />
-                  </button>
-                </Badge>
+                  :name="person"
+                  :avatar="resolvePlanerPerson(person)?.avatar"
+                  :initials="resolvePlanerPerson(person)?.initials"
+                  :avatar-class="resolvePlanerPerson(person)?.avatarClass"
+                  variant="outline"
+                  removable
+                  @remove="removePerson(person)"
+                />
 
                 <input
                   ref="peopleInputRef"
@@ -519,45 +432,14 @@ function removeBlock() {
             @open-auto-focus.prevent
             @interact-outside="(e) => { if (peopleAnchorRef?.contains(e.target as Node)) e.preventDefault() }"
           >
-            <MenuScrollContainer
-              available-height-var="--reka-popover-content-available-height"
+            <PlanerPeopleList
+              :people="filteredPeople"
+              :selected="form.people"
+              :highlighted-index="highlightedPersonIndex"
               max-height="216px"
-            >
-              <button
-                v-for="(person, idx) in filteredPeople"
-                :key="person.id"
-                :ref="el => { if (el) peopleItemRefs[idx] = el as HTMLElement }"
-                type="button"
-                class="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent"
-                :class="highlightedPersonIndex === idx && 'bg-accent text-accent-foreground'"
-                @mouseenter="highlightedPersonIndex = idx"
-                @click="togglePerson(person)"
-              >
-                <Avatar class="size-8 shrink-0">
-                  <AvatarImage
-                    :src="person.avatar"
-                    :alt="person.name"
-                  />
-                  <AvatarFallback :class="person.avatarClass">
-                    {{ person.initials }}
-                  </AvatarFallback>
-                </Avatar>
-
-                <div class="flex min-w-0 flex-1 flex-col">
-                  <span class="truncate text-sm font-medium leading-5 text-foreground">
-                    {{ person.name }}
-                  </span>
-                  <span class="truncate text-xs leading-4 text-muted-foreground">
-                    {{ person.role }}
-                  </span>
-                </div>
-
-                <Checkbox
-                  :model-value="isPersonSelected(person)"
-                  class="pointer-events-none"
-                />
-              </button>
-            </MenuScrollContainer>
+              @highlight="highlightedPersonIndex = $event"
+              @toggle="togglePerson"
+            />
           </PopoverContent>
         </Popover>
 
@@ -571,14 +453,13 @@ function removeBlock() {
                 <PopoverAnchor as-child>
                   <div
                     ref="recipeAnchorRef"
-                    class="relative flex-1"
+                    class="flex-1"
                     @click="recipeOpen = true"
                   >
-                    <Search class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
+                    <SearchInput
                       v-model="recipeQuery"
                       placeholder="Gerichte suchen …"
-                      class="pl-9"
+                      aria-label="Gerichte suchen"
                       @focus="recipeOpen = true"
                     />
                   </div>

@@ -2,7 +2,9 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { Info, LoaderCircle } from '@lucide/vue'
+import AuthFooter from '@/components/auth/AuthFooter.vue'
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
@@ -294,26 +296,21 @@ async function handleSignup() {
             </Field>
 
             <!-- Error Message -->
-            <div
+            <Alert
               v-if="errorMessage"
-              role="alert"
-              class="rounded-lg border border-destructive/30
-                     bg-destructive/10 p-3 text-sm
-                     text-destructive"
+              variant="destructive"
             >
-              {{ errorMessage }}
-            </div>
+              <AlertDescription>{{ errorMessage }}</AlertDescription>
+            </Alert>
 
             <!-- Success Message -->
-            <div
+            <Alert
               v-if="successMessage"
+              variant="success"
               role="status"
-              class="rounded-lg border border-brand-mint-ring
-                     bg-brand-mint p-3 text-sm
-                     text-brand-mint-foreground"
             >
-              {{ successMessage }}
-            </div>
+              <AlertDescription>{{ successMessage }}</AlertDescription>
+            </Alert>
 
             <!-- Signup Button -->
             <Field>
@@ -353,20 +350,6 @@ async function handleSignup() {
     </Card>
 
     <!-- Footer -->
-    <div class="mx-auto max-w-64 text-center text-xs text-white">
-      Mit einem Klick auf „Account Anfragen“ stimmst du unseren
-
-      <a href="#" class="underline underline-offset-4">
-        Nutzungsbedingungen
-      </a>
-
-      und unserer
-
-      <a href="#" class="underline underline-offset-4">
-        Datenschutzerklärung
-      </a>
-
-      zu.
-    </div>
+    <AuthFooter variant="consent" />
   </div>
 </template>

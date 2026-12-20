@@ -12,7 +12,9 @@ export const alertVariants = cva(
       variant: {
         default: "bg-card text-card-foreground",
         destructive:
-          "text-destructive bg-card [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/90",
+          "border-destructive/30 bg-destructive/10 text-destructive [&>svg]:text-current *:data-[slot=alert-description]:text-destructive",
+        success:
+          "border-brand-mint-ring bg-brand-mint text-brand-mint-foreground [&>svg]:text-current *:data-[slot=alert-description]:text-brand-mint-foreground",
       },
     },
     defaultVariants: {

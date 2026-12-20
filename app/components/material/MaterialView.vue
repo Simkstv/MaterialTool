@@ -2,11 +2,11 @@
 import { computed, ref } from 'vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import MaterialTable from '@/components/material/MaterialTable.vue'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 
 import {
@@ -32,7 +32,6 @@ import {
   ListFilter,
   ChevronDown,
   Check,
-  Search,
   Plus,
 } from '@lucide/vue'
 
@@ -294,19 +293,13 @@ function handleCreateClick() {
       </DropdownMenu>
 
       <!-- Suche -->
-      <div class="relative w-60 max-w-full">
-        <Search
-          class="pointer-events-none absolute left-3 top-1/2
-                 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-
-        <Input
-          v-model="search"
-          :placeholder="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
-          :aria-label="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
-          class="h-8 rounded-lg pl-8.5"
-        />
-      </div>
+      <SearchInput
+        v-model="search"
+        :placeholder="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
+        :aria-label="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
+        wrapper-class="w-60 max-w-full"
+        input-class="h-8 rounded-lg"
+      />
     </template>
 
     <!-- Page Content -->
