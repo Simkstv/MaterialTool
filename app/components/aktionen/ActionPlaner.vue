@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { CalendarRange, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
+import { CalendarDate } from '@internationalized/date'
+import { ChevronLeft, ChevronRight, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { formatMinutes } from '@/lib/format'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Tooltip,
   TooltipContent,
@@ -63,6 +65,9 @@ interface PositionedEvent extends PlanerEvent {
   isPlaceholder: boolean
 }
 
+const VISIBLE_DAYS = 4
+const TIME_AXIS_WIDTH_PX = 68
+const MIN_DAY_COLUMN_WIDTH_PX = 220
 const DAY_START_MINUTES = 6 * 60
 const DAY_END_MINUTES = 24 * 60
 const TOTAL_MINUTES = DAY_END_MINUTES - DAY_START_MINUTES
@@ -87,17 +92,27 @@ const timeTicks = [
 
 // TODO(backend): Platzhalter-Tage und -Blöcke später durch Aktions-/Planer-API ersetzen
 const days = [
-  { id: 'fri', label: 'Freitag', date: '14. Mai' },
-  { id: 'sat', label: 'Samstag', date: '15. Mai' },
-  { id: 'sun', label: 'Sonntag', date: '16. Mai' },
-  { id: 'mon', label: 'Montag', date: '17. Mai' },
+  { id: 'd1', label: 'Freitag', shortLabel: 'Fr', date: '14. Mai', dayNumber: 1, iso: new CalendarDate(2027, 5, 14) },
+  { id: 'd2', label: 'Samstag', shortLabel: 'Sa', date: '15. Mai', dayNumber: 2, iso: new CalendarDate(2027, 5, 15) },
+  { id: 'd3', label: 'Sonntag', shortLabel: 'So', date: '16. Mai', dayNumber: 3, iso: new CalendarDate(2027, 5, 16) },
+  { id: 'd4', label: 'Montag', shortLabel: 'Mo', date: '17. Mai', dayNumber: 4, iso: new CalendarDate(2027, 5, 17) },
+  { id: 'd5', label: 'Dienstag', shortLabel: 'Di', date: '18. Mai', dayNumber: 5, iso: new CalendarDate(2027, 5, 18) },
+  { id: 'd6', label: 'Mittwoch', shortLabel: 'Mi', date: '19. Mai', dayNumber: 6, iso: new CalendarDate(2027, 5, 19) },
+  { id: 'd7', label: 'Donnerstag', shortLabel: 'Do', date: '20. Mai', dayNumber: 7, iso: new CalendarDate(2027, 5, 20) },
+  { id: 'd8', label: 'Freitag', shortLabel: 'Fr', date: '21. Mai', dayNumber: 8, iso: new CalendarDate(2027, 5, 21) },
+  { id: 'd9', label: 'Samstag', shortLabel: 'Sa', date: '22. Mai', dayNumber: 9, iso: new CalendarDate(2027, 5, 22) },
+  { id: 'd10', label: 'Sonntag', shortLabel: 'So', date: '23. Mai', dayNumber: 10, iso: new CalendarDate(2027, 5, 23) },
+  { id: 'd11', label: 'Montag', shortLabel: 'Mo', date: '24. Mai', dayNumber: 11, iso: new CalendarDate(2027, 5, 24) },
+  { id: 'd12', label: 'Dienstag', shortLabel: 'Di', date: '25. Mai', dayNumber: 12, iso: new CalendarDate(2027, 5, 25) },
+  { id: 'd13', label: 'Mittwoch', shortLabel: 'Mi', date: '26. Mai', dayNumber: 13, iso: new CalendarDate(2027, 5, 26) },
+  { id: 'd14', label: 'Donnerstag', shortLabel: 'Do', date: '27. Mai', dayNumber: 14, iso: new CalendarDate(2027, 5, 27) },
 ]
 
 const events = ref<PlanerEvent[]>([
-  // Freitag
+  // Tag 1 – Freitag
   {
     id: 'anreise',
-    dayId: 'fri',
+    dayId: 'd1',
     title: 'Anreise',
     startMinutes: 14 * 60,
     endMinutes: 15 * 60 + 30,
@@ -106,7 +121,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'zelte',
-    dayId: 'fri',
+    dayId: 'd1',
     title: 'Zelte aufbauen',
     startMinutes: 16 * 60,
     endMinutes: 17 * 60 + 30,
@@ -114,8 +129,8 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
   {
-    id: 'abendessen-fri',
-    dayId: 'fri',
+    id: 'abendessen-d1',
+    dayId: 'd1',
     title: 'Abendessen',
     startMinutes: 18 * 60 + 30,
     endMinutes: 19 * 60 + 30,
@@ -123,10 +138,10 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
 
-  // Samstag
+  // Tag 2 – Samstag
   {
-    id: 'fruehstueck-sat',
-    dayId: 'sat',
+    id: 'fruehstueck-d2',
+    dayId: 'd2',
     title: 'Frühstück',
     startMinutes: 8 * 60,
     endMinutes: 9 * 60 + 30,
@@ -135,7 +150,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'workshops',
-    dayId: 'sat',
+    dayId: 'd2',
     title: 'Workshops & Spiele',
     startMinutes: 10 * 60,
     endMinutes: 12 * 60,
@@ -144,7 +159,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'werkstatt',
-    dayId: 'sat',
+    dayId: 'd2',
     title: 'Werkstatt',
     startMinutes: 10 * 60,
     endMinutes: 12 * 60,
@@ -152,8 +167,8 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob', 'Noah Bauer'],
   },
   {
-    id: 'mittagessen-sat',
-    dayId: 'sat',
+    id: 'mittagessen-d2',
+    dayId: 'd2',
     title: 'Mittagessen',
     startMinutes: 12 * 60 + 30,
     endMinutes: 13 * 60 + 30,
@@ -162,7 +177,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'lagerolympiade',
-    dayId: 'sat',
+    dayId: 'd2',
     title: 'Lagerolympiade',
     startMinutes: 14 * 60 + 30,
     endMinutes: 17 * 60 + 30,
@@ -171,7 +186,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'lagerfeuer',
-    dayId: 'sat',
+    dayId: 'd2',
     title: 'Lagerfeuer',
     startMinutes: 18 * 60,
     endMinutes: 19 * 60 + 30,
@@ -179,10 +194,10 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
 
-  // Sonntag
+  // Tag 3 – Sonntag
   {
-    id: 'fruehstueck-sun',
-    dayId: 'sun',
+    id: 'fruehstueck-d3',
+    dayId: 'd3',
     title: 'Frühstück',
     startMinutes: 8 * 60,
     endMinutes: 9 * 60 + 15,
@@ -191,7 +206,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'gottesdienst',
-    dayId: 'sun',
+    dayId: 'd3',
     title: 'Pfingstgottesdienst',
     startMinutes: 10 * 60,
     endMinutes: 12 * 60,
@@ -199,8 +214,8 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
   {
-    id: 'mittagessen-sun',
-    dayId: 'sun',
+    id: 'mittagessen-d3',
+    dayId: 'd3',
     title: 'Mittagessen',
     startMinutes: 12 * 60 + 30,
     endMinutes: 13 * 60 + 45,
@@ -209,7 +224,7 @@ const events = ref<PlanerEvent[]>([
   },
   {
     id: 'gelaendespiel',
-    dayId: 'sun',
+    dayId: 'd3',
     title: 'Geländespiel',
     startMinutes: 14 * 60 + 30,
     endMinutes: 17 * 60 + 30,
@@ -217,8 +232,8 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
   {
-    id: 'abendessen-sun',
-    dayId: 'sun',
+    id: 'abendessen-d3',
+    dayId: 'd3',
     title: 'Abendessen',
     startMinutes: 18 * 60,
     endMinutes: 19 * 60 + 15,
@@ -226,10 +241,10 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob', 'Lea Hoffmann'],
   },
 
-  // Montag
+  // Tag 4 – Montag
   {
-    id: 'fruehstueck-mon',
-    dayId: 'mon',
+    id: 'fruehstueck-d4',
+    dayId: 'd4',
     title: 'Frühstück',
     startMinutes: 8 * 60,
     endMinutes: 9 * 60 + 15,
@@ -237,17 +252,298 @@ const events = ref<PlanerEvent[]>([
     people: ['Jacob'],
   },
   {
-    id: 'abbau',
-    dayId: 'mon',
-    title: 'Lager abbauen',
+    id: 'bauten-d4',
+    dayId: 'd4',
+    title: 'Lagerbauten',
     startMinutes: 10 * 60,
-    endMinutes: 13 * 60,
+    endMinutes: 12 * 60,
+    type: 'Programm',
+    people: ['Noah Bauer'],
+  },
+  {
+    id: 'mittagessen-d4',
+    dayId: 'd4',
+    title: 'Mittagessen',
+    startMinutes: 12 * 60 + 30,
+    endMinutes: 13 * 60 + 30,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'badetag-d4',
+    dayId: 'd4',
+    title: 'Badetag am See',
+    startMinutes: 14 * 60 + 30,
+    endMinutes: 17 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob', 'Maya Weber'],
+  },
+
+  // Tag 5 – Dienstag (Hajk Start)
+  {
+    id: 'fruehstueck-d5',
+    dayId: 'd5',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'hajk-packen-d5',
+    dayId: 'd5',
+    title: 'Rucksäcke packen',
+    startMinutes: 9 * 60 + 30,
+    endMinutes: 10 * 60 + 30,
     type: 'Neutral',
     people: ['Jacob'],
   },
   {
+    id: 'hajk-d5',
+    dayId: 'd5',
+    title: 'Hajk · Etappe 1',
+    startMinutes: 11 * 60,
+    endMinutes: 17 * 60,
+    type: 'Programm',
+    people: ['Jacob', 'Lea Hoffmann'],
+  },
+
+  // Tag 6 – Mittwoch (Hajk Rückkehr)
+  {
+    id: 'hajk-d6',
+    dayId: 'd6',
+    title: 'Hajk · Rückweg',
+    startMinutes: 9 * 60,
+    endMinutes: 13 * 60,
+    type: 'Programm',
+    people: ['Jacob', 'Lea Hoffmann'],
+  },
+  {
+    id: 'mittagessen-d6',
+    dayId: 'd6',
+    title: 'Spätes Mittagessen',
+    startMinutes: 13 * 60 + 30,
+    endMinutes: 14 * 60 + 45,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'relax-d6',
+    dayId: 'd6',
+    title: 'Freizeit & Wäsche',
+    startMinutes: 15 * 60 + 30,
+    endMinutes: 17 * 60 + 30,
+    type: 'Neutral',
+    people: ['Simon Ocker'],
+  },
+
+  // Tag 7 – Donnerstag
+  {
+    id: 'fruehstueck-d7',
+    dayId: 'd7',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'stadtspiel-d7',
+    dayId: 'd7',
+    title: 'Stadtspiel',
+    startMinutes: 10 * 60,
+    endMinutes: 14 * 60,
+    type: 'Programm',
+    people: ['Maya Weber', 'Benjamin Kaczynski'],
+  },
+  {
+    id: 'abendessen-d7',
+    dayId: 'd7',
+    title: 'Grillen',
+    startMinutes: 18 * 60,
+    endMinutes: 20 * 60,
+    type: 'Essen',
+    people: ['Theresa Brandt', 'Simon Ocker'],
+  },
+
+  // Tag 8 – Freitag
+  {
+    id: 'fruehstueck-d8',
+    dayId: 'd8',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'bergfest-vorb-d8',
+    dayId: 'd8',
+    title: 'Bergfest vorbereiten',
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60,
+    type: 'Neutral',
+    people: ['Simon Ocker', 'Lea Hoffmann'],
+  },
+  {
+    id: 'bergfest-d8',
+    dayId: 'd8',
+    title: 'Bergfest',
+    startMinutes: 17 * 60,
+    endMinutes: 21 * 60,
+    type: 'Programm',
+    people: ['Jacob', 'Maya Weber'],
+  },
+
+  // Tag 9 – Samstag
+  {
+    id: 'fruehstueck-d9',
+    dayId: 'd9',
+    title: 'Langschläfer-Brunch',
+    startMinutes: 9 * 60,
+    endMinutes: 11 * 60,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'turnier-d9',
+    dayId: 'd9',
+    title: 'Völkerball-Turnier',
+    startMinutes: 14 * 60,
+    endMinutes: 16 * 60 + 30,
+    type: 'Programm',
+    people: ['Benjamin Kaczynski'],
+  },
+
+  // Tag 10 – Sonntag
+  {
+    id: 'fruehstueck-d10',
+    dayId: 'd10',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'gottesdienst-d10',
+    dayId: 'd10',
+    title: 'Lagergottesdienst',
+    startMinutes: 10 * 60,
+    endMinutes: 11 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob'],
+  },
+  {
+    id: 'besuchertag-d10',
+    dayId: 'd10',
+    title: 'Eltern- & Besuchertag',
+    startMinutes: 13 * 60,
+    endMinutes: 17 * 60,
+    type: 'Neutral',
+    people: ['Jacob', 'Simon Ocker'],
+  },
+
+  // Tag 11 – Montag
+  {
+    id: 'fruehstueck-d11',
+    dayId: 'd11',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'workshop-d11',
+    dayId: 'd11',
+    title: 'Kreativ-Workshops',
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60 + 30,
+    type: 'Programm',
+    people: ['Maya Weber', 'Lea Hoffmann'],
+  },
+  {
+    id: 'nachtwanderung-d11',
+    dayId: 'd11',
+    title: 'Nachtwanderung',
+    startMinutes: 21 * 60,
+    endMinutes: 22 * 60 + 30,
+    type: 'Programm',
+    people: ['Noah Bauer'],
+  },
+
+  // Tag 12 – Dienstag
+  {
+    id: 'fruehstueck-d12',
+    dayId: 'd12',
+    title: 'Frühstück',
+    startMinutes: 8 * 60 + 30,
+    endMinutes: 9 * 60 + 45,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'kanutour-d12',
+    dayId: 'd12',
+    title: 'Kanutour',
+    startMinutes: 10 * 60 + 30,
+    endMinutes: 16 * 60,
+    type: 'Programm',
+    people: ['Jacob', 'Benjamin Kaczynski'],
+  },
+
+  // Tag 13 – Mittwoch
+  {
+    id: 'fruehstueck-d13',
+    dayId: 'd13',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'material-d13',
+    dayId: 'd13',
+    title: 'Material sortieren',
+    startMinutes: 10 * 60,
+    endMinutes: 12 * 60,
+    type: 'Neutral',
+    people: ['Simon Ocker'],
+  },
+  {
+    id: 'abschlussabend-d13',
+    dayId: 'd13',
+    title: 'Bunter Abschlussabend',
+    startMinutes: 18 * 60 + 30,
+    endMinutes: 21 * 60 + 30,
+    type: 'Programm',
+    people: ['Jacob', 'Lea Hoffmann'],
+  },
+
+  // Tag 14 – Donnerstag
+  {
+    id: 'fruehstueck-d14',
+    dayId: 'd14',
+    title: 'Frühstück',
+    startMinutes: 8 * 60,
+    endMinutes: 9 * 60 + 15,
+    type: 'Essen',
+    people: ['Theresa Brandt'],
+  },
+  {
+    id: 'abbau',
+    dayId: 'd14',
+    title: 'Lager abbauen',
+    startMinutes: 10 * 60,
+    endMinutes: 13 * 60,
+    type: 'Neutral',
+    people: ['Jacob', 'Simon Ocker'],
+  },
+  {
     id: 'abreise',
-    dayId: 'mon',
+    dayId: 'd14',
     title: 'Abreise',
     startMinutes: 13 * 60 + 30,
     endMinutes: 14 * 60 + 45,
@@ -331,8 +627,109 @@ interface MarqueeState {
 const headerScrollRef = ref<HTMLElement | null>(null)
 const bodyScrollRef = ref<HTMLElement | null>(null)
 const scrollbarWidth = ref(0)
+const dayColumnWidthPx = ref<number | null>(null)
+const visibleStartIndex = ref(0)
 let resizeObserver: ResizeObserver | null = null
 let wasTimelineVisible = false
+
+const hasOverflowDays = computed(() => days.length > VISIBLE_DAYS)
+const maxStartIndex = computed(() => Math.max(0, days.length - VISIBLE_DAYS))
+
+interface DayJumpBlock {
+  startIndex: number
+  endIndex: number
+  label: string
+  dateRange: string
+  weekLabel: string
+}
+
+const dayJumpBlocks = computed<DayJumpBlock[]>(() => {
+  if (!hasOverflowDays.value) return []
+  const blocks: DayJumpBlock[] = []
+  const seenStarts = new Set<number>()
+
+  for (let i = 0; i < days.length; i += VISIBLE_DAYS) {
+    const startIndex = Math.min(i, maxStartIndex.value)
+    if (seenStarts.has(startIndex)) continue
+    seenStarts.add(startIndex)
+
+    const endIndex = Math.min(days.length - 1, startIndex + VISIBLE_DAYS - 1)
+    const first = days[startIndex]!
+    const last = days[endIndex]!
+    const firstDayNum = first.date.split('.')[0]
+    blocks.push({
+      startIndex,
+      endIndex,
+      label: `Tag ${first.dayNumber}–${last.dayNumber}`,
+      dateRange: `${first.shortLabel}, ${firstDayNum}.–${last.shortLabel}, ${last.date}`,
+      weekLabel: `Woche ${Math.floor(startIndex / 7) + 1}`,
+    })
+  }
+  return blocks
+})
+
+const activeJumpBlockStart = computed<number | null>(() => {
+  if (!dayJumpBlocks.value.length) return null
+  const exact = dayJumpBlocks.value.find(b => b.startIndex === visibleStartIndex.value)
+  if (exact) return exact.startIndex
+
+  // When scrolled manually between blocks, highlight the closest block
+  let closest = dayJumpBlocks.value[0]!
+  let minDist = Math.abs(visibleStartIndex.value - closest.startIndex)
+  for (const block of dayJumpBlocks.value) {
+    const dist = Math.abs(visibleStartIndex.value - block.startIndex)
+    if (dist < minDist) {
+      closest = block
+      minDist = dist
+    }
+  }
+  return closest.startIndex
+})
+
+const dayColumnStyle = computed<Record<string, string> | undefined>(() => {
+  if (!hasOverflowDays.value || !dayColumnWidthPx.value) return undefined
+  return {
+    width: `${dayColumnWidthPx.value}px`,
+    flex: '0 0 auto',
+  }
+})
+
+let programmaticScrollTargetLeft: number | null = null
+let programmaticScrollTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearProgrammaticScrollLock() {
+  programmaticScrollTargetLeft = null
+  if (programmaticScrollTimer) {
+    clearTimeout(programmaticScrollTimer)
+    programmaticScrollTimer = null
+  }
+}
+
+function scrollToDayIndex(index: number, behavior: ScrollBehavior = 'smooth') {
+  const body = bodyScrollRef.value
+  const clamped = Math.max(0, Math.min(maxStartIndex.value, index))
+  visibleStartIndex.value = clamped
+
+  if (!body || !hasOverflowDays.value) return
+  const colWidth = dayColumnWidthPx.value ?? MIN_DAY_COLUMN_WIDTH_PX
+  const targetLeft = clamped * colWidth
+
+  clearProgrammaticScrollLock()
+  if (behavior === 'smooth' && Math.abs(body.scrollLeft - targetLeft) > 2) {
+    programmaticScrollTargetLeft = targetLeft
+    // Safety fallback if smooth scroll is interrupted by user/resize
+    programmaticScrollTimer = setTimeout(clearProgrammaticScrollLock, 700)
+  }
+
+  body.scrollTo({
+    left: targetLeft,
+    behavior,
+  })
+}
+
+function stepDays(delta: number) {
+  scrollToDayIndex(visibleStartIndex.value + delta)
+}
 
 function scrollToFirstBlock() {
   const body = bodyScrollRef.value
@@ -352,6 +749,24 @@ function handleBodyResize() {
 
   const body = bodyScrollRef.value
   if (!body) return
+
+  if (hasOverflowDays.value && body.clientWidth > 0) {
+    const available = Math.max(0, body.clientWidth - TIME_AXIS_WIDTH_PX)
+    dayColumnWidthPx.value = Math.max(
+      MIN_DAY_COLUMN_WIDTH_PX,
+      Math.floor(available / VISIBLE_DAYS),
+    )
+    // Keep current day pinned after resize
+    const targetLeft = visibleStartIndex.value * dayColumnWidthPx.value
+    if (Math.abs(body.scrollLeft - targetLeft) > 1) {
+      body.scrollLeft = targetLeft
+      if (headerScrollRef.value) headerScrollRef.value.scrollLeft = targetLeft
+    }
+  }
+  else {
+    dayColumnWidthPx.value = null
+  }
+
   const isVisible = body.clientHeight > 0
   if (isVisible && !wasTimelineVisible) {
     wasTimelineVisible = true
@@ -373,6 +788,21 @@ function handleBodyScroll() {
   const header = headerScrollRef.value
   if (!body || !header) return
   header.scrollLeft = body.scrollLeft
+
+  if (hasOverflowDays.value) {
+    if (programmaticScrollTargetLeft !== null) {
+      if (Math.abs(body.scrollLeft - programmaticScrollTargetLeft) <= 2) {
+        clearProgrammaticScrollLock()
+      }
+    }
+    else {
+      const colWidth = dayColumnWidthPx.value ?? MIN_DAY_COLUMN_WIDTH_PX
+      const nextStart = Math.max(0, Math.min(maxStartIndex.value, Math.round(body.scrollLeft / colWidth)))
+      if (nextStart !== visibleStartIndex.value) {
+        visibleStartIndex.value = nextStart
+      }
+    }
+  }
 
   const drag = activeDrag.value
   if (drag && drag.mode === 'move' && drag.hasMoved) {
@@ -1141,11 +1571,21 @@ function blockStyle(item: PositionedEvent) {
 }
 
 function getDayAtClientX(clientX: number, fallbackDayId: string): string {
+  const body = bodyScrollRef.value
+  let effectiveX = clientX
+  if (body) {
+    const bodyRect = body.getBoundingClientRect()
+    effectiveX = Math.max(
+      bodyRect.left + TIME_AXIS_WIDTH_PX + 1,
+      Math.min(bodyRect.right - 1, clientX),
+    )
+  }
+
   for (const day of days) {
     const el = dayColumnRefs.get(day.id)
     if (!el) continue
     const rect = el.getBoundingClientRect()
-    if (clientX >= rect.left && clientX <= rect.right) {
+    if (effectiveX >= rect.left && effectiveX <= rect.right) {
       return day.id
     }
   }
@@ -1339,42 +1779,61 @@ function stopAutoScroll() {
   }
 }
 
-function getEdgeScrollDelta(): number {
+function getEdgeScrollDelta(): { dx: number, dy: number } {
   const drag = activeDrag.value
   const body = bodyScrollRef.value
-  if (!drag || drag.mode !== 'move' || !drag.hasMoved || !body) return 0
+  if (!drag || drag.mode !== 'move' || !drag.hasMoved || !body) return { dx: 0, dy: 0 }
 
   const rect = body.getBoundingClientRect()
+  const px = dragWiggle.pointerX.value
   const py = dragWiggle.pointerY.value
+  let dx = 0
+  let dy = 0
 
   if (py < rect.top + EDGE_SCROLL_THRESHOLD_PX && body.scrollTop > 0) {
     const intensity = Math.min(1, (rect.top + EDGE_SCROLL_THRESHOLD_PX - py) / EDGE_SCROLL_THRESHOLD_PX)
-    return -Math.max(2, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
+    dy = -Math.max(2, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
   }
-
-  if (py > rect.bottom - EDGE_SCROLL_THRESHOLD_PX && body.scrollTop + body.clientHeight < body.scrollHeight) {
+  else if (py > rect.bottom - EDGE_SCROLL_THRESHOLD_PX && body.scrollTop + body.clientHeight < body.scrollHeight) {
     const intensity = Math.min(1, (py - (rect.bottom - EDGE_SCROLL_THRESHOLD_PX)) / EDGE_SCROLL_THRESHOLD_PX)
-    return Math.max(2, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
+    dy = Math.max(2, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
   }
 
-  return 0
+  if (hasOverflowDays.value) {
+    const leftEdge = rect.left + TIME_AXIS_WIDTH_PX
+    if (px < leftEdge + EDGE_SCROLL_THRESHOLD_PX && body.scrollLeft > 0) {
+      const intensity = Math.min(1, (leftEdge + EDGE_SCROLL_THRESHOLD_PX - px) / EDGE_SCROLL_THRESHOLD_PX)
+      dx = -Math.max(3, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
+    }
+    else if (px > rect.right - EDGE_SCROLL_THRESHOLD_PX && body.scrollLeft + body.clientWidth < body.scrollWidth) {
+      const intensity = Math.min(1, (px - (rect.right - EDGE_SCROLL_THRESHOLD_PX)) / EDGE_SCROLL_THRESHOLD_PX)
+      dx = Math.max(3, Math.round(intensity * EDGE_SCROLL_MAX_SPEED))
+    }
+  }
+
+  return { dx, dy }
 }
 
 function stepAutoScroll() {
-  const delta = getEdgeScrollDelta()
+  const { dx, dy } = getEdgeScrollDelta()
   const body = bodyScrollRef.value
-  if (delta === 0 || !body) {
+  if ((dx === 0 && dy === 0) || !body) {
     autoScrollRaf = null
     return
   }
 
-  body.scrollTop += delta
+  if (dx !== 0) {
+    body.scrollLeft += dx
+  }
+  if (dy !== 0) {
+    body.scrollTop += dy
+  }
   autoScrollRaf = requestAnimationFrame(stepAutoScroll)
 }
 
 function updateEdgeAutoScroll() {
-  const delta = getEdgeScrollDelta()
-  if (delta !== 0) {
+  const { dx, dy } = getEdgeScrollDelta()
+  if (dx !== 0 || dy !== 0) {
     if (autoScrollRaf === null) {
       autoScrollRaf = requestAnimationFrame(stepAutoScroll)
     }
@@ -1382,6 +1841,29 @@ function updateEdgeAutoScroll() {
   else {
     stopAutoScroll()
   }
+}
+
+let dragTabHoverTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearDragTabHoverTimer() {
+  if (dragTabHoverTimer) {
+    clearTimeout(dragTabHoverTimer)
+    dragTabHoverTimer = null
+  }
+}
+
+function handlePaginationDragEnter(startIndex: number) {
+  const drag = activeDrag.value
+  if (!drag || drag.mode !== 'move' || !drag.hasMoved) return
+  if (startIndex === visibleStartIndex.value) return
+
+  clearDragTabHoverTimer()
+  dragTabHoverTimer = setTimeout(() => {
+    dragTabHoverTimer = null
+    if (activeDrag.value?.mode === 'move' && activeDrag.value.hasMoved) {
+      scrollToDayIndex(startIndex)
+    }
+  }, 350)
 }
 
 function updateMovePreview(clientX: number, clientY: number) {
@@ -1651,6 +2133,7 @@ function cleanupDragListeners() {
   window.removeEventListener('pointerup', handlePointerUp)
   window.removeEventListener('pointercancel', handlePointerUp)
   stopAutoScroll()
+  clearDragTabHoverTimer()
   dragWiggle.reset()
   document.body.style.userSelect = ''
   document.body.style.cursor = ''
@@ -1660,6 +2143,8 @@ onBeforeUnmount(() => {
   cleanupDragListeners()
   cleanupMarqueeListeners()
   resizeObserver?.disconnect()
+  clearProgrammaticScrollLock()
+  clearDragTabHoverTimer()
   window.removeEventListener('keydown', handleKeyChange)
   window.removeEventListener('keyup', handleKeyChange)
   window.removeEventListener('blur', handleWindowBlur)
@@ -1716,43 +2201,103 @@ onBeforeUnmount(() => {
         </TooltipProvider>
       </div>
 
-      <Button
-        variant="outline"
-        size="sm"
+      <!-- Kompakte Tages-Pagination mit Standard-Tabs (nur bei mehr als 4 Tagen) -->
+      <nav
+        v-if="hasOverflowDays"
+        aria-label="Lagertage-Seiten"
+        class="flex items-center gap-1"
       >
-        <CalendarRange class="size-4" />
-        14.–17. Mai 2027
-      </Button>
+        <TooltipProvider :delay-duration="300">
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Vorherige 4 Tage"
+                :disabled="visibleStartIndex <= 0"
+                @click="stepDays(-VISIBLE_DAYS)"
+              >
+                <ChevronLeft class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Vorherige 4 Tage</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
+        <Tabs
+          :model-value="String(activeJumpBlockStart ?? '')"
+          @update:model-value="(val) => scrollToDayIndex(Number(val))"
+        >
+          <TabsList>
+            <TabsTrigger
+              v-for="block in dayJumpBlocks"
+              :key="block.startIndex"
+              :value="String(block.startIndex)"
+              :title="`${block.label} (${block.dateRange})`"
+              @pointerenter="handlePaginationDragEnter(block.startIndex)"
+              @pointerleave="clearDragTabHoverTimer"
+            >
+              {{ block.startIndex === activeJumpBlockStart ? block.label.replace('–', ' – ') : block.label.replace('Tag ', '').replace('–', ' – ') }}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <TooltipProvider :delay-duration="300">
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Nächste 4 Tage"
+                :disabled="visibleStartIndex >= maxStartIndex"
+                @click="stepDays(VISIBLE_DAYS)"
+              >
+                <ChevronRight class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Nächste 4 Tage</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </nav>
     </div>
 
     <!-- Zeitachse und Lagertage -->
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
       <!-- Fixed Header (scrollbar starts below this) -->
       <div
-        class="shrink-0 border-b border-border bg-background"
+        class="flex shrink-0 border-b border-border bg-background"
         :style="{ paddingRight: `${scrollbarWidth}px` }"
       >
+        <div class="flex h-[38px] w-[68px] shrink-0 items-center border-r border-border bg-background px-2">
+          <span class="text-sm font-semibold leading-5 text-foreground">
+            Zeit
+          </span>
+        </div>
+
         <div
           ref="headerScrollRef"
-          class="overflow-hidden"
+          class="min-w-0 flex-1 overflow-hidden"
         >
-          <div class="flex min-w-[948px] items-stretch">
-            <div class="flex h-[38px] w-[68px] shrink-0 items-center border-r border-border px-2">
-              <span class="text-sm font-semibold leading-5 text-foreground">
-                Zeit
-              </span>
-            </div>
-
+          <div
+            class="flex items-stretch"
+            :class="hasOverflowDays ? 'w-max' : 'min-w-[880px]'"
+          >
             <div
               v-for="day in days"
               :key="day.id"
               class="flex h-[38px] min-w-[220px] flex-1 items-center justify-between border-r border-border px-5 last:border-r-0"
+              :style="dayColumnStyle"
             >
               <span class="text-sm font-semibold leading-5 text-foreground">
                 {{ day.label }}
               </span>
               <span class="text-xs font-normal leading-4 text-muted-foreground">
-                {{ day.date }}
+                <template v-if="hasOverflowDays">
+                  Tag {{ day.dayNumber }} · {{ day.date }}
+                </template>
+                <template v-else>
+                  {{ day.date }}
+                </template>
               </span>
             </div>
           </div>
@@ -1762,12 +2307,13 @@ onBeforeUnmount(() => {
       <!-- Scrollable Timeline Body -->
       <div
         ref="bodyScrollRef"
-        class="min-h-0 flex-1 overflow-auto select-none"
+        class="scrollbar-subtle scrollbar-hide-x min-h-0 flex-1 overflow-auto select-none"
         @scroll="handleBodyScroll"
         @pointerdown="startMarquee"
       >
         <div
-          class="flex min-w-[948px] items-stretch"
+          class="flex items-stretch"
+          :class="hasOverflowDays ? 'w-max' : 'min-w-[948px]'"
           :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
         >
           <!-- Zeitachse -->
@@ -1791,6 +2337,7 @@ onBeforeUnmount(() => {
             :key="day.id"
             :ref="el => setDayColumnRef(day.id, el as HTMLElement | null)"
             class="relative min-w-[220px] flex-1 border-r border-border px-3 last:border-r-0"
+            :style="dayColumnStyle"
             @dblclick="handleDayDoubleClick(day.id, $event)"
           >
             <div

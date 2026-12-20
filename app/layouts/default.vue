@@ -13,7 +13,7 @@ import {
     <AppSidebar />
 
     <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
-      <AppHeader />
+      <AppHeader class="md:hidden" />
 
       <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <slot />

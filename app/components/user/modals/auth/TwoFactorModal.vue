@@ -62,7 +62,6 @@ function reset() {
   loading.value = false
   error.value = ''
   password.value = ''
-  showPassword.value = false
   verificationCode.value = ''
   setup.value = null
   recoveryCodes.value = []
@@ -92,7 +91,6 @@ async function nextStep() {
       }
       setup.value = response
       password.value = ''
-      showPassword.value = false
       step.value = 2
     } else if (step.value === 2 && setup.value) {
       const response = await $fetch<VerifyResponse>('/api/auth/2fa/verify', {

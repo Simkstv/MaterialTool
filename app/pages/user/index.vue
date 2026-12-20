@@ -552,22 +552,27 @@ const accountDetails = computed(() => [
 
             <Separator />
 
-            <Tabs v-model="colorMode">
-              <TabsList class="grid w-full grid-cols-3">
-                <TabsTrigger value="light">
-                  <Sun class="size-4" />
-                  Hell
-                </TabsTrigger>
-                <TabsTrigger value="dark">
-                  <Moon class="size-4" />
-                  Dunkel
-                </TabsTrigger>
-                <TabsTrigger value="auto">
-                  <Monitor class="size-4" />
-                  System
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <ClientOnly>
+              <Tabs v-model="colorMode">
+                <TabsList class="grid w-full grid-cols-3">
+                  <TabsTrigger value="light">
+                    <Sun class="size-4" />
+                    Hell
+                  </TabsTrigger>
+                  <TabsTrigger value="dark">
+                    <Moon class="size-4" />
+                    Dunkel
+                  </TabsTrigger>
+                  <TabsTrigger value="auto">
+                    <Monitor class="size-4" />
+                    System
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <template #fallback>
+                <div class="bg-muted h-9 w-full rounded-lg" />
+              </template>
+            </ClientOnly>
 
           </CardContent>
         </Card>

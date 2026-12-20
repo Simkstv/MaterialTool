@@ -2,6 +2,7 @@
 import {
   LayoutGrid,
   CalendarDays,
+  CalendarRange,
   Package,
   UsersRound,
 } from '@lucide/vue'
@@ -45,13 +46,18 @@ const tabs = [
 </script>
 
 <template>
+  <!-- TODO(backend): Platzhalter-Aktionsname und -Datum durch echte Aktionsdaten ersetzen -->
   <PageHeader
     v-model="activeTab"
-    title="Aktionen"
+    title="Sommerlager"
     :tabs="tabs"
   >
 
     <template #actions>
+      <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <CalendarRange class="size-4 shrink-0" />
+        14.–27. Mai 2027
+      </span>
       <Button
         variant="outline"
         size="sm"

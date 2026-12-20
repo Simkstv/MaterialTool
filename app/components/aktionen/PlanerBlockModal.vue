@@ -13,9 +13,7 @@ import {
   X,
 } from '@lucide/vue'
 
-import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -33,6 +31,7 @@ import {
 import { type PlanerBlockType } from './PlanerBlock.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
+import PlanerRecipePicker from './PlanerRecipePicker.vue'
 import {
   PLANER_PEOPLE,
   resolvePlanerPerson,
@@ -98,7 +97,6 @@ const peopleItemRefs = ref<HTMLElement[]>([])
 const highlightedPersonIndex = ref(-1)
 const personQuery = ref('')
 const recipeOpen = ref(false)
-const recipeAnchorRef = ref<HTMLElement | null>(null)
 const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
 
@@ -233,20 +231,10 @@ function handlePersonBackspace() {
   }
 }
 
-const filteredRecipes = computed(() => {
-  const q = recipeQuery.value.trim().toLowerCase()
-  if (!q) return availableRecipes.value
-  return availableRecipes.value.filter(r =>
-    r.name.toLowerCase().includes(q) || r.diet.toLowerCase().includes(q),
-  )
-})
-
 const selectedRecipe = computed(() => findRecipe(form.recipeId))
 
 function selectRecipe(recipe: RecipeOption) {
   form.recipeId = recipe.id
-  recipeOpen.value = false
-  recipeQuery.value = ''
 }
 
 function handleRecipeCreated(data: { name: string; tags: string[]; image?: File | null }) {
@@ -370,7 +358,7 @@ function removeBlock() {
               class="data-[state=active]:bg-brand-amber data-[state=active]:text-brand-amber-foreground"
             >
               <Flag class="size-4" />
-              Neutral
+              Sonstiges
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -449,73 +437,15 @@ function removeBlock() {
 
           <div class="flex flex-col gap-3">
             <div class="flex items-center gap-3">
-              <Popover v-model:open="recipeOpen">
-                <PopoverAnchor as-child>
-                  <div
-                    ref="recipeAnchorRef"
-                    class="flex-1"
-                    @click="recipeOpen = true"
-                  >
-                    <SearchInput
-                      v-model="recipeQuery"
-                      placeholder="Gerichte suchen …"
-                      aria-label="Gerichte suchen"
-                      @focus="recipeOpen = true"
-                    />
-                  </div>
-                </PopoverAnchor>
-
-                <PopoverContent
-                  align="start"
-                  :collision-padding="16"
-                  avoid-collisions
-                  class="w-(--reka-popover-trigger-width) overflow-hidden p-0"
-                  @open-auto-focus.prevent
-                  @interact-outside="(e) => { if (recipeAnchorRef?.contains(e.target as Node)) e.preventDefault() }"
-                >
-                  <MenuScrollContainer
-                    available-height-var="--reka-popover-content-available-height"
-                    max-height="240px"
-                  >
-                    <button
-                      v-for="recipe in filteredRecipes"
-                      :key="recipe.id"
-                      type="button"
-                      class="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent"
-                      @click="selectRecipe(recipe)"
-                    >
-                      <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
-                        <img
-                          v-if="recipe.imageUrl"
-                          :src="recipe.imageUrl"
-                          :alt="recipe.name"
-                          class="size-full object-cover"
-                        >
-                        <UtensilsCrossed v-else class="size-4" />
-                      </div>
-
-                      <div class="flex min-w-0 flex-1 flex-col">
-                        <span class="truncate text-sm font-medium leading-5 text-foreground">
-                          {{ recipe.name }}
-                        </span>
-                        <span class="truncate text-xs leading-4 text-muted-foreground">
-                          {{ recipe.diet }}
-                        </span>
-                      </div>
-
-                      <span
-                        class="flex size-4 shrink-0 items-center justify-center rounded-full border"
-                        :class="form.recipeId === recipe.id ? 'border-primary bg-primary' : 'border-input'"
-                      >
-                        <span
-                          v-if="form.recipeId === recipe.id"
-                          class="size-1.5 rounded-full bg-primary-foreground"
-                        />
-                      </span>
-                    </button>
-                  </MenuScrollContainer>
-                </PopoverContent>
-              </Popover>
+              <PlanerRecipePicker
+                v-model:open="recipeOpen"
+                v-model:query="recipeQuery"
+                :recipes="availableRecipes"
+                :selected-id="form.recipeId"
+                placeholder="Gerichte suchen …"
+                aria-label="Gerichte suchen"
+                @select="selectRecipe"
+              />
 
               <Button
                 type="button"

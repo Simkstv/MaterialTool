@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import type { SidebarProps } from '@/components/ui/sidebar'
 
 import { programData } from '@/lib/commonVariables'
@@ -15,6 +16,8 @@ import {
   SidebarFooter,
   SidebarHeader,
   SidebarRail,
+  SidebarTrigger,
+  useSidebar,
 } from '@/components/ui/sidebar'
 
 const props = withDefaults(defineProps<SidebarProps>(), {
@@ -23,25 +26,31 @@ const props = withDefaults(defineProps<SidebarProps>(), {
 
 const { sidebarUser } = useCurrentUser()
 const { navigation } = useNavigation()
+const { isMobile, open } = useSidebar()
 </script>
 
 <template>
   <Sidebar v-bind="props">
 
-    <!-- Logo -->
+    <!-- Logo & Sidebar-Toggle -->
     <SidebarHeader
-      class="p-4 group-data-[collapsible=icon]:p-2"
+      class="flex-row items-center justify-between gap-2 px-3 py-2.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
     >
       <NuxtLink
         to="/dashboard"
-        class="flex w-full items-center justify-center rounded-xl bg-white p-4 group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:p-1"
+        class="flex min-w-0 items-center rounded-md bg-white px-2 py-1 group-data-[collapsible=icon]:hidden"
       >
         <img
           :src="programData.programLogo"
-          alt="Logo"
-          class="h-auto w-full object-contain"
+          :alt="programData.programName"
+          class="h-7 w-auto object-contain"
         />
       </NuxtLink>
+
+      <SidebarTrigger class="shrink-0 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+        <PanelLeftClose v-if="isMobile || open" class="size-4" />
+        <PanelLeftOpen v-else class="size-4" />
+      </SidebarTrigger>
     </SidebarHeader>
 
     <!-- Navigation -->

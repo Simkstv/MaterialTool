@@ -92,7 +92,7 @@ export const PLANER_BLOCK_TYPES: Record<PlanerBlockType, PlanerBlockTypeMeta> = 
     iconClass: 'text-brand-mint-foreground',
   },
   Neutral: {
-    label: 'Neutral',
+    label: 'Sonstiges',
     icon: Flag,
     blockClass: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover',
     selectedClass: 'bg-brand-amber-hover ring-[1.5px] ring-inset ring-brand-amber-ring',
@@ -184,7 +184,7 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'linsencurry',
     name: 'Linsencurry',
     diet: 'Vegetarisch · Laktosefrei',
-    portions: 42,
+    portions: 10,
     ingredients: [
       { name: 'Rote Linsen', amount: '3,2 kg', category: 'Nudeln, Reis & Co.' },
       { name: 'Kokosmilch', amount: '10 Dosen', category: 'Konserven' },
@@ -228,7 +228,7 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'lagerdoener',
     name: 'Lagerdöner',
     diet: 'Vegetarisch',
-    portions: 42,
+    portions: 10,
     ingredients: [
       { name: 'Fladenbrot', amount: '12 Stk.', category: 'Brot / Gebäck' },
       { name: 'Sojaschnetzel', amount: '2,5 kg', category: 'Konserven' },
@@ -252,7 +252,7 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'kartoffeln',
     name: 'Kartoffeln mit Quark',
     diet: 'Vegetarisch',
-    portions: 42,
+    portions: 10,
     ingredients: [
       { name: 'Kartoffeln', amount: '10 kg', category: 'Obst & Gemüse' },
       { name: 'Speisequark', amount: '4 kg', category: 'Milchprodukte' },
@@ -269,7 +269,7 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'bolognese',
     name: 'Bolognese',
     diet: 'Vegetarisch',
-    portions: 42,
+    portions: 10,
     ingredients: [
       { name: 'Spaghetti', amount: '4,5 kg', category: 'Nudeln, Reis & Co.' },
       { name: 'Passierte Tomaten', amount: '8 l', category: 'Konserven' },

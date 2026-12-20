@@ -8,7 +8,6 @@ import {
   ChevronDown,
   CookingPot,
   Copy,
-  Download,
   Ellipsis,
   FileText,
   Flag,
@@ -23,7 +22,6 @@ import {
   Tent,
   Trash2,
   Underline,
-  Upload,
   Utensils,
   UtensilsCrossed,
   Wifi,
@@ -35,15 +33,6 @@ import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
-import {
-  Attachment,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentGroup,
-  AttachmentMedia,
-  AttachmentTitle,
-} from '@/components/ui/attachment'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -75,8 +64,10 @@ import { formatFileSize } from '@/lib/format'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { cn } from '@/lib/utils'
 import type { PlanerBlockType } from './PlanerBlock.vue'
+import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
+import PlanerRecipePicker from './PlanerRecipePicker.vue'
 import {
   PLANER_BLOCK_TYPES,
   PLANER_PEOPLE,
@@ -87,15 +78,7 @@ import {
   type RecipeOption,
 } from './planerConfig'
 
-export interface PlanerAttachment {
-  id: string
-  name: string
-  ext: string
-  sizeLabel: string
-  uploadedBy: string
-  url?: string
-  isObjectUrl?: boolean
-}
+export type { PlanerAttachment }
 
 export interface PlanerBlockMaterial {
   id: string
@@ -149,6 +132,9 @@ const props = defineProps<{
    */
   actionDateRange?: { start: string; end: string }
   actionId?: string
+  /** Teilnehmeranzahl der Aktion, auf die Rezepte automatisch skaliert werden. */
+  // TODO(backend): Teilnehmeranzahl aus Aktionsdaten übergeben (später aus Anmeldungen berechnet)
+  participantCount?: number
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -210,9 +196,8 @@ const deleteDialogOpen = ref(false)
 const moreMenuOpen = ref(false)
 const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
+const recipeOpen = ref(false)
 const recipeQuery = ref('')
-const isDraggingFiles = ref(false)
-const fileInputRef = ref<HTMLInputElement | null>(null)
 const notesEditorRef = ref<HTMLDivElement | null>(null)
 
 // Local editable mirror of active block for instant live editing
@@ -280,6 +265,7 @@ watch(
     }
     activeTab.value = draft.value.type === 'Essen' ? 'recipe' : 'overview'
     personQuery.value = ''
+    recipeOpen.value = false
     recipeQuery.value = ''
     activeMaterialRowId.value = null
     highlightedMaterialIndex.value = -1
@@ -406,24 +392,10 @@ const isNotesEmpty = computed(() => {
 })
 
 // ── Attachments helpers ─────────────────────────────────
-function fileBadgeMeta(ext: string): { label: string; class: string } {
-  const normalized = ext.toLowerCase()
-  if (['doc', 'docx', 'txt', 'md'].includes(normalized)) {
-    return { label: normalized === 'docx' ? 'DOC' : normalized.toUpperCase().slice(0, 3), class: 'bg-brand-indigo text-brand-indigo-foreground' }
-  }
-  if (['pdf', 'xls', 'xlsx'].includes(normalized)) {
-    return { label: normalized.toUpperCase().slice(0, 3), class: 'bg-brand-amber text-brand-amber-foreground' }
-  }
-  if (['png', 'jpg', 'jpeg', 'webp'].includes(normalized)) {
-    return { label: 'IMG', class: 'bg-brand-mint text-brand-mint-foreground' }
-  }
-  return { label: normalized.toUpperCase().slice(0, 3) || 'DAT', class: 'bg-secondary text-secondary-foreground' }
-}
-
-function addFiles(files: FileList | File[]) {
+function addFiles(files: File[]) {
   if (!draft.value) return
   const next = [...(draft.value.attachments ?? [])]
-  for (const file of Array.from(files)) {
+  for (const file of files) {
     if (file.size > MAX_FILE_SIZE_BYTES) continue
     const ext = file.name.split('.').pop() ?? 'dat'
     const url = URL.createObjectURL(file)
@@ -442,15 +414,10 @@ function addFiles(files: FileList | File[]) {
   emitUpdate()
 }
 
-function handleFileSelect(event: Event) {
-  const input = event.target as HTMLInputElement
-  if (input.files?.length) addFiles(input.files)
-  input.value = ''
-}
-
-function handleFileDrop(event: DragEvent) {
-  isDraggingFiles.value = false
-  if (event.dataTransfer?.files?.length) addFiles(event.dataTransfer.files)
+function addLinkAttachment(attachment: PlanerAttachment) {
+  if (!draft.value) return
+  draft.value.attachments = [...(draft.value.attachments ?? []), attachment]
+  emitUpdate()
 }
 
 function removeAttachment(id: string) {
@@ -658,12 +625,22 @@ const selectedRecipe = computed(() =>
   availableRecipes.value.find(r => r.id === draft.value?.recipeId) ?? null,
 )
 
-const filteredRecipes = computed(() => {
-  const q = recipeQuery.value.trim().toLowerCase()
-  if (!q) return availableRecipes.value
-  return availableRecipes.value.filter(r =>
-    r.name.toLowerCase().includes(q) || r.diet.toLowerCase().includes(q),
-  )
+const targetPortions = computed(() => props.participantCount ?? 42)
+
+const recipeScaleFactorLabel = computed(() => {
+  const base = selectedRecipe.value?.portions
+  if (!base || base <= 0) return null
+  const factor = targetPortions.value / base
+  return factor.toLocaleString('de-DE', {
+    minimumFractionDigits: factor % 1 === 0 ? 0 : 1,
+    maximumFractionDigits: 2,
+  })
+})
+
+const recipeScalingTitle = computed(() => {
+  const base = selectedRecipe.value?.portions
+  if (!base || base <= 0) return undefined
+  return `Originalrezept: ${base} Portionen · Faktor ${recipeScaleFactorLabel.value}×`
 })
 
 function selectRecipe(recipe: RecipeOption) {
@@ -860,7 +837,7 @@ function confirmDelete() {
                 @select="setBlockType('Neutral')"
               >
                 <Flag class="size-4 text-brand-amber-foreground" />
-                <span class="flex-1">Neutral</span>
+                <span class="flex-1">Sonstiges</span>
                 <Check
                   v-if="draft.type === 'Neutral'"
                   class="size-3.5 opacity-70"
@@ -1045,7 +1022,7 @@ function confirmDelete() {
           </div>
 
           <!-- Scrollable Tab Content -->
-          <div class="min-h-0 flex-1 overflow-y-auto p-6">
+          <div class="scrollbar-subtle min-h-0 flex-1 overflow-y-auto p-6">
             <!-- TAB 1: Übersicht (Notizen + Anhänge) -->
             <TabsContent
               value="overview"
@@ -1137,115 +1114,15 @@ function confirmDelete() {
                 </div>
               </section>
 
-              <!-- Anhänge -->
-              <section
-                :class="cn(
-                  'flex flex-col gap-3 rounded-xl transition-colors',
-                  isDraggingFiles && 'bg-muted/60 ring-2 ring-dashed ring-ring',
-                )"
-                @dragover.prevent="isDraggingFiles = true"
-                @dragleave.prevent="isDraggingFiles = false"
-                @drop.prevent="handleFileDrop"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <h3 class="text-base font-semibold leading-6 text-foreground">
-                      Anhänge
-                    </h3>
-                    <span
-                      v-if="(draft.attachments?.length ?? 0) > 0"
-                      class="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
-                    >
-                      {{ draft.attachments?.length }}
-                    </span>
-                  </div>
-
-                  <input
-                    ref="fileInputRef"
-                    type="file"
-                    multiple
-                    :accept="ACCEPTED_FILES"
-                    class="hidden"
-                    @change="handleFileSelect"
-                  >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    @click="fileInputRef?.click()"
-                  >
-                    <Plus class="size-3.5" />
-                    Datei hinzufügen
-                  </Button>
-                </div>
-
-                <!-- Attachment rows -->
-                <AttachmentGroup
-                  v-if="(draft.attachments?.length ?? 0) > 0"
-                  class="flex-col gap-2.5"
-                >
-                  <Attachment
-                    v-for="att in draft.attachments"
-                    :key="att.id"
-                    orientation="horizontal"
-                    size="sm"
-                    class="w-full"
-                  >
-                    <AttachmentMedia
-                      :class="cn(
-                        'size-9 rounded-md text-[10px] font-bold',
-                        fileBadgeMeta(att.ext).class,
-                      )"
-                    >
-                      {{ fileBadgeMeta(att.ext).label }}
-                    </AttachmentMedia>
-                    <AttachmentContent>
-                      <AttachmentTitle>{{ att.name }}</AttachmentTitle>
-                      <AttachmentDescription>
-                        {{ att.ext.toUpperCase() }} · {{ att.sizeLabel }} · von {{ att.uploadedBy }}
-                      </AttachmentDescription>
-                    </AttachmentContent>
-                    <AttachmentActions>
-                      <Button
-                        v-if="att.url"
-                        as="a"
-                        :href="att.url"
-                        :download="att.name"
-                        variant="ghost"
-                        size="icon-xs"
-                        :aria-label="`${att.name} herunterladen`"
-                      >
-                        <Download class="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        :aria-label="`${att.name} entfernen`"
-                        @click="removeAttachment(att.id)"
-                      >
-                        <Trash2 class="size-3.5" />
-                      </Button>
-                    </AttachmentActions>
-                  </Attachment>
-                </AttachmentGroup>
-
-                <!-- Empty State Dropzone (compact single-line so Notizen leads visually) -->
-                <button
-                  v-else
-                  type="button"
-                  class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-3.5 text-center text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-                  @click="fileInputRef?.click()"
-                >
-                  <Upload class="size-4 shrink-0" />
-                  <span class="text-sm">
-                    Dateien hier ablegen oder auswählen
-                  </span>
-                  <span class="text-xs text-muted-foreground/80">
-                    · max. 15 MB
-                  </span>
-                </button>
-              </section>
+              <!-- Anhänge (Google Drive-style preview cards + Drive link support) -->
+              <PlanerAttachments
+                :attachments="draft.attachments ?? []"
+                :accepted-files="ACCEPTED_FILES"
+                :max-file-size-bytes="MAX_FILE_SIZE_BYTES"
+                @add-files="addFiles"
+                @add-link="addLinkAttachment"
+                @remove="removeAttachment"
+              />
             </TabsContent>
 
             <!-- TAB 2: Material (exact RecipeModal Zutaten UX: Drag&Drop, Enter->Menge->Next Row, no unit dropdown) -->
@@ -1516,7 +1393,7 @@ function confirmDelete() {
                         {{ selectedRecipe.name }}
                       </span>
                       <span class="truncate text-sm text-muted-foreground">
-                        {{ selectedRecipe.diet }}
+                        {{ selectedRecipe.diet }} · Basisrezept: {{ selectedRecipe.portions }} Portionen
                       </span>
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
@@ -1524,7 +1401,7 @@ function confirmDelete() {
                         variant="ghost"
                         size="icon-sm"
                         as="a"
-                        href="/kochbuch"
+                        :href="`/cookbook?recipe=${encodeURIComponent(selectedRecipe.id)}`"
                         aria-label="Im Kochbuch öffnen"
                         title="Im Kochbuch öffnen"
                       >
@@ -1553,8 +1430,11 @@ function confirmDelete() {
                     <h3 class="text-base font-semibold leading-6 text-foreground">
                       Zutaten
                     </h3>
-                    <span class="text-xs text-muted-foreground">
-                      {{ selectedRecipe.ingredients.length }} Zutaten · für {{ selectedRecipe.portions }} Portionen
+                    <span
+                      class="text-xs text-muted-foreground"
+                      :title="recipeScalingTitle"
+                    >
+                      {{ selectedRecipe.ingredients.length }} Zutaten · skaliert auf {{ targetPortions }} Teilnehmende
                     </span>
                   </div>
                   <div class="overflow-hidden rounded-lg border border-border bg-card">
@@ -1625,11 +1505,13 @@ function confirmDelete() {
               <!-- Empty Recipe State (Search + Neues Rezept) -->
               <template v-else>
                 <div class="flex items-center gap-2.5">
-                  <SearchInput
-                    v-model="recipeQuery"
+                  <PlanerRecipePicker
+                    v-model:open="recipeOpen"
+                    v-model:query="recipeQuery"
+                    :recipes="availableRecipes"
+                    :selected-id="draft.recipeId"
                     placeholder="Rezept suchen …"
-                    aria-label="Rezept suchen"
-                    wrapper-class="flex-1"
+                    @select="selectRecipe"
                   />
                   <Button
                     type="button"
@@ -1640,24 +1522,6 @@ function confirmDelete() {
                     <Plus class="size-4" />
                     Neues Rezept
                   </Button>
-                </div>
-
-                <div class="overflow-hidden rounded-md border border-border bg-popover p-1 shadow-xs">
-                  <button
-                    v-for="recipe in filteredRecipes"
-                    :key="recipe.id"
-                    type="button"
-                    class="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent hover:text-accent-foreground"
-                    @click="selectRecipe(recipe)"
-                  >
-                    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
-                      <UtensilsCrossed class="size-4" />
-                    </span>
-                    <span class="flex min-w-0 flex-1 flex-col">
-                      <span class="truncate text-sm font-medium text-foreground">{{ recipe.name }}</span>
-                      <span class="truncate text-xs text-muted-foreground">{{ recipe.diet }}</span>
-                    </span>
-                  </button>
                 </div>
               </template>
             </TabsContent>
