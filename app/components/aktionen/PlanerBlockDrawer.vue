@@ -27,11 +27,11 @@ import {
   Utensils,
   UtensilsCrossed,
   Wifi,
-  X,
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
+import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -1251,7 +1251,7 @@ function confirmDelete() {
             <!-- TAB 2: Material (exact RecipeModal Zutaten UX: Drag&Drop, Enter->Menge->Next Row, no unit dropdown) -->
             <TabsContent
               value="material"
-              class="m-0 flex flex-col gap-2"
+              class="m-0 flex flex-col gap-2 pr-2"
             >
               <!-- Column headers -->
               <div class="grid grid-cols-[minmax(0,1fr)_80px_76px] items-center gap-2.5 text-sm font-medium text-muted-foreground">
@@ -1423,22 +1423,13 @@ function confirmDelete() {
                     </DropdownMenuContent>
                   </DropdownMenu>
 
-                  <!-- Remove button (absolutely positioned in right 24px margin, symmetric to GripVertical) -->
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    :aria-label="`${item.name || 'Zeile'} entfernen`"
-                    :class="cn(
-                      'absolute top-1/2 -right-6 -translate-y-1/2 text-muted-foreground transition-opacity hover:text-destructive',
-                      (draft.materials?.length ?? 0) <= 1 && !item.name
-                        ? 'pointer-events-none opacity-0'
-                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-                    )"
+                  <!-- Remove button (absolutely positioned in right margin with 4px gap on each side) -->
+                  <RowRemoveButton
+                    :label="`${item.name || 'Zeile'} entfernen`"
+                    :hidden="(draft.materials?.length ?? 0) <= 1 && !item.name"
+                    class="absolute top-1/2 -right-7 -translate-y-1/2"
                     @click="removeMaterial(item.id)"
-                  >
-                    <X class="size-3.5" />
-                  </Button>
+                  />
                 </template>
 
                 <template #ghost="{ item }">

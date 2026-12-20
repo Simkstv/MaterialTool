@@ -12,6 +12,7 @@ const props = withDefaults(
     title?: string
     recipeName?: string
     time?: string
+    dayLabel?: string
     type?: PlanerBlockType
     size?: PlanerBlockSize
     compact?: boolean
@@ -25,6 +26,7 @@ const props = withDefaults(
     isSelected?: boolean
     isPlaceholder?: boolean
     isFloating?: boolean
+    interactive?: boolean
     class?: string
   }>(),
   {
@@ -42,13 +44,41 @@ const props = withDefaults(
     isSelected: false,
     isPlaceholder: false,
     isFloating: false,
+    interactive: false,
   },
 )
 
 const emit = defineEmits<{
   startMove: [event: PointerEvent]
   startResize: [edge: 'top' | 'bottom', event: PointerEvent]
+  activate: [event: KeyboardEvent]
 }>()
+
+const isInteractive = computed(() => props.interactive && !props.isPlaceholder && !props.isFloating)
+
+const accessibleLabel = computed(() => {
+  const titleWithRecipe = props.recipeName ? `${props.title} · ${props.recipeName}` : props.title
+  const parts = [titleWithRecipe]
+  if (props.dayLabel) {
+    parts.push(props.dayLabel)
+  }
+  if (props.time) {
+    parts.push(props.time)
+  }
+  if (props.people.length) {
+    parts.push(`Verantwortlich: ${props.people.join(', ')}`)
+  }
+  return parts.join(', ')
+})
+
+function handleCardKeydown(event: KeyboardEvent) {
+  if (!isInteractive.value) return
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    event.stopPropagation()
+    emit('activate', event)
+  }
+}
 
 const typeMeta = computed(() => PLANER_BLOCK_TYPES[props.type])
 
@@ -188,13 +218,18 @@ const visiblePeople = computed(() => {
     <!-- Card body -->
     <div
       v-else
+      :role="isInteractive ? 'button' : undefined"
+      :tabindex="isInteractive ? 0 : undefined"
+      :aria-label="isInteractive ? accessibleLabel : undefined"
       :class="cn(
         'flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-lg px-2 py-1.5 transition-colors',
+        isInteractive && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         isFloating ? ['cursor-grabbing shadow-lg', typeMeta.floatingRingClass] : 'cursor-pointer',
         typeMeta.blockClass,
         isSelected && !isFloating && typeMeta.selectedClass,
       )"
       @pointerdown.stop="emit('startMove', $event)"
+      @keydown="handleCardKeydown"
     >
       <div
         :class="cn(

@@ -481,6 +481,11 @@ function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null) {
   editDrawerOpen.value = true
 }
 
+function handleActivateBlock(ev: PlanerEvent) {
+  selectedIds.value = [ev.id]
+  openEditModal(ev)
+}
+
 function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
   events.value = events.value.map(ev => (
     ev.id === payload.id
@@ -1821,6 +1826,7 @@ onBeforeUnmount(() => {
                       :title="item.title"
                       :recipe-name="item.recipeName"
                       :time="item.timeLabel"
+                      :day-label="day.label"
                       :type="item.type"
                       :size="item.size"
                       :compact="item.compact"
@@ -1832,9 +1838,11 @@ onBeforeUnmount(() => {
                       :shift-pressed="isShiftPressed"
                       :is-selected="selectedIds.includes(item.id)"
                       :is-placeholder="item.isPlaceholder"
+                      interactive
                       class="h-full"
                       @start-move="startMove(item, $event)"
                       @start-resize="(edge, e) => startResize(item, edge, e)"
+                      @activate="handleActivateBlock(item)"
                     />
                   </ContextMenuTrigger>
                   <ContextMenuContent

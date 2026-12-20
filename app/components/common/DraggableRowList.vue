@@ -87,6 +87,8 @@ function endDrag() {
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', endDrag)
   window.removeEventListener('pointercancel', endDrag)
+  document.body.style.userSelect = ''
+  document.body.style.cursor = ''
   draggingIndex.value = null
   dragPosition.value = null
   dragWiggle.reset()
@@ -94,7 +96,7 @@ function endDrag() {
 }
 
 function startDrag(index: number, event: PointerEvent) {
-  if (props.disabled || props.items.length <= 1) return
+  if (event.button !== 0 || props.disabled || props.items.length <= 1) return
   const rowEl = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-draggable-row]')
   if (!rowEl) return
   const rect = rowEl.getBoundingClientRect()
@@ -105,6 +107,8 @@ function startDrag(index: number, event: PointerEvent) {
   dragPosition.value = { x: rect.left, y: rect.top }
   lastSwapTime = 0
   dragWiggle.start(event.clientX, event.clientY)
+  document.body.style.userSelect = 'none'
+  document.body.style.cursor = 'grabbing'
   emit('dragStart', index)
   window.addEventListener('pointermove', onPointerMove)
   window.addEventListener('pointerup', endDrag)
@@ -127,6 +131,7 @@ onBeforeUnmount(() => {
 defineExpose({
   isDragging: computed(() => draggingIndex.value !== null),
   draggingIndex,
+  updateDragOver,
 })
 </script>
 

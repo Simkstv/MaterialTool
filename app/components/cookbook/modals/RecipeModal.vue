@@ -9,13 +9,14 @@ import {
   X,
   Carrot,
   BookOpenText,
-  GripVertical,
   Tag,
   Check,
 } from '@lucide/vue'
 
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DraggableRowList from '@/components/common/DraggableRowList.vue'
+import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import {
   getCategoryColorClass,
@@ -25,7 +26,6 @@ import {
   ingredientCategories,
 } from '@/lib/ingredientCategories'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
-import { useDragWiggle } from '@/composables/useDragWiggle'
 import {
   useIngredientCatalog,
   type CatalogIngredient,
@@ -254,7 +254,7 @@ const activeIngredientRow = computed(() =>
 )
 
 const activeSuggestions = computed(() => {
-  if (!activeIngredientRow.value || draggingIndex.value !== null) return []
+  if (!activeIngredientRow.value || isDraggingIngredient.value) return []
   return searchIngredients(activeIngredientRow.value.name, 8)
 })
 
@@ -293,7 +293,7 @@ function applyIngredientSuggestion(ingredient: Ingredient, item: CatalogIngredie
 }
 
 function getInlineCompletionSuffix(ingredient: Ingredient): string {
-  if (activeSuggestionRowId.value !== ingredient.id || draggingIndex.value !== null) return ''
+  if (activeSuggestionRowId.value !== ingredient.id || isDraggingIngredient.value) return ''
   const typed = ingredient.name
   if (!typed.trim()) return ''
   const top = activeSuggestions.value[0]
@@ -765,24 +765,12 @@ function removeIngredient(index: number) {
   dropdownAnchorStyle.value = { ...ZERO_ANCHOR_STYLE }
 }
 
-const draggingIndex = ref<number | null>(null)
-const dragPosition = ref<{ x: number; y: number } | null>(null)
-const dragOffset = ref({ x: 0, y: 0 })
-const dragRowWidth = ref(0)
-const dragRowHeight = ref(36)
-const dragWiggle = useDragWiggle()
 const ingredientListRef = ref<HTMLElement | null>(null)
-let lastSwapTime = 0
-
-const draggedIngredient = computed(() =>
-  draggingIndex.value !== null ? form.ingredients[draggingIndex.value] ?? null : null,
-)
-
-const draggedCategoryIcon = computed(() => {
-  const label = draggedIngredient.value?.category
-  if (!label) return null
-  return ingredientCategories.find(c => c.label === label)?.icon ?? null
-})
+const ingredientDragListRef = ref<{
+  isDragging?: boolean
+  updateDragOver?: () => void
+} | null>(null)
+const isDraggingIngredient = computed(() => ingredientDragListRef.value?.isDragging ?? false)
 
 function moveIngredient(fromIndex: number, toIndex: number) {
   if (fromIndex === toIndex) return
@@ -810,41 +798,6 @@ function moveIngredient(fromIndex: number, toIndex: number) {
   }
 }
 
-function updateDragOverFromClientY() {
-  if (draggingIndex.value === null || !dragPosition.value) return
-  const now = Date.now()
-  if (now - lastSwapTime < 100) return
-
-  const listEl = ingredientListRef.value
-  if (!listEl) return
-
-  const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-ingredient-row]'))
-  const current = draggingIndex.value
-  if (rows.length <= 1) return
-
-  const dragCenterY = dragPosition.value.y + dragRowHeight.value / 2
-  let targetIndex = current
-
-  for (let i = 0; i < rows.length; i++) {
-    if (i === current) continue
-    const rect = rows[i]!.getBoundingClientRect()
-    const rowCenterY = rect.top + rect.height / 2
-    if (i < current && dragCenterY < rowCenterY) {
-      targetIndex = i
-      break
-    }
-    if (i > current && dragCenterY > rowCenterY) {
-      targetIndex = i
-    }
-  }
-
-  if (targetIndex !== current) {
-    lastSwapTime = now
-    moveIngredient(current, targetIndex)
-    draggingIndex.value = targetIndex
-  }
-}
-
 const stepEditorRefs = ref<Record<string, { focusTitle?: () => void } | null>>({})
 
 function setStepEditorRef(id: string, el: unknown) {
@@ -868,74 +821,11 @@ function removeStep(index: number) {
   form.steps.splice(index, 1)
 }
 
-function handleDragOverlayWheel(event: WheelEvent) {
-  if (!ingredientScrollRef.value) return
-  ingredientScrollRef.value.scrollTop += event.deltaY
-  ingredientScrollRef.value.scrollLeft += event.deltaX
-}
-
 function handleIngredientListScroll() {
-  if (draggingIndex.value !== null) {
-    updateDragOverFromClientY()
+  if (isDraggingIngredient.value) {
+    ingredientDragListRef.value?.updateDragOver?.()
   }
 }
-
-function handlePointerMove(event: PointerEvent) {
-  if (draggingIndex.value === null) return
-  dragWiggle.update(event.clientX, event.clientY)
-
-  dragPosition.value = {
-    x: event.clientX - dragOffset.value.x,
-    y: event.clientY - dragOffset.value.y,
-  }
-  updateDragOverFromClientY()
-}
-
-function cleanupDragListeners() {
-  window.removeEventListener('pointermove', handlePointerMove)
-  window.removeEventListener('pointerup', handlePointerUp)
-  window.removeEventListener('pointercancel', handlePointerUp)
-  dragWiggle.reset()
-  document.body.style.userSelect = ''
-  document.body.style.cursor = ''
-}
-
-function handlePointerUp() {
-  draggingIndex.value = null
-  dragPosition.value = null
-  cleanupDragListeners()
-}
-
-function startDrag(index: number, event: PointerEvent) {
-  if (event.button !== 0) return
-  const rowEl = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>('[data-ingredient-row]')
-  if (!rowEl) return
-
-  const rect = rowEl.getBoundingClientRect()
-  lastSwapTime = 0
-  dragWiggle.start(event.clientX, event.clientY)
-  draggingIndex.value = index
-  dragRowWidth.value = rect.width
-  dragRowHeight.value = rect.height
-  dragOffset.value = {
-    x: event.clientX - rect.left,
-    y: event.clientY - rect.top,
-  }
-  dragPosition.value = {
-    x: rect.left,
-    y: rect.top,
-  }
-
-  document.body.style.userSelect = 'none'
-  document.body.style.cursor = 'grabbing'
-  window.addEventListener('pointermove', handlePointerMove)
-  window.addEventListener('pointerup', handlePointerUp)
-  window.addEventListener('pointercancel', handlePointerUp)
-}
-
-onBeforeUnmount(() => {
-  cleanupDragListeners()
-})
 
 function handleImageUpload(event: Event) {
   const target = event.target as HTMLInputElement
@@ -1246,22 +1136,21 @@ function handleSave() {
         <div
           v-if="activeTab === 'ingredients'"
           ref="ingredientScrollRef"
-          class="flex min-h-0 flex-1 flex-col overflow-auto pr-3 pb-6 pl-6"
+          class="flex min-h-0 flex-1 flex-col overflow-auto pr-8 pb-6 pl-6"
           @scroll="handleIngredientListScroll"
         >
           <div ref="ingredientListRef" class="relative flex min-w-[600px] flex-col gap-1.5">
 
             <!-- Tabellenkopf -->
-            <div class="sticky top-0 z-20 -mr-3 -mb-1.5 -ml-6 pr-3 pl-6">
+            <div class="sticky top-0 z-20 -mr-8 -mb-1.5 -ml-6 pr-8 pl-6">
               <div
-                class="grid grid-cols-[minmax(0,1fr)_136px_72px_124px_32px]
+                class="grid grid-cols-[minmax(0,1fr)_136px_72px_124px]
                        gap-2 bg-background pt-5 text-sm font-medium text-muted-foreground"
               >
                 <span>Zutaten</span>
                 <span>Menge</span>
                 <span>Kategorie</span>
                 <span>Art</span>
-                <span class="sr-only">Aktionen</span>
               </div>
               <div
                 class="pointer-events-none h-2 bg-linear-to-b from-background to-transparent"
@@ -1269,52 +1158,16 @@ function handleSave() {
               />
             </div>
 
-            <!-- Zutatenzeilen -->
-            <TransitionGroup
-              name="ingredient-list"
-              tag="div"
-              class="flex flex-col gap-1.5"
-              :class="draggingIndex !== null && 'pointer-events-none'"
+            <!-- Zutatenzeilen (gemeinsame DraggableRowList-Komponente) -->
+            <DraggableRowList
+              ref="ingredientDragListRef"
+              :items="form.ingredients"
+              grid-class="grid grid-cols-[minmax(0,1fr)_136px_72px_124px] items-center gap-2"
+              gap-class="gap-1.5"
+              row-label="Zutat verschieben"
+              @move="moveIngredient"
             >
-              <div
-                v-for="(ingredient, index) in form.ingredients"
-                :key="ingredient.id"
-                v-memo="[
-                  ingredient.id,
-                  ingredient.name,
-                  ingredient.amount,
-                  ingredient.unit,
-                  ingredient.category,
-                  ingredient.type,
-                  draggingIndex === index,
-                  activeSuggestionRowId === ingredient.id,
-                  form.ingredients.length > 1,
-                ]"
-                data-ingredient-row
-                class="group relative [contain:layout_style]"
-              >
-                <div
-                  v-if="draggingIndex === index"
-                  aria-hidden="true"
-                  class="pointer-events-none absolute inset-0 rounded-md bg-muted/65"
-                />
-
-                <div
-                  class="grid grid-cols-[minmax(0,1fr)_136px_72px_124px_32px] items-center gap-2 rounded-md"
-                  :class="{ 'pointer-events-none opacity-0': draggingIndex === index }"
-                >
-                  <button
-                    type="button"
-                    aria-label="Zutat verschieben"
-                    class="absolute inset-y-0 -left-4 flex w-4
-                           cursor-grab items-center justify-center rounded
-                           text-muted-foreground opacity-0 transition-opacity
-                           hover:text-foreground group-hover:opacity-100
-                           focus-visible:opacity-100 active:cursor-grabbing"
-                    @pointerdown.prevent="startDrag(index, $event)"
-                  >
-                    <GripVertical class="size-4" />
-                  </button>
+              <template #row="{ item: ingredient, index }">
 
                   <div
                     :ref="el => setIngredientAnchorRef(ingredient.id, el)"
@@ -1422,26 +1275,87 @@ function handleSave() {
                     <ChevronDown class="size-4 shrink-0 opacity-50" />
                   </button>
 
-                  <div class="flex items-center justify-center">
-                    <Button
-                      v-if="form.ingredients.length > 1"
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Zutat entfernen"
-                      class="text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
-                      @click="removeIngredient(index)"
-                    >
-                      <X class="size-4" />
-                    </Button>
+                  <RowRemoveButton
+                    v-if="form.ingredients.length > 1"
+                    label="Zutat entfernen"
+                    class="absolute top-1/2 -right-7 -translate-y-1/2"
+                    @click="removeIngredient(index)"
+                  />
+              </template>
+
+              <template #ghost="{ item: ingredient }">
+                <Input
+                  :model-value="ingredient.name"
+                  placeholder="Zutat"
+                  readonly
+                  tabindex="-1"
+                />
+
+                <div class="flex">
+                  <Input
+                    :model-value="ingredient.amount"
+                    type="number"
+                    placeholder="0"
+                    readonly
+                    tabindex="-1"
+                    class="w-16 rounded-r-none text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+
+                  <div
+                    class="border-input dark:bg-input/30 flex h-9 w-[72px] items-center justify-between gap-2 rounded-md rounded-l-none border border-l-0 bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs"
+                  >
+                    <span class="min-w-0 flex-1 truncate text-left">
+                      {{ ingredient.unit }}
+                    </span>
+                    <ChevronDown class="size-4 shrink-0 opacity-50" />
                   </div>
                 </div>
-              </div>
-            </TransitionGroup>
+
+                <div
+                  class="border-input dark:bg-input/30 flex h-9 w-full items-center rounded-md border bg-transparent p-1 text-sm whitespace-nowrap shadow-xs"
+                >
+                  <div
+                    class="flex h-full w-full items-center justify-between gap-1.5 rounded-sm px-1.5"
+                    :class="getCategoryIcon(ingredient.category) && getCategoryColorClass(ingredient.category)"
+                  >
+                    <component
+                      :is="getCategoryIcon(ingredient.category)"
+                      v-if="getCategoryIcon(ingredient.category)"
+                      class="size-4 shrink-0 text-current!"
+                    />
+                    <Tag
+                      v-else
+                      class="size-4 shrink-0 text-muted-foreground"
+                    />
+                    <ChevronDown
+                      class="size-4 shrink-0"
+                      :class="getCategoryIcon(ingredient.category) ? 'text-current! opacity-80' : 'opacity-50'"
+                    />
+                  </div>
+                </div>
+
+                <div
+                  class="border-input dark:bg-input/30 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs"
+                >
+                  <span
+                    class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    :class="{ 'text-muted-foreground': !ingredient.type }"
+                  >
+                    <span
+                      v-if="ingredient.type"
+                      class="size-1.5 shrink-0 rounded-full"
+                      :class="getIngredientTypeDotClass(ingredient.type)"
+                    />
+                    <span class="truncate">{{ ingredient.type || 'Art' }}</span>
+                  </span>
+                  <ChevronDown class="size-4 shrink-0 opacity-50" />
+                </div>
+              </template>
+            </DraggableRowList>
 
             <!-- Gemeinsames Autocomplete-Popover (1 Instanz für alle Zeilen) -->
             <Popover
-              :open="activeIngredientRow !== null && activeSuggestions.length > 0 && draggingIndex === null"
+              :open="activeIngredientRow !== null && activeSuggestions.length > 0 && !isDraggingIngredient"
               @update:open="(isOpen) => { if (!isOpen) { activeSuggestionRowId = null; autocompleteAnchorStyle = { ...ZERO_ANCHOR_STYLE } } }"
             >
               <PopoverAnchor
@@ -1590,7 +1504,7 @@ function handleSave() {
 
           <div
             class="mt-3 flex flex-wrap gap-2"
-            :class="draggingIndex !== null && 'pointer-events-none'"
+            :class="isDraggingIngredient && 'pointer-events-none'"
           >
             <Button
               type="button"
@@ -1647,97 +1561,4 @@ function handleSave() {
     confirm-label="Verwerfen"
     @confirm="confirmDiscardClose"
   />
-  <Teleport to="body">
-    <div
-      v-if="draggingIndex !== null"
-      aria-hidden="true"
-      class="pointer-events-auto fixed inset-0 z-[99] cursor-grabbing select-none"
-      @wheel.prevent="handleDragOverlayWheel"
-    />
-    <div
-      v-if="draggedIngredient && dragPosition"
-      aria-hidden="true"
-      class="pointer-events-none fixed z-[100] grid grid-cols-[minmax(0,1fr)_136px_72px_124px_32px] items-center gap-2 rounded-2xl border border-border/80 bg-background p-2 shadow-md"
-      :class="dragWiggle.transitionClass.value"
-      :style="{
-        top: `${dragPosition.y - 8}px`,
-        left: `${dragPosition.x - 8}px`,
-        width: `${dragRowWidth + 16}px`,
-        ...dragWiggle.getWiggleStyle(dragPosition.x - 8, dragPosition.y - 8, dragRowHeight + 16, dragRowWidth + 16),
-      }"
-    >
-      <Input
-        :model-value="draggedIngredient.name"
-        placeholder="Zutat"
-        readonly
-        tabindex="-1"
-      />
-
-      <div class="flex">
-        <Input
-          :model-value="draggedIngredient.amount"
-          type="number"
-          placeholder="0"
-          readonly
-          tabindex="-1"
-          class="w-16 rounded-r-none text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-        />
-
-        <div
-          class="border-input dark:bg-input/30 flex h-9 w-[72px] items-center justify-between gap-2 rounded-md rounded-l-none border border-l-0 bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs"
-        >
-          <span class="min-w-0 flex-1 truncate text-left">
-            {{ draggedIngredient.unit }}
-          </span>
-          <ChevronDown class="size-4 shrink-0 opacity-50" />
-        </div>
-      </div>
-
-      <div
-        class="border-input dark:bg-input/30 flex h-9 w-full items-center rounded-md border bg-transparent p-1 text-sm whitespace-nowrap shadow-xs"
-      >
-        <div
-          class="flex h-full w-full items-center justify-between gap-1.5 rounded-sm px-1.5"
-          :class="draggedCategoryIcon && getCategoryColorClass(draggedIngredient.category)"
-        >
-          <component
-            :is="draggedCategoryIcon"
-            v-if="draggedCategoryIcon"
-            class="size-4 shrink-0 text-current!"
-          />
-          <Tag
-            v-else
-            class="size-4 shrink-0 text-muted-foreground"
-          />
-          <ChevronDown
-            class="size-4 shrink-0"
-            :class="draggedCategoryIcon ? 'text-current! opacity-80' : 'opacity-50'"
-          />
-        </div>
-      </div>
-
-      <div
-        class="border-input dark:bg-input/30 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs"
-      >
-        <span
-          class="flex min-w-0 flex-1 items-center gap-2 text-left"
-          :class="{ 'text-muted-foreground': !draggedIngredient.type }"
-        >
-          <span
-            v-if="draggedIngredient.type"
-            class="size-1.5 shrink-0 rounded-full"
-            :class="getIngredientTypeDotClass(draggedIngredient.type)"
-          />
-          <span class="truncate">{{ draggedIngredient.type || 'Art' }}</span>
-        </span>
-        <ChevronDown class="size-4 shrink-0 opacity-50" />
-      </div>
-    </div>
-  </Teleport>
 </template>
-
-<style scoped>
-.ingredient-list-move {
-  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
-}
-</style>
