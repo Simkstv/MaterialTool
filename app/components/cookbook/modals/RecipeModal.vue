@@ -1267,7 +1267,7 @@ function handleSave() {
               v-model="form.name"
               aria-label="Rezeptname"
               placeholder="Name hinzufügen ..."
-              class="h-auto w-full max-w-[360px] border-transparent bg-transparent px-1.5 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color,padding] hover:bg-muted/50 focus-visible:border-ring focus-visible:bg-background focus-visible:px-3 focus-visible:shadow-xs md:text-xl"
+              class="-mx-3 h-auto w-full max-w-[360px] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl"
             />
 
             <Button

@@ -3,10 +3,6 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import {
   Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
   CornerDownLeft,
   Flag,
   Plus,
@@ -23,15 +19,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { defaultAvatar, profileImages } from '@/lib/profileImages'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { ButtonGroup } from '@/components/ui/button-group'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Popover,
@@ -46,6 +34,7 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 import { type PlanerBlockType } from './PlanerBlock.vue'
+import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 
 export interface PlanerDayOption {
   id: string
@@ -102,10 +91,6 @@ const emit = defineEmits<{
   delete: [id: string]
   moreOptions: [payload: PlanerModalBlock]
 }>()
-
-const DAY_START_MINUTES = 6 * 60
-const DAY_END_MINUTES = 24 * 60
-const STEP_MINUTES = 15
 
 function getProfileAvatar(name: string) {
   return profileImages.find(image => image.name === name)?.url ?? defaultAvatar
@@ -199,8 +184,6 @@ const recipeOpen = ref(false)
 const recipeAnchorRef = ref<HTMLElement | null>(null)
 const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
-const startEditingText = ref<string | null>(null)
-const endEditingText = ref<string | null>(null)
 
 watch(
   () => [open.value, props.block] as const,
@@ -217,118 +200,12 @@ watch(
     personQuery.value = ''
     highlightedPersonIndex.value = -1
     recipeQuery.value = ''
-    startEditingText.value = null
-    endEditingText.value = null
     dayPickerOpen.value = false
     peopleOpen.value = false
     recipeOpen.value = false
   },
   { immediate: true },
 )
-
-const currentDayIndex = computed(() =>
-  Math.max(0, props.days.findIndex(day => day.id === form.dayId)),
-)
-
-const currentDayLabel = computed(() => {
-  const day = props.days[currentDayIndex.value]
-  return day ? `${day.label}, ${day.date}` : ''
-})
-
-function stepDay(delta: number) {
-  const nextIndex = Math.max(0, Math.min(props.days.length - 1, currentDayIndex.value + delta))
-  const nextDay = props.days[nextIndex]
-  if (nextDay) {
-    form.dayId = nextDay.id
-  }
-}
-
-function formatMinutes(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60)
-  const mins = totalMinutes % 60
-  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
-}
-
-function parseTimeInput(raw: string): number | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-
-  const normalized = trimmed.replace(/[.,\s]+/g, ':')
-  const colonMatch = normalized.match(/^(\d{1,2}):(\d{0,2})$/)
-  if (colonMatch) {
-    const hours = Number(colonMatch[1])
-    const mins = colonMatch[2] ? Number(colonMatch[2].padEnd(2, '0')) : 0
-    if (hours >= 0 && hours <= 24 && mins >= 0 && mins < 60) {
-      return hours * 60 + mins
-    }
-    return null
-  }
-
-  if (/^\d{1,4}$/.test(trimmed)) {
-    let hours = 0
-    let mins = 0
-    if (trimmed.length <= 2) {
-      hours = Number(trimmed)
-    }
-    else if (trimmed.length === 3) {
-      hours = Number(trimmed.slice(0, 1))
-      mins = Number(trimmed.slice(1))
-    }
-    else {
-      hours = Number(trimmed.slice(0, 2))
-      mins = Number(trimmed.slice(2))
-    }
-    if (hours >= 0 && hours <= 24 && mins >= 0 && mins < 60) {
-      return hours * 60 + mins
-    }
-  }
-
-  return null
-}
-
-function stepStartTime(delta: number) {
-  const snapped = Math.round(form.startMinutes / STEP_MINUTES) * STEP_MINUTES
-  form.startMinutes = Math.max(
-    DAY_START_MINUTES,
-    Math.min(form.endMinutes - STEP_MINUTES, snapped + delta),
-  )
-}
-
-function stepEndTime(delta: number) {
-  const snapped = Math.round(form.endMinutes / STEP_MINUTES) * STEP_MINUTES
-  form.endMinutes = Math.min(
-    DAY_END_MINUTES,
-    Math.max(form.startMinutes + STEP_MINUTES, snapped + delta),
-  )
-}
-
-function handleStartInputFocus() {
-  startEditingText.value = ''
-}
-
-function handleStartInputBlur() {
-  if (startEditingText.value !== null && startEditingText.value.trim() !== '') {
-    const parsed = parseTimeInput(startEditingText.value)
-    if (parsed !== null) {
-      form.startMinutes = Math.max(DAY_START_MINUTES, Math.min(form.endMinutes - STEP_MINUTES, parsed))
-    }
-  }
-  startEditingText.value = null
-}
-
-function handleEndInputFocus() {
-  endEditingText.value = ''
-}
-
-function handleEndInputBlur() {
-  if (endEditingText.value !== null && endEditingText.value.trim() !== '') {
-    const parsed = parseTimeInput(endEditingText.value)
-    if (parsed !== null) {
-      form.endMinutes = Math.min(DAY_END_MINUTES, Math.max(form.startMinutes + STEP_MINUTES, parsed))
-    }
-  }
-  endEditingText.value = null
-}
 
 const filteredPeople = computed(() => {
   const q = personQuery.value.trim().toLowerCase()
@@ -584,136 +461,13 @@ function removeBlock() {
       <!-- Content -->
       <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-5">
         <!-- Datum und Uhrzeiten -->
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <ButtonGroup class="min-w-[205px] flex-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              :disabled="currentDayIndex <= 0"
-              aria-label="Vorheriger Tag"
-              @click="stepDay(-1)"
-            >
-              <ChevronLeft class="size-4" />
-            </Button>
-            <DropdownMenu v-model:open="dayPickerOpen">
-              <DropdownMenuTrigger as-child>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="flex-1 justify-center font-medium"
-                >
-                  {{ currentDayLabel }}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="center"
-                side="bottom"
-                :side-offset="6"
-                class="w-[220px]"
-              >
-                <DropdownMenuRadioGroup v-model="form.dayId">
-                  <DropdownMenuRadioItem
-                    v-for="day in days"
-                    :key="day.id"
-                    :value="day.id"
-                  >
-                    <template #indicator-icon>
-                      <Check class="size-4" />
-                    </template>
-                    <span class="flex items-baseline gap-1.5 truncate">
-                      <span class="font-medium">{{ day.label }}</span>
-                      <span class="text-xs text-muted-foreground">{{ day.date }}</span>
-                    </span>
-                  </DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              :disabled="currentDayIndex >= days.length - 1"
-              aria-label="Nächster Tag"
-              @click="stepDay(1)"
-            >
-              <ChevronRight class="size-4" />
-            </Button>
-          </ButtonGroup>
-
-          <div class="flex items-center gap-2">
-            <!-- Startzeit -->
-            <div class="flex h-8 w-[96px] overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-              <input
-                :value="startEditingText ?? formatMinutes(form.startMinutes)"
-                :placeholder="formatMinutes(form.startMinutes)"
-                type="text"
-                aria-label="Startzeit"
-                class="h-full w-16 bg-transparent text-center text-sm font-medium tabular-nums outline-none placeholder:text-muted-foreground/50"
-                @focus="handleStartInputFocus"
-                @input="startEditingText = ($event.target as HTMLInputElement).value"
-                @blur="handleStartInputBlur"
-                @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-              >
-
-              <div class="flex w-8 shrink-0 flex-col border-l">
-                <button
-                  type="button"
-                  aria-label="Startzeit erhöhen"
-                  class="flex flex-1 items-center justify-center hover:bg-muted"
-                  @click="stepStartTime(STEP_MINUTES)"
-                >
-                  <ChevronUp class="size-3" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Startzeit verringern"
-                  class="flex flex-1 items-center justify-center hover:bg-muted"
-                  @click="stepStartTime(-STEP_MINUTES)"
-                >
-                  <ChevronDown class="size-3" />
-                </button>
-              </div>
-            </div>
-
-            <span class="text-sm text-muted-foreground">–</span>
-
-            <!-- Endzeit -->
-            <div class="flex h-8 w-[96px] overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-              <input
-                :value="endEditingText ?? formatMinutes(form.endMinutes)"
-                :placeholder="formatMinutes(form.endMinutes)"
-                type="text"
-                aria-label="Endzeit"
-                class="h-full w-16 bg-transparent text-center text-sm font-medium tabular-nums outline-none placeholder:text-muted-foreground/50"
-                @focus="handleEndInputFocus"
-                @input="endEditingText = ($event.target as HTMLInputElement).value"
-                @blur="handleEndInputBlur"
-                @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-              >
-
-              <div class="flex w-8 shrink-0 flex-col border-l">
-                <button
-                  type="button"
-                  aria-label="Endzeit erhöhen"
-                  class="flex flex-1 items-center justify-center hover:bg-muted"
-                  @click="stepEndTime(STEP_MINUTES)"
-                >
-                  <ChevronUp class="size-3" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Endzeit verringern"
-                  class="flex flex-1 items-center justify-center hover:bg-muted"
-                  @click="stepEndTime(-STEP_MINUTES)"
-                >
-                  <ChevronDown class="size-3" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <PlanerDateTimeRange
+          v-model:day-id="form.dayId"
+          v-model:start-minutes="form.startMinutes"
+          v-model:end-minutes="form.endMinutes"
+          v-model:day-picker-open="dayPickerOpen"
+          :days="days"
+        />
 
         <!-- Verantwortliche · Mehrfachauswahl -->
         <Popover v-model:open="peopleOpen">

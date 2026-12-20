@@ -40,6 +40,8 @@ Diese Datei definiert die verbindlichen Arbeitsregeln für alle Coding-Agents in
 
 ## 3. Komponenten-Workflow & Props-Regel
 
+**Grundregel (Components statt Kopien / DRY):** Identische oder sehr ähnliche UI-Bausteine, Eingabefelder, Picker und zugehörige Hilfslogik **niemals** zwischen Dateien (z. B. Modal und Drawer) kopieren. Sobald ein Baustein an mehr als einer Stelle benötigt wird, muss er als **gemeinsame Komponente** (bzw. Composable/Lib-Helper für reine Logik/Daten) angelegt und überall wiederverwendet werden — damit Verhalten, Styling und Bugfixes dauerhaft synchron bleiben.
+
 Vor dem Schreiben neuer UI-Elemente immer diese Reihenfolge einhalten:
 
 1. **Zuerst prüfen, was schon da ist:**
@@ -120,6 +122,7 @@ cd backend && dotnet run --no-launch-profile --urls http://localhost:5000
 ## 8. Checkliste vor Abschluss einer Aufgabe
 
 - [ ] Bestehende `common/`- und `ui/`-Komponenten (`shadcn-vue`) geprüft und wiederverwendet
+- [ ] Keine UI- oder Logik-Duplikate kopiert — wiederkehrende Muster als gemeinsame Komponente/Helper angelegt
 - [ ] Ausschließlich definierte Props genutzt (oder User nach fehlenden Props gefragt)
 - [ ] Farben, Radii und Typografie über CSS-Variablen / Tokens aus `app/assets/css/tailwind.css`
 - [ ] Icons nur aus `@lucide/vue`

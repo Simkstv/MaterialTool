@@ -43,8 +43,22 @@ function toggleSidebar() {
   return isMobile.value ? setOpenMobile(!openMobile.value) : setOpen(!open.value)
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target instanceof HTMLElement ? target : document.activeElement
+  if (!(el instanceof HTMLElement)) return false
+  const tag = el.tagName
+  return (
+    tag === "INPUT"
+    || tag === "TEXTAREA"
+    || tag === "SELECT"
+    || el.isContentEditable
+    || el.closest("[contenteditable=\"true\"], [contenteditable=\"\"]") !== null
+  )
+}
+
 useEventListener("keydown", (event: KeyboardEvent) => {
-  if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
+  if (event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
+    if (isEditableTarget(event.target)) return
     event.preventDefault()
     toggleSidebar()
   }

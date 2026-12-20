@@ -4,14 +4,16 @@ import {
   ArrowRightToLine,
   ArrowUpRight,
   Bold,
+  CakeSlice,
+  Candy,
   Carrot,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
+  Coffee,
   CookingPot,
   Copy,
+  Croissant,
+  CupSoda,
   Dna,
   Download,
   Ellipsis,
@@ -21,11 +23,15 @@ import {
   Link2,
   List,
   ListOrdered,
+  Milk,
+  Nut,
   Package,
+  PillBottle,
   Plus,
   Rocket,
   Search,
   Soup,
+  SprayCan,
   Tag,
   Tent,
   Trash2,
@@ -33,7 +39,9 @@ import {
   Upload,
   Utensils,
   UtensilsCrossed,
+  Wheat,
   Wifi,
+  Wine,
   X,
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
@@ -52,15 +60,12 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ButtonGroup } from '@/components/ui/button-group'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -86,6 +91,7 @@ import { defaultAvatar, profileImages } from '@/lib/profileImages'
 import { cn } from '@/lib/utils'
 import type { PlanerBlockType } from './PlanerBlock.vue'
 import type { PlanerDayOption } from './PlanerBlockModal.vue'
+import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 
 export interface PlanerAttachment {
   id: string
@@ -136,8 +142,16 @@ interface MaterialCatalogItem {
   name: string
   unit: string
   category: string
+  /** Freie Stückzahl im gesamten Aktionszeitraum (nicht nur am Block-Tag). */
   available: number
+  /** True, wenn das Material im gesamten Aktionszeitraum anderweitig belegt ist. */
   blocked?: boolean
+}
+
+export interface MaterialAvailabilityQuery {
+  actionStartDate: string
+  actionEndDate: string
+  excludeActionId?: string
 }
 
 interface RecipeIngredientItem {
@@ -171,6 +185,13 @@ const props = defineProps<{
   block: PlanerDrawerBlock | null
   days: PlanerDayOption[]
   subtitle?: string
+  /**
+   * Gesamter Zeitraum der Aktion (ISO-Daten `YYYY-MM-DD`).
+   * Wird für die Material-Verfügbarkeitsprüfung genutzt, damit Belegungen
+   * über die gesamte Aktion hinweg (nicht nur am Tag des Blocks) erkannt werden.
+   */
+  actionDateRange?: { start: string; end: string }
+  actionId?: string
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -181,9 +202,6 @@ const emit = defineEmits<{
   duplicate: [id: string]
 }>()
 
-const DAY_START_MINUTES = 6 * 60
-const DAY_END_MINUTES = 24 * 60
-const STEP_MINUTES = 15
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt'
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
 
@@ -202,6 +220,20 @@ const availablePeople: PersonOption[] = [
 ]
 
 // TODO(backend): Platzhalter-Materialliste inkl. Verfügbarkeit später über Lager-/Buchungs-API laden
+// TODO(backend): Durch API-Abfrage gegen den gesamten Aktionszeitraum ersetzen:
+// `materialAvailabilityQuery` (actionStartDate..actionEndDate, excludeActionId).
+// Belegungen durch andere Aktionen in diesem Zeitraum setzen `blocked: true`
+// und reduzieren `available`. Buchungen innerhalb derselben Aktion dürfen nur
+// gegen die Gesamtmenge gegengerechnet werden (nicht pauschal blockieren).
+const materialAvailabilityQuery = computed<MaterialAvailabilityQuery | null>(() => {
+  if (!props.actionDateRange?.start || !props.actionDateRange?.end) return null
+  return {
+    actionStartDate: props.actionDateRange.start,
+    actionEndDate: props.actionDateRange.end,
+    excludeActionId: props.actionId,
+  }
+})
+
 const materialCatalog: MaterialCatalogItem[] = [
   { id: 'seil-sisal', name: 'Seile (10m) — Sisal', unit: 'Stk.', category: 'Zelte', available: 12 },
   { id: 'heringe-stahl', name: 'Heringe (Stahl)', unit: 'Stk.', category: 'Zelte', available: 24 },
@@ -343,8 +375,6 @@ const recipeQuery = ref('')
 const isDraggingFiles = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const notesEditorRef = ref<HTMLDivElement | null>(null)
-const startEditingText = ref<string | null>(null)
-const endEditingText = ref<string | null>(null)
 
 // Local editable mirror of active block for instant live editing
 const draft = ref<PlanerDrawerBlock | null>(null)
@@ -415,8 +445,6 @@ watch(
     activeMaterialRowId.value = null
     highlightedMaterialIndex.value = -1
     isDraggingMaterial.value = false
-    startEditingText.value = null
-    endEditingText.value = null
     nextTick(() => {
       if (notesEditorRef.value) {
         notesEditorRef.value.innerHTML = draft.value?.notesHtml ?? ''
@@ -449,10 +477,38 @@ function emitUpdate() {
   })
 }
 
-const blockTypeMeta: Record<PlanerBlockType, { label: string; class: string; icon: typeof Rocket }> = {
-  Programm: { label: 'Programm', class: 'bg-brand-indigo text-brand-indigo-foreground hover:bg-brand-indigo-hover', icon: Rocket },
-  Essen: { label: 'Essen', class: 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint-hover', icon: Utensils },
-  Neutral: { label: 'Neutral', class: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover', icon: Flag },
+const blockTypeMeta: Record<PlanerBlockType, {
+  label: string
+  class: string
+  headerClass: string
+  dividerClass: string
+  actionButtonClass: string
+  icon: typeof Rocket
+}> = {
+  Programm: {
+    label: 'Programm',
+    class: 'bg-brand-indigo text-brand-indigo-foreground hover:bg-brand-indigo-hover',
+    headerClass: 'bg-brand-indigo text-brand-indigo-foreground',
+    dividerClass: 'bg-brand-indigo-ring/60',
+    actionButtonClass: 'text-brand-indigo-foreground hover:bg-brand-indigo-hover hover:text-brand-indigo-foreground',
+    icon: Rocket,
+  },
+  Essen: {
+    label: 'Essen',
+    class: 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint-hover',
+    headerClass: 'bg-brand-mint text-brand-mint-foreground',
+    dividerClass: 'bg-brand-mint-ring/60',
+    actionButtonClass: 'text-brand-mint-foreground hover:bg-brand-mint-hover hover:text-brand-mint-foreground',
+    icon: Utensils,
+  },
+  Neutral: {
+    label: 'Neutral',
+    class: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover',
+    headerClass: 'bg-brand-amber text-brand-amber-foreground',
+    dividerClass: 'bg-brand-amber-ring/60',
+    actionButtonClass: 'text-brand-amber-foreground hover:bg-brand-amber-hover hover:text-brand-amber-foreground',
+    icon: Flag,
+  },
 }
 
 const currentTypeMeta = computed(() => blockTypeMeta[draft.value?.type ?? 'Programm'])
@@ -470,93 +526,6 @@ function handleTitleInput(event: Event) {
   if (!draft.value) return
   draft.value.title = (event.target as HTMLInputElement).value
   emitUpdate()
-}
-
-// ── Day & Time helpers ──────────────────────────────────
-const currentDayIndex = computed(() =>
-  Math.max(0, props.days.findIndex(day => day.id === draft.value?.dayId)),
-)
-
-const currentDayLabel = computed(() => {
-  const day = props.days[currentDayIndex.value]
-  return day ? `${day.label}, ${day.date}` : ''
-})
-
-function stepDay(delta: number) {
-  if (!draft.value) return
-  const nextIndex = Math.max(0, Math.min(props.days.length - 1, currentDayIndex.value + delta))
-  const nextDay = props.days[nextIndex]
-  if (nextDay) {
-    draft.value.dayId = nextDay.id
-    emitUpdate()
-  }
-}
-
-function setDay(dayId: string) {
-  if (!draft.value) return
-  draft.value.dayId = dayId
-  emitUpdate()
-}
-
-function formatMinutes(totalMinutes: number): string {
-  const hours = Math.floor(totalMinutes / 60)
-  const mins = totalMinutes % 60
-  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
-}
-
-function parseTimeInput(raw: string): number | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  const normalized = trimmed.replace(/[.,\s]+/g, ':')
-  const colonMatch = normalized.match(/^(\d{1,2}):(\d{0,2})$/)
-  if (colonMatch) {
-    const hours = Number(colonMatch[1])
-    const mins = colonMatch[2] ? Number(colonMatch[2].padEnd(2, '0')) : 0
-    if (hours >= 0 && hours <= 24 && mins >= 0 && mins < 60) return hours * 60 + mins
-    return null
-  }
-  if (/^\d{1,4}$/.test(trimmed)) {
-    const hours = trimmed.length <= 2 ? Number(trimmed) : trimmed.length === 3 ? Number(trimmed.slice(0, 1)) : Number(trimmed.slice(0, 2))
-    const mins = trimmed.length <= 2 ? 0 : trimmed.length === 3 ? Number(trimmed.slice(1)) : Number(trimmed.slice(2))
-    if (hours >= 0 && hours <= 24 && mins >= 0 && mins < 60) return hours * 60 + mins
-  }
-  return null
-}
-
-function stepStartTime(delta: number) {
-  if (!draft.value) return
-  const snapped = Math.round(draft.value.startMinutes / STEP_MINUTES) * STEP_MINUTES
-  draft.value.startMinutes = Math.max(DAY_START_MINUTES, Math.min(draft.value.endMinutes - STEP_MINUTES, snapped + delta))
-  emitUpdate()
-}
-
-function stepEndTime(delta: number) {
-  if (!draft.value) return
-  const snapped = Math.round(draft.value.endMinutes / STEP_MINUTES) * STEP_MINUTES
-  draft.value.endMinutes = Math.min(DAY_END_MINUTES, Math.max(draft.value.startMinutes + STEP_MINUTES, snapped + delta))
-  emitUpdate()
-}
-
-function handleStartBlur() {
-  if (draft.value && startEditingText.value !== null && startEditingText.value.trim() !== '') {
-    const parsed = parseTimeInput(startEditingText.value)
-    if (parsed !== null) {
-      draft.value.startMinutes = Math.max(DAY_START_MINUTES, Math.min(draft.value.endMinutes - STEP_MINUTES, parsed))
-      emitUpdate()
-    }
-  }
-  startEditingText.value = null
-}
-
-function handleEndBlur() {
-  if (draft.value && endEditingText.value !== null && endEditingText.value.trim() !== '') {
-    const parsed = parseTimeInput(endEditingText.value)
-    if (parsed !== null) {
-      draft.value.endMinutes = Math.min(DAY_END_MINUTES, Math.max(draft.value.startMinutes + STEP_MINUTES, parsed))
-      emitUpdate()
-    }
-  }
-  endEditingText.value = null
 }
 
 // ── People helpers ──────────────────────────────────────
@@ -611,6 +580,26 @@ function execFormat(command: string) {
     document.execCommand(command, false)
   }
   handleNotesInput()
+}
+
+function handleNotesKeydown(event: KeyboardEvent) {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (key === 'b') {
+    event.preventDefault()
+    event.stopPropagation()
+    execFormat('bold')
+  }
+  else if (key === 'i') {
+    event.preventDefault()
+    event.stopPropagation()
+    execFormat('italic')
+  }
+  else if (key === 'u') {
+    event.preventDefault()
+    event.stopPropagation()
+    execFormat('underline')
+  }
 }
 
 const isNotesEmpty = computed(() => {
@@ -901,15 +890,83 @@ function clearRecipe() {
   emitUpdate()
 }
 
-function handleRecipeCreated(data: { name: string; tags: string[]; image?: File | null }) {
+function formatRecipeAmount(amount: number | undefined, unit: string): string {
+  const num = Number.isFinite(amount) ? Number(amount) : 0
+  const formatted = num % 1 === 0
+    ? String(num)
+    : num.toLocaleString('de-DE', { maximumFractionDigits: 2 })
+  return [formatted, unit.trim()].filter(Boolean).join(' ')
+}
+
+function handleRecipeCreated(data: {
+  name: string
+  portions?: number
+  tags: string[]
+  image?: File | null
+  ingredients?: Array<{
+    name: string
+    amount: number
+    unit: string
+    category: string
+  }>
+  steps?: Array<{
+    id: string
+    title: string
+    segments: Array<
+      | { id: string; type: 'text'; text: string }
+      | { id: string; type: 'ingredient'; ingredientIndex: number; amount: number }
+    >
+  }>
+}) {
+  const rawIngredients = data.ingredients ?? []
+  const mappedIngredients: RecipeIngredientItem[] = rawIngredients
+    .filter(item => item.name.trim().length > 0)
+    .map(item => ({
+      name: item.name.trim(),
+      amount: formatRecipeAmount(item.amount, item.unit ?? ''),
+      category: item.category?.trim() || 'Sonstiges',
+    }))
+
+  const mappedSteps: RecipeStepPreview[] = (data.steps ?? [])
+    .map((step, stepIndex) => {
+      const lines: RecipeStepSegment[][] = [[]]
+      let ingredientCount = 0
+
+      for (const seg of step.segments ?? []) {
+        if (seg.type === 'ingredient') {
+          const refIng = rawIngredients[seg.ingredientIndex]
+          if (!refIng || !refIng.name.trim()) continue
+          const chipLabel = `${formatRecipeAmount(seg.amount, refIng.unit ?? '')} ${refIng.name.trim()}`.trim()
+          lines[lines.length - 1]!.push({ chip: chipLabel })
+          ingredientCount += 1
+        }
+        else if (seg.type === 'text' && seg.text) {
+          const parts = seg.text.split(/\r?\n/)
+          parts.forEach((part, partIdx) => {
+            if (partIdx > 0) lines.push([])
+            const cleaned = part.trim()
+            if (cleaned) lines[lines.length - 1]!.push({ text: cleaned })
+          })
+        }
+      }
+
+      const nonEmptyLines = lines.filter(line => line.length > 0)
+      return {
+        title: step.title?.trim() || `Schritt ${stepIndex + 1}`,
+        ingredientCount,
+        lines: nonEmptyLines,
+      }
+    })
+    .filter(step => step.lines.length > 0)
+
   const created: RecipeOption = {
     id: `recipe-${Date.now()}`,
     name: data.name.trim(),
     diet: data.tags.length ? data.tags.join(' · ') : 'Rezept',
-    portions: 42,
+    portions: data.portions && data.portions > 0 ? data.portions : 42,
     imageUrl: data.image ? URL.createObjectURL(data.image) : undefined,
-    ingredients: [],
-    steps: [],
+    ingredients: mappedIngredients,
+    steps: mappedSteps,
   }
   availableRecipes.value = [created, ...availableRecipes.value]
   selectRecipe(created)
@@ -918,8 +975,19 @@ function handleRecipeCreated(data: { name: string; tags: string[]; image?: File 
 
 function ingredientCategoryIcon(category: string) {
   if (category.includes('Obst') || category.includes('Gemüse')) return Carrot
+  if (category.includes('Brot / Gebäck')) return Croissant
+  if (category.includes('Milchprodukte')) return Milk
+  if (category.includes('Brotaufstriche')) return PillBottle
+  if (category.includes('Kaffee') || category.includes('Tee')) return Coffee
+  if (category.includes('Backzutaten')) return CakeSlice
   if (category.includes('Nudeln') || category.includes('Reis')) return Dna
+  if (category.includes('Nüsse') || category.includes('Kerne')) return Nut
   if (category.includes('Konserven')) return Soup
+  if (category.includes('Essig') || category.includes('Öl') || category.includes('Soßen')) return Wine
+  if (category.includes('Snack') || category.includes('Süßwaren')) return Candy
+  if (category.includes('Cerialien')) return Wheat
+  if (category.includes('Drogerie')) return SprayCan
+  if (category.includes('Getränke')) return CupSoda
   return Package
 }
 
@@ -963,16 +1031,21 @@ function confirmDelete() {
           Bearbeite Blocktitel, Verantwortliche, Zeitraum, Notizen, Anhänge und Material.
         </SheetDescription>
 
-        <!-- Top Action Bar (Asana-style: Type Left | More | Close Right) -->
-        <div class="flex shrink-0 items-center justify-between border-b border-border px-6 py-3">
+        <!-- Top Action Bar (Asana-style: Type Left | More | Close Right, tinted by block type) -->
+        <div
+          :class="cn(
+            'flex shrink-0 items-center justify-between px-6 py-3 transition-colors',
+            currentTypeMeta.headerClass,
+          )"
+        >
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <button
                 type="button"
                 aria-label="Blocktyp ändern"
                 :class="cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  currentTypeMeta.class,
+                  '-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  currentTypeMeta.actionButtonClass,
                 )"
               >
                 <component
@@ -1031,6 +1104,7 @@ function confirmDelete() {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Weitere Aktionen"
+                  :class="currentTypeMeta.actionButtonClass"
                 >
                   <Ellipsis class="size-4" />
                 </Button>
@@ -1060,7 +1134,7 @@ function confirmDelete() {
 
             <span
               aria-hidden="true"
-              class="h-4.5 w-px bg-border"
+              :class="cn('h-4.5 w-px transition-colors', currentTypeMeta.dividerClass)"
             />
 
             <Button
@@ -1068,6 +1142,7 @@ function confirmDelete() {
               variant="ghost"
               size="icon-sm"
               aria-label="Schließen"
+              :class="currentTypeMeta.actionButtonClass"
               @click="open = false"
             >
               <ArrowRightToLine class="size-4" />
@@ -1075,13 +1150,13 @@ function confirmDelete() {
           </div>
         </div>
 
-        <!-- Header (Title — matching RecipeModal.vue inline input) -->
-        <div class="flex shrink-0 px-6 pt-5 pb-4">
+        <!-- Header (Title — Asana-style optical alignment: text stays flush with content below) -->
+        <div class="shrink-0 px-6 pt-5 pb-4">
           <Input
             :model-value="draft.title"
             aria-label="Blockname"
             placeholder="Blockname …"
-            class="h-auto w-full border-transparent bg-transparent px-1.5 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color,padding] hover:bg-muted/50 focus-visible:border-ring focus-visible:bg-background focus-visible:px-3 focus-visible:shadow-xs md:text-xl"
+            class="-mx-3 h-auto w-[calc(100%+1.5rem)] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl"
             @input="handleTitleInput"
           />
         </div>
@@ -1090,7 +1165,7 @@ function confirmDelete() {
         <div class="flex shrink-0 flex-col gap-3.5 px-6 pb-5">
           <!-- Verantwortliche -->
           <div class="flex items-center gap-3">
-            <span class="w-28 shrink-0 text-xs font-medium text-muted-foreground">
+            <span class="w-28 shrink-0 text-sm font-medium text-muted-foreground">
               Verantwortliche
             </span>
             <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -1170,136 +1245,19 @@ function confirmDelete() {
             </div>
           </div>
 
-          <!-- Zeitraum (matching PlanerBlockModal.vue) -->
+          <!-- Zeitraum -->
           <div class="flex items-center gap-3">
-            <span class="w-28 shrink-0 text-xs font-medium text-muted-foreground">
+            <span class="w-28 shrink-0 text-sm font-medium text-muted-foreground">
               Zeitraum
             </span>
-            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-              <ButtonGroup class="min-w-[205px] flex-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  :disabled="currentDayIndex <= 0"
-                  aria-label="Vorheriger Tag"
-                  @click="stepDay(-1)"
-                >
-                  <ChevronLeft class="size-4" />
-                </Button>
-                <DropdownMenu v-model:open="dayPickerOpen">
-                  <DropdownMenuTrigger as-child>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      class="flex-1 justify-center font-medium"
-                    >
-                      {{ currentDayLabel }}
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    align="center"
-                    class="w-56"
-                  >
-                    <DropdownMenuRadioGroup
-                      :model-value="draft.dayId"
-                      @update:model-value="(v) => setDay(String(v))"
-                    >
-                      <DropdownMenuRadioItem
-                        v-for="day in props.days"
-                        :key="day.id"
-                        :value="day.id"
-                      >
-                        <template #indicator-icon>
-                          <Check class="size-4" />
-                        </template>
-                        <span class="flex items-baseline gap-1.5">
-                          <span class="font-medium">{{ day.label }}</span>
-                          <span class="text-xs text-muted-foreground">{{ day.date }}</span>
-                        </span>
-                      </DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  :disabled="currentDayIndex >= props.days.length - 1"
-                  aria-label="Nächster Tag"
-                  @click="stepDay(1)"
-                >
-                  <ChevronRight class="size-4" />
-                </Button>
-              </ButtonGroup>
-
-              <div class="flex items-center gap-2">
-                <div class="flex h-8 w-24 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-                  <input
-                    :value="startEditingText ?? formatMinutes(draft.startMinutes)"
-                    type="text"
-                    aria-label="Startzeit"
-                    class="h-full w-16 bg-transparent text-center text-sm font-medium tabular-nums outline-none"
-                    @focus="startEditingText = ''"
-                    @input="startEditingText = ($event.target as HTMLInputElement).value"
-                    @blur="handleStartBlur"
-                    @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-                  >
-                  <div class="flex w-8 shrink-0 flex-col border-l border-border">
-                    <button
-                      type="button"
-                      aria-label="Startzeit erhöhen"
-                      class="flex flex-1 items-center justify-center hover:bg-muted"
-                      @click="stepStartTime(STEP_MINUTES)"
-                    >
-                      <ChevronUp class="size-3" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Startzeit verringern"
-                      class="flex flex-1 items-center justify-center hover:bg-muted"
-                      @click="stepStartTime(-STEP_MINUTES)"
-                    >
-                      <ChevronDown class="size-3" />
-                    </button>
-                  </div>
-                </div>
-
-                <span class="text-sm text-muted-foreground">–</span>
-
-                <div class="flex h-8 w-24 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-                  <input
-                    :value="endEditingText ?? formatMinutes(draft.endMinutes)"
-                    type="text"
-                    aria-label="Endzeit"
-                    class="h-full w-16 bg-transparent text-center text-sm font-medium tabular-nums outline-none"
-                    @focus="endEditingText = ''"
-                    @input="endEditingText = ($event.target as HTMLInputElement).value"
-                    @blur="handleEndBlur"
-                    @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
-                  >
-                  <div class="flex w-8 shrink-0 flex-col border-l border-border">
-                    <button
-                      type="button"
-                      aria-label="Endzeit erhöhen"
-                      class="flex flex-1 items-center justify-center hover:bg-muted"
-                      @click="stepEndTime(STEP_MINUTES)"
-                    >
-                      <ChevronUp class="size-3" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Endzeit verringern"
-                      class="flex flex-1 items-center justify-center hover:bg-muted"
-                      @click="stepEndTime(-STEP_MINUTES)"
-                    >
-                      <ChevronDown class="size-3" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <PlanerDateTimeRange
+              v-model:day-id="draft.dayId"
+              v-model:start-minutes="draft.startMinutes"
+              v-model:end-minutes="draft.endMinutes"
+              v-model:day-picker-open="dayPickerOpen"
+              :days="props.days"
+              @change="emitUpdate"
+            />
           </div>
         </div>
 
@@ -1369,6 +1327,7 @@ function confirmDelete() {
                       aria-label="Notizen"
                       class="min-h-40 w-full text-sm leading-6 text-foreground outline-none [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline"
                       @input="handleNotesInput"
+                      @keydown="handleNotesKeydown"
                     />
                   </div>
 
@@ -1793,47 +1752,66 @@ function confirmDelete() {
             <TabsContent
               v-if="draft.type === 'Essen'"
               value="recipe"
-              class="m-0 flex flex-col gap-5"
+              class="m-0 flex flex-col gap-8"
             >
-              <!-- Selected Recipe -->
+              <!-- Selected Recipe (borderless header + hero image when available) -->
               <template v-if="selectedRecipe">
-                <div class="flex items-center gap-3.5 rounded-xl border border-border bg-card p-3">
-                  <div class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-secondary text-muted-foreground">
+                <div class="flex flex-col gap-4">
+                  <div
+                    v-if="selectedRecipe.imageUrl"
+                    class="h-44 w-full overflow-hidden rounded-xl bg-secondary"
+                  >
                     <img
-                      v-if="selectedRecipe.imageUrl"
                       :src="selectedRecipe.imageUrl"
                       :alt="selectedRecipe.name"
                       class="size-full object-cover"
                     >
-                    <UtensilsCrossed
-                      v-else
-                      class="size-5"
-                    />
                   </div>
-                  <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span class="truncate text-sm font-semibold text-foreground">
-                      {{ selectedRecipe.name }}
-                    </span>
-                    <span class="truncate text-xs text-muted-foreground">
-                      {{ selectedRecipe.diet }}
-                    </span>
+
+                  <div class="flex items-center gap-3.5">
+                    <div
+                      v-if="!selectedRecipe.imageUrl"
+                      class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground"
+                    >
+                      <UtensilsCrossed class="size-5" />
+                    </div>
+                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span class="truncate text-lg font-semibold leading-6 text-foreground">
+                        {{ selectedRecipe.name }}
+                      </span>
+                      <span class="truncate text-sm text-muted-foreground">
+                        {{ selectedRecipe.diet }}
+                      </span>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        as="a"
+                        href="/kochbuch"
+                        aria-label="Im Kochbuch öffnen"
+                        title="Im Kochbuch öffnen"
+                      >
+                        <ArrowUpRight class="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        aria-label="Rezept entfernen"
+                        @click="clearRecipe"
+                      >
+                        <Trash2 class="size-4" />
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    class="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    aria-label="Rezept entfernen"
-                    @click="clearRecipe"
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
                 </div>
 
                 <!-- Zutaten Table (monochrome icon before category name) -->
                 <section
                   v-if="selectedRecipe.ingredients.length"
-                  class="flex flex-col gap-2.5"
+                  class="flex flex-col gap-3"
                 >
                   <div class="flex items-center justify-between">
                     <h3 class="text-base font-semibold leading-6 text-foreground">
@@ -1848,59 +1826,43 @@ function confirmDelete() {
                       v-for="(ing, idx) in selectedRecipe.ingredients"
                       :key="ing.name"
                       :class="cn(
-                        'grid grid-cols-[minmax(0,1fr)_84px_150px] items-center gap-3 px-3.5 py-2.5 text-sm',
+                        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-sm',
                         idx < selectedRecipe.ingredients.length - 1 && 'border-b border-border',
                       )"
                     >
-                      <span class="truncate font-medium text-foreground">{{ ing.name }}</span>
-                      <span class="font-medium tabular-nums text-foreground">{{ ing.amount }}</span>
-                      <span class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                        <component
-                          :is="ingredientCategoryIcon(ing.category)"
-                          class="size-3.5 shrink-0"
-                        />
-                        <span class="truncate">{{ ing.category }}</span>
+                      <span class="flex min-w-0 items-center gap-2.5">
+                        <span
+                          class="flex shrink-0 items-center text-muted-foreground"
+                          :title="ing.category"
+                        >
+                          <component
+                            :is="ingredientCategoryIcon(ing.category)"
+                            class="size-4 shrink-0"
+                          />
+                          <span class="sr-only">{{ ing.category }}</span>
+                        </span>
+                        <span class="truncate font-medium text-foreground">{{ ing.name }}</span>
                       </span>
+                      <span class="text-right font-medium tabular-nums text-foreground">{{ ing.amount }}</span>
                     </div>
                   </div>
                 </section>
 
-                <!-- Anleitung Steps (matching RecipeStepEditor.vue spacing + inline chips) -->
+                <!-- Anleitung Steps (no wrapper heading, numbers or footnote counts) -->
                 <section
                   v-if="selectedRecipe.steps.length"
                   class="flex flex-col gap-6"
                 >
-                  <div class="flex items-center justify-between">
-                    <h3 class="text-base font-semibold leading-6 text-foreground">
-                      Anleitung
-                    </h3>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      as="a"
-                      href="/kochbuch"
-                    >
-                      Im Kochbuch öffnen
-                      <ArrowUpRight class="size-3.5" />
-                    </Button>
-                  </div>
-
                   <div
-                    v-for="(step, idx) in selectedRecipe.steps"
+                    v-for="step in selectedRecipe.steps"
                     :key="step.title"
-                    class="flex flex-col gap-2.5"
+                    class="flex flex-col gap-3"
                   >
-                    <div class="flex items-center gap-2">
-                      <span class="flex size-6 items-center justify-center rounded-md bg-secondary text-xs font-medium text-muted-foreground">
-                        {{ idx + 1 }}
-                      </span>
-                      <span class="text-sm font-semibold text-foreground">
-                        {{ step.title }}
-                      </span>
-                    </div>
+                    <h3 class="text-base font-semibold leading-6 text-foreground">
+                      {{ step.title }}
+                    </h3>
 
-                    <div class="flex flex-col gap-2 pl-8">
+                    <div class="flex flex-col gap-2">
                       <p
                         v-for="(line, lIdx) in step.lines"
                         :key="lIdx"
@@ -1919,9 +1881,6 @@ function confirmDelete() {
                           <span v-else>{{ seg.text }}</span>
                         </template>
                       </p>
-                      <span class="text-xs text-muted-foreground">
-                        {{ step.ingredientCount }} {{ step.ingredientCount === 1 ? 'Zutat' : 'Zutaten' }}
-                      </span>
                     </div>
                   </div>
                 </section>

@@ -689,7 +689,7 @@ defineExpose({
           type="text"
           :placeholder="`Schritt ${stepNumber}`"
           aria-label="Titel des Schritts"
-          class="h-8 w-full max-w-[220px] min-w-0 truncate rounded-md border border-transparent bg-transparent px-1 py-1 text-sm font-semibold text-foreground transition-[color,box-shadow,background-color,border-color,padding] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:bg-muted/50 focus:border-ring focus:bg-background focus:px-3 focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
+          class="-mx-2 h-8 w-full max-w-[220px] min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
           @input="emit('update:title', ($event.target as HTMLInputElement).value)"
           @keydown.enter.prevent="editorRef?.focus()"
         >

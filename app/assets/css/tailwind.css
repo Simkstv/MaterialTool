@@ -261,4 +261,8 @@
   [role="option"]:not([data-disabled]) {
     cursor: pointer;
   }
+  svg.lucide * {
+    vector-effect: non-scaling-stroke;
+    stroke-width: 1.5px;
+  }
 }
