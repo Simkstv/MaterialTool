@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CalendarDate } from '@internationalized/date'
 import { ChevronLeft, ChevronRight, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
+import { ScrollBar } from '@/components/ui/scroll-area'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { formatMinutes } from '@/lib/format'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -20,6 +22,7 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { PLANER_TIME_BOUNDS } from './planerConfig'
 import PlanerBlock, {
   type PlanerBlockSize,
   type PlanerBlockType,
@@ -68,16 +71,19 @@ interface PositionedEvent extends PlanerEvent {
 const VISIBLE_DAYS = 4
 const TIME_AXIS_WIDTH_PX = 68
 const MIN_DAY_COLUMN_WIDTH_PX = 220
-const DAY_START_MINUTES = 6 * 60
-const DAY_END_MINUTES = 24 * 60
+const DAY_START_MINUTES = PLANER_TIME_BOUNDS.dayStartMinutes
+const DAY_END_MINUTES = PLANER_TIME_BOUNDS.dayEndMinutes
 const TOTAL_MINUTES = DAY_END_MINUTES - DAY_START_MINUTES
-const SNAP_MINUTES = 15
+const SNAP_MINUTES = PLANER_TIME_BOUNDS.stepMinutes
 const PIXELS_PER_HOUR = 84
 const TIMELINE_HEIGHT_PX = (TOTAL_MINUTES / 60) * PIXELS_PER_HOUR
 // PlanerBlock adds 4px top/bottom padding (py-1), so 8px + 4px = 12px visual padding matching px-3.
 const TIMELINE_PADDING_Y = 8
 
 const timeTicks = [
+  '00:00',
+  '02:00',
+  '04:00',
   '06:00',
   '08:00',
   '10:00',
@@ -626,7 +632,6 @@ interface MarqueeState {
 
 const headerScrollRef = ref<HTMLElement | null>(null)
 const bodyScrollRef = ref<HTMLElement | null>(null)
-const scrollbarWidth = ref(0)
 const dayColumnWidthPx = ref<number | null>(null)
 const visibleStartIndex = ref(0)
 let resizeObserver: ResizeObserver | null = null
@@ -745,8 +750,6 @@ function scrollToFirstBlock() {
 }
 
 function handleBodyResize() {
-  syncScrollbarWidth()
-
   const body = bodyScrollRef.value
   if (!body) return
 
@@ -754,7 +757,7 @@ function handleBodyResize() {
     const available = Math.max(0, body.clientWidth - TIME_AXIS_WIDTH_PX)
     dayColumnWidthPx.value = Math.max(
       MIN_DAY_COLUMN_WIDTH_PX,
-      Math.floor(available / VISIBLE_DAYS),
+      available / VISIBLE_DAYS,
     )
     // Keep current day pinned after resize
     const targetLeft = visibleStartIndex.value * dayColumnWidthPx.value
@@ -775,12 +778,6 @@ function handleBodyResize() {
   else if (!isVisible) {
     wasTimelineVisible = false
   }
-}
-
-function syncScrollbarWidth() {
-  const body = bodyScrollRef.value
-  if (!body) return
-  scrollbarWidth.value = Math.max(0, body.offsetWidth - body.clientWidth)
 }
 
 function handleBodyScroll() {
@@ -2263,11 +2260,8 @@ onBeforeUnmount(() => {
 
     <!-- Zeitachse und Lagertage -->
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
-      <!-- Fixed Header (scrollbar starts below this) -->
-      <div
-        class="flex shrink-0 border-b border-border bg-background"
-        :style="{ paddingRight: `${scrollbarWidth}px` }"
-      >
+      <!-- Fixed Header -->
+      <div class="flex shrink-0 border-b border-border bg-background">
         <div class="flex h-[38px] w-[68px] shrink-0 items-center border-r border-border bg-background px-2">
           <span class="text-sm font-semibold leading-5 text-foreground">
             Zeit
@@ -2304,13 +2298,17 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Scrollable Timeline Body -->
-      <div
-        ref="bodyScrollRef"
-        class="scrollbar-subtle scrollbar-hide-x min-h-0 flex-1 overflow-auto select-none"
-        @scroll="handleBodyScroll"
-        @pointerdown="startMarquee"
+      <!-- Scrollable Timeline Body (overlay scrollbar) -->
+      <ScrollAreaRoot
+        type="hover"
+        class="relative min-h-0 flex-1 overflow-hidden"
       >
+        <ScrollAreaViewport
+          :ref="(el: any) => { bodyScrollRef = el?.viewportElement ?? null }"
+          class="size-full outline-none select-none"
+          @scroll="handleBodyScroll"
+          @pointerdown="startMarquee"
+        >
         <div
           class="flex items-stretch"
           :class="hasOverflowDays ? 'w-max' : 'min-w-[948px]'"
@@ -2420,7 +2418,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </div>
+        </ScrollAreaViewport>
+        <ScrollBar orientation="vertical" />
+        <ScrollBar
+          orientation="horizontal"
+          class="pointer-events-none invisible h-0"
+        />
+      </ScrollAreaRoot>
     </div>
 
     <!-- Floating Drag & Marquee Overlays -->

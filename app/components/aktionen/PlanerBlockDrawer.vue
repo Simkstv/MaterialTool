@@ -35,6 +35,7 @@ import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1021,8 +1022,9 @@ function confirmDelete() {
             </TabsList>
           </div>
 
-          <!-- Scrollable Tab Content -->
-          <div class="scrollbar-subtle min-h-0 flex-1 overflow-y-auto p-6">
+          <!-- Scrollable Tab Content (overlay scrollbar) -->
+          <ScrollArea class="min-h-0 flex-1 overflow-hidden">
+            <div class="p-6">
             <!-- TAB 1: Übersicht (Notizen + Anhänge) -->
             <TabsContent
               value="overview"
@@ -1525,7 +1527,8 @@ function confirmDelete() {
                 </div>
               </template>
             </TabsContent>
-          </div>
+            </div>
+          </ScrollArea>
         </Tabs>
 
         <!-- Delete Confirmation Dialog -->

@@ -61,7 +61,7 @@ export interface PlanerBlockTypeMeta {
 }
 
 export const PLANER_TIME_BOUNDS = {
-  dayStartMinutes: 6 * 60,
+  dayStartMinutes: 0,
   dayEndMinutes: 24 * 60,
   stepMinutes: 15,
 } as const
