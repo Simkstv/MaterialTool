@@ -7,7 +7,10 @@ Diese Datei definiert die verbindlichen Arbeitsregeln für alle Coding-Agents in
 - **Frontend:** Nuxt 4, Vue 3 (`<script setup lang="ts">`), TypeScript
 - **UI & Styling:** `shadcn-vue` (`new-york`, `neutral`, CSS Variables), Tailwind CSS v4, `tw-animate-css`, `class-variance-authority` (`cva`), `@lucide/vue` (Icons), `reka-ui`
 - **Backend:** ASP.NET Core Web API (.NET 10, C#) mit MariaDB in `backend/`
-- **Design-System / Vorlage:** Figma (lokaler MCP-Server in `.mcp.json` unter `http://127.0.0.1:3845/mcp`)
+- **Design-System / Vorlage:** Figma
+  - **Design-File:** [Design-File](https://www.figma.com/design/sSzsdRHwXVL7Bm6qm8ERkr/Design-File) (`fileKey`: `sSzsdRHwXVL7Bm6qm8ERkr`)
+  - **Planer-Drawer-Node:** `297:36244` ([Node in Figma](https://www.figma.com/design/sSzsdRHwXVL7Bm6qm8ERkr/Design-File?node-id=297-36244))
+  - **Lokaler MCP-Server:** `.mcp.json` unter `http://127.0.0.1:3845/mcp` (bzw. Remote-Figma-MCP)
 
 ### Wichtige Verzeichnisse
 

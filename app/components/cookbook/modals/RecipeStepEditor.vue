@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
+import { splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
@@ -29,12 +30,16 @@ export interface RecipeStep {
   segments: StepSegment[]
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   stepNumber: number
   step: RecipeStep
   ingredients: RecipeIngredientRef[]
   canDelete?: boolean
-}>()
+  isLast?: boolean
+}>(), {
+  canDelete: false,
+  isLast: true,
+})
 
 const emit = defineEmits<{
   'update:title': [title: string]
@@ -149,6 +154,20 @@ function createPillElement(ingredientIndex: number, amount: number) {
   return pill
 }
 
+function appendFormattedText(parent: HTMLElement, text: string) {
+  for (const part of splitStepTextMetrics(text)) {
+    if (part.metric) {
+      const strong = document.createElement('strong')
+      strong.dataset.metric = 'true'
+      strong.className = 'font-semibold text-foreground'
+      strong.textContent = part.text
+      parent.appendChild(strong)
+    } else {
+      parent.appendChild(document.createTextNode(part.text))
+    }
+  }
+}
+
 function renderSegmentsToDom() {
   const el = editorRef.value
   if (!el) return
@@ -157,7 +176,7 @@ function renderSegmentsToDom() {
   for (const segment of props.step.segments) {
     if (segment.type === 'text') {
       if (segment.text) {
-        el.appendChild(document.createTextNode(segment.text))
+        appendFormattedText(el, segment.text)
       }
     } else {
       el.appendChild(createPillElement(segment.ingredientIndex, segment.amount))
@@ -170,12 +189,19 @@ function syncDomToSegments() {
   if (!el) return
 
   const segments: StepSegment[] = []
+  const pushText = (text: string) => {
+    if (!text) return
+    const prev = segments[segments.length - 1]
+    if (prev && prev.type === 'text') {
+      prev.text += text
+    } else {
+      segments.push({ id: createSegmentId(), type: 'text', text })
+    }
+  }
+
   el.childNodes.forEach((node) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      const text = node.textContent ?? ''
-      if (text) {
-        segments.push({ id: createSegmentId(), type: 'text', text })
-      }
+      pushText(node.textContent ?? '')
     } else if (node instanceof HTMLElement) {
       if (node.dataset.ingredientIndex !== undefined) {
         segments.push({
@@ -185,15 +211,21 @@ function syncDomToSegments() {
           amount: Number(node.dataset.amount ?? 0),
         })
       } else {
-        const text = node.innerText || node.textContent || ''
-        if (text) {
-          segments.push({ id: createSegmentId(), type: 'text', text })
-        }
+        pushText(node.innerText || node.textContent || '')
       }
     }
   })
 
   emit('update:segments', segments)
+}
+
+function handleEditorBlur() {
+  isFocused.value = false
+  saveCaretRange()
+  syncDomToSegments()
+  nextTick(() => {
+    renderSegmentsToDom()
+  })
 }
 
 function initDraftAmounts() {
@@ -673,49 +705,56 @@ defineExpose({
 </script>
 
 <template>
-  <div class="group/step flex flex-col gap-2">
-    <!-- Step Header -->
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <span
-          class="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
-        >
-          {{ stepNumber }}
-        </span>
+  <div class="group/step grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3">
+    <!-- Step badge + vertical connector rail (matching PlanerBlockDrawer) -->
+    <div class="flex flex-col items-center">
+      <span
+        class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-foreground"
+      >
+        {{ stepNumber }}
+      </span>
+      <span
+        v-if="!isLast"
+        class="my-1.5 w-px flex-1 bg-border"
+        aria-hidden="true"
+      />
+    </div>
 
+    <!-- Step Header + Editor -->
+    <div :class="['flex min-w-0 flex-col gap-2', !isLast ? 'pb-6' : 'pb-1']">
+      <div class="flex min-h-7 items-center justify-between gap-2">
         <input
           ref="titleInputRef"
           :value="step.title"
           type="text"
           :placeholder="`Schritt ${stepNumber}`"
           aria-label="Titel des Schritts"
-          class="-mx-2 h-8 w-full max-w-[220px] min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
+          class="-mx-2 h-8 w-full max-w-[240px] min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
           @input="emit('update:title', ($event.target as HTMLInputElement).value)"
           @keydown.enter.prevent="editorRef?.focus()"
         >
+
+        <Button
+          v-if="canDelete"
+          type="button"
+          :variant="confirmingDelete ? 'destructive' : 'ghost'"
+          :size="confirmingDelete ? 'xs' : 'icon-sm'"
+          :aria-label="confirmingDelete ? 'Schritt wirklich löschen' : 'Schritt entfernen'"
+          :title="confirmingDelete ? 'Erneut klicken zum Löschen' : 'Schritt entfernen'"
+          :class="confirmingDelete
+            ? 'shrink-0 opacity-100'
+            : 'size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/step:opacity-100 focus-visible:opacity-100'"
+          @click="handleRemoveClick"
+          @blur="cancelConfirmDelete"
+          @keydown.escape.prevent="cancelConfirmDelete"
+        >
+          <Trash2 class="size-3.5" />
+          <span v-if="confirmingDelete">Löschen?</span>
+        </Button>
       </div>
 
-      <Button
-        v-if="canDelete"
-        type="button"
-        :variant="confirmingDelete ? 'destructive' : 'ghost'"
-        :size="confirmingDelete ? 'xs' : 'icon-sm'"
-        :aria-label="confirmingDelete ? 'Schritt wirklich löschen' : 'Schritt entfernen'"
-        :title="confirmingDelete ? 'Erneut klicken zum Löschen' : 'Schritt entfernen'"
-        :class="confirmingDelete
-          ? 'shrink-0 opacity-100'
-          : 'size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/step:opacity-100 focus-visible:opacity-100'"
-        @click="handleRemoveClick"
-        @blur="cancelConfirmDelete"
-        @keydown.escape.prevent="cancelConfirmDelete"
-      >
-        <Trash2 class="size-3.5" />
-        <span v-if="confirmingDelete">Löschen?</span>
-      </Button>
-    </div>
-
-    <!-- Step Editor Box + Popover -->
-    <Popover v-model:open="popoverOpen">
+      <!-- Step Editor Box + Popover -->
+      <Popover v-model:open="popoverOpen">
       <div
         class="group relative flex min-h-[96px] flex-col justify-between gap-2.5 rounded-lg border bg-background px-4 py-3.5 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20"
       >
@@ -761,7 +800,7 @@ defineExpose({
             :aria-label="`Beschreibung für ${step.title || `Schritt ${stepNumber}`}`"
             class="min-h-[56px] w-full text-sm leading-8 text-foreground outline-none"
             @focus="isFocused = true"
-            @blur="isFocused = false; saveCaretRange()"
+            @blur="handleEditorBlur"
             @input="handleEditorInput"
             @keydown="handleEditorKeydown"
             @keyup="saveCaretRange"
@@ -878,5 +917,6 @@ defineExpose({
         </MenuScrollContainer>
       </PopoverContent>
     </Popover>
+    </div>
   </div>
 </template>

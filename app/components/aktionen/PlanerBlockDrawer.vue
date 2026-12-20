@@ -33,9 +33,15 @@ import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -63,6 +69,7 @@ import {
 } from '@/components/ui/tabs'
 import { formatFileSize } from '@/lib/format'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
+import { needsSpaceBeforeSegment, splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { cn } from '@/lib/utils'
 import type { PlanerBlockType } from './PlanerBlock.vue'
 import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vue'
@@ -199,6 +206,8 @@ const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
+const ingredientsOpen = ref(true)
+const instructionsOpen = ref(true)
 const notesEditorRef = ref<HTMLDivElement | null>(null)
 
 // Local editable mirror of active block for instant live editing
@@ -642,6 +651,14 @@ const recipeScalingTitle = computed(() => {
   const base = selectedRecipe.value?.portions
   if (!base || base <= 0) return undefined
   return `Originalrezept: ${base} Portionen · Faktor ${recipeScaleFactorLabel.value}×`
+})
+
+const selectedRecipeTags = computed(() => {
+  const diet = selectedRecipe.value?.diet ?? ''
+  return diet
+    .split('·')
+    .map(tag => tag.trim())
+    .filter(Boolean)
 })
 
 function selectRecipe(recipe: RecipeOption) {
@@ -1383,20 +1400,29 @@ function confirmDelete() {
                     >
                   </div>
 
-                  <div class="flex items-center gap-3.5">
+                  <div class="flex items-start gap-3.5">
                     <div
                       v-if="!selectedRecipe.imageUrl"
                       class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground"
                     >
                       <UtensilsCrossed class="size-5" />
                     </div>
-                    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <div class="flex min-w-0 flex-1 flex-col gap-1.5">
                       <span class="truncate text-lg font-semibold leading-6 text-foreground">
                         {{ selectedRecipe.name }}
                       </span>
-                      <span class="truncate text-sm text-muted-foreground">
-                        {{ selectedRecipe.diet }} · Basisrezept: {{ selectedRecipe.portions }} Portionen
-                      </span>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          v-for="tag in selectedRecipeTags"
+                          :key="tag"
+                          variant="secondary"
+                        >
+                          {{ tag }}
+                        </Badge>
+                        <span class="text-xs text-muted-foreground">
+                          Basisrezept: {{ selectedRecipe.portions }} Portionen
+                        </span>
+                      </div>
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
                       <Button
@@ -1423,85 +1449,154 @@ function confirmDelete() {
                   </div>
                 </div>
 
-                <!-- Zutaten Table (monochrome icon before category name) -->
-                <section
+                <!-- Zutaten Table (collapsible, open by default) -->
+                <Collapsible
                   v-if="selectedRecipe.ingredients.length"
-                  class="flex flex-col gap-3"
+                  v-model:open="ingredientsOpen"
+                  as="section"
+                  class="flex flex-col"
                 >
-                  <div class="flex items-center justify-between">
-                    <h3 class="text-base font-semibold leading-6 text-foreground">
-                      Zutaten
-                    </h3>
-                    <span
-                      class="text-xs text-muted-foreground"
-                      :title="recipeScalingTitle"
+                  <CollapsibleTrigger as-child>
+                    <button
+                      type="button"
+                      class="group flex w-full items-center justify-between gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
-                      {{ selectedRecipe.ingredients.length }} Zutaten · skaliert auf {{ targetPortions }} Teilnehmende
-                    </span>
-                  </div>
-                  <div class="overflow-hidden rounded-lg border border-border bg-card">
-                    <div
-                      v-for="(ing, idx) in selectedRecipe.ingredients"
-                      :key="ing.name"
-                      :class="cn(
-                        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-sm',
-                        idx < selectedRecipe.ingredients.length - 1 && 'border-b border-border',
-                      )"
-                    >
-                      <span class="flex min-w-0 items-center gap-2.5">
-                        <span
-                          class="flex shrink-0 items-center text-muted-foreground"
-                          :title="ing.category"
-                        >
-                          <component
-                            :is="resolveIngredientCategoryIcon(ing.category)"
-                            class="size-4 shrink-0"
-                          />
-                          <span class="sr-only">{{ ing.category }}</span>
-                        </span>
-                        <span class="truncate font-medium text-foreground">{{ ing.name }}</span>
+                      <span class="flex items-center gap-1.5">
+                        <ChevronDown
+                          class="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground"
+                          :class="!ingredientsOpen && '-rotate-90'"
+                        />
+                        <h3 class="text-base font-semibold leading-6 text-foreground">
+                          Zutaten
+                        </h3>
                       </span>
-                      <span class="text-right font-medium tabular-nums text-foreground">{{ ing.amount }}</span>
-                    </div>
-                  </div>
-                </section>
-
-                <!-- Anleitung Steps (no wrapper heading, numbers or footnote counts) -->
-                <section
-                  v-if="selectedRecipe.steps.length"
-                  class="flex flex-col gap-6"
-                >
-                  <div
-                    v-for="step in selectedRecipe.steps"
-                    :key="step.title"
-                    class="flex flex-col gap-3"
-                  >
-                    <h3 class="text-base font-semibold leading-6 text-foreground">
-                      {{ step.title }}
-                    </h3>
-
-                    <div class="flex flex-col gap-2">
-                      <p
-                        v-for="(line, lIdx) in step.lines"
-                        :key="lIdx"
-                        class="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm leading-7 text-foreground"
+                      <span
+                        class="shrink-0 text-xs text-muted-foreground"
+                        :title="recipeScalingTitle"
                       >
-                        <template
-                          v-for="(seg, sIdx) in line"
-                          :key="sIdx"
-                        >
+                        {{ selectedRecipe.ingredients.length }} Zutaten · hochgerechnet auf {{ targetPortions }} Teilnehmende
+                      </span>
+                    </button>
+                  </CollapsibleTrigger>
+
+                  <CollapsibleContent class="pt-3">
+                    <div class="overflow-hidden rounded-lg border border-border bg-card">
+                      <div
+                        v-for="(ing, idx) in selectedRecipe.ingredients"
+                        :key="ing.name"
+                        :class="cn(
+                          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-sm',
+                          idx < selectedRecipe.ingredients.length - 1 && 'border-b border-border',
+                        )"
+                      >
+                        <span class="flex min-w-0 items-center gap-2.5">
                           <span
-                            v-if="seg.chip"
-                            class="inline-flex items-center rounded-md border border-border bg-secondary px-2.5 py-0.5 text-xs font-medium text-foreground"
+                            class="flex shrink-0 items-center text-muted-foreground"
+                            :title="ing.category"
                           >
-                            {{ seg.chip }}
+                            <component
+                              :is="resolveIngredientCategoryIcon(ing.category)"
+                              class="size-4 shrink-0"
+                            />
+                            <span class="sr-only">{{ ing.category }}</span>
                           </span>
-                          <span v-else>{{ seg.text }}</span>
-                        </template>
-                      </p>
+                          <span class="truncate font-medium text-foreground">{{ ing.name }}</span>
+                        </span>
+                        <span class="text-right font-medium tabular-nums text-foreground">{{ ing.amount }}</span>
+                      </div>
                     </div>
-                  </div>
-                </section>
+                  </CollapsibleContent>
+                </Collapsible>
+
+                <!-- Anleitung Steps (collapsible, open by default) -->
+                <Collapsible
+                  v-if="selectedRecipe.steps.length"
+                  v-model:open="instructionsOpen"
+                  as="section"
+                  class="flex flex-col"
+                >
+                  <CollapsibleTrigger as-child>
+                    <button
+                      type="button"
+                      class="group flex w-full items-center justify-between gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      <span class="flex items-center gap-1.5">
+                        <ChevronDown
+                          class="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground"
+                          :class="!instructionsOpen && '-rotate-90'"
+                        />
+                        <h3 class="text-base font-semibold leading-6 text-foreground">
+                          Zubereitung
+                        </h3>
+                      </span>
+                      <span class="shrink-0 text-xs text-muted-foreground">
+                        {{ selectedRecipe.steps.length }} {{ selectedRecipe.steps.length === 1 ? 'Schritt' : 'Schritte' }}
+                      </span>
+                    </button>
+                  </CollapsibleTrigger>
+
+                  <CollapsibleContent class="pt-4">
+                    <ol class="flex flex-col">
+                      <li
+                        v-for="(step, stepIdx) in selectedRecipe.steps"
+                        :key="step.title"
+                        class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3"
+                      >
+                        <!-- Step badge + vertical connector rail -->
+                        <div class="flex flex-col items-center">
+                          <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-foreground">
+                            {{ stepIdx + 1 }}
+                          </span>
+                          <span
+                            v-if="stepIdx < selectedRecipe.steps.length - 1"
+                            class="my-1.5 w-px flex-1 bg-border"
+                            aria-hidden="true"
+                          />
+                        </div>
+
+                        <!-- Step heading + natural inline prose paragraphs -->
+                        <div :class="cn('min-w-0', stepIdx < selectedRecipe.steps.length - 1 ? 'pb-7' : 'pb-1')">
+                          <h4 class="flex min-h-7 items-center text-[15px] font-semibold leading-6 text-foreground">
+                            {{ step.title }}
+                          </h4>
+
+                          <div class="mt-2 flex flex-col gap-3">
+                            <p
+                              v-for="(line, lIdx) in step.lines"
+                              :key="lIdx"
+                              class="text-sm leading-7 text-foreground/90"
+                            >
+                              <template
+                                v-for="(seg, sIdx) in line"
+                                :key="sIdx"
+                              >
+                                <template v-if="needsSpaceBeforeSegment(line, sIdx)">{{ ' ' }}</template>
+                                <span
+                                  v-if="seg.chip"
+                                  class="inline rounded-md bg-brand-mint px-1.5 py-0.5 text-[13px] font-medium leading-5 text-brand-mint-foreground [box-decoration-break:clone]"
+                                >
+                                  {{ seg.chip }}
+                                </span>
+                                <template v-else-if="seg.text">
+                                  <template
+                                    v-for="(part, pIdx) in splitStepTextMetrics(seg.text)"
+                                    :key="pIdx"
+                                  >
+                                    <strong
+                                      v-if="part.metric"
+                                      class="font-semibold text-foreground"
+                                    >{{ part.text }}</strong>
+                                    <template v-else>{{ part.text }}</template>
+                                  </template>
+                                </template>
+                              </template>
+                            </p>
+                          </div>
+                        </div>
+                      </li>
+                    </ol>
+                  </CollapsibleContent>
+                </Collapsible>
               </template>
 
               <!-- Empty Recipe State (Search + Neues Rezept) -->

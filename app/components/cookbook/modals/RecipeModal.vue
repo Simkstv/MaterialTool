@@ -1522,7 +1522,7 @@ function handleSave() {
         <!-- Anleitung -->
         <div
           v-else
-          class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto py-5 pr-4 pl-6"
+          class="flex min-h-0 flex-1 flex-col overflow-y-auto py-5 pr-4 pl-6"
         >
           <RecipeStepEditor
             v-for="(step, index) in form.steps"
@@ -1532,6 +1532,7 @@ function handleSave() {
             :step="step"
             :ingredients="form.ingredients"
             :can-delete="form.steps.length > 1"
+            :is-last="index === form.steps.length - 1"
             @update:title="title => { step.title = title }"
             @update:segments="segments => { step.segments = segments }"
             @remove="removeStep(index)"
@@ -1541,7 +1542,7 @@ function handleSave() {
             type="button"
             variant="ghost"
             size="sm"
-            class="w-fit"
+            class="mt-4 w-fit"
             @click="addStep"
           >
             <Plus class="size-4" />

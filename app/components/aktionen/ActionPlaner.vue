@@ -630,7 +630,6 @@ interface MarqueeState {
   initialSelectedIds: string[]
 }
 
-const headerScrollRef = ref<HTMLElement | null>(null)
 const bodyScrollRef = ref<HTMLElement | null>(null)
 const dayColumnWidthPx = ref<number | null>(null)
 const visibleStartIndex = ref(0)
@@ -763,7 +762,6 @@ function handleBodyResize() {
     const targetLeft = visibleStartIndex.value * dayColumnWidthPx.value
     if (Math.abs(body.scrollLeft - targetLeft) > 1) {
       body.scrollLeft = targetLeft
-      if (headerScrollRef.value) headerScrollRef.value.scrollLeft = targetLeft
     }
   }
   else {
@@ -782,9 +780,7 @@ function handleBodyResize() {
 
 function handleBodyScroll() {
   const body = bodyScrollRef.value
-  const header = headerScrollRef.value
-  if (!body || !header) return
-  header.scrollLeft = body.scrollLeft
+  if (!body) return
 
   if (hasOverflowDays.value) {
     if (programmaticScrollTargetLeft !== null) {
@@ -2260,26 +2256,32 @@ onBeforeUnmount(() => {
 
     <!-- Zeitachse und Lagertage -->
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
-      <!-- Fixed Header -->
-      <div class="flex shrink-0 border-b border-border bg-background">
-        <div class="flex h-[38px] w-[68px] shrink-0 items-center border-r border-border bg-background px-2">
-          <span class="text-sm font-semibold leading-5 text-foreground">
-            Zeit
-          </span>
-        </div>
-
-        <div
-          ref="headerScrollRef"
-          class="min-w-0 flex-1 overflow-hidden"
+      <!-- Scrollable Timeline (overlay scrollbar, sticky header & time axis in one scroll container) -->
+      <ScrollAreaRoot
+        type="hover"
+        class="relative min-h-0 flex-1 overflow-hidden"
+      >
+        <ScrollAreaViewport
+          :ref="(el: any) => { bodyScrollRef = el?.viewportElement ?? null }"
+          class="size-full outline-none select-none"
+          @scroll="handleBodyScroll"
         >
-          <div
-            class="flex items-stretch"
-            :class="hasOverflowDays ? 'w-max' : 'min-w-[880px]'"
-          >
+        <div
+          class="flex flex-col"
+          :class="hasOverflowDays ? 'w-max' : 'min-w-[948px]'"
+        >
+          <!-- Sticky Header -->
+          <div class="sticky top-0 z-30 flex shrink-0 border-b border-border bg-background">
+            <div class="sticky left-0 z-40 flex h-[38px] w-[68px] shrink-0 items-center border-r border-border bg-background px-2">
+              <span class="text-sm font-semibold leading-5 text-foreground">
+                Zeit
+              </span>
+            </div>
+
             <div
               v-for="day in days"
               :key="day.id"
-              class="flex h-[38px] min-w-[220px] flex-1 items-center justify-between border-r border-border px-5 last:border-r-0"
+              class="flex h-[38px] min-w-[220px] flex-1 items-center justify-between border-r border-border bg-background px-5 last:border-r-0"
               :style="dayColumnStyle"
             >
               <span class="text-sm font-semibold leading-5 text-foreground">
@@ -2295,25 +2297,12 @@ onBeforeUnmount(() => {
               </span>
             </div>
           </div>
-        </div>
-      </div>
 
-      <!-- Scrollable Timeline Body (overlay scrollbar) -->
-      <ScrollAreaRoot
-        type="hover"
-        class="relative min-h-0 flex-1 overflow-hidden"
-      >
-        <ScrollAreaViewport
-          :ref="(el: any) => { bodyScrollRef = el?.viewportElement ?? null }"
-          class="size-full outline-none select-none"
-          @scroll="handleBodyScroll"
-          @pointerdown="startMarquee"
-        >
-        <div
-          class="flex items-stretch"
-          :class="hasOverflowDays ? 'w-max' : 'min-w-[948px]'"
-          :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
-        >
+          <div
+            class="flex items-stretch"
+            :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+            @pointerdown="startMarquee"
+          >
           <!-- Zeitachse -->
           <div class="sticky left-0 z-20 w-[68px] shrink-0 border-r border-border bg-background">
             <div
@@ -2417,6 +2406,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+        </div>
         </div>
         </ScrollAreaViewport>
         <ScrollBar orientation="vertical" />
