@@ -26,6 +26,8 @@ import {
   ingredientCategories,
 } from '@/lib/ingredientCategories'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
+import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
+import type { RecipeOption } from '@/composables/useRecipes'
 import {
   useIngredientCatalog,
   type CatalogIngredient,
@@ -78,9 +80,15 @@ const open = defineModel<boolean>('open', {
 
 const props = withDefaults(defineProps<{
   loading?: boolean
+  recipe?: RecipeOption | null
+  showOverlay?: boolean
 }>(), {
   loading: false,
+  recipe: null,
+  showOverlay: true,
 })
+
+const isEditMode = computed(() => Boolean(props.recipe))
 
 const activeTab = ref<'ingredients' | 'instructions'>(
   'ingredients'
@@ -93,6 +101,36 @@ const newTag = ref('')
 const addingTag = ref(false)
 const tagInputRef = ref<HTMLInputElement | null>(null)
 const confirmCloseOpen = ref(false)
+const initialSnapshot = ref('')
+
+function getFormSnapshot(): string {
+  return JSON.stringify({
+    name: form.name,
+    portions: form.portions,
+    category: form.category,
+    tags: form.tags,
+    ingredients: form.ingredients.map(({ name, amount, unit, category, type }) => ({
+      name,
+      amount,
+      unit,
+      category,
+      type,
+    })),
+    steps: form.steps.map(step => ({
+      title: step.title,
+      segments: step.segments.map((seg) =>
+        seg.type === 'text'
+          ? { type: 'text', text: seg.text }
+          : { type: 'ingredient', ingredientIndex: seg.ingredientIndex, amount: seg.amount },
+      ),
+    })),
+  })
+}
+
+const isDirty = computed(() =>
+  Boolean(imageFile.value) ||
+  (initialSnapshot.value !== '' && getFormSnapshot() !== initialSnapshot.value),
+)
 
 const categories = [
   'Frühstück',
@@ -827,37 +865,101 @@ function handleIngredientListScroll() {
   }
 }
 
-function handleImageUpload(event: Event) {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
-
-  if (!file || !file.type.startsWith('image/')) return
-
-  if (imagePreview.value) {
-    URL.revokeObjectURL(imagePreview.value)
+function revokeBlobPreview(url: string) {
+  if (url.startsWith('blob:')) {
+    URL.revokeObjectURL(url)
   }
-
-  imageFile.value = file
-  imagePreview.value = URL.createObjectURL(file)
 }
 
-onBeforeUnmount(() => {
-  if (imagePreview.value) {
-    URL.revokeObjectURL(imagePreview.value)
+function splitAmountAndUnit(raw: string): { amount: number | undefined; unit: string } {
+  const trimmed = raw.trim()
+  const match = trimmed.match(/^(\d+(?:[.,]\d+)?)\s*(.*)$/)
+  if (!match) return { amount: undefined, unit: 'Stk.' }
+  const amount = Number.parseFloat(match[1]!.replace(',', '.'))
+  return {
+    amount: Number.isFinite(amount) ? amount : undefined,
+    unit: match[2]?.trim() || 'Stk.',
   }
-})
-
-function requestClose() {
-  if (props.loading) return
-  confirmCloseOpen.value = true
 }
 
-function confirmDiscardClose() {
+function hydrateFormFromRecipe(recipe: RecipeOption) {
   isResettingForm = true
   perPortionAmounts.clear()
   perPortionStepAmounts.clear()
-  confirmCloseOpen.value = false
-  open.value = false
+
+  form.name = recipe.name
+  form.portions = recipe.portions > 0 ? recipe.portions : 10
+  form.category = recipe.category
+  form.tags = [...recipe.tags]
+  form.ingredients = recipe.ingredients.length
+    ? recipe.ingredients.map((item) => {
+        const { amount, unit } = splitAmountAndUnit(item.amount)
+        return {
+          id: crypto.randomUUID(),
+          name: item.name,
+          amount,
+          unit,
+          category: item.category,
+          type: '',
+        }
+      })
+    : [createIngredient()]
+
+  form.steps = recipe.steps.length
+    ? recipe.steps.map((step, stepIndex) => {
+        const segments: RecipeStep['segments'] = []
+        step.lines.forEach((line, lineIdx) => {
+          if (lineIdx > 0) {
+            segments.push({ id: `seg-${stepIndex}-${lineIdx}-br`, type: 'text', text: '\n' })
+          }
+          line.forEach((seg, segIdx) => {
+            if (seg.chip) {
+              const matchedIdx = form.ingredients.findIndex(ing =>
+                seg.chip!.toLowerCase().includes(ing.name.toLowerCase()),
+              )
+              if (matchedIdx !== -1) {
+                const { amount } = splitAmountAndUnit(seg.chip)
+                segments.push({
+                  id: `seg-${stepIndex}-${lineIdx}-${segIdx}`,
+                  type: 'ingredient',
+                  ingredientIndex: matchedIdx,
+                  amount: amount ?? form.ingredients[matchedIdx]?.amount ?? 0,
+                })
+              }
+              else {
+                segments.push({ id: `seg-${stepIndex}-${lineIdx}-${segIdx}`, type: 'text', text: seg.chip })
+              }
+            }
+            else if (seg.text) {
+              segments.push({ id: `seg-${stepIndex}-${lineIdx}-${segIdx}`, type: 'text', text: seg.text })
+            }
+          })
+        })
+        return {
+          id: `step-${stepIndex + 1}`,
+          title: step.title,
+          segments,
+        }
+      })
+    : [
+        { id: 'step-1', title: 'Vorbereitung', segments: [] },
+        { id: 'step-2', title: 'Zubereitung', segments: [] },
+      ]
+
+  revokeBlobPreview(imagePreview.value)
+  imageFile.value = null
+  imagePreview.value = recipe.imageUrl ?? ''
+  activeTab.value = 'ingredients'
+  nextTick(() => {
+    initialSnapshot.value = getFormSnapshot()
+    isResettingForm = false
+  })
+}
+
+function resetFormToEmpty() {
+  isResettingForm = true
+  perPortionAmounts.clear()
+  perPortionStepAmounts.clear()
   form.name = ''
   form.portions = 10
   form.category = 'Hauptgericht'
@@ -867,15 +969,60 @@ function confirmDiscardClose() {
     { id: 'step-1', title: 'Vorbereitung', segments: [] },
     { id: 'step-2', title: 'Zubereitung', segments: [] },
   ]
-  if (imagePreview.value) {
-    URL.revokeObjectURL(imagePreview.value)
-  }
+  revokeBlobPreview(imagePreview.value)
   imageFile.value = null
   imagePreview.value = ''
   activeTab.value = 'ingredients'
   nextTick(() => {
+    initialSnapshot.value = getFormSnapshot()
     isResettingForm = false
   })
+}
+
+watch(
+  [open, () => props.recipe],
+  ([isOpen, recipe]) => {
+    if (!isOpen) return
+    if (recipe) {
+      hydrateFormFromRecipe(recipe)
+    }
+    else {
+      resetFormToEmpty()
+    }
+  },
+  { immediate: true },
+)
+
+function handleImageUpload(event: Event) {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+
+  if (!file || !file.type.startsWith('image/')) return
+
+  revokeBlobPreview(imagePreview.value)
+
+  imageFile.value = file
+  imagePreview.value = URL.createObjectURL(file)
+}
+
+onBeforeUnmount(() => {
+  revokeBlobPreview(imagePreview.value)
+})
+
+function requestClose() {
+  if (props.loading) return
+  if (!isDirty.value) {
+    open.value = false
+    resetFormToEmpty()
+    return
+  }
+  confirmCloseOpen.value = true
+}
+
+function confirmDiscardClose() {
+  confirmCloseOpen.value = false
+  open.value = false
+  resetFormToEmpty()
 }
 
 function handleSave() {
@@ -903,14 +1050,16 @@ function handleSave() {
 <template>
   <AppModal
     v-model:open="open"
-    title="Gericht erstellen"
+    :title="isEditMode ? 'Rezept bearbeiten' : 'Gericht erstellen'"
+    :save-label="isEditMode ? 'Änderungen speichern' : 'Speichern'"
     size="xl"
     :show-header="false"
+    :show-overlay="props.showOverlay"
     :loading="loading"
     :disabled="!valid"
     :prevent-close="loading"
-    confirm-close
-    dialog-class="h-[640px]"
+    :confirm-close="isDirty"
+    dialog-class="h-[720px] max-w-[1080px] sm:max-w-[1080px]"
     content-class="overflow-hidden p-0"
     @close-attempt="requestClose"
     @save="handleSave"
@@ -976,36 +1125,10 @@ function handleSave() {
         <div class="flex items-center justify-between">
           <Label for="recipe-portions">Anzahl der Portionen</Label>
 
-          <NumberField
+          <RecipePortionsStepper
             id="recipe-portions"
             v-model="form.portions"
-            :min="1"
-            class="w-[78px]"
-          >
-            <NumberFieldContent
-              class="flex h-8 overflow-hidden rounded-md border border-input bg-background shadow-xs"
-            >
-              <NumberFieldInput
-                class="h-full w-[46px] rounded-none border-0 p-0 text-sm shadow-none focus-visible:ring-0"
-              />
-
-              <div class="flex w-8 shrink-0 flex-col border-l">
-                <NumberFieldIncrement
-                  aria-label="Portion hinzufügen"
-                  class="static flex flex-1 translate-y-0 cursor-pointer items-center justify-center p-0 hover:bg-muted"
-                >
-                  <ChevronUp class="size-3" />
-                </NumberFieldIncrement>
-
-                <NumberFieldDecrement
-                  aria-label="Portion entfernen"
-                  class="static flex flex-1 translate-y-0 cursor-pointer items-center justify-center p-0 hover:bg-muted"
-                >
-                  <ChevronDown class="size-3" />
-                </NumberFieldDecrement>
-              </div>
-            </NumberFieldContent>
-          </NumberField>
+          />
         </div>
 
         <!-- Gerichtskategorie -->

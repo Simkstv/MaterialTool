@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Plus, Trash2 } from '@lucide/vue'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
-import { splitStepTextMetrics } from '@/lib/recipeFormatting'
+import { RECIPE_INGREDIENT_CHIP_CLASS, splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
@@ -142,9 +142,8 @@ function createPillElement(ingredientIndex: number, amount: number) {
   pill.dataset.ingredientIndex = String(ingredientIndex)
   pill.dataset.amount = String(amount)
   pill.className = [
-    'inline-flex items-center rounded-md border border-border px-1.5 py-0 mx-0.5',
-    'bg-muted/70 text-foreground text-sm font-medium leading-[22px]',
-    'cursor-pointer select-none align-baseline transition-colors hover:bg-foreground/12 hover:border-foreground/30',
+    RECIPE_INGREDIENT_CHIP_CLASS,
+    'mx-0.5 cursor-pointer select-none align-baseline transition-colors hover:bg-brand-mint-hover',
   ].join(' ')
 
   const textSpan = document.createElement('span')
@@ -729,7 +728,7 @@ defineExpose({
           type="text"
           :placeholder="`Schritt ${stepNumber}`"
           aria-label="Titel des Schritts"
-          class="-mx-2 h-8 w-full max-w-[240px] min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
+          class="-mx-2 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-base font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
           @input="emit('update:title', ($event.target as HTMLInputElement).value)"
           @keydown.enter.prevent="editorRef?.focus()"
         >
@@ -798,7 +797,7 @@ defineExpose({
             role="textbox"
             aria-multiline="true"
             :aria-label="`Beschreibung für ${step.title || `Schritt ${stepNumber}`}`"
-            class="min-h-[56px] w-full text-sm leading-8 text-foreground outline-none"
+            class="min-h-[56px] w-full text-base leading-8 text-foreground outline-none"
             @focus="isFocused = true"
             @blur="handleEditorBlur"
             @input="handleEditorInput"

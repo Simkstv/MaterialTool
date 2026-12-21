@@ -23,6 +23,7 @@ const props = withDefaults(defineProps<{
   showHeader?: boolean
   showFooter?: boolean
   showCloseButton?: boolean
+  showOverlay?: boolean
   loading?: boolean
   disabled?: boolean
   preventClose?: boolean
@@ -37,6 +38,7 @@ const props = withDefaults(defineProps<{
   showHeader: true,
   showFooter: true,
   showCloseButton: true,
+  showOverlay: true,
   loading: false,
   disabled: false,
   preventClose: false,
@@ -95,6 +97,7 @@ function save() {
   <Dialog v-model:open="open">
     <DialogContent
       :show-close-button="false"
+      :show-overlay="showOverlay"
       :class="cn(
         'flex w-[calc(100%_-_2rem)] flex-col gap-0',
         'overflow-hidden rounded-xl',

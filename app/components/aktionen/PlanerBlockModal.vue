@@ -237,16 +237,10 @@ function selectRecipe(recipe: RecipeOption) {
   form.recipeId = recipe.id
 }
 
-function handleRecipeCreated(data: { name: string; tags: string[]; image?: File | null }) {
-  const newRecipe: RecipeOption = {
-    id: `recipe-${Date.now()}`,
-    name: data.name.trim(),
-    diet: data.tags.length ? data.tags.join(' · ') : 'Rezept',
-    imageUrl: data.image ? URL.createObjectURL(data.image) : undefined,
-    portions: 42,
-    ingredients: [],
-    steps: [],
-  }
+import { createRecipeFromModalData, type RecipeModalSavePayload } from '@/composables/useRecipes'
+
+function handleRecipeCreated(data: RecipeModalSavePayload) {
+  const newRecipe = createRecipeFromModalData(data)
   addRecipe(newRecipe)
   form.recipeId = newRecipe.id
   recipeModalOpen.value = false
