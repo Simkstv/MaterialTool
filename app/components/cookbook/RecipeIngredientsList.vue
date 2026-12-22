@@ -1,11 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { cn } from '@/lib/utils'
 import type { RecipeIngredientSummary } from '@/composables/useRecipes'
 
-defineProps<{
+const props = withDefaults(defineProps<{
   ingredients: RecipeIngredientSummary[]
-}>()
+  highlightedNames?: string[]
+}>(), {
+  highlightedNames: () => [],
+})
+
+const highlightedSet = computed(() =>
+  new Set(props.highlightedNames.map(name => name.trim().toLowerCase())),
+)
+
+function isHighlighted(name: string): boolean {
+  return highlightedSet.value.has(name.trim().toLowerCase())
+}
 </script>
 
 <template>
@@ -14,8 +26,9 @@ defineProps<{
       v-for="(ing, idx) in ingredients"
       :key="`${ing.name}-${idx}`"
       :class="cn(
-        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-sm',
+        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-2.5 text-sm transition-shadow duration-150 ease-out',
         idx < ingredients.length - 1 && 'border-b border-border',
+        isHighlighted(ing.name) && 'shadow-[inset_2px_0_0_0_var(--brand-mint-solid)]',
       )"
     >
       <span class="flex min-w-0 items-center gap-2.5">

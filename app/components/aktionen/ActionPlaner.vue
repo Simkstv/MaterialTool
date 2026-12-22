@@ -2395,6 +2395,19 @@ onBeforeUnmount(() => {
             :style="dayColumnStyle"
             @dblclick="handleDayDoubleClick(day.id, $event)"
           >
+            <!-- Horizontale Zeitlinien -->
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-0"
+            >
+              <div
+                v-for="(tick, idx) in timeTicks"
+                :key="tick"
+                class="absolute inset-x-0 h-px -translate-y-1/2 bg-border"
+                :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
+              />
+            </div>
+
             <div
               class="relative h-full w-full"
               :class="{ 'pointer-events-none': activeDrag?.hasMoved }"

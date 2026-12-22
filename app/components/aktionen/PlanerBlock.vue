@@ -226,10 +226,14 @@ const showContentIndicators = computed(() =>
   && contentIndicators.value.length > 0,
 )
 
+const hasFullHeightClass = computed(() =>
+  props.class?.split(/\s+/).includes('h-full') ?? false,
+)
+
 const inlineIndicators = computed(() =>
   showContentIndicators.value
   && props.people.length > 0
-  && (cardHeightPx.value ?? props.heightPx ?? 0) < 100,
+  && (props.heightPx !== undefined ? props.heightPx < 108 : (cardHeightPx.value ?? 0) < 100),
 )
 
 watch(
@@ -249,7 +253,7 @@ watch(
       isUltraShort ? 'py-px' : 'py-1',
       props.class,
     )"
-    :style="props.heightPx ? { height: `${props.heightPx}px` } : undefined"
+    :style="props.heightPx && !hasFullHeightClass ? { height: `${props.heightPx}px` } : undefined"
   >
     <!-- Top DragHandleWrapper (inside card by default; centered on seam when Shift + seamTop) -->
     <div

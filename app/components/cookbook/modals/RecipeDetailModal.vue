@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   Check,
   Link2,
@@ -14,6 +14,7 @@ import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { cn } from '@/lib/utils'
 import { scaleIngredientAmount } from '@/lib/recipeFormatting'
 import type { RecipeOption } from '@/composables/useRecipes'
 
@@ -32,8 +33,107 @@ const emit = defineEmits<{
   edit: [recipe: RecipeOption]
 }>()
 
+const STICKY_HEADER_HEIGHT = 64
+const STICKY_CONTENT_OFFSET = 88
+const CONTENT_BOTTOM_PADDING = 28
+
 const portions = ref(10)
 const copiedLink = ref(false)
+const headerBgProgress = ref(0)
+const headerTitleProgress = ref(0)
+const activeStepIndex = ref(0)
+const trailingSpacePx = ref(0)
+const modalBodyRef = ref<HTMLElement | null>(null)
+const titleBlockRef = ref<HTMLElement | null>(null)
+
+let scrollViewport: HTMLElement | null = null
+let resizeObserver: ResizeObserver | null = null
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value))
+}
+
+function updateTrailingSpace() {
+  if (!import.meta.client || !scrollViewport) {
+    trailingSpacePx.value = 0
+    return
+  }
+  const stepItems = scrollViewport.querySelectorAll('ol > li')
+  if (stepItems.length <= 1) {
+    trailingSpacePx.value = 0
+    return
+  }
+  const lastStep = stepItems[stepItems.length - 1]
+  if (!(lastStep instanceof HTMLElement)) {
+    trailingSpacePx.value = 0
+    return
+  }
+  // Exact space so the last step can scroll cleanly to STICKY_CONTENT_OFFSET with zero extra overscroll
+  const needed = Math.ceil(
+    scrollViewport.clientHeight - STICKY_CONTENT_OFFSET - lastStep.offsetHeight - CONTENT_BOTTOM_PADDING,
+  )
+  trailingSpacePx.value = Math.max(0, needed)
+}
+
+function updateStickyHeader() {
+  if (!scrollViewport || !titleBlockRef.value) {
+    headerBgProgress.value = 0
+    headerTitleProgress.value = 0
+    return
+  }
+  const viewportTop = scrollViewport.getBoundingClientRect().top
+  const titleRect = titleBlockRef.value.getBoundingClientRect()
+  const titleTop = titleRect.top - viewportTop
+  const titleBottom = titleRect.bottom - viewportTop
+
+  // Background slides in smoothly as the title approaches the header and hits 100% opaque right at the edge
+  headerBgProgress.value = clamp01((STICKY_HEADER_HEIGHT + 110 - titleTop) / 110)
+
+  // Compact header title fades in smoothly as the main title passes behind the header
+  headerTitleProgress.value = clamp01((STICKY_HEADER_HEIGHT + 56 - titleBottom) / 56)
+}
+
+function attachStickyHeaderListener() {
+  if (!import.meta.client) return
+  detachStickyHeaderListener()
+  const viewport = modalBodyRef.value?.querySelector('[data-slot="scroll-area-viewport"]')
+  if (!(viewport instanceof HTMLElement)) return
+  scrollViewport = viewport
+  scrollViewport.addEventListener('scroll', updateStickyHeader, { passive: true })
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      updateTrailingSpace()
+      updateStickyHeader()
+    })
+    resizeObserver.observe(scrollViewport)
+  }
+  updateTrailingSpace()
+  updateStickyHeader()
+}
+
+function detachStickyHeaderListener() {
+  if (scrollViewport) {
+    scrollViewport.removeEventListener('scroll', updateStickyHeader)
+    scrollViewport = null
+  }
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+    resizeObserver = null
+  }
+}
+
+watch(
+  [modalBodyRef, () => props.recipe?.id] as const,
+  async () => {
+    await nextTick()
+    attachStickyHeaderListener()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  detachStickyHeaderListener()
+})
 
 watch(
   () => props.recipe,
@@ -41,6 +141,7 @@ watch(
     if (recipe) {
       portions.value = recipe.portions > 0 ? recipe.portions : 10
       copiedLink.value = false
+      activeStepIndex.value = 0
     }
   },
   { immediate: true },
@@ -65,8 +166,25 @@ const scaledIngredients = computed(() => {
   }))
 })
 
+const activeIngredientNames = computed<string[]>(() => {
+  const step = props.recipe?.steps[activeStepIndex.value]
+  const ingredients = props.recipe?.ingredients ?? []
+  if (!step || !ingredients.length) return []
+  const chips = step.lines
+    .flat()
+    .map(seg => seg.chip?.toLowerCase() ?? '')
+    .filter(Boolean)
+  if (!chips.length) return []
+  return ingredients
+    .filter((ing) => {
+      const nameLower = ing.name.trim().toLowerCase()
+      return nameLower.length > 0 && chips.some(chip => chip.endsWith(nameLower) || chip.includes(nameLower))
+    })
+    .map(ing => ing.name)
+})
+
 const portionsUnitLabel = computed(() =>
-  portions.value === 1 ? 'Person' : 'Personen',
+  portions.value === 1 ? 'Portion' : 'Portionen',
 )
 
 const stepsCountLabel = computed(() => {
@@ -88,7 +206,7 @@ function copyRecipeLink() {
   <AppModal
     v-model:open="open"
     :title="recipe?.name ?? 'Rezeptdetails'"
-    :description="recipe ? `${recipe.category} · ${recipe.portions} Personen` : 'Rezeptansicht'"
+    :description="recipe ? `${recipe.category} · ${recipe.portions} ${recipe.portions === 1 ? 'Portion' : 'Portionen'}` : 'Rezeptansicht'"
     size="2xl"
     :show-header="false"
     :show-footer="false"
@@ -98,51 +216,96 @@ function copyRecipeLink() {
   >
     <div
       v-if="recipe"
+      ref="modalBodyRef"
       class="relative flex min-h-0 flex-1 flex-col bg-background"
     >
-      <!-- Fixed top-right actions (stay pinned while scrolling) -->
-      <div class="absolute top-4 right-4 z-20 flex items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label="Rezept bearbeiten"
-          @click="emit('edit', recipe)"
+      <!-- Safe-area top bar: smooth scroll-linked opaque background & title reveal -->
+      <header
+        :class="cn(
+          'absolute inset-x-0 top-0 z-20 flex h-16 items-center justify-between gap-4 overflow-hidden px-6 sm:px-8',
+          headerBgProgress < 0.01 && 'pointer-events-none',
+        )"
+      >
+        <div
+          class="pointer-events-none absolute -top-px inset-x-0 bottom-0 bg-background"
+          :style="{
+            transform: `translateY(${(headerBgProgress - 1) * 100}%)`,
+          }"
+          aria-hidden="true"
         >
-          <Pencil class="size-4" />
-          <span class="hidden sm:inline">Bearbeiten</span>
-        </Button>
+          <div
+            class="absolute inset-x-0 bottom-0 h-px bg-border"
+            aria-hidden="true"
+          />
+        </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label="Rezept-Link kopieren"
-          @click="copyRecipeLink"
+        <div
+          :class="cn(
+            'relative z-10 flex min-w-0 items-center gap-3',
+            headerTitleProgress < 0.05 && 'pointer-events-none',
+          )"
+          :style="{
+            opacity: headerTitleProgress,
+            transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
+          }"
         >
-          <Check
-            v-if="copiedLink"
-            class="size-4 text-brand-mint-solid"
-          />
-          <Link2
-            v-else
-            class="size-4"
-          />
-          <span class="hidden sm:inline">
-            {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
+          <span class="truncate text-base font-semibold text-foreground">
+            {{ recipe.name }}
           </span>
-        </Button>
+          <Badge
+            variant="secondary"
+            class="hidden shrink-0 sm:inline-flex"
+          >
+            {{ recipe.category }}
+          </Badge>
+          <span class="hidden shrink-0 text-xs text-muted-foreground md:inline">
+            {{ portions }} {{ portionsUnitLabel }} · {{ stepsCountLabel }}
+          </span>
+        </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="Schließen"
-          @click="open = false"
-        >
-          <X class="size-4" />
-        </Button>
-      </div>
+        <div class="pointer-events-auto relative z-10 flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-label="Rezept bearbeiten"
+            @click="emit('edit', recipe)"
+          >
+            <Pencil class="size-4" />
+            <span class="hidden sm:inline">Bearbeiten</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-label="Rezept-Link kopieren"
+            @click="copyRecipeLink"
+          >
+            <Check
+              v-if="copiedLink"
+              class="size-4 text-brand-mint-solid"
+            />
+            <Link2
+              v-else
+              class="size-4"
+            />
+            <span class="hidden sm:inline">
+              {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
+            </span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon-sm"
+            aria-label="Schließen"
+            @click="open = false"
+          >
+            <X class="size-4" />
+          </Button>
+        </div>
+      </header>
 
       <ScrollArea class="min-h-0 flex-1 overflow-hidden">
         <div class="flex min-h-full flex-col bg-background">
@@ -164,14 +327,17 @@ function copyRecipeLink() {
           </div>
 
           <!-- Title, tags & metadata directly below the photo for full clarity -->
-          <div class="flex flex-col gap-2.5 px-6 pb-1 pt-6 sm:px-8">
+          <div
+            ref="titleBlockRef"
+            class="flex flex-col gap-2.5 px-6 pb-1 pt-6 sm:px-8"
+          >
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h2 class="text-2xl font-semibold leading-8 tracking-tight text-foreground sm:text-3xl sm:leading-9">
                 {{ recipe.name }}
               </h2>
 
               <p class="shrink-0 text-sm text-muted-foreground">
-                {{ recipe.portions }} {{ recipe.portions === 1 ? 'Person' : 'Personen' }}
+                {{ recipe.portions }} {{ recipe.portions === 1 ? 'Portion' : 'Portionen' }}
                 · {{ recipe.ingredients.length }} Zutaten
                 · {{ stepsCountLabel }}
               </p>
@@ -193,20 +359,12 @@ function copyRecipeLink() {
 
           <!-- Content body: 2-column desktop layout with generous gap & comfortable reading width -->
           <div class="grid flex-1 grid-cols-1 gap-10 px-6 py-7 sm:px-8 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 xl:gap-20">
-            <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop) -->
-            <section class="flex flex-col gap-4 lg:sticky lg:top-7">
+            <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
+            <section class="flex flex-col gap-4 lg:sticky lg:top-[88px]">
               <div class="flex items-center justify-between gap-3">
-                <div class="flex flex-col">
-                  <h3 class="text-lg font-semibold leading-7 text-foreground">
-                    Zutaten
-                  </h3>
-                  <span
-                    v-if="isScaled"
-                    class="text-xs text-muted-foreground"
-                  >
-                    Original: {{ recipe.portions }} {{ recipe.portions === 1 ? 'Person' : 'Personen' }}
-                  </span>
-                </div>
+                <h3 class="text-lg font-semibold leading-7 text-foreground">
+                  Zutaten
+                </h3>
 
                 <div class="flex items-center gap-2">
                   <RecipePortionsStepper
@@ -224,6 +382,7 @@ function copyRecipeLink() {
               <RecipeIngredientsList
                 v-if="scaledIngredients.length"
                 :ingredients="scaledIngredients"
+                :highlighted-names="activeIngredientNames"
               />
               <p
                 v-else
@@ -234,7 +393,10 @@ function copyRecipeLink() {
             </section>
 
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
-            <section class="flex max-w-[580px] flex-col gap-4">
+            <section
+              class="flex max-w-[580px] flex-col gap-4"
+              :style="recipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
+            >
               <div class="flex items-baseline justify-between gap-3">
                 <h3 class="text-lg font-semibold leading-7 text-foreground">
                   Zubereitung
@@ -247,6 +409,10 @@ function copyRecipeLink() {
               <RecipeStepsList
                 v-if="recipe.steps.length"
                 :steps="recipe.steps"
+                :scale-factor="scaleFactor"
+                :snap-offset="STICKY_CONTENT_OFFSET"
+                focus-active-step
+                @active-step-change="activeStepIndex = $event"
               />
               <p
                 v-else

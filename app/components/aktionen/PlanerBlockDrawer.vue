@@ -1255,7 +1255,7 @@ function confirmDelete() {
                   :model-value="draft.title"
                   aria-label="Blockname"
                   placeholder="Blockname …"
-                  class="-ml-3 h-auto w-[calc(100%+0.75rem)] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl"
+                  class="-ml-3 h-auto w-[calc(100%+0.75rem)] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl dark:bg-transparent dark:focus-visible:bg-input/30"
                   @input="handleTitleInput"
                 />
               </div>
@@ -1703,7 +1703,7 @@ function confirmDelete() {
                         type="button"
                         aria-label="Kategorie wählen"
                         :class="cn(
-                          'flex h-9 w-full items-center justify-between rounded-md border border-input bg-background text-sm shadow-xs transition-colors outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                          'flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent text-sm shadow-xs transition-colors outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50',
                           item.category ? 'p-1' : 'px-2.5 text-muted-foreground',
                         )"
                       >
@@ -1775,7 +1775,7 @@ function confirmDelete() {
                   />
                   <div
                     :class="cn(
-                      'flex h-9 w-full items-center justify-between rounded-md border border-input bg-background text-sm shadow-xs',
+                      'flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent text-sm shadow-xs dark:bg-input/30',
                       item.category ? 'p-1' : 'px-2.5 text-muted-foreground',
                     )"
                   >
