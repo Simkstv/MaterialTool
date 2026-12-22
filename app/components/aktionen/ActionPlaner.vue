@@ -1475,7 +1475,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
       const ev = cluster[0]!
       const duration = ev.endMinutes - ev.startMinutes
       const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
-      const heightPx = Math.max(40, (duration / 60) * PIXELS_PER_HOUR)
+      const heightPx = Math.max(0, (duration / 60) * PIXELS_PER_HOUR)
 
       const isMovingPlaceholder = isMovingPlaceholderId(ev.id, drag)
 
@@ -1539,7 +1539,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
     for (const { ev, colIndex } of assignments) {
       const duration = ev.endMinutes - ev.startMinutes
       const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
-      const heightPx = Math.max(40, (duration / 60) * PIXELS_PER_HOUR)
+      const heightPx = Math.max(0, (duration / 60) * PIXELS_PER_HOUR)
       const normalizedCol = compactedColMap.get(colIndex) ?? 0
 
       const isMovingPlaceholder = isMovingPlaceholderId(ev.id, drag)
@@ -2415,6 +2415,7 @@ onBeforeUnmount(() => {
                   :size="item.size"
                   :compact="item.compact"
                   :people="item.people"
+                  :height-px="item.heightPx"
                   :can-roll-top="false"
                   :can-roll-bottom="false"
                   :shift-pressed="false"
@@ -2433,6 +2434,7 @@ onBeforeUnmount(() => {
                       :size="item.size"
                       :compact="item.compact"
                       :people="item.people"
+                      :height-px="item.heightPx"
                       :can-roll-top="item.canRollTop"
                       :can-roll-bottom="item.canRollBottom"
                       :seam-top="item.seamTop"
@@ -2544,6 +2546,7 @@ onBeforeUnmount(() => {
               :size="floatingItem.size"
               :compact="floatingItem.compact"
               :people="floatingItem.people"
+              :height-px="floatingItem.height"
               is-floating
               class="h-full"
             />

@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { formatMinutes } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { PLANER_TIME_BOUNDS, type PlanerDayOption } from './planerConfig'
 
 const props = withDefaults(defineProps<{
@@ -25,10 +26,12 @@ const props = withDefaults(defineProps<{
   minMinutes?: number
   maxMinutes?: number
   stepMinutes?: number
+  stacked?: boolean
 }>(), {
   minMinutes: PLANER_TIME_BOUNDS.dayStartMinutes,
   maxMinutes: PLANER_TIME_BOUNDS.dayEndMinutes,
   stepMinutes: PLANER_TIME_BOUNDS.stepMinutes,
+  stacked: false,
 })
 
 const dayId = defineModel<string>('dayId', { required: true })
@@ -171,8 +174,15 @@ function handleEndBlur() {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
-    <ButtonGroup class="min-w-[205px] flex-1">
+  <div
+    :class="cn(
+      'flex min-w-0',
+      props.stacked
+        ? 'w-full flex-col gap-2.5'
+        : 'flex-1 flex-wrap items-center justify-between gap-3',
+    )"
+  >
+    <ButtonGroup :class="props.stacked ? 'w-full' : 'min-w-[205px] flex-1'">
       <Button
         type="button"
         variant="outline"
@@ -189,7 +199,7 @@ function handleEndBlur() {
             type="button"
             variant="outline"
             size="sm"
-            class="flex-1 justify-center font-medium"
+            class="flex-1 justify-center whitespace-nowrap font-medium"
           >
             {{ currentDayLabel }}
           </Button>
@@ -232,15 +242,23 @@ function handleEndBlur() {
       </Button>
     </ButtonGroup>
 
-    <div class="flex items-center gap-2">
+    <div :class="cn('flex items-center gap-2', props.stacked && 'w-full')">
       <!-- Startzeit -->
-      <div class="flex h-8 w-24 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+      <div
+        :class="cn(
+          'flex h-8 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50',
+          props.stacked ? 'min-w-0 flex-1' : 'w-24',
+        )"
+      >
         <input
           :value="startEditingText ?? formatMinutes(startMinutes)"
           :placeholder="formatMinutes(startMinutes)"
           type="text"
           aria-label="Startzeit"
-          class="h-full w-16 bg-transparent text-center text-sm font-medium tabular-nums outline-none placeholder:text-muted-foreground/50"
+          :class="cn(
+            'h-full bg-transparent text-center text-sm font-medium tabular-nums outline-none placeholder:text-muted-foreground/50',
+            props.stacked ? 'min-w-0 flex-1' : 'w-16',
+          )"
           @focus="startEditingText = ''"
           @input="startEditingText = ($event.target as HTMLInputElement).value"
           @blur="handleStartBlur"
@@ -266,16 +284,24 @@ function handleEndBlur() {
         </div>
       </div>
 
-      <span class="text-sm text-muted-foreground">–</span>
+      <span class="shrink-0 text-sm text-muted-foreground">–</span>
 
       <!-- Endzeit -->
-      <div class="flex h-8 w-24 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+      <div
+        :class="cn(
+          'flex h-8 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50',
+          props.stacked ? 'min-w-0 flex-1' : 'w-24',
+        )"
+      >
         <input
           :value="endEditingText ?? formatMinutes(endMinutes)"
           :placeholder="formatMinutes(endMinutes)"
           type="text"
           aria-label="Endzeit"
-          class="h-full w-16 bg-transparent text-center text-sm font-medium tabular-nums outline-none placeholder:text-muted-foreground/50"
+          :class="cn(
+            'h-full bg-transparent text-center text-sm font-medium tabular-nums outline-none placeholder:text-muted-foreground/50',
+            props.stacked ? 'min-w-0 flex-1' : 'w-16',
+          )"
           @focus="endEditingText = ''"
           @input="endEditingText = ($event.target as HTMLInputElement).value"
           @blur="handleEndBlur"

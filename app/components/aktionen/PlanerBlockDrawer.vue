@@ -4,6 +4,7 @@ import {
   ArrowRightToLine,
   ArrowUpRight,
   Bold,
+  Calendar,
   Check,
   ChevronDown,
   CookingPot,
@@ -71,7 +72,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs'
-import { formatFileSize } from '@/lib/format'
+import { formatFileSize, formatMinutes } from '@/lib/format'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { needsSpaceBeforeSegment, splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { cn } from '@/lib/utils'
@@ -201,6 +202,7 @@ function getMaterialCategoryIcon(label: string) {
 const { recipes: availableRecipes, addRecipe } = usePlanerRecipes()
 
 const activeTab = ref<'overview' | 'material' | 'recipe'>('overview')
+const dateTimePopoverOpen = ref(false)
 const dayPickerOpen = ref(false)
 const peopleOpen = ref(false)
 const personQuery = ref('')
@@ -213,6 +215,14 @@ const recipeQuery = ref('')
 const ingredientsOpen = ref(true)
 const instructionsOpen = ref(true)
 const notesEditorRef = ref<HTMLDivElement | null>(null)
+const scrollAreaRef = ref<{ $el?: HTMLElement } | null>(null)
+const titleAnchorRef = ref<HTMLElement | null>(null)
+const drawerHeaderRef = ref<HTMLElement | null>(null)
+const tabNavRef = ref<HTMLElement | null>(null)
+const tabContentMinHeight = ref(0)
+const isTitleHidden = ref(false)
+let titleObserver: IntersectionObserver | null = null
+let layoutObserver: ResizeObserver | null = null
 const noteLinkPopoverOpen = ref(false)
 const noteLinkUrl = ref('')
 const noteLinkText = ref('')
@@ -302,18 +312,117 @@ function scheduleEmitUpdate(delayMs = 150) {
   }, delayMs)
 }
 
+function disconnectTitleObserver() {
+  if (titleObserver) {
+    titleObserver.disconnect()
+    titleObserver = null
+  }
+}
+
+function disconnectLayoutObserver() {
+  if (layoutObserver) {
+    layoutObserver.disconnect()
+    layoutObserver = null
+  }
+}
+
+function getScrollViewport(): HTMLElement | null {
+  const el = scrollAreaRef.value?.$el
+  if (!(el instanceof HTMLElement)) return null
+  return el.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+}
+
+function updateTabContentMinHeight() {
+  const viewport = getScrollViewport()
+  if (!viewport) {
+    tabContentMinHeight.value = 0
+    return
+  }
+  const navHeight = tabNavRef.value?.offsetHeight ?? 0
+  tabContentMinHeight.value = Math.max(0, Math.floor(viewport.clientHeight - navHeight))
+}
+
+function setupLayoutObserver() {
+  disconnectLayoutObserver()
+  if (!open.value) {
+    tabContentMinHeight.value = 0
+    return
+  }
+  const viewport = getScrollViewport()
+  if (!viewport) return
+  updateTabContentMinHeight()
+  layoutObserver = new ResizeObserver(() => {
+    updateTabContentMinHeight()
+  })
+  layoutObserver.observe(viewport)
+  if (tabNavRef.value) {
+    layoutObserver.observe(tabNavRef.value)
+  }
+}
+
+function setupTitleObserver() {
+  disconnectTitleObserver()
+  if (!open.value || !titleAnchorRef.value) {
+    isTitleHidden.value = false
+    return
+  }
+  const root = getScrollViewport()
+  if (!root) {
+    isTitleHidden.value = false
+    return
+  }
+  titleObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      isTitleHidden.value = !entry.isIntersecting
+    },
+    { root, threshold: 0 },
+  )
+  titleObserver.observe(titleAnchorRef.value)
+}
+
+const tabContentStyle = computed(() =>
+  tabContentMinHeight.value > 0
+    ? { minHeight: `${tabContentMinHeight.value}px` }
+    : undefined,
+)
+
 onMounted(() => {
   document.addEventListener('selectionchange', syncNoteFormats)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', syncNoteFormats)
+  disconnectTitleObserver()
+  disconnectLayoutObserver()
   flushEmitUpdate()
   clearSaveFeedbackTimer()
   for (const url of createdObjectUrls) {
     URL.revokeObjectURL(url)
   }
   createdObjectUrls.clear()
+})
+
+watch(
+  [() => open.value, scrollAreaRef, titleAnchorRef, tabNavRef],
+  () => {
+    nextTick(() => {
+      setupTitleObserver()
+      setupLayoutObserver()
+    })
+  },
+  { flush: 'post' },
+)
+
+watch(activeTab, () => {
+  const viewport = getScrollViewport()
+  const stickyThreshold = drawerHeaderRef.value?.offsetHeight ?? 0
+  if (!viewport || viewport.scrollTop <= stickyThreshold) return
+  nextTick(() => {
+    updateTabContentMinHeight()
+    viewport.scrollTop = stickyThreshold
+  })
 })
 
 watch(
@@ -345,7 +454,12 @@ watch(
     isDraggingMaterial.value = false
     clearSaveFeedbackTimer()
     saveState.value = 'idle'
+    isTitleHidden.value = false
     nextTick(() => {
+      const viewport = getScrollViewport()
+      if (viewport) viewport.scrollTop = 0
+      setupTitleObserver()
+      setupLayoutObserver()
       if (notesEditorRef.value) {
         notesEditorRef.value.innerHTML = draft.value?.notesHtml ?? ''
       }
@@ -381,6 +495,22 @@ function emitUpdate() {
 }
 
 const currentTypeMeta = computed(() => PLANER_BLOCK_TYPES[draft.value?.type ?? 'Programm'])
+
+const formattedDateTimeSummary = computed(() => {
+  if (!draft.value) return ''
+  const day = props.days.find(d => d.id === draft.value!.dayId)
+  const dayText = day ? `${day.label.slice(0, 2)}, ${day.date}` : ''
+  const timeText = `${formatMinutes(draft.value.startMinutes)}–${formatMinutes(draft.value.endMinutes)}`
+  return dayText ? `${dayText} · ${timeText}` : timeText
+})
+
+const fullDateTimeTitle = computed(() => {
+  if (!draft.value) return undefined
+  const day = props.days.find(d => d.id === draft.value!.dayId)
+  const dayText = day ? `${day.label}, ${day.date}` : ''
+  const timeText = `${formatMinutes(draft.value.startMinutes)}–${formatMinutes(draft.value.endMinutes)}`
+  return `Zeitraum ändern: ${dayText ? `${dayText}, ` : ''}${timeText}`
+})
 
 function setBlockType(type: PlanerBlockType) {
   if (!draft.value) return
@@ -601,6 +731,7 @@ function handleNotesKeydown(event: KeyboardEvent) {
 
 const isNotesEmpty = computed(() => {
   const html = draft.value?.notesHtml ?? ''
+  if (/<(ul|ol|li)\b/i.test(html)) return false
   const stripped = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
   return stripped.length === 0
 })
@@ -955,10 +1086,10 @@ function confirmDelete() {
           Bearbeite Blocktitel, Verantwortliche, Zeitraum, Notizen, Anhänge und Material.
         </SheetDescription>
 
-        <!-- Top Action Bar (Asana-style: Type Left | More | Close Right, tinted by block type) -->
+        <!-- Top Action Bar (Asana-style: Type Left | Title Center (on scroll) | More | Close Right, tinted by block type) -->
         <div
           :class="cn(
-            'flex shrink-0 items-center justify-between px-6 py-3 transition-colors',
+            'relative flex shrink-0 items-center justify-between gap-2 px-6 py-3 transition-colors',
             currentTypeMeta.headerClass,
           )"
         >
@@ -968,7 +1099,7 @@ function confirmDelete() {
                 type="button"
                 aria-label="Blocktyp ändern"
                 :class="cn(
-                  '-ml-2.5 inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  '-ml-2.5 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   currentTypeMeta.actionButtonClass,
                 )"
               >
@@ -1020,7 +1151,22 @@ function confirmDelete() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <div class="flex items-center gap-1.5">
+          <span
+            :aria-hidden="!isTitleHidden"
+            :class="cn(
+              'pointer-events-none absolute left-1/2 -translate-x-1/2 truncate text-center text-sm font-semibold transition-all duration-200',
+              saveState !== 'idle'
+                ? 'max-w-[calc(100%-22rem)]'
+                : 'max-w-[calc(100%-13rem)] sm:max-w-[calc(100%-17rem)]',
+              isTitleHidden
+                ? 'translate-y-0 opacity-100'
+                : 'translate-y-1 opacity-0',
+            )"
+          >
+            {{ draft.title || 'Neuer Block' }}
+          </span>
+
+          <div class="flex shrink-0 items-center gap-1.5">
             <span
               v-if="saveState !== 'idle'"
               role="status"
@@ -1093,25 +1239,66 @@ function confirmDelete() {
           </div>
         </div>
 
-        <!-- Header (Title — Asana-style optical alignment: text stays flush with content below) -->
-        <div class="shrink-0 px-6 pt-5 pb-4">
-          <Input
-            :model-value="draft.title"
-            aria-label="Blockname"
-            placeholder="Blockname …"
-            class="-mx-3 h-auto w-[calc(100%+1.5rem)] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl"
-            @input="handleTitleInput"
-          />
-        </div>
+        <!-- Scrollable Drawer Body (Header, Meta, Sticky Tabnav & Tab Content) -->
+        <ScrollArea
+          ref="scrollAreaRef"
+          class="min-h-0 flex-1 overflow-hidden"
+        >
+          <div ref="drawerHeaderRef">
+            <!-- Header (Title left | subtle Date/Time ghost button right) -->
+            <div class="flex items-center justify-between gap-4 px-6 pt-4 pb-2">
+              <div
+                ref="titleAnchorRef"
+                class="min-w-0 flex-1"
+              >
+                <Input
+                  :model-value="draft.title"
+                  aria-label="Blockname"
+                  placeholder="Blockname …"
+                  class="-ml-3 h-auto w-[calc(100%+0.75rem)] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl"
+                  @input="handleTitleInput"
+                />
+              </div>
 
-        <!-- Meta (Verantwortliche + Zeitraum) -->
-        <div class="flex shrink-0 flex-col gap-3.5 px-6 pb-5">
-          <!-- Verantwortliche -->
-          <div class="flex items-center gap-3">
-            <span class="w-28 shrink-0 text-sm font-medium text-muted-foreground">
-              Verantwortliche
-            </span>
-            <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <Popover v-model:open="dateTimePopoverOpen">
+                <PopoverTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    :title="fullDateTimeTitle"
+                    aria-label="Zeitraum ändern"
+                    class="-mr-2 shrink-0 gap-1.5 px-2 text-xs font-medium text-muted-foreground tabular-nums hover:text-foreground"
+                  >
+                    <Calendar class="size-3.5 shrink-0" />
+                    <span>{{ formattedDateTimeSummary }}</span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  :side-offset="6"
+                  class="w-[296px] p-3"
+                >
+                  <div class="flex flex-col gap-2.5">
+                    <span class="text-xs font-medium text-muted-foreground">
+                      Zeitraum
+                    </span>
+                    <PlanerDateTimeRange
+                      v-model:day-id="draft.dayId"
+                      v-model:start-minutes="draft.startMinutes"
+                      v-model:end-minutes="draft.endMinutes"
+                      v-model:day-picker-open="dayPickerOpen"
+                      :days="props.days"
+                      stacked
+                      @change="emitUpdate"
+                    />
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <!-- Meta (Verantwortliche) -->
+            <div class="flex flex-wrap items-center gap-2 px-6 pb-2">
               <PersonTag
                 v-for="label in draft.people"
                 :key="label"
@@ -1160,63 +1347,51 @@ function confirmDelete() {
             </div>
           </div>
 
-          <!-- Zeitraum -->
-          <div class="flex items-center gap-3">
-            <span class="w-28 shrink-0 text-sm font-medium text-muted-foreground">
-              Zeitraum
-            </span>
-            <PlanerDateTimeRange
-              v-model:day-id="draft.dayId"
-              v-model:start-minutes="draft.startMinutes"
-              v-model:end-minutes="draft.endMinutes"
-              v-model:day-picker-open="dayPickerOpen"
-              :days="props.days"
-              @change="emitUpdate"
-            />
-          </div>
-        </div>
-
-        <!-- Tabs (website variant="nav") -->
-        <Tabs
-          v-model="activeTab"
-          class="flex min-h-0 flex-1 flex-col gap-0"
-        >
-          <div class="shrink-0 border-b border-border px-6 pb-3.5">
-            <TabsList variant="nav">
-              <TabsTrigger
-                v-if="draft.type === 'Essen'"
-                value="recipe"
-                variant="nav"
-              >
-                <CookingPot />
-                Rezept
-              </TabsTrigger>
-              <TabsTrigger
-                value="overview"
-                variant="nav"
-              >
-                <FileText />
-                Notizen & Anhänge
-              </TabsTrigger>
-              <TabsTrigger
-                value="material"
-                variant="nav"
-              >
-                <Package />
-                Material
-                <span
-                  v-if="filledMaterialsCount > 0"
-                  class="rounded-full bg-secondary px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted-foreground in-data-[state=active]:bg-background/80 in-data-[state=active]:text-foreground"
+          <!-- Tabs (website variant="nav", sticky while scrolling) -->
+          <Tabs
+            v-model="activeTab"
+            class="flex flex-col gap-0"
+          >
+            <div
+              ref="tabNavRef"
+              class="sticky top-0 z-10 border-b border-border bg-background px-6 pt-3 pb-3"
+            >
+              <TabsList variant="nav">
+                <TabsTrigger
+                  v-if="draft.type === 'Essen'"
+                  value="recipe"
+                  variant="nav"
                 >
-                  {{ filledMaterialsCount }}
-                </span>
-              </TabsTrigger>
-            </TabsList>
-          </div>
+                  <CookingPot />
+                  Rezept
+                </TabsTrigger>
+                <TabsTrigger
+                  value="overview"
+                  variant="nav"
+                >
+                  <FileText />
+                  Notizen & Anhänge
+                </TabsTrigger>
+                <TabsTrigger
+                  value="material"
+                  variant="nav"
+                >
+                  <Package />
+                  Material
+                  <span
+                    v-if="filledMaterialsCount > 0"
+                    class="rounded-full bg-secondary px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted-foreground in-data-[state=active]:bg-background/80 in-data-[state=active]:text-foreground"
+                  >
+                    {{ filledMaterialsCount }}
+                  </span>
+                </TabsTrigger>
+              </TabsList>
+            </div>
 
-          <!-- Scrollable Tab Content (overlay scrollbar) -->
-          <ScrollArea class="min-h-0 flex-1 overflow-hidden">
-            <div class="p-6">
+            <div
+              class="p-6"
+              :style="tabContentStyle"
+            >
             <!-- TAB 1: Übersicht (Notizen + Anhänge) -->
             <TabsContent
               value="overview"
@@ -1227,7 +1402,7 @@ function confirmDelete() {
                 <h3 class="text-base font-semibold leading-6 text-foreground">
                   Notizen
                 </h3>
-                <div class="flex flex-col gap-4 rounded-lg border border-border bg-background px-4 pt-3.5 pb-3 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20">
+                <div class="group flex flex-col gap-4 rounded-lg border border-border bg-background px-4 pt-3.5 pb-3 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20">
                   <div class="relative min-h-40">
                     <span
                       v-if="isNotesEmpty"
@@ -1250,7 +1425,14 @@ function confirmDelete() {
                     />
                   </div>
 
-                  <div class="flex items-center gap-0.5">
+                  <div
+                    :class="cn(
+                      'flex items-center gap-0.5 transition-opacity duration-150',
+                      noteLinkPopoverOpen
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto',
+                    )"
+                  >
                     <Button
                       type="button"
                       variant="ghost"
@@ -1789,8 +1971,8 @@ function confirmDelete() {
               </template>
             </TabsContent>
             </div>
-          </ScrollArea>
-        </Tabs>
+          </Tabs>
+        </ScrollArea>
 
         <!-- Delete Confirmation Dialog -->
         <ConfirmDialog

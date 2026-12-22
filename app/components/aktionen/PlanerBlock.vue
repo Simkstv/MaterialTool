@@ -79,6 +79,9 @@ function handleCardKeydown(event: KeyboardEvent) {
 }
 
 const typeMeta = computed(() => PLANER_BLOCK_TYPES[props.type])
+const isUltraShort = computed(() =>
+  props.size === 'Tiny' && props.heightPx !== undefined && props.heightPx < 36,
+)
 
 const cardRef = ref<HTMLElement | null>(null)
 const cardHeightPx = ref<number | null>(null)
@@ -241,7 +244,11 @@ watch(
 
 <template>
   <div
-    :class="cn('relative flex w-full flex-col items-start py-1 select-none', props.class)"
+    :class="cn(
+      'relative flex w-full flex-col items-start select-none',
+      isUltraShort ? 'py-px' : 'py-1',
+      props.class,
+    )"
     :style="props.heightPx ? { height: `${props.heightPx}px` } : undefined"
   >
     <!-- Top DragHandleWrapper (inside card by default; centered on seam when Shift + seamTop) -->
@@ -251,7 +258,9 @@ watch(
         'group/handle absolute inset-x-0 z-20 flex cursor-ns-resize justify-center',
         props.shiftPressed && props.seamTop
           ? '-top-1.5 h-3 items-center'
-          : ['top-0 items-start pt-[6px]', props.size === 'Tiny' ? 'h-2' : 'h-3'],
+          : isUltraShort
+            ? 'top-0 h-1.5 items-start pt-0.5'
+            : ['top-0 items-start pt-[6px]', props.size === 'Tiny' ? 'h-2' : 'h-3'],
         (isPlaceholder || isFloating) && 'pointer-events-none',
       )"
       aria-hidden="true"
@@ -278,7 +287,8 @@ watch(
       :role="isInteractive ? 'button' : undefined"
       :tabindex="isInteractive ? 0 : undefined"
       :class="cn(
-        'group/block relative flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-lg px-2 py-1.5 transition-colors',
+        'group/block relative flex w-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg px-2 transition-colors',
+        isUltraShort ? 'justify-center gap-0 py-0' : 'gap-1.5 py-1.5',
         isInteractive && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         isFloating ? ['cursor-grabbing shadow-lg', typeMeta.floatingRingClass] : 'cursor-pointer',
         typeMeta.blockClass,
@@ -290,12 +300,19 @@ watch(
       <div
         :class="cn(
           'flex w-full min-w-0 font-medium',
-          props.size === 'Tiny' ? 'flex-row items-baseline gap-2' : 'flex-col items-start',
+          isUltraShort
+            ? 'flex-row items-center gap-1.5'
+            : props.size === 'Tiny'
+              ? 'flex-row items-baseline gap-2'
+              : 'flex-col items-start',
         )"
       >
         <p
-          class="min-w-0 truncate text-sm leading-5"
-          :class="props.size !== 'Tiny' && 'w-full'"
+          :class="cn(
+            'min-w-0 truncate',
+            isUltraShort ? 'text-xs leading-4' : 'text-sm leading-5',
+            props.size !== 'Tiny' && 'w-full',
+          )"
           :title="props.recipeName ? `${props.title} · ${props.recipeName}` : props.title"
         >
           <span>{{ props.title }}</span>
@@ -390,7 +407,7 @@ watch(
         <div
           v-if="showContentIndicators"
           :class="cn(
-            'z-10 flex shrink-0 items-center gap-1',
+            'z-10 flex shrink-0 items-center gap-1 opacity-80',
             !inlineIndicators && 'mt-auto self-end',
           )"
         >
@@ -401,7 +418,10 @@ watch(
             >
               <TooltipTrigger as-child>
                 <span
-                  class="inline-flex h-5 items-center rounded-full bg-background/50 px-1.5 text-foreground"
+                  :class="cn(
+                    'inline-flex h-5 items-center rounded-full bg-background/50 px-1.5',
+                    typeMeta.iconClass,
+                  )"
                   :aria-label="indicator.label"
                 >
                   <component
@@ -427,7 +447,9 @@ watch(
         'group/handle absolute inset-x-0 z-20 flex cursor-ns-resize justify-center',
         props.shiftPressed && props.seamBottom
           ? '-bottom-1.5 h-3 items-center'
-          : ['bottom-0 items-end pb-[6px]', props.size === 'Tiny' ? 'h-2' : 'h-3'],
+          : isUltraShort
+            ? 'bottom-0 h-1.5 items-end pb-0.5'
+            : ['bottom-0 items-end pb-[6px]', props.size === 'Tiny' ? 'h-2' : 'h-3'],
         (isPlaceholder || isFloating) && 'pointer-events-none',
       )"
       aria-hidden="true"
