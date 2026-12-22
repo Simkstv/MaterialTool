@@ -30,7 +30,7 @@ import {
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
-import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
+import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vue'
 import { createRecipeFromModalData } from '@/composables/useRecipes'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
@@ -210,10 +210,10 @@ const deleteDialogOpen = ref(false)
 const moreMenuOpen = ref(false)
 const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
+const recipeDetailModalOpen = ref(false)
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const ingredientsOpen = ref(true)
-const instructionsOpen = ref(true)
 const notesEditorRef = ref<HTMLDivElement | null>(null)
 const scrollAreaRef = ref<{ $el?: HTMLElement } | null>(null)
 const titleAnchorRef = ref<HTMLElement | null>(null)
@@ -1361,6 +1361,7 @@ function confirmDelete() {
                   v-if="draft.type === 'Essen'"
                   value="recipe"
                   variant="nav"
+                  :tone="currentTypeMeta.tabTone"
                 >
                   <CookingPot />
                   Rezept
@@ -1368,6 +1369,7 @@ function confirmDelete() {
                 <TabsTrigger
                   value="overview"
                   variant="nav"
+                  :tone="currentTypeMeta.tabTone"
                 >
                   <FileText />
                   Notizen & Anhänge
@@ -1375,6 +1377,7 @@ function confirmDelete() {
                 <TabsTrigger
                   value="material"
                   variant="nav"
+                  :tone="currentTypeMeta.tabTone"
                 >
                   <Package />
                   Material
@@ -1914,37 +1917,20 @@ function confirmDelete() {
                   </CollapsibleContent>
                 </Collapsible>
 
-                <!-- Anleitung Steps (collapsible, open by default) -->
-                <Collapsible
+                <!-- Zubereitung Button (opens full recipe detail modal) -->
+                <Button
                   v-if="selectedRecipe.steps.length"
-                  v-model:open="instructionsOpen"
-                  as="section"
-                  class="flex flex-col"
+                  type="button"
+                  variant="secondary"
+                  class="w-full"
+                  @click="recipeDetailModalOpen = true"
                 >
-                  <CollapsibleTrigger as-child>
-                    <button
-                      type="button"
-                      class="group flex w-full items-center justify-between gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <span class="flex items-center gap-1.5">
-                        <ChevronDown
-                          class="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground"
-                          :class="!instructionsOpen && '-rotate-90'"
-                        />
-                        <h3 class="text-base font-semibold leading-6 text-foreground">
-                          Zubereitung
-                        </h3>
-                      </span>
-                      <span class="shrink-0 text-xs text-muted-foreground">
-                        {{ selectedRecipe.steps.length }} {{ selectedRecipe.steps.length === 1 ? 'Schritt' : 'Schritte' }}
-                      </span>
-                    </button>
-                  </CollapsibleTrigger>
-
-                  <CollapsibleContent class="pt-4">
-                    <RecipeStepsList :steps="selectedRecipe.steps" />
-                  </CollapsibleContent>
-                </Collapsible>
+                  <UtensilsCrossed class="size-4" />
+                  <span>
+                    Zubereitung ansehen ({{ selectedRecipe.steps.length }} {{ selectedRecipe.steps.length === 1 ? 'Schritt' : 'Schritte' }})
+                  </span>
+                  <ArrowUpRight class="size-4 text-muted-foreground" />
+                </Button>
               </template>
 
               <!-- Empty Recipe State (Search + Neues Rezept) -->
@@ -1987,6 +1973,14 @@ function confirmDelete() {
         <RecipeModal
           v-model:open="recipeModalOpen"
           @save="handleRecipeCreated"
+        />
+
+        <!-- Rezept-Vollansicht Modal -->
+        <RecipeDetailModal
+          v-model:open="recipeDetailModalOpen"
+          :recipe="selectedRecipe"
+          :initial-portions="targetPortions"
+          :show-edit="false"
         />
       </template>
     </SheetContent>

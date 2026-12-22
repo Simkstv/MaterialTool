@@ -30,6 +30,7 @@ export interface PersonOption {
 export interface PlanerBlockTypeMeta {
   label: string
   icon: Component
+  tabTone: 'indigo' | 'mint' | 'amber'
   blockClass: string
   selectedClass: string
   floatingRingClass: string
@@ -50,6 +51,7 @@ export const PLANER_BLOCK_TYPES: Record<PlanerBlockType, PlanerBlockTypeMeta> = 
   Programm: {
     label: 'Programm',
     icon: Rocket,
+    tabTone: 'indigo',
     blockClass: 'bg-brand-indigo text-brand-indigo-foreground hover:bg-brand-indigo-hover',
     selectedClass: 'bg-brand-indigo-hover ring-[1.5px] ring-inset ring-brand-indigo-ring',
     floatingRingClass: 'ring-[1.5px] ring-inset ring-brand-indigo-ring',
@@ -62,6 +64,7 @@ export const PLANER_BLOCK_TYPES: Record<PlanerBlockType, PlanerBlockTypeMeta> = 
   Essen: {
     label: 'Essen',
     icon: Utensils,
+    tabTone: 'mint',
     blockClass: 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint-hover',
     selectedClass: 'bg-brand-mint-hover ring-[1.5px] ring-inset ring-brand-mint-ring',
     floatingRingClass: 'ring-[1.5px] ring-inset ring-brand-mint-ring',
@@ -74,6 +77,7 @@ export const PLANER_BLOCK_TYPES: Record<PlanerBlockType, PlanerBlockTypeMeta> = 
   Neutral: {
     label: 'Sonstiges',
     icon: Flag,
+    tabTone: 'amber',
     blockClass: 'bg-brand-amber text-brand-amber-foreground hover:bg-brand-amber-hover',
     selectedClass: 'bg-brand-amber-hover ring-[1.5px] ring-inset ring-brand-amber-ring',
     floatingRingClass: 'ring-[1.5px] ring-inset ring-brand-amber-ring',

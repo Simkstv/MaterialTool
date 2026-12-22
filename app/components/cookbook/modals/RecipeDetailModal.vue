@@ -25,8 +25,11 @@ const open = defineModel<boolean>('open', {
 const props = withDefaults(defineProps<{
   recipe: RecipeOption | null
   showOverlay?: boolean
+  initialPortions?: number
+  showEdit?: boolean
 }>(), {
   showOverlay: true,
+  showEdit: true,
 })
 
 const emit = defineEmits<{
@@ -135,11 +138,18 @@ onBeforeUnmount(() => {
   detachStickyHeaderListener()
 })
 
+function resetPortionsForRecipe(recipe: RecipeOption | null) {
+  if (!recipe) return
+  portions.value = props.initialPortions && props.initialPortions > 0
+    ? props.initialPortions
+    : (recipe.portions > 0 ? recipe.portions : 10)
+}
+
 watch(
-  () => props.recipe,
-  (recipe) => {
-    if (recipe) {
-      portions.value = recipe.portions > 0 ? recipe.portions : 10
+  () => [props.recipe, open.value] as const,
+  ([recipe, isOpen]) => {
+    if (recipe && isOpen) {
+      resetPortionsForRecipe(recipe)
       copiedLink.value = false
       activeStepIndex.value = 0
     }
@@ -191,6 +201,10 @@ const stepsCountLabel = computed(() => {
   const count = props.recipe?.steps.length ?? 0
   return `${count} ${count === 1 ? 'Schritt' : 'Schritte'}`
 })
+
+const headerButtonVariant = computed<'secondary' | 'ghost'>(() =>
+  headerBgProgress.value >= 0.5 ? 'ghost' : 'secondary',
+)
 
 function copyRecipeLink() {
   if (!import.meta.client) return
@@ -265,8 +279,9 @@ function copyRecipeLink() {
 
         <div class="pointer-events-auto relative z-10 flex shrink-0 items-center gap-2">
           <Button
+            v-if="props.showEdit"
             type="button"
-            variant="secondary"
+            :variant="headerButtonVariant"
             size="sm"
             aria-label="Rezept bearbeiten"
             @click="emit('edit', recipe)"
@@ -277,7 +292,7 @@ function copyRecipeLink() {
 
           <Button
             type="button"
-            variant="secondary"
+            :variant="headerButtonVariant"
             size="sm"
             aria-label="Rezept-Link kopieren"
             @click="copyRecipeLink"
@@ -297,7 +312,7 @@ function copyRecipeLink() {
 
           <Button
             type="button"
-            variant="secondary"
+            :variant="headerButtonVariant"
             size="icon-sm"
             aria-label="Schließen"
             @click="open = false"
