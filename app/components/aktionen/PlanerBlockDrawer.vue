@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   ArrowRightToLine,
   ArrowUpRight,
@@ -15,6 +15,7 @@ import {
   Link2,
   List,
   ListOrdered,
+  LoaderCircle,
   Package,
   Plus,
   Rocket,
@@ -212,6 +213,21 @@ const recipeQuery = ref('')
 const ingredientsOpen = ref(true)
 const instructionsOpen = ref(true)
 const notesEditorRef = ref<HTMLDivElement | null>(null)
+const noteLinkPopoverOpen = ref(false)
+const noteLinkUrl = ref('')
+const noteLinkText = ref('')
+const noteLinkError = ref('')
+let savedNoteRange: Range | null = null
+const noteFormats = reactive({
+  bold: false,
+  italic: false,
+  underline: false,
+  unorderedList: false,
+  orderedList: false,
+  link: false,
+})
+const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
+let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
 
 // Local editable mirror of active block for instant live editing
 const draft = ref<PlanerDrawerBlock | null>(null)
@@ -254,8 +270,46 @@ const filledMaterialsCount = computed(() =>
 )
 
 const createdObjectUrls = new Set<string>()
+let emitUpdateTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearEmitUpdateTimer() {
+  if (emitUpdateTimer) {
+    clearTimeout(emitUpdateTimer)
+    emitUpdateTimer = null
+  }
+}
+
+function flushEmitUpdate() {
+  if (!emitUpdateTimer) return
+  clearEmitUpdateTimer()
+  emitUpdate()
+}
+
+function clearSaveFeedbackTimer() {
+  if (saveFeedbackTimer) {
+    clearTimeout(saveFeedbackTimer)
+    saveFeedbackTimer = null
+  }
+}
+
+function scheduleEmitUpdate(delayMs = 150) {
+  clearEmitUpdateTimer()
+  clearSaveFeedbackTimer()
+  saveState.value = 'saving'
+  emitUpdateTimer = setTimeout(() => {
+    emitUpdateTimer = null
+    emitUpdate()
+  }, delayMs)
+}
+
+onMounted(() => {
+  document.addEventListener('selectionchange', syncNoteFormats)
+})
 
 onBeforeUnmount(() => {
+  document.removeEventListener('selectionchange', syncNoteFormats)
+  flushEmitUpdate()
+  clearSaveFeedbackTimer()
   for (const url of createdObjectUrls) {
     URL.revokeObjectURL(url)
   }
@@ -265,8 +319,14 @@ onBeforeUnmount(() => {
 watch(
   [() => open.value, () => props.block?.id],
   ([isOpen, blockId], prev) => {
+    if (prev && isOpen !== prev[0] && !isOpen) {
+      flushEmitUpdate()
+    }
     if (!isOpen || !props.block) return
     if (prev && isOpen === prev[0] && blockId === prev[1]) return
+    if (prev && blockId !== prev[1]) {
+      flushEmitUpdate()
+    }
     draft.value = {
       ...props.block,
       people: [...props.block.people],
@@ -283,6 +343,8 @@ watch(
     activeMaterialRowId.value = null
     highlightedMaterialIndex.value = -1
     isDraggingMaterial.value = false
+    clearSaveFeedbackTimer()
+    saveState.value = 'idle'
     nextTick(() => {
       if (notesEditorRef.value) {
         notesEditorRef.value.innerHTML = draft.value?.notesHtml ?? ''
@@ -302,6 +364,7 @@ watch(
 )
 
 function emitUpdate() {
+  clearEmitUpdateTimer()
   if (!draft.value) return
   emit('update', {
     ...draft.value,
@@ -309,6 +372,12 @@ function emitUpdate() {
     attachments: [...(draft.value.attachments ?? [])],
     materials: (draft.value.materials ?? []).map(m => ({ ...m })),
   })
+  clearSaveFeedbackTimer()
+  saveState.value = 'saved'
+  saveFeedbackTimer = setTimeout(() => {
+    saveFeedbackTimer = null
+    saveState.value = 'idle'
+  }, 1800)
 }
 
 const currentTypeMeta = computed(() => PLANER_BLOCK_TYPES[draft.value?.type ?? 'Programm'])
@@ -325,7 +394,7 @@ function setBlockType(type: PlanerBlockType) {
 function handleTitleInput(event: Event) {
   if (!draft.value) return
   draft.value.title = (event.target as HTMLInputElement).value
-  emitUpdate()
+  scheduleEmitUpdate()
 }
 
 // ── People helpers ──────────────────────────────────────
@@ -363,19 +432,151 @@ function removePerson(label: string) {
 function handleNotesInput() {
   if (!draft.value || !notesEditorRef.value) return
   draft.value.notesHtml = notesEditorRef.value.innerHTML
-  emitUpdate()
+  scheduleEmitUpdate()
+}
+
+function syncNoteFormats() {
+  const editor = notesEditorRef.value
+  const selection = window.getSelection()
+  const isInside = Boolean(
+    editor &&
+    selection &&
+    selection.rangeCount > 0 &&
+    editor.contains(selection.anchorNode),
+  )
+  if (!isInside) {
+    noteFormats.bold = false
+    noteFormats.italic = false
+    noteFormats.underline = false
+    noteFormats.unorderedList = false
+    noteFormats.orderedList = false
+    noteFormats.link = false
+    return
+  }
+  try {
+    noteFormats.bold = document.queryCommandState('bold')
+    noteFormats.italic = document.queryCommandState('italic')
+    noteFormats.underline = document.queryCommandState('underline')
+    noteFormats.unorderedList = document.queryCommandState('insertUnorderedList')
+    noteFormats.orderedList = document.queryCommandState('insertOrderedList')
+  }
+  catch {
+    // ignore browser queryCommandState errors
+  }
+  const anchorEl = selection?.anchorNode instanceof HTMLElement
+    ? selection.anchorNode
+    : selection?.anchorNode?.parentElement
+  noteFormats.link = Boolean(anchorEl?.closest('a') && editor?.contains(anchorEl.closest('a')))
 }
 
 function execFormat(command: string) {
   notesEditorRef.value?.focus()
-  if (command === 'createLink') {
-    const url = window.prompt('Link-Adresse eingeben (https://…):')
-    if (url) document.execCommand('createLink', false, url)
+  document.execCommand(command, false)
+  syncNoteFormats()
+  handleNotesInput()
+}
+
+function resetNoteLinkForm() {
+  noteLinkUrl.value = ''
+  noteLinkText.value = ''
+  noteLinkError.value = ''
+  savedNoteRange = null
+}
+
+function captureNoteSelection() {
+  const editor = notesEditorRef.value
+  const selection = window.getSelection()
+  if (!editor || !selection || selection.rangeCount === 0) {
+    savedNoteRange = null
+    noteLinkText.value = ''
+    return
+  }
+  const range = selection.getRangeAt(0)
+  if (!editor.contains(range.commonAncestorContainer)) {
+    savedNoteRange = null
+    noteLinkText.value = ''
+    return
+  }
+  savedNoteRange = range.cloneRange()
+  noteLinkText.value = range.toString()
+}
+
+function handleNoteLinkOpenChange(isOpen: boolean) {
+  if (isOpen) {
+    if (!savedNoteRange) {
+      captureNoteSelection()
+    }
   }
   else {
-    document.execCommand(command, false)
+    resetNoteLinkForm()
   }
+}
+
+function submitNoteLink() {
+  let raw = noteLinkUrl.value.trim()
+  if (!raw) {
+    noteLinkError.value = 'Bitte einen Link einfügen.'
+    return
+  }
+  if (!/^https?:\/\//i.test(raw)) {
+    raw = `https://${raw}`
+  }
+
+  try {
+    // eslint-disable-next-line no-new
+    new URL(raw)
+  }
+  catch {
+    noteLinkError.value = 'Bitte eine gültige URL eingeben.'
+    return
+  }
+
+  const editor = notesEditorRef.value
+  if (!editor) return
+
+  const linkLabel = noteLinkText.value.trim() || raw
+  const rangeToRestore = savedNoteRange
+  editor.focus()
+
+  const selection = window.getSelection()
+  if (selection && rangeToRestore && editor.contains(rangeToRestore.commonAncestorContainer)) {
+    selection.removeAllRanges()
+    selection.addRange(rangeToRestore)
+    if (!rangeToRestore.collapsed) {
+      document.execCommand('createLink', false, raw)
+      const anchor = selection.anchorNode?.parentElement?.closest('a')
+      if (anchor) {
+        anchor.target = '_blank'
+        anchor.rel = 'noopener noreferrer'
+        if (noteLinkText.value.trim() && anchor.textContent !== noteLinkText.value.trim()) {
+          anchor.textContent = noteLinkText.value.trim()
+        }
+      }
+    }
+    else {
+      const anchor = document.createElement('a')
+      anchor.href = raw
+      anchor.target = '_blank'
+      anchor.rel = 'noopener noreferrer'
+      anchor.textContent = linkLabel
+      rangeToRestore.insertNode(anchor)
+      rangeToRestore.setStartAfter(anchor)
+      rangeToRestore.collapse(true)
+      selection.removeAllRanges()
+      selection.addRange(rangeToRestore)
+    }
+  }
+  else {
+    const anchor = document.createElement('a')
+    anchor.href = raw
+    anchor.target = '_blank'
+    anchor.rel = 'noopener noreferrer'
+    anchor.textContent = linkLabel
+    editor.appendChild(anchor)
+  }
+
   handleNotesInput()
+  noteLinkPopoverOpen.value = false
 }
 
 function handleNotesKeydown(event: KeyboardEvent) {
@@ -502,7 +703,7 @@ function handleMaterialNameInput(row: PlanerBlockMaterial) {
     }
   }
   openMaterialSuggestions(row.id)
-  emitUpdate()
+  scheduleEmitUpdate()
 }
 
 function getMaterialCompletionSuffix(row: PlanerBlockMaterial): string {
@@ -730,6 +931,7 @@ function handleDuplicate() {
 }
 
 function confirmDelete() {
+  clearEmitUpdateTimer()
   if (!draft.value) return
   emit('delete', draft.value.id)
   deleteDialogOpen.value = false
@@ -819,6 +1021,25 @@ function confirmDelete() {
           </DropdownMenu>
 
           <div class="flex items-center gap-1.5">
+            <span
+              v-if="saveState !== 'idle'"
+              role="status"
+              aria-live="polite"
+              class="mr-1 inline-flex items-center gap-1.5 text-xs font-medium opacity-75"
+            >
+              <LoaderCircle
+                v-if="saveState === 'saving'"
+                class="size-3.5 animate-spin"
+                aria-hidden="true"
+              />
+              <Check
+                v-else
+                class="size-3.5"
+                aria-hidden="true"
+              />
+              <span>{{ saveState === 'saving' ? 'Speichert …' : 'Gespeichert' }}</span>
+            </span>
+
             <DropdownMenu v-model:open="moreMenuOpen">
               <DropdownMenuTrigger as-child>
                 <Button
@@ -1023,6 +1244,9 @@ function confirmDelete() {
                       class="min-h-40 w-full text-sm leading-6 text-foreground outline-none [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline"
                       @input="handleNotesInput"
                       @keydown="handleNotesKeydown"
+                      @keyup="syncNoteFormats"
+                      @mouseup="syncNoteFormats"
+                      @focus="syncNoteFormats"
                     />
                   </div>
 
@@ -1032,6 +1256,8 @@ function confirmDelete() {
                       variant="ghost"
                       size="icon-xs"
                       aria-label="Fett"
+                      :aria-pressed="noteFormats.bold"
+                      :class="noteFormats.bold && 'bg-secondary text-foreground'"
                       @mousedown.prevent="execFormat('bold')"
                     >
                       <Bold class="size-3.5" />
@@ -1041,6 +1267,8 @@ function confirmDelete() {
                       variant="ghost"
                       size="icon-xs"
                       aria-label="Kursiv"
+                      :aria-pressed="noteFormats.italic"
+                      :class="noteFormats.italic && 'bg-secondary text-foreground'"
                       @mousedown.prevent="execFormat('italic')"
                     >
                       <Italic class="size-3.5" />
@@ -1050,6 +1278,8 @@ function confirmDelete() {
                       variant="ghost"
                       size="icon-xs"
                       aria-label="Unterstrichen"
+                      :aria-pressed="noteFormats.underline"
+                      :class="noteFormats.underline && 'bg-secondary text-foreground'"
                       @mousedown.prevent="execFormat('underline')"
                     >
                       <Underline class="size-3.5" />
@@ -1060,6 +1290,8 @@ function confirmDelete() {
                       variant="ghost"
                       size="icon-xs"
                       aria-label="Aufzählungsliste"
+                      :aria-pressed="noteFormats.unorderedList"
+                      :class="noteFormats.unorderedList && 'bg-secondary text-foreground'"
                       @mousedown.prevent="execFormat('insertUnorderedList')"
                     >
                       <List class="size-3.5" />
@@ -1069,20 +1301,82 @@ function confirmDelete() {
                       variant="ghost"
                       size="icon-xs"
                       aria-label="Nummerierte Liste"
+                      :aria-pressed="noteFormats.orderedList"
+                      :class="noteFormats.orderedList && 'bg-secondary text-foreground'"
                       @mousedown.prevent="execFormat('insertOrderedList')"
                     >
                       <ListOrdered class="size-3.5" />
                     </Button>
                     <span class="mx-1 h-3.5 w-px bg-border" />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Link einfügen"
-                      @mousedown.prevent="execFormat('createLink')"
+                    <Popover
+                      v-model:open="noteLinkPopoverOpen"
+                      @update:open="handleNoteLinkOpenChange"
                     >
-                      <Link2 class="size-3.5" />
-                    </Button>
+                      <PopoverTrigger as-child>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Link einfügen"
+                          :aria-pressed="noteFormats.link"
+                          :class="noteFormats.link && 'bg-secondary text-foreground'"
+                          @mousedown="captureNoteSelection"
+                        >
+                          <Link2 class="size-3.5" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="start"
+                        :side-offset="6"
+                        class="w-80 p-3"
+                      >
+                        <form
+                          class="flex flex-col gap-2.5"
+                          @submit.prevent="submitNoteLink"
+                        >
+                          <span class="text-sm font-medium text-foreground">
+                            Link einfügen
+                          </span>
+
+                          <Input
+                            v-model="noteLinkUrl"
+                            placeholder="https://…"
+                            aria-label="Link-URL"
+                            @input="noteLinkError = ''"
+                          />
+
+                          <Input
+                            v-model="noteLinkText"
+                            placeholder="Anzeigetext (optional)"
+                            aria-label="Anzeigetext"
+                          />
+
+                          <p
+                            v-if="noteLinkError"
+                            class="text-xs text-destructive"
+                          >
+                            {{ noteLinkError }}
+                          </p>
+
+                          <div class="flex items-center justify-end gap-1.5 pt-0.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              @click="noteLinkPopoverOpen = false"
+                            >
+                              Abbrechen
+                            </Button>
+                            <Button
+                              type="submit"
+                              size="sm"
+                            >
+                              Einfügen
+                            </Button>
+                          </div>
+                        </form>
+                      </PopoverContent>
+                    </Popover>
                   </div>
                 </div>
               </section>

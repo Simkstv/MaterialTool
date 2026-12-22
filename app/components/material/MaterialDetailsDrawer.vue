@@ -184,8 +184,8 @@ const metadataItems = computed(() => {
 
         <!-- Drawer-Inhalt -->
         <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
-          <!-- Übersicht · Drei Karten -->
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <!-- Übersicht · Zwei Karten -->
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <!-- Gehört zu -->
             <Card class="flex-row items-center gap-2 rounded-lg p-3 shadow-none">
               <div

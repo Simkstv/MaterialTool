@@ -24,6 +24,11 @@ export function useDragWiggle() {
   const pointerX = ref(0)
   const pointerY = ref(0)
   let resetTimer: ReturnType<typeof setTimeout> | null = null
+  let rafId: number | null = null
+  let pendingX = 0
+  let pendingY = 0
+  let lastRawX = 0
+  let lastRawY = 0
 
   function clearTimer() {
     if (resetTimer) {
@@ -32,8 +37,20 @@ export function useDragWiggle() {
     }
   }
 
+  function clearRaf() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
+  }
+
   function start(clientX: number, clientY: number) {
     clearTimer()
+    clearRaf()
+    pendingX = clientX
+    pendingY = clientY
+    lastRawX = clientX
+    lastRawY = clientY
     pointerX.value = clientX
     pointerY.value = clientY
     tiltDeg.value = 0
@@ -41,11 +58,14 @@ export function useDragWiggle() {
     lagY.value = 0
   }
 
-  function update(clientX: number, clientY: number) {
-    const vx = clientX - pointerX.value
-    const vy = clientY - pointerY.value
-    pointerX.value = clientX
-    pointerY.value = clientY
+  function flushUpdate() {
+    rafId = null
+    const vx = pendingX - lastRawX
+    const vy = pendingY - lastRawY
+    lastRawX = pendingX
+    lastRawY = pendingY
+    pointerX.value = pendingX
+    pointerY.value = pendingY
 
     if (isReducedMotion.value) {
       tiltDeg.value = 0
@@ -66,8 +86,17 @@ export function useDragWiggle() {
     }, DRAG_WIGGLE_CONFIG.resetDelayMs)
   }
 
+  function update(clientX: number, clientY: number) {
+    pendingX = clientX
+    pendingY = clientY
+    if (rafId === null) {
+      rafId = requestAnimationFrame(flushUpdate)
+    }
+  }
+
   function reset() {
     clearTimer()
+    clearRaf()
     tiltDeg.value = 0
     verticalTiltDeg.value = 0
     lagY.value = 0
@@ -108,6 +137,7 @@ export function useDragWiggle() {
 
   onBeforeUnmount(() => {
     clearTimer()
+    clearRaf()
   })
 
   return {

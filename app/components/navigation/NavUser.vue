@@ -82,9 +82,9 @@ const { logout, frontendOnly } = useCurrentUser()
         <!-- Frontend Development Badge -->
         <span
           v-if="frontendOnly"
-          class="shrink-0 rounded-md bg-amber-500/10
+          class="shrink-0 rounded-md bg-brand-amber
                  px-2 py-1 text-[10px] font-semibold
-                 text-amber-600
+                 text-brand-amber-foreground
                  group-data-[collapsible=icon]:hidden"
           title="Frontend Development Mode"
         >

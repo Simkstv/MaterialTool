@@ -41,15 +41,15 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <DialogContent
       data-slot="sheet-content"
       :class="cn(
-        'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500',
+        'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500',
         side === 'right' && (
           variant === 'floating'
-            ? 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-3 right-3 h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] rounded-xl border border-border sm:max-w-sm'
+            ? 'data-[state=closed]:slide-out-to-right-[calc(100%+1.5rem)] data-[state=open]:slide-in-from-right-[calc(100%+1.5rem)] inset-y-3 right-3 h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] rounded-xl border border-border sm:max-w-sm'
             : 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm'
         ),
         side === 'left' && (
           variant === 'floating'
-            ? 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-3 left-3 h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] rounded-xl border border-border sm:max-w-sm'
+            ? 'data-[state=closed]:slide-out-to-left-[calc(100%+1.5rem)] data-[state=open]:slide-in-from-left-[calc(100%+1.5rem)] inset-y-3 left-3 h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] rounded-xl border border-border sm:max-w-sm'
             : 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm'
         ),
         side === 'top'

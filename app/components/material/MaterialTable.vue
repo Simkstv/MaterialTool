@@ -335,7 +335,8 @@ const props = withDefaults(defineProps<{
   viewMode: 'all',
 })
 
-const materials = computed(() => props.items ?? exampleMaterials)
+const localMaterials = ref<Material[]>(exampleMaterials)
+const materials = computed(() => props.items ?? localMaterials.value)
 
 // Expand / collapse
 
@@ -601,7 +602,9 @@ function confirmDelete() {
   const target = deleteTarget.value
   if (!target) return
 
-  materials.value = removeMaterialById(materials.value, target.id)
+  if (!props.items) {
+    localMaterials.value = removeMaterialById(localMaterials.value, target.id)
+  }
   emit('delete', target)
   deleteTarget.value = null
 }

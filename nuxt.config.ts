@@ -6,7 +6,22 @@ const frontendOnly =
   process.env.NUXT_PUBLIC_FRONTEND_ONLY === 'true'
 
 export default defineNuxtConfig({
-  css: ['~/assets/css/tailwind.css'],
+  css: ['@fontsource-variable/inter', '~/assets/css/tailwind.css'],
+
+  app: {
+    head: {
+      htmlAttrs: {
+        lang: 'de',
+      },
+      title: 'VatiPlani',
+      meta: [
+        {
+          name: 'description',
+          content: 'Material-, Aktions- und Kochbuchplanung mit VatiPlani.',
+        },
+      ],
+    },
+  },
 
   compatibilityDate: '2025-01-01',
 

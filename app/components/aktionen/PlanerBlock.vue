@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { FileText, Package, Paperclip } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { PLANER_BLOCK_TYPES } from './planerConfig'
 
 export type PlanerBlockType = 'Programm' | 'Essen' | 'Neutral'
@@ -27,6 +34,9 @@ const props = withDefaults(
     isPlaceholder?: boolean
     isFloating?: boolean
     interactive?: boolean
+    hasNotes?: boolean
+    attachmentsCount?: number
+    materialsCount?: number
     class?: string
   }>(),
   {
@@ -45,6 +55,9 @@ const props = withDefaults(
     isPlaceholder: false,
     isFloating: false,
     interactive: false,
+    hasNotes: false,
+    attachmentsCount: 0,
+    materialsCount: 0,
   },
 )
 
@@ -55,21 +68,6 @@ const emit = defineEmits<{
 }>()
 
 const isInteractive = computed(() => props.interactive && !props.isPlaceholder && !props.isFloating)
-
-const accessibleLabel = computed(() => {
-  const titleWithRecipe = props.recipeName ? `${props.title} · ${props.recipeName}` : props.title
-  const parts = [titleWithRecipe]
-  if (props.dayLabel) {
-    parts.push(props.dayLabel)
-  }
-  if (props.time) {
-    parts.push(props.time)
-  }
-  if (props.people.length) {
-    parts.push(`Verantwortlich: ${props.people.join(', ')}`)
-  }
-  return parts.join(', ')
-})
 
 function handleCardKeydown(event: KeyboardEvent) {
   if (!isInteractive.value) return
@@ -86,11 +84,12 @@ const badgesContainerRef = ref<HTMLElement | null>(null)
 const measureBadgeRefs = ref<HTMLElement[]>([])
 const measureMoreRef = ref<HTMLElement | null>(null)
 const visibleCount = ref(props.people.length)
+const needsOverflowMeasure = computed(() => props.size === 'Default' && props.people.length > 1)
 
 function recomputeVisibleBadges() {
   const container = badgesContainerRef.value
   const total = props.people.length
-  if (!container || total === 0 || props.size !== 'Default') {
+  if (!container || !needsOverflowMeasure.value) {
     visibleCount.value = total
     return
   }
@@ -134,53 +133,82 @@ function recomputeVisibleBadges() {
 
 let badgesResizeObserver: ResizeObserver | null = null
 
-onMounted(async () => {
-  await nextTick()
-  recomputeVisibleBadges()
-  if (typeof ResizeObserver !== 'undefined') {
+function syncBadgeObserver() {
+  badgesResizeObserver?.disconnect()
+  if (!needsOverflowMeasure.value || !badgesContainerRef.value || typeof ResizeObserver === 'undefined') {
+    visibleCount.value = props.people.length
+    return
+  }
+  if (!badgesResizeObserver) {
     badgesResizeObserver = new ResizeObserver(() => {
       recomputeVisibleBadges()
     })
-    if (badgesContainerRef.value) {
-      badgesResizeObserver.observe(badgesContainerRef.value)
-    }
   }
+  badgesResizeObserver.observe(badgesContainerRef.value)
+  recomputeVisibleBadges()
+}
+
+onMounted(async () => {
+  await nextTick()
+  syncBadgeObserver()
 })
 
 onBeforeUnmount(() => {
   badgesResizeObserver?.disconnect()
+  badgesResizeObserver = null
 })
 
 watch(
-  badgesContainerRef,
-  async (el) => {
-    badgesResizeObserver?.disconnect()
-    if (!el) return
+  [badgesContainerRef, () => props.size, () => props.people.join('\0')],
+  async () => {
     await nextTick()
-    badgesResizeObserver?.observe(el)
-    recomputeVisibleBadges()
+    syncBadgeObserver()
   },
   { flush: 'post' },
 )
 
-watch(
-  () => [props.people, props.size] as const,
-  async () => {
-    await nextTick()
-    recomputeVisibleBadges()
-  },
-  { deep: true },
-)
-
-const visiblePeople = computed(() => {
+const visiblePersonNames = computed(() => {
   if (props.people.length === 0) return []
   const count = Math.min(visibleCount.value, props.people.length)
-  if (count >= props.people.length) {
-    return props.people
-  }
-  const hiddenCount = props.people.length - count
-  return [...props.people.slice(0, count), `+${hiddenCount}`]
+  return props.people.slice(0, count)
 })
+
+const hiddenPeople = computed(() => {
+  if (props.people.length === 0) return []
+  const count = Math.min(visibleCount.value, props.people.length)
+  if (count >= props.people.length) return []
+  return props.people.slice(count)
+})
+
+const contentIndicators = computed(() => {
+  const items: Array<{ key: string; icon: typeof FileText; label: string }> = []
+  if (props.hasNotes) {
+    items.push({ key: 'notes', icon: FileText, label: 'Notizen' })
+  }
+  if (props.attachmentsCount > 0) {
+    items.push({
+      key: 'attachments',
+      icon: Paperclip,
+      label: `${props.attachmentsCount} ${props.attachmentsCount === 1 ? 'Anhang' : 'Anhänge'}`,
+    })
+  }
+  if (props.materialsCount > 0) {
+    items.push({
+      key: 'materials',
+      icon: Package,
+      label: `${props.materialsCount} Material`,
+    })
+  }
+  return items
+})
+
+const showContentIndicators = computed(() =>
+  !props.isPlaceholder && !props.isFloating && contentIndicators.value.length > 0,
+)
+
+const contentIndicatorsSummary = computed(() =>
+  contentIndicators.value.map(item => item.label).join(' · '),
+)
 </script>
 
 <template>
@@ -220,9 +248,8 @@ const visiblePeople = computed(() => {
       v-else
       :role="isInteractive ? 'button' : undefined"
       :tabindex="isInteractive ? 0 : undefined"
-      :aria-label="isInteractive ? accessibleLabel : undefined"
       :class="cn(
-        'flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-lg px-2 py-1.5 transition-colors',
+        'group/block relative flex w-full min-h-0 flex-1 flex-col gap-1.5 overflow-hidden rounded-lg px-2 py-1.5 transition-colors',
         isInteractive && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
         isFloating ? ['cursor-grabbing shadow-lg', typeMeta.floatingRingClass] : 'cursor-pointer',
         typeMeta.blockClass,
@@ -245,15 +272,21 @@ const visiblePeople = computed(() => {
           <span>{{ props.title }}</span>
           <span
             v-if="props.recipeName"
-            class="font-normal opacity-75"
+            class="font-normal opacity-80"
           >
             · {{ props.recipeName }}
           </span>
         </p>
-        <p class="shrink-0 text-xs leading-4 opacity-60">
+        <p class="shrink-0 text-xs leading-4 opacity-80">
           {{ props.time }}
         </p>
       </div>
+      <span
+        v-if="isInteractive && props.dayLabel"
+        class="sr-only"
+      >
+        {{ props.dayLabel }}
+      </span>
 
       <div
         v-if="props.size === 'Default' && props.people.length"
@@ -261,15 +294,34 @@ const visiblePeople = computed(() => {
         class="relative flex w-full flex-nowrap items-center gap-1 overflow-hidden"
       >
         <Badge
-          v-for="person in visiblePeople"
+          v-for="person in visiblePersonNames"
           :key="person"
           class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
         >
           {{ person }}
         </Badge>
 
+        <TooltipProvider
+          v-if="hiddenPeople.length > 0"
+          :delay-duration="200"
+        >
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Badge
+                class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
+              >
+                +{{ hiddenPeople.length }}
+              </Badge>
+            </TooltipTrigger>
+            <TooltipContent>
+              {{ hiddenPeople.join(', ') }}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
         <!-- Hidden measurement row for dynamic 1-line badge overflow -->
         <div
+          v-if="needsOverflowMeasure"
           aria-hidden="true"
           class="pointer-events-none invisible absolute left-0 top-0 flex w-max items-center gap-1 whitespace-nowrap"
         >
@@ -292,6 +344,33 @@ const visiblePeople = computed(() => {
             </Badge>
           </span>
         </div>
+      </div>
+
+      <div
+        v-if="showContentIndicators"
+        class="pointer-events-none absolute right-2 bottom-1.5 z-10 opacity-0 transition-opacity duration-150 group-hover/block:pointer-events-auto group-hover/block:opacity-100 group-focus-visible/block:pointer-events-auto group-focus-visible/block:opacity-100"
+      >
+        <TooltipProvider :delay-duration="200">
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <span
+                class="inline-flex h-5 items-center gap-1.5 rounded-md bg-background/90 px-1.5 text-foreground shadow-xs backdrop-blur-xs"
+                :aria-label="contentIndicatorsSummary"
+              >
+                <component
+                  :is="indicator.icon"
+                  v-for="indicator in contentIndicators"
+                  :key="indicator.key"
+                  class="size-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {{ contentIndicatorsSummary }}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
     </div>
 
