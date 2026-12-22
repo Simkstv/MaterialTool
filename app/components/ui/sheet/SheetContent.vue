@@ -41,7 +41,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     <DialogContent
       data-slot="sheet-content"
       :class="cn(
-        'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500',
+        'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards fixed z-50 flex flex-col gap-4 shadow-lg will-change-transform backface-hidden [contain:layout_style] data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=open]:ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:ease-in',
         side === 'right' && (
           variant === 'floating'
             ? 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right md:data-[state=closed]:slide-out-to-right-[calc(100%+1.5rem)] md:data-[state=open]:slide-in-from-right-[calc(100%+1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:right-3 md:left-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'

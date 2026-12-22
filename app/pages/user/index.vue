@@ -279,8 +279,6 @@ const accountDetails = computed(() => [
 <template>
   <PageHeader
     title="Profil & Einstellungen"
-    :icon="User"
-    icon-tone="neutral"
   >
     <div class="flex min-h-0 flex-1 flex-col pt-4 md:flex-row md:gap-8">
 

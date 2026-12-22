@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import {
   Check,
   Link2,
@@ -46,6 +47,7 @@ const STICKY_HEADER_HEIGHT = 64
 const STICKY_CONTENT_OFFSET = 88
 const CONTENT_BOTTOM_PADDING = 28
 
+const isDesktopLayout = useMediaQuery('(min-width: 1024px)')
 const portions = ref(10)
 const copiedLink = ref(false)
 const headerBgProgress = ref(0)
@@ -232,7 +234,7 @@ function copyRecipeLink() {
     :show-footer="false"
     :show-overlay="props.showOverlay"
     dialog-class="md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
-    content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
+    content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
   >
     <div
       v-if="recipe"
@@ -462,6 +464,7 @@ function copyRecipeLink() {
               <RecipeIngredientsList
                 v-if="scaledIngredients.length"
                 :ingredients="scaledIngredients"
+                :highlighted-names="isDesktopLayout ? activeIngredientNames : []"
               />
               <p
                 v-else
@@ -472,7 +475,10 @@ function copyRecipeLink() {
             </section>
 
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
-            <section class="flex min-w-0 flex-col gap-4">
+            <section
+              class="flex min-w-0 flex-col gap-4"
+              :style="isDesktopLayout && recipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
+            >
               <div class="flex h-8 items-center">
                 <h3 class="text-lg font-semibold leading-7 text-foreground">
                   Zubereitung
@@ -483,6 +489,9 @@ function copyRecipeLink() {
                 v-if="recipe.steps.length"
                 :steps="recipe.steps"
                 :scale-factor="scaleFactor"
+                :snap-offset="STICKY_CONTENT_OFFSET"
+                :focus-active-step="isDesktopLayout"
+                @active-step-change="activeStepIndex = $event"
               />
               <p
                 v-else

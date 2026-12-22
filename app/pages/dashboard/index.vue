@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { LayoutGrid } from '@lucide/vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 </script>
@@ -7,8 +6,6 @@ import EmptyState from '@/components/common/EmptyState.vue'
   <PageHeader
     title="Übersicht"
     meta="Alles auf einen Blick"
-    :icon="LayoutGrid"
-    icon-tone="neutral"
   >
     <EmptyState
       title="Keine Übersicht..."

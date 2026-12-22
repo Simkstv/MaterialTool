@@ -483,11 +483,14 @@ watch(
     nextTick(() => {
       const viewport = getScrollViewport()
       if (viewport) viewport.scrollTop = 0
-      setupTitleObserver()
-      setupLayoutObserver()
       if (notesEditorRef.value) {
         notesEditorRef.value.innerHTML = draft.value?.notesHtml ?? ''
       }
+      requestAnimationFrame(() => {
+        if (!open.value) return
+        setupTitleObserver()
+        setupLayoutObserver()
+      })
     })
   },
   { immediate: true },
@@ -1371,8 +1374,14 @@ function confirmDelete() {
                 />
               </div>
 
-              <Popover v-model:open="dateTimePopoverOpen">
-                <PopoverTrigger as-child>
+              <ResponsivePopover
+                v-model:open="dateTimePopoverOpen"
+                title="Zeitraum"
+                align="end"
+                :side-offset="6"
+                content-class="w-[296px] p-3"
+              >
+                <template #trigger>
                   <Button
                     type="button"
                     variant="ghost"
@@ -1384,28 +1393,23 @@ function confirmDelete() {
                     <Calendar class="size-3.5 shrink-0" />
                     <span>{{ formattedDateTimeSummary }}</span>
                   </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="end"
-                  :side-offset="6"
-                  class="w-[296px] p-3"
-                >
-                  <div class="flex flex-col gap-2.5">
-                    <span class="text-xs font-medium text-muted-foreground">
-                      Zeitraum
-                    </span>
-                    <PlanerDateTimeRange
-                      v-model:day-id="draft.dayId"
-                      v-model:start-minutes="draft.startMinutes"
-                      v-model:end-minutes="draft.endMinutes"
-                      v-model:day-picker-open="dayPickerOpen"
-                      :days="props.days"
-                      stacked
-                      @change="emitUpdate"
-                    />
-                  </div>
-                </PopoverContent>
-              </Popover>
+                </template>
+
+                <div class="flex flex-col gap-2.5">
+                  <span class="hidden text-xs font-medium text-muted-foreground md:inline">
+                    Zeitraum
+                  </span>
+                  <PlanerDateTimeRange
+                    v-model:day-id="draft.dayId"
+                    v-model:start-minutes="draft.startMinutes"
+                    v-model:end-minutes="draft.endMinutes"
+                    v-model:day-picker-open="dayPickerOpen"
+                    :days="props.days"
+                    stacked
+                    @change="emitUpdate"
+                  />
+                </div>
+              </ResponsivePopover>
             </div>
 
             <!-- Meta (Verantwortliche) -->
@@ -2093,8 +2097,9 @@ function confirmDelete() {
           </Tabs>
         </ScrollArea>
 
-        <!-- Delete Confirmation Dialog -->
+        <!-- Delete Confirmation Dialog (lazy mounted to keep drawer open silky smooth) -->
         <ConfirmDialog
+          v-if="deleteDialogOpen"
           v-model:open="deleteDialogOpen"
           title="Block wirklich löschen?"
           :description="`Der Block „${draft.title || 'Neuer Block'}“ wird inkl. aller Notizen, Anhänge und Material-Zuordnungen entfernt.`"
@@ -2104,12 +2109,14 @@ function confirmDelete() {
 
         <!-- Neues Rezept Modal -->
         <RecipeModal
+          v-if="recipeModalOpen"
           v-model:open="recipeModalOpen"
           @save="handleRecipeCreated"
         />
 
         <!-- Rezept-Vollansicht Modal -->
         <RecipeDetailModal
+          v-if="recipeDetailModalOpen"
           v-model:open="recipeDetailModalOpen"
           :recipe="detailRecipe"
           :initial-portions="targetPortions"

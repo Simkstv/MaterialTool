@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import {
   Check,
   ChevronDown,
-  CookingPot,
   LayoutGrid,
   ListFilter,
   Plus,
@@ -187,8 +186,6 @@ function handleRecipeClick(recipe: RecipeOption) {
     v-model="activeTab"
     title="Kochbuch"
     :meta="headerMeta"
-    :icon="CookingPot"
-    icon-tone="mint"
     :tabs="tabs"
   >
     <template #actions>

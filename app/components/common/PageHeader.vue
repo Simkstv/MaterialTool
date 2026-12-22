@@ -18,26 +18,14 @@ interface PageTab {
   disabled?: boolean
 }
 
-type PageHeaderIconTone = 'indigo' | 'mint' | 'amber' | 'neutral'
-
-const iconToneClasses: Record<PageHeaderIconTone, string> = {
-  indigo: 'text-brand-indigo-foreground',
-  mint: 'text-brand-mint-foreground',
-  amber: 'text-brand-amber-foreground',
-  neutral: 'text-foreground',
-}
-
 const props = withDefaults(defineProps<{
   title: string
   meta?: string
-  icon?: Component
-  iconTone?: PageHeaderIconTone
   tabs?: PageTab[]
   showBorder?: boolean
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
-  iconTone: 'mint',
   tabs: () => [],
   showBorder: true,
 })
@@ -88,13 +76,7 @@ onBeforeUnmount(() => {
           : 'pointer-events-none -translate-y-full opacity-0',
       )"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <component
-          :is="icon"
-          v-if="icon"
-          :class="cn('size-5 shrink-0', iconToneClasses[props.iconTone])"
-        />
-
+      <div class="flex min-h-11 min-w-0 flex-1 items-center gap-2">
         <span class="truncate text-base font-semibold leading-6 text-foreground">
           {{ title }}
         </span>
@@ -121,34 +103,23 @@ onBeforeUnmount(() => {
       <!-- Title and primary actions -->
       <div
         ref="titleRowRef"
-        class="flex min-h-8 items-center justify-between gap-3"
+        class="flex min-h-11 items-center justify-between gap-3 md:min-h-8"
       >
 
         <!-- Title -->
-        <div class="flex min-w-0 flex-1 items-center gap-2.5">
+        <div class="flex min-w-0 flex-1 items-baseline gap-x-2.5">
+          <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+            {{ title }}
+          </h1>
 
-          <!-- Optional heading icon -->
-          <component
-            :is="icon"
-            v-if="icon"
-            :class="cn('size-5 shrink-0 md:size-6', iconToneClasses[props.iconTone])"
-          />
-
-          <div class="flex min-w-0 items-baseline gap-x-2.5">
-            <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
-              {{ title }}
-            </h1>
-
-            <span
-              v-if="meta || $slots.meta"
-              class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
-            >
-              <slot name="meta">
-                {{ meta }}
-              </slot>
-            </span>
-          </div>
-
+          <span
+            v-if="meta || $slots.meta"
+            class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+          >
+            <slot name="meta">
+              {{ meta }}
+            </slot>
+          </span>
         </div>
 
         <!-- Primary actions -->

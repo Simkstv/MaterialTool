@@ -5,7 +5,6 @@ import {
   CalendarRange,
   Package,
   Settings,
-  Tent,
   UsersRound,
 } from '@lucide/vue'
 
@@ -52,8 +51,6 @@ const tabs = [
   <PageHeader
     v-model="activeTab"
     title="Sommerlager"
-    :icon="Tent"
-    icon-tone="indigo"
     :tabs="tabs"
   >
     <template #meta>

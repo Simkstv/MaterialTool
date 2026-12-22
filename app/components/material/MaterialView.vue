@@ -24,8 +24,6 @@ import {
 
 import {
   LayoutGrid,
-  Layers,
-  Package,
   Tent,
   Utensils,
   Hammer,
@@ -141,10 +139,6 @@ function handleCreateClick() {
   console.log(props.mode === 'groups' ? 'Neue Gruppe anlegen' : 'Neues Material anlegen')
   // TODO(backend): Erstellung von Material / Materialgruppe anbinden
 }
-const headerIcon = computed(() =>
-  props.mode === 'groups' ? Layers : Package,
-)
-
 const headerMeta = computed(() =>
   props.mode === 'groups' ? 'Gruppierungen & Kits' : 'Bestand & Status',
 )
@@ -155,8 +149,6 @@ const headerMeta = computed(() =>
     v-model="activeTab"
     :title="title"
     :meta="headerMeta"
-    :icon="headerIcon"
-    icon-tone="amber"
     :tabs="tabs"
     :show-border="false"
   >
