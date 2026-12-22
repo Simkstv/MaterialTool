@@ -1,5 +1,6 @@
 
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Component, HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 
@@ -49,10 +50,67 @@ const selectedTab = computed({
     activeTab.value = value
   },
 })
+
+const titleRowRef = ref<HTMLElement | null>(null)
+const isStickyVisible = ref(false)
+let titleObserver: IntersectionObserver | null = null
+
+onMounted(() => {
+  if (!titleRowRef.value || typeof IntersectionObserver === 'undefined') return
+
+  titleObserver = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      isStickyVisible.value = !entry.isIntersecting && entry.boundingClientRect.top < 0
+    },
+    { threshold: 0 },
+  )
+  titleObserver.observe(titleRowRef.value)
+})
+
+onBeforeUnmount(() => {
+  titleObserver?.disconnect()
+  titleObserver = null
+})
 </script>
 
 <template>
   <Tabs v-model="selectedTab" class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0">
+
+    <!-- Mobile: Einschiebender Sticky-Abdecker beim Scrollen -->
+    <div
+      :aria-hidden="!isStickyVisible"
+      :class="cn(
+        'fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-background px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 transition-all duration-200 ease-out md:hidden dark:bg-card',
+        isStickyVisible
+          ? 'translate-y-0 opacity-100 shadow-xs'
+          : 'pointer-events-none -translate-y-full opacity-0',
+      )"
+    >
+      <div class="flex min-w-0 flex-1 items-center gap-2.5">
+        <div
+          v-if="icon"
+          :class="cn(
+            'flex size-7 shrink-0 items-center justify-center rounded-md',
+            iconToneClasses[props.iconTone],
+          )"
+        >
+          <component :is="icon" class="size-4" />
+        </div>
+
+        <span class="truncate text-base font-semibold leading-6 text-foreground">
+          {{ title }}
+        </span>
+      </div>
+
+      <div
+        v-if="$slots.actions"
+        class="flex shrink-0 items-center gap-2"
+      >
+        <slot name="actions" />
+      </div>
+    </div>
 
     <header
       :class="cn(
@@ -63,7 +121,10 @@ const selectedTab = computed({
     >
 
       <!-- Title and primary actions -->
-      <div class="flex items-center justify-between gap-3">
+      <div
+        ref="titleRowRef"
+        class="flex min-h-8 items-center justify-between gap-3"
+      >
 
         <!-- Title -->
         <div class="flex min-w-0 flex-1 items-center gap-3">
@@ -79,14 +140,14 @@ const selectedTab = computed({
             <component :is="icon" class="size-4.5" />
           </div>
 
-          <div class="flex min-w-0 flex-col gap-0.5 md:flex-row md:flex-wrap md:items-baseline md:gap-x-2.5 md:gap-y-0.5">
-            <h1 class="truncate text-2xl font-semibold leading-8 text-foreground">
+          <div class="flex min-w-0 items-baseline gap-x-2.5">
+            <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
               {{ title }}
             </h1>
 
             <span
               v-if="meta || $slots.meta"
-              class="flex items-center gap-1.5 text-sm leading-5 text-muted-foreground"
+              class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
             >
               <slot name="meta">
                 {{ meta }}

@@ -162,12 +162,12 @@ const metadataItems = computed(() => {
 <template>
   <Sheet v-model:open="open">
     <SheetContent
-      class="flex w-full flex-col gap-0 p-0 sm:max-w-[760px]"
+      class="flex w-full max-w-none flex-col gap-0 p-0 md:max-w-[760px]"
       @close-auto-focus.prevent
     >
       <template v-if="material">
         <!-- Dialogkopf -->
-        <SheetHeader class="border-b border-border p-4 pr-12">
+        <SheetHeader class="border-b border-border px-5 py-4 pr-12 md:p-4 md:pr-12">
           <div class="flex items-center gap-2">
             <MaterialIconWrapper
               :icon="resolveMaterialIcon(material)"
@@ -183,7 +183,7 @@ const metadataItems = computed(() => {
         </SheetHeader>
 
         <!-- Drawer-Inhalt -->
-        <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4">
+        <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-5 py-4 md:p-4">
           <!-- Übersicht · Zwei Karten -->
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <!-- Gehört zu -->

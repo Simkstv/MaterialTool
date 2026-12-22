@@ -1076,7 +1076,7 @@ function handleSave() {
     :disabled="!valid"
     :prevent-close="loading"
     :confirm-close="isDirty"
-    dialog-class="h-[720px] max-w-[1080px] sm:max-w-[1080px]"
+    dialog-class="md:h-[720px] md:max-w-[1080px]"
     content-class="overflow-hidden p-0"
     @close-attempt="requestClose"
     @save="handleSave"

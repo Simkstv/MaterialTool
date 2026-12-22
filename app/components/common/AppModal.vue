@@ -49,11 +49,11 @@ const props = withDefaults(defineProps<{
 })
 
 const sizeClasses = {
-  sm: 'max-w-[400px] sm:max-w-[400px]',
-  md: 'max-w-[544px] sm:max-w-[544px]',
-  lg: 'max-w-[720px] sm:max-w-[720px]',
-  xl: 'max-w-[957px] sm:max-w-[957px]',
-  '2xl': 'max-w-[1200px] sm:max-w-[1200px]',
+  sm: 'md:max-w-[400px]',
+  md: 'md:max-w-[544px]',
+  lg: 'md:max-w-[720px]',
+  xl: 'md:max-w-[957px]',
+  '2xl': 'md:max-w-[1200px]',
 }
 
 const emit = defineEmits<{
@@ -99,10 +99,9 @@ function save() {
       :show-close-button="false"
       :show-overlay="showOverlay"
       :class="cn(
-        'flex w-[calc(100%_-_2rem)] flex-col gap-0',
-        'overflow-hidden rounded-xl',
-        'border bg-background p-0 shadow-lg',
-        'max-h-[90dvh]',
+        'fixed inset-0 top-0 left-0 flex h-dvh w-full max-w-none max-h-none translate-x-0 translate-y-0 flex-col gap-0',
+        'overflow-hidden rounded-none border-0 bg-background p-0 shadow-lg',
+        'md:top-[50%] md:left-[50%] md:h-auto md:max-h-[90dvh] md:w-[calc(100%_-_2rem)] md:translate-x-[-50%] md:translate-y-[-50%] md:rounded-xl md:border',
         sizeClasses[size],
         dialogClass
       )"
@@ -114,7 +113,7 @@ function save() {
       <template v-if="showHeader">
         <div
           class="flex shrink-0 items-start
-                 justify-between gap-2 p-4"
+                 justify-between gap-2 px-5 py-4 md:p-4"
         >
           <div class="flex min-w-0 flex-1 flex-col gap-2">
             <DialogTitle
@@ -165,7 +164,7 @@ function save() {
       <div
         :class="cn(
           'min-h-0 min-w-0 flex-1 overflow-y-auto',
-          'px-4 py-5',
+          'px-5 py-5 md:px-4',
           contentClass
         )"
       >
@@ -176,7 +175,7 @@ function save() {
       <div
         v-if="showFooter"
         class="flex shrink-0 items-center justify-end
-               gap-2 border-t border-border bg-muted/50 p-4"
+               gap-2 border-t border-border bg-muted/50 px-5 py-4 md:p-4"
       >
         <slot name="footer">
 

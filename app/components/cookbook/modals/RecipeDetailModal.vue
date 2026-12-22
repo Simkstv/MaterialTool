@@ -231,7 +231,7 @@ function copyRecipeLink() {
     :show-header="false"
     :show-footer="false"
     :show-overlay="props.showOverlay"
-    dialog-class="h-[92dvh] sm:h-[90dvh] w-[calc(100%_-_1rem)] sm:w-[calc(100%_-_3rem)]"
+    dialog-class="md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
     content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0"
   >
     <div

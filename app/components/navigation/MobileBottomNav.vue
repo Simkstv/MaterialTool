@@ -49,28 +49,25 @@ function isActive(url: string): boolean {
     class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
   >
     <div
-      class="pointer-events-auto flex w-full max-w-sm items-center justify-around gap-1.5 rounded-full border border-border/80 bg-background/90 p-2 shadow-lg backdrop-blur-md dark:bg-card/90"
+      class="pointer-events-auto flex w-full max-w-md items-center justify-between gap-0.5 rounded-full border border-border bg-background p-1.5 shadow-lg dark:bg-card"
     >
       <NuxtLink
         v-for="item in navItems"
         :key="item.url"
         :to="item.url"
         :aria-current="isActive(item.url) ? 'page' : undefined"
+        :aria-label="item.label"
         :class="cn(
-          'group flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          isActive(item.url)
+            ? 'bg-secondary px-3 font-semibold text-foreground'
+            : 'px-2 font-medium text-muted-foreground hover:text-foreground',
         )"
       >
-        <span
-          :class="cn(
-            'flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-200',
-            isActive(item.url)
-              ? 'bg-secondary text-foreground'
-              : 'text-muted-foreground group-hover:text-foreground',
-          )"
-        >
+        <template v-if="isActive(item.url)">
           <Avatar
             v-if="item.isProfile"
-            class="size-6 rounded-full"
+            class="size-4.5 shrink-0 rounded-full"
           >
             <AvatarImage
               :src="sidebarUser.avatar || defaultAvatar"
@@ -88,18 +85,11 @@ function isActive(url: string): boolean {
           <component
             :is="item.icon"
             v-else
-            class="size-5 shrink-0"
+            class="size-4 shrink-0"
           />
-        </span>
+        </template>
 
-        <span
-          :class="cn(
-            'max-w-full truncate text-[11px] leading-tight tracking-tight transition-colors',
-            isActive(item.url)
-              ? 'font-semibold text-foreground'
-              : 'font-medium text-muted-foreground group-hover:text-foreground',
-          )"
-        >
+        <span class="leading-none tracking-tight">
           {{ item.label }}
         </span>
       </NuxtLink>

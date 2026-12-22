@@ -90,7 +90,7 @@ const tabs = [
     </TabsContent>
 
     <!-- Planer -->
-    <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-5 md:pt-4">
+    <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-0 md:pt-4">
       <ActionPlaner />
     </TabsContent>
 

@@ -1256,6 +1256,72 @@ function handleGlobalPointerDown(event: PointerEvent) {
   selectedIds.value = []
 }
 
+const mobileVerticalScrollRef = ref<HTMLElement | null>(null)
+const mobileDayPagerRef = ref<HTMLElement | null>(null)
+const mobilePaginationRef = ref<HTMLElement | null>(null)
+const mobileDayIndex = ref(0)
+const mobilePaginationRefs = new Map<number, HTMLElement>()
+
+const activeMobileDay = computed(() => days[mobileDayIndex.value] ?? days[0]!)
+
+function setMobilePaginationRef(index: number, el: HTMLElement | null) {
+  if (el) {
+    mobilePaginationRefs.set(index, el)
+  }
+  else {
+    mobilePaginationRefs.delete(index)
+  }
+}
+
+function centerMobilePaginationPill(index: number) {
+  const pill = mobilePaginationRefs.get(index)
+  const container = mobilePaginationRef.value
+  if (!pill || !container) return
+
+  const targetLeft = pill.offsetLeft - container.clientWidth / 2 + pill.clientWidth / 2
+  container.scrollTo({
+    left: Math.max(0, targetLeft),
+    behavior: 'smooth',
+  })
+}
+
+function handleMobileDayScroll() {
+  const pager = mobileDayPagerRef.value
+  if (!pager || pager.clientWidth <= 0) return
+
+  const nextIndex = Math.max(0, Math.min(days.length - 1, Math.round(pager.scrollLeft / pager.clientWidth)))
+  if (nextIndex !== mobileDayIndex.value) {
+    mobileDayIndex.value = nextIndex
+    nextTick(() => centerMobilePaginationPill(nextIndex))
+  }
+}
+
+function scrollToMobileDay(index: number, behavior: ScrollBehavior = 'smooth') {
+  const clamped = Math.max(0, Math.min(days.length - 1, index))
+  mobileDayIndex.value = clamped
+
+  const pager = mobileDayPagerRef.value
+  if (pager && pager.clientWidth > 0) {
+    pager.scrollTo({
+      left: clamped * pager.clientWidth,
+      behavior,
+    })
+  }
+  nextTick(() => centerMobilePaginationPill(clamped))
+}
+
+function scrollMobileToFirstBlock() {
+  const container = mobileVerticalScrollRef.value
+  if (!container || events.value.length === 0) return
+
+  const earliestStart = Math.min(...events.value.map(ev => ev.startMinutes))
+  const targetTop = Math.max(
+    0,
+    ((earliestStart - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 12,
+  )
+  container.scrollTop = targetTop
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyChange)
   window.addEventListener('keyup', handleKeyChange)
@@ -1264,6 +1330,7 @@ onMounted(async () => {
 
   await nextTick()
   handleBodyResize()
+  scrollMobileToFirstBlock()
   if (bodyScrollRef.value) {
     resizeObserver = new ResizeObserver(handleBodyResize)
     resizeObserver.observe(bodyScrollRef.value)
@@ -2217,9 +2284,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
-    <!-- Kopf der Wochenplanung -->
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-4">
+  <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0 md:gap-4">
+    <!-- Kopf der Wochenplanung (Desktop) -->
+    <div class="hidden shrink-0 flex-wrap items-center justify-between gap-4 md:flex">
       <div class="flex items-center gap-2">
         <Button
           variant="outline"
@@ -2325,8 +2392,145 @@ onBeforeUnmount(() => {
       </nav>
     </div>
 
-    <!-- Zeitachse und Lagertage -->
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
+    <!-- Mobile: Einzel-Tag mit horizontalem Scroll-Snap (läuft unter Bottom Nav weiter) -->
+    <div class="-mx-5 -mb-28 flex min-h-0 flex-1 flex-col bg-background md:hidden">
+      <!-- Gepinnter Tageskopf -->
+      <div class="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-5">
+        <span class="text-sm font-semibold leading-5 text-foreground">
+          {{ activeMobileDay.label }}
+        </span>
+        <span class="text-xs font-normal leading-4 text-muted-foreground">
+          Tag {{ activeMobileDay.dayNumber }} · {{ activeMobileDay.date }}
+        </span>
+      </div>
+
+      <!-- Vertikal scrollbare Timeline (gleitet unter Pagination & Bottom Nav) -->
+      <div
+        ref="mobileVerticalScrollRef"
+        class="min-h-0 flex-1 overflow-y-auto scrollbar-hidden"
+      >
+        <div
+          ref="mobileDayPagerRef"
+          class="flex snap-x snap-mandatory overflow-x-auto scrollbar-hidden"
+          @scroll.passive="handleMobileDayScroll"
+        >
+          <div
+            v-for="day in days"
+            :key="day.id"
+            class="flex w-full shrink-0 snap-center snap-always items-stretch pb-44"
+            :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2 + 176}px` }"
+          >
+            <!-- Zeitachse -->
+            <div
+              class="relative w-14 shrink-0 border-r border-border bg-background"
+              :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+            >
+              <div
+                v-for="(tick, idx) in timeTicks"
+                :key="tick"
+                class="absolute right-0 flex -translate-y-1/2 items-center gap-1"
+                :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
+              >
+                <span class="font-mono text-[11px] font-medium leading-4 text-muted-foreground">
+                  {{ tick }}
+                </span>
+                <span class="h-px w-1 bg-border" aria-hidden="true" />
+              </div>
+            </div>
+
+            <!-- Tages-Spalte (100% der restlichen Breite) -->
+            <div
+              class="relative min-w-0 flex-1 px-3"
+              :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+            >
+              <!-- Horizontale Zeitlinien -->
+              <div
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0"
+              >
+                <div
+                  v-for="(tick, idx) in timeTicks"
+                  :key="tick"
+                  class="absolute inset-x-0 h-px -translate-y-1/2 bg-border"
+                  :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
+                />
+              </div>
+
+              <div class="relative h-full w-full">
+                <div
+                  v-for="item in positionedByDay[day.id]"
+                  :key="item.id"
+                  :data-planer-block-id="item.id"
+                  class="absolute"
+                  :style="blockStyle(item)"
+                >
+                  <PlanerBlock
+                    :title="item.title"
+                    :recipe-name="item.recipeName"
+                    :time="item.timeLabel"
+                    :day-label="day.label"
+                    :type="item.type"
+                    :size="item.size"
+                    :compact="item.compact"
+                    :people="item.people"
+                    :height-px="item.heightPx"
+                    :can-roll-top="false"
+                    :can-roll-bottom="false"
+                    :seam-top="item.seamTop"
+                    :seam-bottom="item.seamBottom"
+                    :shift-pressed="false"
+                    :is-selected="selectedIds.includes(item.id)"
+                    :is-placeholder="item.isPlaceholder"
+                    :has-notes="hasPlainNotes(item.notesHtml)"
+                    :attachments-count="item.attachments?.length ?? 0"
+                    :materials-count="countFilledMaterials(item.materials)"
+                    interactive
+                    class="h-full"
+                    @click="handleActivateBlock(item)"
+                    @activate="handleActivateBlock(item)"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Tages-Pagination über der Bottom Nav -->
+      <nav
+        aria-label="Lagertag wählen"
+        class="pointer-events-none fixed inset-x-0 bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+4.5rem)] z-30 flex justify-center px-5"
+      >
+        <div
+          ref="mobilePaginationRef"
+          class="pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-border bg-background p-1 shadow-lg scrollbar-hidden dark:bg-card"
+        >
+          <button
+            v-for="(day, index) in days"
+            :key="day.id"
+            :ref="el => setMobilePaginationRef(index, el as HTMLElement | null)"
+            type="button"
+            :aria-label="`Tag ${day.dayNumber}, ${day.label}, ${day.date}`"
+            :aria-current="mobileDayIndex === index ? 'date' : undefined"
+            class="flex h-7 shrink-0 items-center justify-center rounded-full text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :class="mobileDayIndex === index
+              ? 'bg-secondary px-3 font-semibold text-foreground'
+              : 'px-2 font-medium text-muted-foreground hover:text-foreground'"
+            @click="scrollToMobileDay(index)"
+          >
+            <template v-if="mobileDayIndex === index">
+              {{ day.shortLabel }} {{ day.date.split('.')[0] }}.
+            </template>
+            <template v-else>
+              {{ day.date.split('.')[0] }}
+            </template>
+          </button>
+        </div>
+      </nav>
+    </div>
+
+    <!-- Desktop: Zeitachse und Lagertage -->
+    <div class="hidden min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background md:flex">
       <!-- Scrollable Timeline (overlay scrollbar, sticky header & time axis in one scroll container) -->
       <ScrollAreaRoot
         type="hover"

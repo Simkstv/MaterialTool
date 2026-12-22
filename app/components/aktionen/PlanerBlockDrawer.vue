@@ -1185,7 +1185,7 @@ function confirmDelete() {
       side="right"
       variant="floating"
       :show-close-button="false"
-      class="flex w-[640px] max-w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[640px]"
+      class="flex w-full max-w-none flex-col gap-0 overflow-hidden p-0 md:w-[640px] md:max-w-[640px]"
     >
       <template v-if="draft">
         <SheetTitle class="sr-only">
@@ -1198,7 +1198,7 @@ function confirmDelete() {
         <!-- Top Action Bar (Asana-style: Type Left | Title Center (on scroll) | More | Close Right, tinted by block type) -->
         <div
           :class="cn(
-            'relative flex shrink-0 items-center justify-between gap-2 px-6 py-3 transition-colors',
+            'relative flex shrink-0 items-center justify-between gap-2 px-5 py-3 transition-colors md:px-6',
             currentTypeMeta.headerClass,
           )"
         >
@@ -1208,15 +1208,15 @@ function confirmDelete() {
                 type="button"
                 aria-label="Blocktyp ändern"
                 :class="cn(
-                  '-ml-2.5 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  '-ml-2 inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-ml-2.5 sm:gap-1.5 sm:px-2.5',
                   currentTypeMeta.actionButtonClass,
                 )"
               >
                 <component
                   :is="currentTypeMeta.icon"
-                  class="size-3.5 shrink-0"
+                  class="size-4 shrink-0 sm:size-3.5"
                 />
-                <span>{{ currentTypeMeta.label }}</span>
+                <span class="hidden sm:inline">{{ currentTypeMeta.label }}</span>
                 <ChevronDown class="size-3.5 opacity-70" />
               </button>
             </DropdownMenuTrigger>
@@ -1265,8 +1265,8 @@ function confirmDelete() {
             :class="cn(
               'pointer-events-none absolute left-1/2 -translate-x-1/2 truncate text-center text-sm font-semibold transition-all duration-200',
               saveState !== 'idle'
-                ? 'max-w-[calc(100%-22rem)]'
-                : 'max-w-[calc(100%-13rem)] sm:max-w-[calc(100%-17rem)]',
+                ? 'max-w-[calc(100%-12rem)] sm:max-w-[calc(100%-22rem)]'
+                : 'max-w-[calc(100%-10rem)] sm:max-w-[calc(100%-17rem)]',
               isTitleHidden
                 ? 'translate-y-0 opacity-100'
                 : 'translate-y-1 opacity-0',
@@ -1280,19 +1280,20 @@ function confirmDelete() {
               v-if="saveState !== 'idle'"
               role="status"
               aria-live="polite"
-              class="mr-1 inline-flex items-center gap-1.5 text-xs font-medium opacity-75"
+              :title="saveState === 'saving' ? 'Speichert …' : 'Gespeichert'"
+              class="mr-0.5 inline-flex items-center gap-1.5 text-xs font-medium opacity-75 sm:mr-1"
             >
               <LoaderCircle
                 v-if="saveState === 'saving'"
-                class="size-3.5 animate-spin"
+                class="size-4 animate-spin sm:size-3.5"
                 aria-hidden="true"
               />
               <Check
                 v-else
-                class="size-3.5"
+                class="size-4 sm:size-3.5"
                 aria-hidden="true"
               />
-              <span>{{ saveState === 'saving' ? 'Speichert …' : 'Gespeichert' }}</span>
+              <span class="sr-only sm:not-sr-only">{{ saveState === 'saving' ? 'Speichert …' : 'Gespeichert' }}</span>
             </span>
 
             <DropdownMenu v-model:open="moreMenuOpen">
@@ -1355,7 +1356,7 @@ function confirmDelete() {
         >
           <div ref="drawerHeaderRef">
             <!-- Header (Title left | subtle Date/Time ghost button right) -->
-            <div class="flex items-center justify-between gap-4 px-6 pt-4 pb-2">
+            <div class="flex items-center justify-between gap-4 px-5 pt-4 pb-2 md:px-6">
               <div
                 ref="titleAnchorRef"
                 class="min-w-0 flex-1"
@@ -1407,7 +1408,7 @@ function confirmDelete() {
             </div>
 
             <!-- Meta (Verantwortliche) -->
-            <div class="flex flex-wrap items-center gap-2 px-6 pb-2">
+            <div class="flex flex-wrap items-center gap-2 px-5 pb-2 md:px-6">
               <PersonTag
                 v-for="label in draft.people"
                 :key="label"
@@ -1463,7 +1464,7 @@ function confirmDelete() {
           >
             <div
               ref="tabNavRef"
-              class="sticky top-0 z-10 border-b border-border bg-background px-6 pt-3 pb-3"
+              class="sticky top-0 z-10 border-b border-border bg-background px-5 pt-3 pb-3 md:px-6"
             >
               <TabsList variant="nav">
                 <TabsTrigger
@@ -1501,7 +1502,7 @@ function confirmDelete() {
             </div>
 
             <div
-              class="p-6"
+              class="px-5 py-6 md:p-6"
               :style="tabContentStyle"
             >
             <!-- TAB 1: Übersicht (Notizen + Anhänge) -->
@@ -1689,7 +1690,7 @@ function confirmDelete() {
             <!-- TAB 2: Material (exact RecipeModal Zutaten UX: Drag&Drop, Enter->Menge->Next Row, no unit dropdown) -->
             <TabsContent
               value="material"
-              class="m-0 flex flex-col gap-2 pr-2"
+              class="m-0 flex flex-col gap-2 md:pr-2"
             >
               <!-- Column headers -->
               <div class="grid grid-cols-[minmax(0,1fr)_80px_76px] items-center gap-2.5 text-sm font-medium text-muted-foreground">

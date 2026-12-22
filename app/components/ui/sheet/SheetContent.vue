@@ -44,13 +44,13 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
         'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards fixed z-50 flex flex-col gap-4 shadow-lg transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500',
         side === 'right' && (
           variant === 'floating'
-            ? 'data-[state=closed]:slide-out-to-right-[calc(100%+1.5rem)] data-[state=open]:slide-in-from-right-[calc(100%+1.5rem)] inset-y-3 right-3 h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] rounded-xl border border-border sm:max-w-sm'
-            : 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm'
+            ? 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right md:data-[state=closed]:slide-out-to-right-[calc(100%+1.5rem)] md:data-[state=open]:slide-in-from-right-[calc(100%+1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:right-3 md:left-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'
+            : 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-0 h-dvh w-screen border-0 md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-3/4 md:max-w-sm md:border-l'
         ),
         side === 'left' && (
           variant === 'floating'
-            ? 'data-[state=closed]:slide-out-to-left-[calc(100%+1.5rem)] data-[state=open]:slide-in-from-left-[calc(100%+1.5rem)] inset-y-3 left-3 h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] rounded-xl border border-border sm:max-w-sm'
-            : 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm'
+            ? 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left md:data-[state=closed]:slide-out-to-left-[calc(100%+1.5rem)] md:data-[state=open]:slide-in-from-left-[calc(100%+1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:left-3 md:right-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'
+            : 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-0 h-dvh w-screen border-0 md:inset-y-0 md:left-0 md:right-auto md:h-full md:w-3/4 md:max-w-sm md:border-r'
         ),
         side === 'top'
           && 'data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b',

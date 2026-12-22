@@ -430,39 +430,48 @@ const accountDetails = computed(() => [
                 <PopoverContent
                   align="end"
                   side="bottom"
-                  :side-offset="6"
-                  class="w-[340px] rounded-lg p-3"
+                  :side-offset="8"
+                  class="w-[404px] max-w-[calc(100vw-2rem)] rounded-xl p-4"
                 >
-                  <div class="flex flex-col gap-3">
-                    <div class="flex flex-col gap-0.5">
-                      <h3 class="text-sm font-semibold text-foreground">
-                        Avatar auswählen
-                      </h3>
-                      <p class="text-xs text-muted-foreground">
-                        Wähle ein Profilbild aus der Sammlung.
-                      </p>
-                    </div>
+                  <div class="flex flex-col gap-4">
+                    <h3 class="text-sm font-medium text-foreground">
+                      Profilbild wählen
+                    </h3>
 
-                    <div class="grid grid-cols-4 gap-2">
+                    <div class="grid grid-cols-4 gap-x-2 gap-y-4">
                       <button
                         v-for="avatar in sortedAvatars"
                         :key="avatar.name"
                         type="button"
-                        class="flex min-h-[96px] min-w-0 cursor-pointer flex-col items-center gap-1.5 rounded-lg border p-1.5 transition-colors hover:bg-accent"
-                        :class="user.avatar === avatar.url
-                          ? 'border-foreground bg-accent ring-1 ring-foreground'
-                          : 'border-border'"
+                        class="group flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
                         :aria-pressed="user.avatar === avatar.url"
+                        :aria-label="avatarLabels[avatar.name]"
                         @click="selectAvatar(avatar.url)"
                       >
-                        <img
-                          :src="avatar.url"
-                          :alt="avatarLabels[avatar.name]"
-                          class="size-11 rounded-full object-contain"
-                        />
+                        <div class="relative size-14 shrink-0">
+                          <img
+                            :src="avatar.url"
+                            :alt="avatarLabels[avatar.name]"
+                            class="size-14 rounded-full bg-muted/40 object-contain transition-all"
+                            :class="user.avatar === avatar.url
+                              ? 'ring-2 ring-primary ring-offset-2 ring-offset-popover'
+                              : 'ring-1 ring-border group-hover:scale-105 group-hover:ring-2 group-hover:ring-muted-foreground/40'"
+                          />
+
+                          <span
+                            v-if="user.avatar === avatar.url"
+                            class="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-popover"
+                            aria-hidden="true"
+                          >
+                            <Check class="size-3 stroke-[2.5]" />
+                          </span>
+                        </div>
+
                         <span
-                          class="w-full break-words text-center text-[11px] leading-tight"
-                          :class="{ 'font-semibold': user.avatar === avatar.url }"
+                          class="max-w-full truncate text-[11px] leading-tight transition-colors"
+                          :class="user.avatar === avatar.url
+                            ? 'font-medium text-foreground'
+                            : 'text-muted-foreground group-hover:text-foreground'"
                         >
                           {{ avatarLabels[avatar.name] }}
                         </span>
