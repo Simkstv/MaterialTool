@@ -14,6 +14,12 @@ import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Separator } from '@/components/ui/separator'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { scaleIngredientAmount } from '@/lib/recipeFormatting'
 import type { RecipeOption } from '@/composables/useRecipes'
@@ -277,43 +283,65 @@ function copyRecipeLink() {
           </span>
         </div>
 
-        <div class="pointer-events-auto relative z-10 flex shrink-0 items-center gap-2">
-          <Button
-            v-if="props.showEdit"
-            type="button"
-            :variant="headerButtonVariant"
-            size="sm"
-            aria-label="Rezept bearbeiten"
-            @click="emit('edit', recipe)"
+        <div class="relative z-10 flex shrink-0 items-center gap-2">
+          <div
+            :class="cn(
+              'flex items-center gap-2',
+              headerTitleProgress < 0.05 && 'pointer-events-none',
+            )"
+            :style="{
+              opacity: headerTitleProgress,
+              transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
+            }"
           >
-            <Pencil class="size-4" />
-            <span class="hidden sm:inline">Bearbeiten</span>
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Rezept-Link kopieren"
+              @click="copyRecipeLink"
+            >
+              <Check
+                v-if="copiedLink"
+                class="size-4 text-brand-mint-solid"
+              />
+              <Link2
+                v-else
+                class="size-4"
+              />
+              <span class="hidden sm:inline">
+                {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
+              </span>
+            </Button>
 
-          <Button
-            type="button"
-            :variant="headerButtonVariant"
-            size="sm"
-            aria-label="Rezept-Link kopieren"
-            @click="copyRecipeLink"
-          >
-            <Check
-              v-if="copiedLink"
-              class="size-4 text-brand-mint-solid"
+            <Tooltip v-if="props.showEdit">
+              <TooltipTrigger as-child>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Rezept bearbeiten"
+                  @click="emit('edit', recipe)"
+                >
+                  <Pencil class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Rezept bearbeiten
+              </TooltipContent>
+            </Tooltip>
+
+            <Separator
+              orientation="vertical"
+              class="mx-0.5 data-[orientation=vertical]:h-5"
             />
-            <Link2
-              v-else
-              class="size-4"
-            />
-            <span class="hidden sm:inline">
-              {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
-            </span>
-          </Button>
+          </div>
 
           <Button
             type="button"
             :variant="headerButtonVariant"
             size="icon-sm"
+            class="pointer-events-auto"
             aria-label="Schließen"
             @click="open = false"
           >
@@ -346,52 +374,87 @@ function copyRecipeLink() {
             ref="titleBlockRef"
             class="flex flex-col gap-2.5 px-6 pb-1 pt-6 sm:px-8"
           >
-            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 class="text-2xl font-semibold leading-8 tracking-tight text-foreground sm:text-3xl sm:leading-9">
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <h2 class="text-2xl font-semibold leading-8 text-foreground">
                 {{ recipe.name }}
               </h2>
 
-              <p class="shrink-0 text-sm text-muted-foreground">
-                {{ recipe.portions }} {{ recipe.portions === 1 ? 'Portion' : 'Portionen' }}
-                · {{ recipe.ingredients.length }} Zutaten
-                · {{ stepsCountLabel }}
-              </p>
+              <div class="flex shrink-0 items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Rezept-Link kopieren"
+                  @click="copyRecipeLink"
+                >
+                  <Check
+                    v-if="copiedLink"
+                    class="size-4 text-brand-mint-solid"
+                  />
+                  <Link2
+                    v-else
+                    class="size-4"
+                  />
+                  <span class="hidden sm:inline">
+                    {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
+                  </span>
+                </Button>
+
+                <Tooltip v-if="props.showEdit">
+                  <TooltipTrigger as-child>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Rezept bearbeiten"
+                      @click="emit('edit', recipe)"
+                    >
+                      <Pencil class="size-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    Rezept bearbeiten
+                  </TooltipContent>
+                </Tooltip>
+              </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">
-                {{ recipe.category }}
-              </Badge>
-              <Badge
-                v-for="tag in recipe.tags"
-                :key="tag"
-                variant="secondary"
-              >
-                {{ tag }}
-              </Badge>
+            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">
+                  {{ recipe.category }}
+                </Badge>
+                <Badge
+                  v-for="tag in recipe.tags"
+                  :key="tag"
+                  variant="secondary"
+                >
+                  {{ tag }}
+                </Badge>
+              </div>
+
+              <p class="shrink-0 text-sm text-muted-foreground">
+                {{ recipe.ingredients.length }} {{ recipe.ingredients.length === 1 ? 'Zutat' : 'Zutaten' }}
+                · {{ stepsCountLabel }}
+              </p>
             </div>
           </div>
 
           <!-- Content body: 2-column desktop layout with generous gap & comfortable reading width -->
-          <div class="grid flex-1 grid-cols-1 gap-10 px-6 py-7 sm:px-8 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 xl:gap-20">
+          <div class="grid flex-1 grid-cols-1 gap-10 px-6 py-7 sm:px-8 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:pr-16 xl:gap-20 xl:pr-20">
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section class="flex flex-col gap-4 lg:sticky lg:top-[88px]">
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex h-8 items-center justify-between gap-3">
                 <h3 class="text-lg font-semibold leading-7 text-foreground">
                   Zutaten
                 </h3>
 
-                <div class="flex items-center gap-2">
-                  <RecipePortionsStepper
-                    id="recipe-detail-portions"
-                    v-model="portions"
-                    :min="1"
-                    :max="500"
-                  />
-                  <span class="shrink-0 text-xs text-muted-foreground">
-                    {{ portionsUnitLabel }}
-                  </span>
-                </div>
+                <RecipePortionsStepper
+                  id="recipe-detail-portions"
+                  v-model="portions"
+                  :min="1"
+                  :max="500"
+                />
               </div>
 
               <RecipeIngredientsList
@@ -409,16 +472,13 @@ function copyRecipeLink() {
 
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
             <section
-              class="flex max-w-[580px] flex-col gap-4"
+              class="flex min-w-0 flex-col gap-4"
               :style="recipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
             >
-              <div class="flex items-baseline justify-between gap-3">
+              <div class="flex h-8 items-center">
                 <h3 class="text-lg font-semibold leading-7 text-foreground">
                   Zubereitung
                 </h3>
-                <span class="text-xs text-muted-foreground">
-                  {{ stepsCountLabel }}
-                </span>
               </div>
 
               <RecipeStepsList

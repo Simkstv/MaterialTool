@@ -47,6 +47,7 @@ interface PlanerEvent {
   people: string[]
   recipeId?: string
   recipeName?: string
+  recipeIds?: string[]
   notesHtml?: string
   attachments?: PlanerAttachment[]
   materials?: PlanerBlockMaterial[]
@@ -922,6 +923,7 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
     people: [...ev.people],
     recipeId: ev.recipeId,
     recipeName: ev.recipeName,
+    recipeIds: ev.recipeIds ? [...ev.recipeIds] : (ev.recipeId ? [ev.recipeId] : undefined),
     notesHtml: ev.notesHtml ?? '',
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : [],
     materials: ev.materials ? ev.materials.map(m => ({ ...m })) : [],
@@ -958,6 +960,7 @@ function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
           people: [...payload.people],
           recipeId: payload.recipeId,
           recipeName: payload.recipeName,
+          recipeIds: payload.recipeIds ? [...payload.recipeIds] : undefined,
           notesHtml: payload.notesHtml,
           attachments: payload.attachments?.map(a => ({ ...a })),
           materials: payload.materials?.map(m => ({ ...m })),

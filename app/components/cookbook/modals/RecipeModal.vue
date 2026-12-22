@@ -11,6 +11,7 @@ import {
   BookOpenText,
   Tag,
   Check,
+  Trash2,
 } from '@lucide/vue'
 
 import AppModal from '@/components/common/AppModal.vue'
@@ -97,10 +98,12 @@ const activeTab = ref<'ingredients' | 'instructions'>(
 const fileInput = ref<HTMLInputElement | null>(null)
 const imageFile = ref<File | null>(null)
 const imagePreview = ref('')
+const imageRemoved = ref(false)
 const newTag = ref('')
 const addingTag = ref(false)
 const tagInputRef = ref<HTMLInputElement | null>(null)
 const confirmCloseOpen = ref(false)
+const confirmDeleteOpen = ref(false)
 const initialSnapshot = ref('')
 
 function getFormSnapshot(): string {
@@ -129,6 +132,7 @@ function getFormSnapshot(): string {
 
 const isDirty = computed(() =>
   Boolean(imageFile.value) ||
+  (imageRemoved.value && Boolean(props.recipe?.imageUrl)) ||
   (initialSnapshot.value !== '' && getFormSnapshot() !== initialSnapshot.value),
 )
 
@@ -463,7 +467,8 @@ watch(
 )
 
 const emit = defineEmits<{
-  save: [data: typeof form & { image: File | null }]
+  save: [data: typeof form & { image: File | null; removeImage: boolean }]
+  delete: [recipe: RecipeOption]
 }>()
 
 const valid = computed(() =>
@@ -949,6 +954,7 @@ function hydrateFormFromRecipe(recipe: RecipeOption) {
   revokeBlobPreview(imagePreview.value)
   imageFile.value = null
   imagePreview.value = recipe.imageUrl ?? ''
+  imageRemoved.value = false
   activeTab.value = 'ingredients'
   nextTick(() => {
     initialSnapshot.value = getFormSnapshot()
@@ -972,6 +978,7 @@ function resetFormToEmpty() {
   revokeBlobPreview(imagePreview.value)
   imageFile.value = null
   imagePreview.value = ''
+  imageRemoved.value = false
   activeTab.value = 'ingredients'
   nextTick(() => {
     initialSnapshot.value = getFormSnapshot()
@@ -1003,6 +1010,17 @@ function handleImageUpload(event: Event) {
 
   imageFile.value = file
   imagePreview.value = URL.createObjectURL(file)
+  imageRemoved.value = false
+}
+
+function handleRemoveImage() {
+  revokeBlobPreview(imagePreview.value)
+  imageFile.value = null
+  imagePreview.value = ''
+  imageRemoved.value = Boolean(props.recipe?.imageUrl)
+  if (fileInput.value) {
+    fileInput.value.value = ''
+  }
 }
 
 onBeforeUnmount(() => {
@@ -1025,6 +1043,12 @@ function confirmDiscardClose() {
   resetFormToEmpty()
 }
 
+function confirmDelete() {
+  if (!props.recipe || props.loading) return
+  confirmDeleteOpen.value = false
+  emit('delete', props.recipe)
+}
+
 function handleSave() {
   if (!valid.value || props.loading) return
 
@@ -1042,6 +1066,7 @@ function handleSave() {
       segments: step.segments.map(seg => ({ ...seg })),
     })),
     image: imageFile.value,
+    removeImage: imageRemoved.value,
   })
 }
 </script>
@@ -1076,42 +1101,61 @@ function handleSave() {
       >
 
         <!-- Rezeptbild -->
-        <button
-          type="button"
+        <div
           class="group relative flex aspect-square w-full
-                 cursor-pointer flex-col items-center justify-center
-                 gap-2.5 overflow-hidden rounded-md bg-secondary
-                 outline-none transition-colors hover:bg-secondary/80
-                 focus-visible:border-ring focus-visible:ring-ring/50
-                 focus-visible:ring-3"
-          :aria-label="imagePreview ? 'Bild ändern' : 'Bild hochladen'"
-          @click="fileInput?.click()"
+                 overflow-hidden rounded-md bg-secondary"
         >
-          <img
-            v-if="imagePreview"
-            :src="imagePreview"
-            alt="Rezeptbild"
-            class="absolute inset-0 size-full object-cover"
-          />
-
-          <template v-if="!imagePreview">
+          <button
+            v-if="!imagePreview"
+            type="button"
+            class="flex size-full cursor-pointer flex-col items-center
+                   justify-center gap-2.5 rounded-md outline-none
+                   transition-colors hover:bg-secondary/80
+                   focus-visible:border-ring focus-visible:ring-ring/50
+                   focus-visible:ring-3"
+            aria-label="Bild hochladen"
+            @click="fileInput?.click()"
+          >
             <ImagePlus class="size-10 text-foreground" />
             <span class="text-sm font-medium text-foreground">
               Bild hochladen
             </span>
-          </template>
+          </button>
 
-          <span
-            v-else
-            class="relative inline-flex h-8 items-center justify-center
-                   rounded-md bg-secondary px-3 text-sm font-medium
-                   text-secondary-foreground shadow-sm opacity-0
-                   transition-opacity group-hover:opacity-100
-                   group-focus-visible:opacity-100"
-          >
-            Bild ändern
-          </span>
-        </button>
+          <template v-else>
+            <img
+              :src="imagePreview"
+              alt="Rezeptbild"
+              class="absolute inset-0 size-full object-cover"
+            />
+
+            <div
+              class="relative z-10 flex size-full items-center justify-center
+                     gap-2 bg-black/35 opacity-0 transition-opacity
+                     group-hover:opacity-100 group-has-[:focus-visible]:opacity-100"
+            >
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                @click="fileInput?.click()"
+              >
+                Bild ändern
+              </Button>
+
+              <Button
+                type="button"
+                variant="destructive"
+                size="icon-sm"
+                aria-label="Bild löschen"
+                title="Bild löschen"
+                @click="handleRemoveImage"
+              >
+                <Trash2 class="size-4" />
+              </Button>
+            </div>
+          </template>
+        </div>
 
         <input
           ref="fileInput"
@@ -1675,6 +1719,41 @@ function handleSave() {
 
       </div>
     </div>
+
+    <template #footer>
+      <Button
+        v-if="isEditMode"
+        type="button"
+        variant="ghost"
+        class="mr-auto rounded-lg px-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        :disabled="loading"
+        @click="confirmDeleteOpen = true"
+      >
+        <Trash2 class="size-4" />
+        Rezept löschen
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        class="rounded-lg px-2.5"
+        :disabled="loading"
+        @click="requestClose"
+      >
+        Abbrechen
+      </Button>
+
+      <Button
+        type="button"
+        class="rounded-lg px-2.5"
+        :disabled="!valid || loading"
+        @click="handleSave"
+      >
+        {{ loading
+          ? 'Wird gespeichert ...'
+          : (isEditMode ? 'Änderungen speichern' : 'Speichern') }}
+      </Button>
+    </template>
   </AppModal>
 
   <ConfirmDialog
@@ -1684,5 +1763,13 @@ function handleSave() {
     cancel-label="Weiter bearbeiten"
     confirm-label="Verwerfen"
     @confirm="confirmDiscardClose"
+  />
+
+  <ConfirmDialog
+    v-model:open="confirmDeleteOpen"
+    :title="props.recipe ? `„${props.recipe.name}“ löschen?` : 'Rezept löschen?'"
+    description="Das Rezept wird dauerhaft aus dem Kochbuch entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
+    confirm-label="Rezept löschen"
+    @confirm="confirmDelete"
   />
 </template>

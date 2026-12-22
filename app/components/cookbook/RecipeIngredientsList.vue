@@ -7,8 +7,10 @@ import type { RecipeIngredientSummary } from '@/composables/useRecipes'
 const props = withDefaults(defineProps<{
   ingredients: RecipeIngredientSummary[]
   highlightedNames?: string[]
+  bordered?: boolean
 }>(), {
   highlightedNames: () => [],
+  bordered: true,
 })
 
 const highlightedSet = computed(() =>
@@ -21,7 +23,11 @@ function isHighlighted(name: string): boolean {
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg border border-border bg-card">
+  <div
+    :class="cn(
+      props.bordered && 'overflow-hidden rounded-lg border border-border bg-card',
+    )"
+  >
     <div
       v-for="(ing, idx) in ingredients"
       :key="`${ing.name}-${idx}`"
@@ -44,7 +50,7 @@ function isHighlighted(name: string): boolean {
         </span>
         <span class="truncate font-medium text-foreground">{{ ing.name }}</span>
       </span>
-      <span class="text-right font-medium tabular-nums text-foreground">{{ ing.amount }}</span>
+      <span class="text-right font-medium tabular-nums text-muted-foreground">{{ ing.amount }}</span>
     </div>
   </div>
 </template>

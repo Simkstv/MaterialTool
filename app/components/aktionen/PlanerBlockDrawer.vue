@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import {
   ArrowRightToLine,
-  ArrowUpRight,
   Bold,
   Calendar,
   Check,
@@ -10,6 +10,7 @@ import {
   CookingPot,
   Copy,
   Ellipsis,
+  Eye,
   FileText,
   Flag,
   Italic,
@@ -24,9 +25,11 @@ import {
   Tent,
   Trash2,
   Underline,
+  Users,
   Utensils,
   UtensilsCrossed,
   Wifi,
+  X,
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
@@ -72,6 +75,11 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { formatFileSize, formatMinutes } from '@/lib/format'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { needsSpaceBeforeSegment, splitStepTextMetrics } from '@/lib/recipeFormatting'
@@ -112,6 +120,7 @@ export interface PlanerDrawerBlock {
   people: string[]
   recipeId?: string
   recipeName?: string
+  recipeIds?: string[]
   notesHtml?: string
   attachments?: PlanerAttachment[]
   materials?: PlanerBlockMaterial[]
@@ -211,9 +220,13 @@ const moreMenuOpen = ref(false)
 const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
 const recipeDetailModalOpen = ref(false)
+const detailRecipe = ref<RecipeOption | null>(null)
+const openEyeTooltipId = ref<string | null>(null)
+const suppressEyeTooltip = ref(false)
+let suppressEyeTooltipTimer: ReturnType<typeof setTimeout> | null = null
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
-const ingredientsOpen = ref(true)
+const expandedRecipeIds = reactive<Record<string, boolean>>({})
 const notesEditorRef = ref<HTMLDivElement | null>(null)
 const scrollAreaRef = ref<{ $el?: HTMLElement } | null>(null)
 const titleAnchorRef = ref<HTMLElement | null>(null)
@@ -398,6 +411,10 @@ onBeforeUnmount(() => {
   disconnectLayoutObserver()
   flushEmitUpdate()
   clearSaveFeedbackTimer()
+  if (suppressEyeTooltipTimer) {
+    clearTimeout(suppressEyeTooltipTimer)
+    suppressEyeTooltipTimer = null
+  }
   for (const url of createdObjectUrls) {
     URL.revokeObjectURL(url)
   }
@@ -439,6 +456,9 @@ watch(
     draft.value = {
       ...props.block,
       people: [...props.block.people],
+      recipeIds: props.block.recipeIds?.length
+        ? [...props.block.recipeIds]
+        : (props.block.recipeId ? [props.block.recipeId] : []),
       attachments: [...(props.block.attachments ?? [])],
       materials: (props.block.materials?.length ?? 0) > 0
         ? props.block.materials!.map(m => ({ ...m }))
@@ -449,6 +469,10 @@ watch(
     personQuery.value = ''
     recipeOpen.value = false
     recipeQuery.value = ''
+    detailRecipe.value = null
+    for (const key of Object.keys(expandedRecipeIds)) {
+      delete expandedRecipeIds[key]
+    }
     activeMaterialRowId.value = null
     highlightedMaterialIndex.value = -1
     isDraggingMaterial.value = false
@@ -966,49 +990,124 @@ function moveMaterial(fromIndex: number, toIndex: number) {
 }
 
 // ── Recipe helpers ──────────────────────────────────────
-const selectedRecipe = computed(() =>
-  availableRecipes.value.find(r => r.id === draft.value?.recipeId) ?? null,
+const draftRecipeIds = computed<string[]>(() => {
+  if (!draft.value) return []
+  if (draft.value.recipeIds?.length) return draft.value.recipeIds
+  return draft.value.recipeId ? [draft.value.recipeId] : []
+})
+
+const selectedRecipes = computed<RecipeOption[]>(() =>
+  draftRecipeIds.value
+    .map(id => availableRecipes.value.find(r => r.id === id))
+    .filter((r): r is RecipeOption => Boolean(r)),
 )
 
 const targetPortions = computed(() => props.participantCount ?? 42)
 
-const recipeScaleFactorLabel = computed(() => {
-  const base = selectedRecipe.value?.portions
-  if (!base || base <= 0) return null
-  const factor = targetPortions.value / base
-  return factor.toLocaleString('de-DE', {
-    minimumFractionDigits: factor % 1 === 0 ? 0 : 1,
-    maximumFractionDigits: 2,
-  })
-})
-
-const recipeScalingTitle = computed(() => {
-  const base = selectedRecipe.value?.portions
-  if (!base || base <= 0) return undefined
-  return `Originalrezept: ${base} Portionen · Faktor ${recipeScaleFactorLabel.value}×`
-})
-
-const selectedRecipeTags = computed(() => {
-  const diet = selectedRecipe.value?.diet ?? ''
-  return diet
+function getRecipeTags(recipe: RecipeOption): string[] {
+  return (recipe.diet ?? '')
     .split('·')
     .map(tag => tag.trim())
     .filter(Boolean)
-})
+}
 
-function selectRecipe(recipe: RecipeOption) {
+function getRecipeScalingTitle(recipe: RecipeOption): string | undefined {
+  const base = recipe.portions
+  if (!base || base <= 0) return undefined
+  const factor = targetPortions.value / base
+  const formatted = factor.toLocaleString('de-DE', {
+    minimumFractionDigits: factor % 1 === 0 ? 0 : 1,
+    maximumFractionDigits: 2,
+  })
+  return `Hochgerechnet von ${base} auf ${targetPortions.value} Portionen (${formatted}×)`
+}
+
+function syncDraftRecipes(nextIds: string[]) {
   if (!draft.value) return
-  draft.value.recipeId = recipe.id
-  draft.value.recipeName = recipe.name
-  recipeQuery.value = ''
+  const uniqueIds = Array.from(new Set(nextIds))
+  const resolved = uniqueIds
+    .map(id => availableRecipes.value.find(r => r.id === id))
+    .filter((r): r is RecipeOption => Boolean(r))
+  draft.value.recipeIds = uniqueIds
+  draft.value.recipeId = uniqueIds[0]
+  draft.value.recipeName = resolved.length > 0
+    ? resolved.map(r => r.name).join(', ')
+    : undefined
   emitUpdate()
 }
 
-function clearRecipe() {
-  if (!draft.value) return
-  draft.value.recipeId = undefined
-  draft.value.recipeName = undefined
-  emitUpdate()
+function toggleRecipe(recipe: RecipeOption) {
+  const current = draftRecipeIds.value
+  if (current.includes(recipe.id)) {
+    syncDraftRecipes(current.filter(id => id !== recipe.id))
+  }
+  else {
+    syncDraftRecipes([...current, recipe.id])
+  }
+}
+
+function removeRecipe(recipeId: string) {
+  const blockId = draft.value?.id
+  const current = draftRecipeIds.value
+  const removedIndex = current.indexOf(recipeId)
+  const removedRecipe = availableRecipes.value.find(r => r.id === recipeId)
+
+  delete expandedRecipeIds[recipeId]
+  syncDraftRecipes(current.filter(id => id !== recipeId))
+
+  if (blockId && removedRecipe) {
+    toast(`${removedRecipe.name} wurde vom Termin entfernt.`, {
+      action: {
+        label: 'Rückgängig',
+        onClick: () => {
+          if (draft.value?.id !== blockId) return
+          const existing = draftRecipeIds.value
+          if (existing.includes(recipeId)) return
+          const next = [...existing]
+          const insertAt = removedIndex >= 0 ? Math.min(removedIndex, next.length) : next.length
+          next.splice(insertAt, 0, recipeId)
+          syncDraftRecipes(next)
+        },
+      },
+    })
+  }
+}
+
+function handleEyeTooltipOpenChange(recipeId: string, isOpen: boolean) {
+  if (isOpen && suppressEyeTooltip.value) return
+  if (isOpen) {
+    openEyeTooltipId.value = recipeId
+  }
+  else if (openEyeTooltipId.value === recipeId) {
+    openEyeTooltipId.value = null
+  }
+}
+
+function openRecipeDetail(recipe: RecipeOption) {
+  if (suppressEyeTooltipTimer) {
+    clearTimeout(suppressEyeTooltipTimer)
+    suppressEyeTooltipTimer = null
+  }
+  openEyeTooltipId.value = null
+  suppressEyeTooltip.value = true
+  detailRecipe.value = recipe
+  recipeDetailModalOpen.value = true
+}
+
+watch(recipeDetailModalOpen, (isOpen, wasOpen) => {
+  if (wasOpen && !isOpen) {
+    openEyeTooltipId.value = null
+    suppressEyeTooltip.value = true
+    if (suppressEyeTooltipTimer) clearTimeout(suppressEyeTooltipTimer)
+    suppressEyeTooltipTimer = setTimeout(() => {
+      suppressEyeTooltip.value = false
+      suppressEyeTooltipTimer = null
+    }, 250)
+  }
+})
+
+function setRecipeExpanded(recipeId: string, value: boolean) {
+  expandedRecipeIds[recipeId] = value
 }
 
 function formatRecipeAmount(amount: number | undefined, unit: string): string {
@@ -1041,7 +1140,7 @@ function handleRecipeCreated(data: {
 }) {
   const created = createRecipeFromModalData(data)
   addRecipe(created)
-  selectRecipe(created)
+  syncDraftRecipes([...draftRecipeIds.value, created.id])
   recipeModalOpen.value = false
 }
 
@@ -1817,144 +1916,163 @@ function confirmDelete() {
             <TabsContent
               v-if="draft.type === 'Essen'"
               value="recipe"
-              class="m-0 flex flex-col gap-8"
+              class="m-0 flex flex-col gap-4"
             >
-              <!-- Selected Recipe (borderless header + hero image when available) -->
-              <template v-if="selectedRecipe">
-                <div class="flex flex-col gap-4">
-                  <div
-                    v-if="selectedRecipe.imageUrl"
-                    class="h-44 w-full overflow-hidden rounded-xl bg-secondary"
-                  >
-                    <img
-                      :src="selectedRecipe.imageUrl"
-                      :alt="selectedRecipe.name"
-                      class="size-full object-cover"
-                    >
-                  </div>
+              <!-- Picker Toolbar (always visible, multi-select checkboxes) -->
+              <div class="flex items-center gap-2.5">
+                <PlanerRecipePicker
+                  v-model:open="recipeOpen"
+                  v-model:query="recipeQuery"
+                  :recipes="availableRecipes"
+                  :selected-ids="draftRecipeIds"
+                  multiple
+                  :placeholder="selectedRecipes.length > 0 ? 'Weiteres Rezept hinzufügen …' : 'Rezept suchen …'"
+                  @toggle="toggleRecipe"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="shrink-0"
+                  @click="recipeModalOpen = true"
+                >
+                  <Plus class="size-4" />
+                  Neues Rezept
+                </Button>
+              </div>
 
-                  <div class="flex items-start gap-3.5">
-                    <div
-                      v-if="!selectedRecipe.imageUrl"
-                      class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground"
+              <!-- Unified compact recipe cards (collapsed ingredients by default) -->
+              <div
+                v-if="selectedRecipes.length > 0"
+                class="flex flex-col gap-3"
+              >
+                <div
+                  v-for="recipe in selectedRecipes"
+                  :key="recipe.id"
+                  class="overflow-hidden rounded-xl border border-border bg-card"
+                >
+                  <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3.5 p-3.5">
+                    <button
+                      type="button"
+                      class="group flex size-28 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-secondary text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      :aria-label="`${recipe.name} ansehen`"
+                      @click="openRecipeDetail(recipe)"
                     >
-                      <UtensilsCrossed class="size-5" />
-                    </div>
-                    <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-                      <span class="truncate text-lg font-semibold leading-6 text-foreground">
-                        {{ selectedRecipe.name }}
+                      <img
+                        v-if="recipe.imageUrl"
+                        :src="recipe.imageUrl"
+                        :alt="recipe.name"
+                        class="size-full object-cover transition-transform duration-200 group-hover:scale-105"
+                      >
+                      <UtensilsCrossed v-else class="size-7" />
+                    </button>
+
+                    <div class="flex min-w-0 flex-col gap-2 py-0.5">
+                      <span class="truncate text-base font-semibold leading-6 text-foreground">
+                        {{ recipe.name }}
                       </span>
-                      <div class="flex flex-wrap items-center gap-1.5">
+
+                      <div
+                        v-if="getRecipeTags(recipe).length"
+                        class="flex flex-wrap items-center gap-1.5"
+                      >
                         <Badge
-                          v-for="tag in selectedRecipeTags"
+                          v-for="tag in getRecipeTags(recipe)"
                           :key="tag"
                           variant="secondary"
                         >
                           {{ tag }}
                         </Badge>
-                        <span class="text-xs text-muted-foreground">
-                          Basisrezept: {{ selectedRecipe.portions }} Portionen
-                        </span>
                       </div>
                     </div>
-                    <div class="flex shrink-0 items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        as="a"
-                        :href="`/cookbook?recipe=${encodeURIComponent(selectedRecipe.id)}`"
-                        aria-label="Im Kochbuch öffnen"
-                        title="Im Kochbuch öffnen"
+
+                    <div class="flex shrink-0 items-center gap-0.5">
+                      <Tooltip
+                        :open="openEyeTooltipId === recipe.id"
+                        @update:open="(val) => handleEyeTooltipOpenChange(recipe.id, val)"
                       >
-                        <ArrowUpRight class="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        class="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        aria-label="Rezept entfernen"
-                        @click="clearRecipe"
-                      >
-                        <Trash2 class="size-4" />
-                      </Button>
+                        <TooltipTrigger as-child>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Rezept ansehen"
+                            @click="openRecipeDetail(recipe)"
+                          >
+                            <Eye class="size-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">
+                          Rezept ansehen
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger as-child>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Aus Termin entfernen"
+                            @click="removeRecipe(recipe.id)"
+                          >
+                            <X class="size-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">
+                          Aus Termin entfernen
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
                   </div>
-                </div>
 
-                <!-- Zutaten Table (collapsible, open by default) -->
-                <Collapsible
-                  v-if="selectedRecipe.ingredients.length"
-                  v-model:open="ingredientsOpen"
-                  as="section"
-                  class="flex flex-col"
-                >
-                  <CollapsibleTrigger as-child>
-                    <button
-                      type="button"
-                      class="group flex w-full items-center justify-between gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <span class="flex items-center gap-1.5">
-                        <ChevronDown
-                          class="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground"
-                          :class="!ingredientsOpen && '-rotate-90'"
-                        />
-                        <h3 class="text-base font-semibold leading-6 text-foreground">
-                          Zutaten
-                        </h3>
-                      </span>
-                      <span
-                        class="shrink-0 text-xs text-muted-foreground"
-                        :title="recipeScalingTitle"
-                      >
-                        {{ selectedRecipe.ingredients.length }} Zutaten · hochgerechnet auf {{ targetPortions }} Teilnehmende
-                      </span>
-                    </button>
-                  </CollapsibleTrigger>
-
-                  <CollapsibleContent class="pt-3">
-                    <RecipeIngredientsList :ingredients="selectedRecipe.ingredients" />
-                  </CollapsibleContent>
-                </Collapsible>
-
-                <!-- Zubereitung Button (opens full recipe detail modal) -->
-                <Button
-                  v-if="selectedRecipe.steps.length"
-                  type="button"
-                  variant="secondary"
-                  class="w-full"
-                  @click="recipeDetailModalOpen = true"
-                >
-                  <UtensilsCrossed class="size-4" />
-                  <span>
-                    Zubereitung ansehen ({{ selectedRecipe.steps.length }} {{ selectedRecipe.steps.length === 1 ? 'Schritt' : 'Schritte' }})
-                  </span>
-                  <ArrowUpRight class="size-4 text-muted-foreground" />
-                </Button>
-              </template>
-
-              <!-- Empty Recipe State (Search + Neues Rezept) -->
-              <template v-else>
-                <div class="flex items-center gap-2.5">
-                  <PlanerRecipePicker
-                    v-model:open="recipeOpen"
-                    v-model:query="recipeQuery"
-                    :recipes="availableRecipes"
-                    :selected-id="draft.recipeId"
-                    placeholder="Rezept suchen …"
-                    @select="selectRecipe"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    class="shrink-0"
-                    @click="recipeModalOpen = true"
+                  <!-- Collapsible ingredients -->
+                  <Collapsible
+                    v-if="recipe.ingredients.length"
+                    :open="Boolean(expandedRecipeIds[recipe.id])"
+                    class="border-t border-border"
+                    @update:open="(val) => setRecipeExpanded(recipe.id, val)"
                   >
-                    <Plus class="size-4" />
-                    Neues Rezept
-                  </Button>
+                    <CollapsibleTrigger as-child>
+                      <button
+                        type="button"
+                        class="group flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <span class="flex items-center gap-1.5">
+                          <ChevronDown
+                            class="size-3.5 shrink-0 transition-transform duration-200"
+                            :class="!expandedRecipeIds[recipe.id] && '-rotate-90'"
+                          />
+                          <span>
+                            Zutaten ({{ recipe.ingredients.length }})
+                          </span>
+                        </span>
+
+                        <Tooltip>
+                          <TooltipTrigger as-child>
+                            <span
+                              class="flex shrink-0 items-center gap-1 tabular-nums text-muted-foreground"
+                              @click.stop
+                            >
+                              <Users class="size-3.5 shrink-0" />
+                              <span>für {{ targetPortions }} Portionen</span>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="left">
+                            {{ getRecipeScalingTitle(recipe) ?? `Hochgerechnet auf ${targetPortions} Teilnehmende` }}
+                          </TooltipContent>
+                        </Tooltip>
+                      </button>
+                    </CollapsibleTrigger>
+
+                    <CollapsibleContent class="pb-1">
+                      <RecipeIngredientsList
+                        :ingredients="recipe.ingredients"
+                        :bordered="false"
+                      />
+                    </CollapsibleContent>
+                  </Collapsible>
                 </div>
-              </template>
+              </div>
             </TabsContent>
             </div>
           </Tabs>
@@ -1978,7 +2096,7 @@ function confirmDelete() {
         <!-- Rezept-Vollansicht Modal -->
         <RecipeDetailModal
           v-model:open="recipeDetailModalOpen"
-          :recipe="selectedRecipe"
+          :recipe="detailRecipe"
           :initial-portions="targetPortions"
           :show-edit="false"
         />

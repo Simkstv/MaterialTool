@@ -56,6 +56,7 @@ export interface RecipeModalSavePayload {
   tags: string[]
   portions?: number
   image?: File | null
+  removeImage?: boolean
   ingredients?: Array<{
     name: string
     amount: number | undefined
@@ -140,7 +141,11 @@ export function createRecipeFromModalData(
     tags,
     diet: tags.length ? tags.join(' · ') : 'Rezept',
     portions: data.portions && data.portions > 0 ? data.portions : (existing?.portions ?? 10),
-    imageUrl: data.image ? URL.createObjectURL(data.image) : existing?.imageUrl,
+    imageUrl: data.image
+      ? URL.createObjectURL(data.image)
+      : data.removeImage
+        ? undefined
+        : existing?.imageUrl,
     ingredients: mappedIngredients,
     steps: mappedSteps,
   }
@@ -525,6 +530,10 @@ export function useRecipes() {
     )
   }
 
+  function deleteRecipe(id: string) {
+    sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
+  }
+
   function findRecipe(id?: string): RecipeOption | null {
     if (!id) return null
     return sharedRecipes.value.find(recipe => recipe.id === id) ?? null
@@ -535,6 +544,7 @@ export function useRecipes() {
     availableTags,
     addRecipe,
     updateRecipe,
+    deleteRecipe,
     findRecipe,
   }
 }

@@ -704,56 +704,47 @@ defineExpose({
 </script>
 
 <template>
-  <div class="group/step grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3">
-    <!-- Step badge + vertical connector rail (matching PlanerBlockDrawer) -->
-    <div class="flex flex-col items-center">
+  <div :class="['group/step flex min-w-0 flex-col gap-2', !isLast ? 'pb-6' : 'pb-1']">
+    <!-- Step Header: badge + title + remove action -->
+    <div class="flex min-h-7 items-center gap-3">
       <span
         class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-foreground"
       >
         {{ stepNumber }}
       </span>
-      <span
-        v-if="!isLast"
-        class="my-1.5 w-px flex-1 bg-border"
-        aria-hidden="true"
-      />
+
+      <input
+        ref="titleInputRef"
+        :value="step.title"
+        type="text"
+        :placeholder="`Schritt ${stepNumber}`"
+        aria-label="Titel des Schritts"
+        class="-mx-2 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-base font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
+        @input="emit('update:title', ($event.target as HTMLInputElement).value)"
+        @keydown.enter.prevent="editorRef?.focus()"
+      >
+
+      <Button
+        v-if="canDelete"
+        type="button"
+        :variant="confirmingDelete ? 'destructive' : 'ghost'"
+        :size="confirmingDelete ? 'xs' : 'icon-sm'"
+        :aria-label="confirmingDelete ? 'Schritt wirklich löschen' : 'Schritt entfernen'"
+        :title="confirmingDelete ? 'Erneut klicken zum Löschen' : 'Schritt entfernen'"
+        :class="confirmingDelete
+          ? 'shrink-0 opacity-100'
+          : 'size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/step:opacity-100 focus-visible:opacity-100'"
+        @click="handleRemoveClick"
+        @blur="cancelConfirmDelete"
+        @keydown.escape.prevent="cancelConfirmDelete"
+      >
+        <Trash2 class="size-3.5" />
+        <span v-if="confirmingDelete">Löschen?</span>
+      </Button>
     </div>
 
-    <!-- Step Header + Editor -->
-    <div :class="['flex min-w-0 flex-col gap-2', !isLast ? 'pb-6' : 'pb-1']">
-      <div class="flex min-h-7 items-center justify-between gap-2">
-        <input
-          ref="titleInputRef"
-          :value="step.title"
-          type="text"
-          :placeholder="`Schritt ${stepNumber}`"
-          aria-label="Titel des Schritts"
-          class="-mx-2 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-base font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
-          @input="emit('update:title', ($event.target as HTMLInputElement).value)"
-          @keydown.enter.prevent="editorRef?.focus()"
-        >
-
-        <Button
-          v-if="canDelete"
-          type="button"
-          :variant="confirmingDelete ? 'destructive' : 'ghost'"
-          :size="confirmingDelete ? 'xs' : 'icon-sm'"
-          :aria-label="confirmingDelete ? 'Schritt wirklich löschen' : 'Schritt entfernen'"
-          :title="confirmingDelete ? 'Erneut klicken zum Löschen' : 'Schritt entfernen'"
-          :class="confirmingDelete
-            ? 'shrink-0 opacity-100'
-            : 'size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover/step:opacity-100 focus-visible:opacity-100'"
-          @click="handleRemoveClick"
-          @blur="cancelConfirmDelete"
-          @keydown.escape.prevent="cancelConfirmDelete"
-        >
-          <Trash2 class="size-3.5" />
-          <span v-if="confirmingDelete">Löschen?</span>
-        </Button>
-      </div>
-
-      <!-- Step Editor Box + Popover -->
-      <Popover v-model:open="popoverOpen">
+    <!-- Step Editor Box + Popover -->
+    <Popover v-model:open="popoverOpen">
       <div
         class="group relative flex min-h-[96px] flex-col justify-between gap-2.5 rounded-lg border bg-background px-4 py-3.5 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20"
       >
@@ -916,6 +907,5 @@ defineExpose({
         </MenuScrollContainer>
       </PopoverContent>
     </Popover>
-    </div>
   </div>
 </template>

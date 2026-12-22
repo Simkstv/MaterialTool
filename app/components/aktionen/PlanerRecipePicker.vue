@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { UtensilsCrossed } from '@lucide/vue'
+import { Check, UtensilsCrossed } from '@lucide/vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import {
@@ -13,12 +13,16 @@ import type { RecipeOption } from './planerConfig'
 const props = withDefaults(defineProps<{
   recipes: RecipeOption[]
   selectedId?: string
+  selectedIds?: string[]
+  multiple?: boolean
   placeholder?: string
   ariaLabel?: string
   emptyText?: string
   maxHeight?: string
 }>(), {
   selectedId: undefined,
+  selectedIds: () => [],
+  multiple: false,
   placeholder: 'Rezept suchen …',
   ariaLabel: 'Rezept suchen',
   emptyText: 'Keine Rezepte gefunden',
@@ -27,6 +31,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   select: [recipe: RecipeOption]
+  toggle: [recipe: RecipeOption]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -42,7 +47,17 @@ const filteredRecipes = computed(() => {
   )
 })
 
+function isSelected(id: string): boolean {
+  return props.multiple
+    ? props.selectedIds.includes(id)
+    : props.selectedId === id
+}
+
 function handleSelect(recipe: RecipeOption) {
+  if (props.multiple) {
+    emit('toggle', recipe)
+    return
+  }
   emit('select', recipe)
   open.value = false
   query.value = ''
@@ -105,11 +120,22 @@ function handleSelect(recipe: RecipeOption) {
           </div>
 
           <span
+            v-if="props.multiple"
+            class="flex size-4 shrink-0 items-center justify-center rounded-sm border transition-colors"
+            :class="isSelected(recipe.id) ? 'border-primary bg-primary text-primary-foreground' : 'border-input'"
+          >
+            <Check
+              v-if="isSelected(recipe.id)"
+              class="size-3"
+            />
+          </span>
+          <span
+            v-else
             class="flex size-4 shrink-0 items-center justify-center rounded-full border"
-            :class="props.selectedId === recipe.id ? 'border-primary bg-primary' : 'border-input'"
+            :class="isSelected(recipe.id) ? 'border-primary bg-primary' : 'border-input'"
           >
             <span
-              v-if="props.selectedId === recipe.id"
+              v-if="isSelected(recipe.id)"
               class="size-1.5 rounded-full bg-primary-foreground"
             />
           </span>

@@ -34,7 +34,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
-const { recipes, availableTags, addRecipe, updateRecipe, findRecipe } = useRecipes()
+const { recipes, availableTags, addRecipe, updateRecipe, deleteRecipe, findRecipe } = useRecipes()
 
 const tabs = [
   { label: 'Alle', value: 'alle', icon: LayoutGrid },
@@ -121,6 +121,17 @@ function handleCreateClick() {
 function handleEditRecipe(recipe: RecipeOption) {
   editingRecipe.value = recipe
   recipeModalOpen.value = true
+}
+
+function handleDeleteRecipe(recipe: RecipeOption) {
+  deleteRecipe(recipe.id)
+  recipeModalOpen.value = false
+  editingRecipe.value = null
+  if (activeRecipeId.value === recipe.id) {
+    const nextQuery = { ...route.query }
+    delete nextQuery.recipe
+    router.replace({ query: nextQuery })
+  }
 }
 
 watch(recipeModalOpen, (isOpen) => {
@@ -294,5 +305,6 @@ function handleRecipeClick(recipe: RecipeOption) {
     :recipe="editingRecipe"
     :show-overlay="false"
     @save="handleSave"
+    @delete="handleDeleteRecipe"
   />
 </template>
