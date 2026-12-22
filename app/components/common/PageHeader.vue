@@ -17,13 +17,26 @@ interface PageTab {
   disabled?: boolean
 }
 
+type PageHeaderIconTone = 'indigo' | 'mint' | 'amber' | 'neutral'
+
+const iconToneClasses: Record<PageHeaderIconTone, string> = {
+  indigo: 'bg-brand-indigo text-brand-indigo-foreground',
+  mint: 'bg-brand-mint text-brand-mint-foreground',
+  amber: 'bg-brand-amber text-brand-amber-foreground',
+  neutral: 'bg-secondary text-foreground',
+}
+
 const props = withDefaults(defineProps<{
   title: string
+  meta?: string
   icon?: Component
+  iconTone?: PageHeaderIconTone
   tabs?: PageTab[]
   showBorder?: boolean
   class?: HTMLAttributes['class']
 }>(), {
+  meta: undefined,
+  iconTone: 'mint',
   tabs: () => [],
   showBorder: true,
 })
@@ -43,38 +56,50 @@ const selectedTab = computed({
 
     <header
       :class="cn(
-        'flex w-full shrink-0 flex-col gap-4 bg-background',
-        props.showBorder && 'border-b border-border pb-3',
+        'flex w-full shrink-0 flex-col gap-5 bg-background md:gap-4',
+        props.showBorder && 'border-b border-border pb-4 md:pb-3',
         props.class
       )"
     >
 
       <!-- Title and primary actions -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center justify-between gap-3">
 
         <!-- Title -->
-        <div class="flex min-w-0 items-center gap-3">
+        <div class="flex min-w-0 flex-1 items-center gap-3">
 
           <!-- Optional heading icon -->
           <div
             v-if="icon"
-            class="flex size-8 shrink-0 items-center
-                   justify-center rounded-lg
-                   bg-brand-mint-solid text-white"
+            :class="cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-lg',
+              iconToneClasses[props.iconTone],
+            )"
           >
-            <component :is="icon" class="size-5" />
+            <component :is="icon" class="size-4.5" />
           </div>
 
-          <h1 class="truncate text-2xl font-semibold leading-8 text-foreground">
-            {{ title }}
-          </h1>
+          <div class="flex min-w-0 flex-col gap-0.5 md:flex-row md:flex-wrap md:items-baseline md:gap-x-2.5 md:gap-y-0.5">
+            <h1 class="truncate text-2xl font-semibold leading-8 text-foreground">
+              {{ title }}
+            </h1>
+
+            <span
+              v-if="meta || $slots.meta"
+              class="flex items-center gap-1.5 text-sm leading-5 text-muted-foreground"
+            >
+              <slot name="meta">
+                {{ meta }}
+              </slot>
+            </span>
+          </div>
 
         </div>
 
         <!-- Primary actions -->
         <div
           v-if="$slots.actions"
-          class="flex flex-wrap items-center gap-2"
+          class="flex shrink-0 items-center gap-2"
         >
           <slot name="actions" />
         </div>
@@ -84,21 +109,21 @@ const selectedTab = computed({
       <!-- Tabs and secondary actions -->
       <div
         v-if="tabs.length || $slots['tab-actions']"
-        class="flex flex-wrap items-center justify-between gap-4"
+        class="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-4"
       >
 
         <!-- Dynamic tab navigation -->
         <div
           v-if="tabs.length"
           :class="cn(
-            'relative min-w-0 overflow-x-auto',
-            !$slots['tab-actions'] && 'flex-1'
+            'relative -mx-5 min-w-0 overflow-x-auto px-5 scrollbar-hidden md:mx-0 md:px-0',
+            !$slots['tab-actions'] && 'md:flex-1'
           )"
         >
 
           <TabsList
             variant="nav"
-            class="relative z-10"
+            class="relative z-10 gap-1 md:gap-0"
           >
 
             <TabsTrigger
@@ -138,7 +163,7 @@ const selectedTab = computed({
         <!-- Secondary actions -->
         <div
           v-if="$slots['tab-actions']"
-          class="ml-auto flex shrink-0 items-center gap-2"
+          class="flex w-full min-w-0 items-center gap-2.5 md:ml-auto md:w-auto md:shrink-0 md:gap-2"
         >
           <slot name="tab-actions" />
         </div>

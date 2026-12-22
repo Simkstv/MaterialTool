@@ -4,6 +4,8 @@ import {
   CalendarDays,
   CalendarRange,
   Package,
+  Settings,
+  Tent,
   UsersRound,
 } from '@lucide/vue'
 
@@ -50,52 +52,65 @@ const tabs = [
   <PageHeader
     v-model="activeTab"
     title="Sommerlager"
+    :icon="Tent"
+    icon-tone="indigo"
     :tabs="tabs"
   >
+    <template #meta>
+      <CalendarRange class="size-3.5 shrink-0" />
+      <span>14.–27. Mai 2027</span>
+    </template>
 
     <template #actions>
-      <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <CalendarRange class="size-4 shrink-0" />
-        14.–27. Mai 2027
-      </span>
+      <Button
+        variant="outline"
+        size="icon-sm"
+        class="md:hidden"
+        aria-label="Einstellungen"
+      >
+        <Settings class="size-4" />
+      </Button>
+
       <Button
         variant="outline"
         size="sm"
+        class="hidden md:inline-flex"
       >
+        <Settings class="size-4" />
         Einstellungen
       </Button>
     </template>
 
     <!-- TODO(backend): Platzhalter-Inhalt für Übersicht durch echte Aktionsdaten ersetzen -->
     <!-- Übersicht -->
-    <TabsContent value="overview" class="m-0 pt-4">
+    <TabsContent value="overview" class="m-0 pt-5 md:pt-4">
       <div>
         Aktionsübersicht
       </div>
     </TabsContent>
 
     <!-- Planer -->
-    <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-4">
+    <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-5 md:pt-4">
       <ActionPlaner />
     </TabsContent>
 
     <!-- TODO(backend): Platzhalter-Inhalte für Materialliste, Helfende & Teilnehmende umsetzen -->
     <!-- Materialliste -->
-    <TabsContent value="materiallist" class="m-0 pt-4">
+    <TabsContent value="materiallist" class="m-0 pt-5 md:pt-4">
       <div>
         Materialliste
       </div>
     </TabsContent>
 
     <!-- Helfende -->
-    <TabsContent value="helfende" class="m-0 pt-4">
+    <TabsContent value="helfende" class="m-0 pt-5 md:pt-4">
       <div>
         Helfende
       </div>
     </TabsContent>
 
     <!-- Teilnehmer -->
-    <TabsContent value="teilnehmer" class="m-0 pt-4">
+    <TabsContent value="teilnehmer" class="m-0 pt-5 md:pt-4">
       <div>
         Teilnehmer
       </div>

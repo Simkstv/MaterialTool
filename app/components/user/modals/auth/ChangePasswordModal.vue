@@ -2,6 +2,7 @@
 import { computed, reactive, watch } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 
 const props = withDefaults(defineProps<{ loading?: boolean }>(), { loading: false })

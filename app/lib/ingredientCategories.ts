@@ -36,7 +36,7 @@ export const ingredientCategories: IngredientCategoryOption[] = [
   { label: 'Konserven / Fertiggerichte', icon: Soup, fillClass: 'bg-rose-500/12', textClass: 'text-rose-700 dark:text-rose-400' },
   { label: 'Essig, Öl & Soßen', icon: Wine, fillClass: 'bg-rose-500/12', textClass: 'text-rose-700 dark:text-rose-400' },
   { label: 'Snack & Süßwaren', icon: Candy, fillClass: 'bg-pink-500/12', textClass: 'text-pink-700 dark:text-pink-400' },
-  { label: 'Cerialien', icon: Wheat, fillClass: 'bg-amber-500/12', textClass: 'text-amber-700 dark:text-amber-400' },
+  { label: 'Cerealien', icon: Wheat, fillClass: 'bg-amber-500/12', textClass: 'text-amber-700 dark:text-amber-400' },
   { label: 'Gewürze', icon: Package, fillClass: 'bg-violet-500/12', textClass: 'text-violet-700 dark:text-violet-400' },
   { label: 'Drogerie', icon: SprayCan, fillClass: 'bg-slate-500/12', textClass: 'text-slate-700 dark:text-slate-400' },
   { label: 'Getränke', icon: CupSoda, fillClass: 'bg-sky-500/12', textClass: 'text-sky-700 dark:text-sky-400' },
@@ -82,7 +82,7 @@ export function resolveIngredientCategoryIcon(category: string): Component {
   if (category.includes('Konserv') || category.includes('Fertig')) return Soup
   if (category.includes('Essig') || category.includes('Öl') || category.includes('Soße')) return Wine
   if (category.includes('Snack') || category.includes('Süß')) return Candy
-  if (category.includes('Cerial')) return Wheat
+  if (category.includes('Cereal') || category.includes('Cerial')) return Wheat
   if (category.includes('Drogerie')) return SprayCan
   if (category.includes('Getränk')) return CupSoda
   return Package

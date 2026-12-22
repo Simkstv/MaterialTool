@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import {
   Check,
   ChevronDown,
+  CookingPot,
   LayoutGrid,
   ListFilter,
   Plus,
@@ -162,6 +163,15 @@ const isAnyRecipeModalOpen = computed(() =>
   detailModalOpen.value || recipeModalOpen.value,
 )
 
+const headerMeta = computed(() => {
+  const total = recipes.value.length
+  const visible = filteredRecipes.value.length
+  if (hasActiveQuery.value && visible !== total) {
+    return `${visible} von ${total} Rezepten`
+  }
+  return `${total} ${total === 1 ? 'Rezept' : 'Rezepte'}`
+})
+
 function handleRecipeClick(recipe: RecipeOption) {
   router.push({
     query: {
@@ -176,11 +186,24 @@ function handleRecipeClick(recipe: RecipeOption) {
   <PageHeader
     v-model="activeTab"
     title="Kochbuch"
+    :meta="headerMeta"
+    :icon="CookingPot"
+    icon-tone="mint"
     :tabs="tabs"
   >
     <template #actions>
       <Button
+        size="icon-sm"
+        class="md:hidden"
+        aria-label="Rezept hinzufügen"
+        @click="handleCreateClick"
+      >
+        <Plus class="size-4" />
+      </Button>
+
+      <Button
         size="sm"
+        class="hidden md:inline-flex"
         @click="handleCreateClick"
       >
         <Plus class="size-4" />
@@ -194,6 +217,7 @@ function handleRecipeClick(recipe: RecipeOption) {
           <Button
             variant="outline"
             size="sm"
+            class="shrink-0"
           >
             <ListFilter class="size-4" />
             <span>Filter</span>
@@ -241,20 +265,22 @@ function handleRecipeClick(recipe: RecipeOption) {
         v-model="search"
         placeholder="Suche nach Rezepten"
         aria-label="Rezepte suchen"
-        wrapper-class="w-60"
+        wrapper-class="min-w-0 flex-1 md:w-60 md:flex-none"
         input-class="h-8 rounded-lg"
       />
     </template>
 
     <div
       v-if="filteredRecipes.length > 0"
-      class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-8 pt-4"
+      class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-9 pt-5 md:gap-y-8 md:pt-4"
     >
       <RecipeCard
         v-for="recipe in filteredRecipes"
         :key="recipe.id"
         :name="recipe.name"
+        :category="activeTab === 'alle' ? recipe.category : undefined"
         :portions="recipe.portions"
+        :ingredients-count="recipe.ingredients.length"
         :tags="recipe.tags"
         :image-url="recipe.imageUrl"
         @click="handleRecipeClick(recipe)"

@@ -25,6 +25,7 @@ export interface RecipeIngredientSummary {
   name: string
   amount: string
   category: string
+  type?: string
 }
 
 export interface RecipeStepSegment {
@@ -62,6 +63,7 @@ export interface RecipeModalSavePayload {
     amount: number | undefined
     unit?: string
     category?: string
+    type?: string
   }>
   steps?: Array<{
     title: string
@@ -98,6 +100,7 @@ export function createRecipeFromModalData(
       name: item.name.trim(),
       amount: formatRecipeAmount(item.amount, item.unit ?? ''),
       category: item.category?.trim() || 'Sonstiges',
+      ...(item.type?.trim() ? { type: item.type.trim() } : {}),
     }))
 
   const mappedSteps: RecipeStepSummary[] = (data.steps ?? [])
@@ -509,9 +512,11 @@ const sharedRecipes = ref<RecipeOption[]>([
   },
 ])
 
+const customRecipeTags = ref<string[]>([])
+
 export function useRecipes() {
   const availableTags = computed(() => {
-    const tagSet = new Set<string>(DEFAULT_RECIPE_TAGS)
+    const tagSet = new Set<string>([...DEFAULT_RECIPE_TAGS, ...customRecipeTags.value])
     for (const recipe of sharedRecipes.value) {
       for (const tag of recipe.tags) {
         if (tag.trim()) tagSet.add(tag.trim())
@@ -519,6 +524,12 @@ export function useRecipes() {
     }
     return Array.from(tagSet)
   })
+
+  function registerTag(tag: string) {
+    const trimmed = tag.trim()
+    if (!trimmed || customRecipeTags.value.includes(trimmed)) return
+    customRecipeTags.value = [...customRecipeTags.value, trimmed]
+  }
 
   function addRecipe(recipe: RecipeOption) {
     sharedRecipes.value = [recipe, ...sharedRecipes.value]
@@ -542,6 +553,7 @@ export function useRecipes() {
   return {
     recipes: sharedRecipes,
     availableTags,
+    registerTag,
     addRecipe,
     updateRecipe,
     deleteRecipe,

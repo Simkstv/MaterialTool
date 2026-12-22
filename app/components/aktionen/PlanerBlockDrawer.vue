@@ -82,7 +82,7 @@ import {
 } from '@/components/ui/tooltip'
 import { formatFileSize, formatMinutes } from '@/lib/format'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
-import { needsSpaceBeforeSegment, splitStepTextMetrics } from '@/lib/recipeFormatting'
+import { needsSpaceBeforeSegment, scaleIngredientAmount, splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { cn } from '@/lib/utils'
 import type { PlanerBlockType } from './PlanerBlock.vue'
 import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vue'
@@ -1009,6 +1009,16 @@ function getRecipeTags(recipe: RecipeOption): string[] {
     .split('·')
     .map(tag => tag.trim())
     .filter(Boolean)
+}
+
+function getScaledRecipeIngredients(recipe: RecipeOption) {
+  const base = recipe.portions
+  if (!base || base <= 0 || base === targetPortions.value) return recipe.ingredients
+  const factor = targetPortions.value / base
+  return recipe.ingredients.map(item => ({
+    ...item,
+    amount: scaleIngredientAmount(item.amount, factor),
+  }))
 }
 
 function getRecipeScalingTitle(recipe: RecipeOption): string | undefined {
@@ -2066,7 +2076,7 @@ function confirmDelete() {
 
                     <CollapsibleContent class="pb-1">
                       <RecipeIngredientsList
-                        :ingredients="recipe.ingredients"
+                        :ingredients="getScaledRecipeIngredients(recipe)"
                         :bordered="false"
                       />
                     </CollapsibleContent>

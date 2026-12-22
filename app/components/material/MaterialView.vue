@@ -24,6 +24,8 @@ import {
 
 import {
   LayoutGrid,
+  Layers,
+  Package,
   Tent,
   Utensils,
   Hammer,
@@ -139,12 +141,22 @@ function handleCreateClick() {
   console.log(props.mode === 'groups' ? 'Neue Gruppe anlegen' : 'Neues Material anlegen')
   // TODO(backend): Erstellung von Material / Materialgruppe anbinden
 }
+const headerIcon = computed(() =>
+  props.mode === 'groups' ? Layers : Package,
+)
+
+const headerMeta = computed(() =>
+  props.mode === 'groups' ? 'Gruppierungen & Kits' : 'Bestand & Status',
+)
 </script>
 
 <template>
   <PageHeader
     v-model="activeTab"
     :title="title"
+    :meta="headerMeta"
+    :icon="headerIcon"
+    icon-tone="amber"
     :tabs="tabs"
     :show-border="false"
   >
@@ -167,7 +179,7 @@ function handleCreateClick() {
           <Button
             variant="outline"
             size="sm"
-            class="px-2.5"
+            class="shrink-0 px-2.5"
             :class="{ 'border-dashed': hasFilters }"
           >
             <ListFilter class="size-4" />
@@ -297,7 +309,7 @@ function handleCreateClick() {
         v-model="search"
         :placeholder="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
         :aria-label="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
-        wrapper-class="w-60 max-w-full"
+        wrapper-class="min-w-0 flex-1 md:w-60 md:flex-none"
         input-class="h-8 rounded-lg"
       />
     </template>

@@ -28,7 +28,7 @@ import {
 } from '@/lib/ingredientCategories'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
-import type { RecipeOption } from '@/composables/useRecipes'
+import { useRecipes, type RecipeOption } from '@/composables/useRecipes'
 import {
   useIngredientCatalog,
   type CatalogIngredient,
@@ -145,13 +145,7 @@ const categories = [
   'Snack',
 ]
 
-// TODO(backend): Platzhalter-Tags später über Kochbuch-/Tag-API laden
-const availableTags = ref([
-  'Vegetarisch',
-  'Vegan',
-  'Laktosefrei',
-  'Glutenfrei',
-])
+const { availableTags, registerTag } = useRecipes()
 
 const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'EL', 'TL', 'Dose', 'Kästen']
 
@@ -509,9 +503,7 @@ function addTag() {
 
   if (!tag) return
 
-  if (!availableTags.value.includes(tag)) {
-    availableTags.value.push(tag)
-  }
+  registerTag(tag)
 
   if (!form.tags.includes(tag)) {
     form.tags.push(tag)
@@ -905,7 +897,7 @@ function hydrateFormFromRecipe(recipe: RecipeOption) {
           amount,
           unit,
           category: item.category,
-          type: '',
+          type: item.type ?? '',
         }
       })
     : [createIngredient()]

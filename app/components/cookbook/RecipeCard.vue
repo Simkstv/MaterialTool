@@ -5,10 +5,14 @@ import { Badge } from '@/components/ui/badge'
 
 const props = withDefaults(defineProps<{
   name: string
+  category?: string
   portions: number
+  ingredientsCount?: number
   tags?: string[]
   imageUrl?: string
 }>(), {
+  category: undefined,
+  ingredientsCount: undefined,
   tags: () => [],
   imageUrl: undefined,
 })
@@ -17,15 +21,21 @@ const emit = defineEmits<{
   click: []
 }>()
 
-const portionsLabel = computed(() =>
-  `${props.portions} ${props.portions === 1 ? 'Person' : 'Personen'}`,
-)
+const metaLabel = computed(() => {
+  const parts: string[] = [
+    `${props.portions} ${props.portions === 1 ? 'Person' : 'Personen'}`,
+  ]
+  if (props.ingredientsCount !== undefined && props.ingredientsCount > 0) {
+    parts.push(`${props.ingredientsCount} ${props.ingredientsCount === 1 ? 'Zutat' : 'Zutaten'}`)
+  }
+  return parts.join(' · ')
+})
 </script>
 
 <template>
   <button
     type="button"
-    class="group flex w-full cursor-pointer flex-col items-start gap-2 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    class="group flex w-full cursor-pointer flex-col items-start gap-2.5 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:gap-2"
     @click="emit('click')"
   >
     <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-secondary">
@@ -42,20 +52,27 @@ const portionsLabel = computed(() =>
       >
         <UtensilsCrossed class="size-8" />
       </div>
+
+      <span
+        v-if="props.category"
+        class="pointer-events-none absolute top-2.5 left-2.5 rounded-full bg-background/85 px-2.5 py-0.5 text-xs font-medium text-foreground backdrop-blur-sm"
+      >
+        {{ props.category }}
+      </span>
     </div>
 
-    <div class="flex w-full min-w-0 flex-col items-start">
+    <div class="flex w-full min-w-0 flex-col items-start gap-1 md:gap-0.5">
       <h2 class="w-full truncate text-base font-semibold leading-6 text-foreground">
         {{ props.name }}
       </h2>
-      <p class="w-full truncate text-xs font-normal leading-4 text-muted-foreground">
-        {{ portionsLabel }}
+      <p class="w-full truncate text-xs font-normal leading-4 text-muted-foreground tabular-nums">
+        {{ metaLabel }}
       </p>
     </div>
 
     <div
       v-if="props.tags.length > 0"
-      class="flex w-full flex-wrap items-center gap-2"
+      class="flex w-full flex-wrap items-center gap-1.5"
     >
       <Badge
         v-for="tag in props.tags"
