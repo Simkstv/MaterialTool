@@ -80,11 +80,15 @@ function handleCardKeydown(event: KeyboardEvent) {
 
 const typeMeta = computed(() => PLANER_BLOCK_TYPES[props.type])
 
+const cardRef = ref<HTMLElement | null>(null)
+const cardHeightPx = ref<number | null>(null)
 const badgesContainerRef = ref<HTMLElement | null>(null)
 const measureBadgeRefs = ref<HTMLElement[]>([])
 const measureMoreRef = ref<HTMLElement | null>(null)
 const visibleCount = ref(props.people.length)
-const needsOverflowMeasure = computed(() => props.size === 'Default' && props.people.length > 1)
+const needsOverflowMeasure = computed(() =>
+  props.size === 'Default' && (props.people.length > 1 || inlineIndicators.value),
+)
 
 function recomputeVisibleBadges() {
   const container = badgesContainerRef.value
@@ -132,6 +136,22 @@ function recomputeVisibleBadges() {
 }
 
 let badgesResizeObserver: ResizeObserver | null = null
+let cardResizeObserver: ResizeObserver | null = null
+
+function syncCardObserver() {
+  cardResizeObserver?.disconnect()
+  if (!cardRef.value || typeof ResizeObserver === 'undefined') {
+    cardHeightPx.value = null
+    return
+  }
+  if (!cardResizeObserver) {
+    cardResizeObserver = new ResizeObserver(() => {
+      cardHeightPx.value = cardRef.value?.offsetHeight ?? null
+    })
+  }
+  cardResizeObserver.observe(cardRef.value)
+  cardHeightPx.value = cardRef.value.offsetHeight
+}
 
 function syncBadgeObserver() {
   badgesResizeObserver?.disconnect()
@@ -150,22 +170,16 @@ function syncBadgeObserver() {
 
 onMounted(async () => {
   await nextTick()
+  syncCardObserver()
   syncBadgeObserver()
 })
 
 onBeforeUnmount(() => {
   badgesResizeObserver?.disconnect()
   badgesResizeObserver = null
+  cardResizeObserver?.disconnect()
+  cardResizeObserver = null
 })
-
-watch(
-  [badgesContainerRef, () => props.size, () => props.people.join('\0')],
-  async () => {
-    await nextTick()
-    syncBadgeObserver()
-  },
-  { flush: 'post' },
-)
 
 const visiblePersonNames = computed(() => {
   if (props.people.length === 0) return []
@@ -203,11 +217,25 @@ const contentIndicators = computed(() => {
 })
 
 const showContentIndicators = computed(() =>
-  !props.isPlaceholder && !props.isFloating && contentIndicators.value.length > 0,
+  !props.isPlaceholder
+  && !props.isFloating
+  && props.size === 'Default'
+  && contentIndicators.value.length > 0,
 )
 
-const contentIndicatorsSummary = computed(() =>
-  contentIndicators.value.map(item => item.label).join(' · '),
+const inlineIndicators = computed(() =>
+  showContentIndicators.value
+  && props.people.length > 0
+  && (cardHeightPx.value ?? props.heightPx ?? 0) < 100,
+)
+
+watch(
+  [badgesContainerRef, () => props.size, () => props.people.join('\0'), inlineIndicators, () => contentIndicators.value.length],
+  async () => {
+    await nextTick()
+    syncBadgeObserver()
+  },
+  { flush: 'post' },
 )
 </script>
 
@@ -246,6 +274,7 @@ const contentIndicatorsSummary = computed(() =>
     <!-- Card body -->
     <div
       v-else
+      ref="cardRef"
       :role="isInteractive ? 'button' : undefined"
       :tabindex="isInteractive ? 0 : undefined"
       :class="cn(
@@ -289,88 +318,105 @@ const contentIndicatorsSummary = computed(() =>
       </span>
 
       <div
-        v-if="props.size === 'Default' && props.people.length"
-        ref="badgesContainerRef"
-        class="relative flex w-full flex-nowrap items-center gap-1 overflow-hidden"
+        v-if="(props.size === 'Default' && props.people.length) || showContentIndicators"
+        :class="cn(
+          'flex w-full min-w-0',
+          inlineIndicators
+            ? 'items-center gap-1'
+            : 'flex-1 flex-col justify-between gap-1.5',
+        )"
       >
-        <Badge
-          v-for="person in visiblePersonNames"
-          :key="person"
-          class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
-        >
-          {{ person }}
-        </Badge>
-
-        <TooltipProvider
-          v-if="hiddenPeople.length > 0"
-          :delay-duration="200"
-        >
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Badge
-                class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
-              >
-                +{{ hiddenPeople.length }}
-              </Badge>
-            </TooltipTrigger>
-            <TooltipContent>
-              {{ hiddenPeople.join(', ') }}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-
-        <!-- Hidden measurement row for dynamic 1-line badge overflow -->
         <div
-          v-if="needsOverflowMeasure"
-          aria-hidden="true"
-          class="pointer-events-none invisible absolute left-0 top-0 flex w-max items-center gap-1 whitespace-nowrap"
+          v-if="props.size === 'Default' && props.people.length"
+          ref="badgesContainerRef"
+          :class="cn(
+            'relative flex flex-nowrap items-center gap-1 overflow-hidden',
+            inlineIndicators ? 'min-w-0 flex-1' : 'w-full',
+          )"
         >
-          <span
-            v-for="(person, idx) in props.people"
-            :key="`measure-${idx}-${person}`"
-            :ref="el => { if (el) measureBadgeRefs[idx] = el as HTMLElement }"
-            class="inline-flex shrink-0"
+          <Badge
+            v-for="person in visiblePersonNames"
+            :key="person"
+            class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
           >
-            <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
-              {{ person }}
-            </Badge>
-          </span>
-          <span
-            ref="measureMoreRef"
-            class="inline-flex shrink-0"
-          >
-            <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
-              +{{ Math.max(1, props.people.length - 1) }}
-            </Badge>
-          </span>
-        </div>
-      </div>
+            {{ person }}
+          </Badge>
 
-      <div
-        v-if="showContentIndicators"
-        class="pointer-events-none absolute right-2 bottom-1.5 z-10 opacity-0 transition-opacity duration-150 group-hover/block:pointer-events-auto group-hover/block:opacity-100 group-focus-visible/block:pointer-events-auto group-focus-visible/block:opacity-100"
-      >
-        <TooltipProvider :delay-duration="200">
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <span
-                class="inline-flex h-5 items-center gap-1.5 rounded-md bg-background/90 px-1.5 text-foreground shadow-xs backdrop-blur-xs"
-                :aria-label="contentIndicatorsSummary"
-              >
-                <component
-                  :is="indicator.icon"
-                  v-for="indicator in contentIndicators"
-                  :key="indicator.key"
-                  class="size-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {{ contentIndicatorsSummary }}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+          <TooltipProvider
+            v-if="hiddenPeople.length > 0"
+            :delay-duration="200"
+          >
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Badge
+                  class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
+                >
+                  +{{ hiddenPeople.length }}
+                </Badge>
+              </TooltipTrigger>
+              <TooltipContent>
+                {{ hiddenPeople.join(', ') }}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+
+          <!-- Hidden measurement row for dynamic 1-line badge overflow -->
+          <div
+            v-if="needsOverflowMeasure"
+            aria-hidden="true"
+            class="pointer-events-none invisible absolute left-0 top-0 flex w-max items-center gap-1 whitespace-nowrap"
+          >
+            <span
+              v-for="(person, idx) in props.people"
+              :key="`measure-${idx}-${person}`"
+              :ref="el => { if (el) measureBadgeRefs[idx] = el as HTMLElement }"
+              class="inline-flex shrink-0"
+            >
+              <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
+                {{ person }}
+              </Badge>
+            </span>
+            <span
+              ref="measureMoreRef"
+              class="inline-flex shrink-0"
+            >
+              <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
+                +{{ Math.max(1, props.people.length - 1) }}
+              </Badge>
+            </span>
+          </div>
+        </div>
+
+        <div
+          v-if="showContentIndicators"
+          :class="cn(
+            'z-10 flex shrink-0 items-center gap-1',
+            !inlineIndicators && 'mt-auto self-end',
+          )"
+        >
+          <TooltipProvider :delay-duration="200">
+            <Tooltip
+              v-for="indicator in contentIndicators"
+              :key="indicator.key"
+            >
+              <TooltipTrigger as-child>
+                <span
+                  class="inline-flex h-5 items-center rounded-full bg-background/50 px-1.5 text-foreground"
+                  :aria-label="indicator.label"
+                >
+                  <component
+                    :is="indicator.icon"
+                    class="size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {{ indicator.label }}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
       </div>
     </div>
 
