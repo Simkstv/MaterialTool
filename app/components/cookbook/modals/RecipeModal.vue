@@ -892,7 +892,7 @@ function hydrateFormFromRecipe(recipe: RecipeOption) {
     ? recipe.ingredients.map((item) => {
         const { amount, unit } = splitAmountAndUnit(item.amount)
         return {
-          id: crypto.randomUUID(),
+          id: `ing-${Math.random().toString(36).slice(2, 9)}`,
           name: item.name,
           amount,
           unit,
@@ -1370,7 +1370,7 @@ function handleSave() {
                     <button
                       type="button"
                       aria-label="Einheit"
-                      class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-9 w-[72px] items-center justify-between gap-1 rounded-md rounded-l-none border border-l-0 bg-transparent px-2 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                      class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-[72px] items-center justify-between gap-1 rounded-xl rounded-l-none border border-l-0 bg-transparent px-2 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md md:rounded-l-none"
                       @click="openCellDropdown(index, 'unit', $event.currentTarget as HTMLElement)"
                     >
                       <span class="min-w-0 flex-1 truncate text-left">
@@ -1385,7 +1385,7 @@ function handleSave() {
                     type="button"
                     aria-label="Zutatenkategorie"
                     :title="ingredient.category || 'Kategorie wählen'"
-                    class="border-input dark:bg-input/30 hover:bg-accent/50 relative flex h-9 w-full items-center justify-between rounded-md border bg-transparent px-2.5 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                    class="border-input dark:bg-input/30 hover:bg-accent/50 relative flex h-11 w-full items-center justify-between rounded-xl border bg-transparent px-2.5 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md"
                     :class="ingredient.category && [getCategoryTextClass(ingredient.category), '[&_svg]:text-current!']"
                     @click="openCellDropdown(index, 'category', $event.currentTarget as HTMLElement)"
                   >
@@ -1411,7 +1411,7 @@ function handleSave() {
                   <button
                     type="button"
                     aria-label="Zutatenart"
-                    class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
+                    class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md"
                     @click="openCellDropdown(index, 'type', $event.currentTarget as HTMLElement)"
                   >
                     <span
@@ -1461,7 +1461,7 @@ function handleSave() {
                   />
 
                   <div
-                    class="border-input dark:bg-input/30 flex h-9 w-[72px] items-center justify-between gap-2 rounded-md rounded-l-none border border-l-0 bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs"
+                    class="border-input dark:bg-input/30 flex h-11 w-[72px] items-center justify-between gap-2 rounded-xl rounded-l-none border border-l-0 bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs md:h-9 md:rounded-md md:rounded-l-none"
                   >
                     <span class="min-w-0 flex-1 truncate text-left">
                       {{ ingredient.unit }}
@@ -1471,7 +1471,7 @@ function handleSave() {
                 </div>
 
                 <div
-                  class="border-input dark:bg-input/30 flex h-9 w-full items-center rounded-md border bg-transparent p-1 text-sm whitespace-nowrap shadow-xs"
+                  class="border-input dark:bg-input/30 flex h-11 w-full items-center rounded-xl border bg-transparent p-1 text-sm whitespace-nowrap shadow-xs md:h-9 md:rounded-md"
                 >
                   <div
                     class="flex h-full w-full items-center justify-between gap-1.5 rounded-sm px-1.5"
@@ -1494,7 +1494,7 @@ function handleSave() {
                 </div>
 
                 <div
-                  class="border-input dark:bg-input/30 flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs"
+                  class="border-input dark:bg-input/30 flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs md:h-9 md:rounded-md"
                 >
                   <span
                     class="flex min-w-0 flex-1 items-center gap-2 text-left"

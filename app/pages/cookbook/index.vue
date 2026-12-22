@@ -266,7 +266,7 @@ function handleRecipeClick(recipe: RecipeOption) {
         placeholder="Suche nach Rezepten"
         aria-label="Rezepte suchen"
         wrapper-class="min-w-0 flex-1 md:w-60 md:flex-none"
-        input-class="h-8 rounded-lg"
+        input-class="md:h-8 md:rounded-lg"
       />
     </template>
 

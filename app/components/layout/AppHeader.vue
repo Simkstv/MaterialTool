@@ -57,7 +57,7 @@ const backText = computed(() => header.value.back?.label ?? props.backLabel)
 
 <template>
   <header
-    class="flex h-[42px] w-full shrink-0 items-center gap-1.5 border-b border-border bg-background px-4 py-1.5"
+    class="flex min-h-11 w-full shrink-0 items-center gap-1.5 border-b border-border bg-background px-4 py-1 md:h-[42px] md:min-h-0 md:py-1.5"
   >
     <!-- Sidebar Trigger -->
     <SidebarTrigger>

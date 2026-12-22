@@ -242,7 +242,7 @@ function copyRecipeLink() {
       <!-- Safe-area top bar: smooth scroll-linked opaque background & title reveal -->
       <header
         :class="cn(
-          'absolute inset-x-0 top-0 z-20 flex h-16 items-center justify-between gap-4 overflow-hidden px-6 sm:px-8',
+          'absolute inset-x-0 top-0 z-20 flex h-16 items-center justify-between gap-4 overflow-hidden px-5 sm:px-8',
           headerBgProgress < 0.01 && 'pointer-events-none',
         )"
       >
@@ -298,6 +298,7 @@ function copyRecipeLink() {
               type="button"
               variant="ghost"
               size="sm"
+              class="w-11 px-0 sm:w-auto sm:px-3"
               aria-label="Rezept-Link kopieren"
               @click="copyRecipeLink"
             >
@@ -372,7 +373,7 @@ function copyRecipeLink() {
           <!-- Title, tags & metadata directly below the photo for full clarity -->
           <div
             ref="titleBlockRef"
-            class="flex flex-col gap-2.5 px-6 pb-1 pt-6 sm:px-8"
+            class="flex flex-col gap-2.5 px-5 pb-1 pt-5 sm:px-8 sm:pt-6"
           >
             <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <h2 class="text-2xl font-semibold leading-8 text-foreground">
@@ -384,6 +385,7 @@ function copyRecipeLink() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  class="w-11 px-0 sm:w-auto sm:px-3"
                   aria-label="Rezept-Link kopieren"
                   @click="copyRecipeLink"
                 >
@@ -441,7 +443,7 @@ function copyRecipeLink() {
           </div>
 
           <!-- Content body: 2-column desktop layout with generous gap & comfortable reading width -->
-          <div class="grid flex-1 grid-cols-1 gap-10 px-6 py-7 sm:px-8 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:pr-16 xl:gap-20 xl:pr-20">
+          <div class="grid flex-1 grid-cols-1 gap-8 px-5 py-6 sm:px-8 sm:py-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:pr-16 xl:gap-20 xl:pr-20">
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section class="flex flex-col gap-4 lg:sticky lg:top-[88px]">
               <div class="flex h-8 items-center justify-between gap-3">
@@ -460,7 +462,6 @@ function copyRecipeLink() {
               <RecipeIngredientsList
                 v-if="scaledIngredients.length"
                 :ingredients="scaledIngredients"
-                :highlighted-names="activeIngredientNames"
               />
               <p
                 v-else
@@ -471,10 +472,7 @@ function copyRecipeLink() {
             </section>
 
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
-            <section
-              class="flex min-w-0 flex-col gap-4"
-              :style="recipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
-            >
+            <section class="flex min-w-0 flex-col gap-4">
               <div class="flex h-8 items-center">
                 <h3 class="text-lg font-semibold leading-7 text-foreground">
                   Zubereitung
@@ -485,9 +483,6 @@ function copyRecipeLink() {
                 v-if="recipe.steps.length"
                 :steps="recipe.steps"
                 :scale-factor="scaleFactor"
-                :snap-offset="STICKY_CONTENT_OFFSET"
-                focus-active-step
-                @active-step-change="activeStepIndex = $event"
               />
               <p
                 v-else

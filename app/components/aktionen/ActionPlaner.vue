@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { CalendarDate } from '@internationalized/date'
 import { ChevronLeft, ChevronRight, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
@@ -1256,11 +1257,13 @@ function handleGlobalPointerDown(event: PointerEvent) {
   selectedIds.value = []
 }
 
+const isMobileViewport = useMediaQuery('(max-width: 767px)')
 const mobileVerticalScrollRef = ref<HTMLElement | null>(null)
 const mobileDayPagerRef = ref<HTMLElement | null>(null)
 const mobilePaginationRef = ref<HTMLElement | null>(null)
 const mobileDayIndex = ref(0)
 const mobilePaginationRefs = new Map<number, HTMLElement>()
+let mobileScrollRafId: number | null = null
 
 const activeMobileDay = computed(() => days[mobileDayIndex.value] ?? days[0]!)
 
@@ -1286,14 +1289,18 @@ function centerMobilePaginationPill(index: number) {
 }
 
 function handleMobileDayScroll() {
-  const pager = mobileDayPagerRef.value
-  if (!pager || pager.clientWidth <= 0) return
+  if (mobileScrollRafId !== null) return
+  mobileScrollRafId = requestAnimationFrame(() => {
+    mobileScrollRafId = null
+    const pager = mobileDayPagerRef.value
+    if (!pager || pager.clientWidth <= 0) return
 
-  const nextIndex = Math.max(0, Math.min(days.length - 1, Math.round(pager.scrollLeft / pager.clientWidth)))
-  if (nextIndex !== mobileDayIndex.value) {
-    mobileDayIndex.value = nextIndex
-    nextTick(() => centerMobilePaginationPill(nextIndex))
-  }
+    const nextIndex = Math.max(0, Math.min(days.length - 1, Math.round(pager.scrollLeft / pager.clientWidth)))
+    if (nextIndex !== mobileDayIndex.value) {
+      mobileDayIndex.value = nextIndex
+      nextTick(() => centerMobilePaginationPill(nextIndex))
+    }
+  })
 }
 
 function scrollToMobileDay(index: number, behavior: ScrollBehavior = 'smooth') {
@@ -1322,6 +1329,28 @@ function scrollMobileToFirstBlock() {
   container.scrollTop = targetTop
 }
 
+function setupDesktopObserver() {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  handleBodyResize()
+  if (bodyScrollRef.value) {
+    resizeObserver = new ResizeObserver(handleBodyResize)
+    resizeObserver.observe(bodyScrollRef.value)
+  }
+}
+
+watch(isMobileViewport, async (isMobile) => {
+  await nextTick()
+  if (isMobile) {
+    resizeObserver?.disconnect()
+    resizeObserver = null
+    scrollMobileToFirstBlock()
+  }
+  else {
+    setupDesktopObserver()
+  }
+})
+
 onMounted(async () => {
   window.addEventListener('keydown', handleKeyChange)
   window.addEventListener('keyup', handleKeyChange)
@@ -1329,11 +1358,11 @@ onMounted(async () => {
   window.addEventListener('pointerdown', handleGlobalPointerDown)
 
   await nextTick()
-  handleBodyResize()
-  scrollMobileToFirstBlock()
-  if (bodyScrollRef.value) {
-    resizeObserver = new ResizeObserver(handleBodyResize)
-    resizeObserver.observe(bodyScrollRef.value)
+  if (isMobileViewport.value) {
+    scrollMobileToFirstBlock()
+  }
+  else {
+    setupDesktopObserver()
   }
 })
 
@@ -2274,6 +2303,10 @@ onBeforeUnmount(() => {
   cleanupDragListeners()
   cleanupMarqueeListeners()
   resizeObserver?.disconnect()
+  if (mobileScrollRafId !== null) {
+    cancelAnimationFrame(mobileScrollRafId)
+    mobileScrollRafId = null
+  }
   clearProgrammaticScrollLock()
   clearDragTabHoverTimer()
   window.removeEventListener('keydown', handleKeyChange)
@@ -2286,7 +2319,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0 md:gap-4">
     <!-- Kopf der Wochenplanung (Desktop) -->
-    <div class="hidden shrink-0 flex-wrap items-center justify-between gap-4 md:flex">
+    <div
+      v-if="!isMobileViewport"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-4"
+    >
       <div class="flex items-center gap-2">
         <Button
           variant="outline"
@@ -2393,7 +2429,10 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Mobile: Einzel-Tag mit horizontalem Scroll-Snap (läuft unter Bottom Nav weiter) -->
-    <div class="-mx-5 -mb-28 flex min-h-0 flex-1 flex-col bg-background md:hidden">
+    <div
+      v-if="isMobileViewport"
+      class="-mx-5 -mb-28 flex min-h-0 flex-1 flex-col bg-background"
+    >
       <!-- Gepinnter Tageskopf -->
       <div class="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-5">
         <span class="text-sm font-semibold leading-5 text-foreground">
@@ -2515,7 +2554,7 @@ onBeforeUnmount(() => {
             class="flex h-7 shrink-0 items-center justify-center rounded-full text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :class="mobileDayIndex === index
               ? 'bg-secondary px-3 font-semibold text-foreground'
-              : 'px-2 font-medium text-muted-foreground hover:text-foreground'"
+              : 'px-2 font-medium text-muted-foreground hover:text-foreground active:bg-secondary/80 active:text-foreground'"
             @click="scrollToMobileDay(index)"
           >
             <template v-if="mobileDayIndex === index">
@@ -2530,7 +2569,10 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Desktop: Zeitachse und Lagertage -->
-    <div class="hidden min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background md:flex">
+    <div
+      v-else
+      class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background"
+    >
       <!-- Scrollable Timeline (overlay scrollbar, sticky header & time axis in one scroll container) -->
       <ScrollAreaRoot
         type="hover"

@@ -310,7 +310,7 @@ const headerMeta = computed(() =>
         :placeholder="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
         :aria-label="mode === 'groups' ? 'Suche nach Gruppe' : 'Suche nach Material'"
         wrapper-class="min-w-0 flex-1 md:w-60 md:flex-none"
-        input-class="h-8 rounded-lg"
+        input-class="md:h-8 md:rounded-lg"
       />
     </template>
 

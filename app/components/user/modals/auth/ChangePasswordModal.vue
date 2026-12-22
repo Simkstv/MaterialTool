@@ -57,7 +57,7 @@ function save() {
           v-model="form[field.key]"
           :placeholder="field.placeholder"
           :autocomplete="field.autocomplete"
-          input-class="h-9 rounded-[10px]"
+          input-class="md:h-9 md:rounded-[10px]"
           :disabled="loading"
           required
         />

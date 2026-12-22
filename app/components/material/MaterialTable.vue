@@ -710,7 +710,7 @@ function isRowExpanded(material: Material) {
           placeholder="Suche nach Material"
           aria-label="Suche nach Material"
           wrapper-class="w-60 max-w-full"
-          input-class="h-9 rounded-lg"
+          input-class="md:h-9 md:rounded-lg"
         />
 
       </div>

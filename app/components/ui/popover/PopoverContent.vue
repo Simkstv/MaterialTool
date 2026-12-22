@@ -18,6 +18,7 @@ const props = withDefaults(
   {
     align: "center",
     sideOffset: 4,
+    collisionPadding: 20,
   },
 )
 const emits = defineEmits<PopoverContentEmits>()

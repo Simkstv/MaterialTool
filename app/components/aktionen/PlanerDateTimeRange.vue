@@ -246,7 +246,7 @@ function handleEndBlur() {
       <!-- Startzeit -->
       <div
         :class="cn(
-          'flex h-8 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50',
+          'flex h-11 overflow-hidden rounded-xl border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 md:h-8 md:rounded-md',
           props.stacked ? 'min-w-0 flex-1' : 'w-24',
         )"
       >
@@ -289,7 +289,7 @@ function handleEndBlur() {
       <!-- Endzeit -->
       <div
         :class="cn(
-          'flex h-8 overflow-hidden rounded-md border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50',
+          'flex h-11 overflow-hidden rounded-xl border border-input bg-background shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 md:h-8 md:rounded-md',
           props.stacked ? 'min-w-0 flex-1' : 'w-24',
         )"
       >

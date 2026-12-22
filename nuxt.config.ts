@@ -16,6 +16,10 @@ export default defineNuxtConfig({
       title: 'VatiPlani',
       meta: [
         {
+          name: 'viewport',
+          content: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content',
+        },
+        {
           name: 'description',
           content: 'Material-, Aktions- und Kochbuchplanung mit VatiPlani.',
         },

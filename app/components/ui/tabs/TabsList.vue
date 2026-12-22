@@ -25,7 +25,7 @@ const delegatedProps = reactiveOmit(props, "class", "variant")
     :class="cn(
       props.variant === 'nav'
         ? 'inline-flex h-auto w-max items-center justify-start gap-0 rounded-none bg-transparent p-0'
-        : 'bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-0.75',
+        : 'bg-muted text-muted-foreground inline-flex h-11 w-fit items-center justify-center rounded-xl p-0.75 md:h-9 md:rounded-lg',
       props.class,
     )"
   >

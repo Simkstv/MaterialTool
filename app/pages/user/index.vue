@@ -17,6 +17,7 @@ import {
 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
+import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,11 +27,6 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
 
 import ChangePasswordModal from '@/components/user/modals/auth/ChangePasswordModal.vue'
 import TwoFactorModal from '@/components/user/modals/auth/TwoFactorModal.vue'
@@ -414,8 +410,15 @@ const accountDetails = computed(() => [
                 </div>
               </div>
 
-              <Popover v-model:open="avatarPopoverOpen">
-                <PopoverTrigger as-child>
+              <ResponsivePopover
+                v-model:open="avatarPopoverOpen"
+                title="Profilbild wählen"
+                align="end"
+                side="bottom"
+                :side-offset="8"
+                content-class="w-[404px] max-w-[calc(100vw-2rem)] rounded-xl p-4"
+              >
+                <template #trigger>
                   <Button
                     type="button"
                     variant="outline"
@@ -425,61 +428,54 @@ const accountDetails = computed(() => [
                     <Pencil class="size-3.5" aria-hidden="true" />
                     Bild ändern
                   </Button>
-                </PopoverTrigger>
+                </template>
 
-                <PopoverContent
-                  align="end"
-                  side="bottom"
-                  :side-offset="8"
-                  class="w-[404px] max-w-[calc(100vw-2rem)] rounded-xl p-4"
-                >
-                  <div class="flex flex-col gap-4">
-                    <h3 class="text-sm font-medium text-foreground">
-                      Profilbild wählen
-                    </h3>
+                <div class="flex flex-col gap-4">
+                  <h3 class="hidden text-sm font-medium text-foreground md:block">
+                    Profilbild wählen
+                  </h3>
 
-                    <div class="grid grid-cols-4 gap-x-2 gap-y-4">
-                      <button
-                        v-for="avatar in sortedAvatars"
-                        :key="avatar.name"
-                        type="button"
-                        class="group flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
-                        :aria-pressed="user.avatar === avatar.url"
-                        :aria-label="avatarLabels[avatar.name]"
-                        @click="selectAvatar(avatar.url)"
-                      >
-                        <div class="relative size-14 shrink-0">
-                          <img
-                            :src="avatar.url"
-                            :alt="avatarLabels[avatar.name]"
-                            class="size-14 rounded-full bg-muted/40 object-contain transition-all"
-                            :class="user.avatar === avatar.url
-                              ? 'ring-2 ring-primary ring-offset-2 ring-offset-popover'
-                              : 'ring-1 ring-border group-hover:scale-105 group-hover:ring-2 group-hover:ring-muted-foreground/40'"
-                          />
-
-                          <span
-                            v-if="user.avatar === avatar.url"
-                            class="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-popover"
-                            aria-hidden="true"
-                          >
-                            <Check class="size-3 stroke-[2.5]" />
-                          </span>
-                        </div>
+                  <div class="grid grid-cols-4 gap-x-2 gap-y-4 p-1 md:p-0">
+                    <button
+                      v-for="avatar in sortedAvatars"
+                      :key="avatar.name"
+                      type="button"
+                      class="group flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
+                      :aria-pressed="user.avatar === avatar.url"
+                      :aria-label="avatarLabels[avatar.name]"
+                      @click="selectAvatar(avatar.url)"
+                    >
+                      <div class="relative size-14 shrink-0">
+                        <img
+                          :src="avatar.url"
+                          :alt="avatarLabels[avatar.name]"
+                          class="size-14 rounded-full bg-muted/40 object-contain transition-all"
+                          :class="user.avatar === avatar.url
+                            ? 'ring-2 ring-primary ring-offset-2 ring-offset-popover'
+                            : 'ring-1 ring-border group-hover:scale-105 group-hover:ring-2 group-hover:ring-muted-foreground/40'"
+                        />
 
                         <span
-                          class="max-w-full truncate text-[11px] leading-tight transition-colors"
-                          :class="user.avatar === avatar.url
-                            ? 'font-medium text-foreground'
-                            : 'text-muted-foreground group-hover:text-foreground'"
+                          v-if="user.avatar === avatar.url"
+                          class="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground ring-2 ring-popover"
+                          aria-hidden="true"
                         >
-                          {{ avatarLabels[avatar.name] }}
+                          <Check class="size-3 stroke-[2.5]" />
                         </span>
-                      </button>
-                    </div>
+                      </div>
+
+                      <span
+                        class="max-w-full truncate text-[11px] leading-tight transition-colors"
+                        :class="user.avatar === avatar.url
+                          ? 'font-medium text-foreground'
+                          : 'text-muted-foreground group-hover:text-foreground'"
+                      >
+                        {{ avatarLabels[avatar.name] }}
+                      </span>
+                    </button>
                   </div>
-                </PopoverContent>
-              </Popover>
+                </div>
+              </ResponsivePopover>
             </div>
 
             <Separator />

@@ -41,6 +41,7 @@ import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -1421,8 +1422,14 @@ function confirmDelete() {
                 @remove="removePerson(label)"
               />
 
-              <Popover v-model:open="peopleOpen">
-                <PopoverTrigger as-child>
+              <ResponsivePopover
+                v-model:open="peopleOpen"
+                title="Verantwortliche hinzufügen"
+                align="start"
+                :side-offset="6"
+                content-class="w-76 overflow-hidden p-0"
+              >
+                <template #trigger>
                   <Button
                     type="button"
                     variant="ghost"
@@ -1432,13 +1439,10 @@ function confirmDelete() {
                   >
                     <Plus class="size-4" />
                   </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="start"
-                  :side-offset="6"
-                  class="w-76 overflow-hidden p-0"
-                >
-                  <div class="border-b border-border p-1.5">
+                </template>
+
+                <div class="flex flex-col">
+                  <div class="border-b border-border pb-2 md:p-1.5">
                     <SearchInput
                       v-model="personQuery"
                       variant="subtle"
@@ -1452,8 +1456,8 @@ function confirmDelete() {
                     max-height="220px"
                     @toggle="togglePerson"
                   />
-                </PopoverContent>
-              </Popover>
+                </div>
+              </ResponsivePopover>
             </div>
           </div>
 
@@ -1816,7 +1820,7 @@ function confirmDelete() {
                         type="button"
                         aria-label="Kategorie wählen"
                         :class="cn(
-                          'flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent text-sm shadow-xs transition-colors outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 dark:hover:bg-input/50',
+                          'flex h-11 w-full items-center justify-between rounded-xl border border-input bg-transparent text-sm shadow-xs transition-colors outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:rounded-md dark:bg-input/30 dark:hover:bg-input/50',
                           item.category ? 'p-1' : 'px-2.5 text-muted-foreground',
                         )"
                       >
@@ -1888,7 +1892,7 @@ function confirmDelete() {
                   />
                   <div
                     :class="cn(
-                      'flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent text-sm shadow-xs dark:bg-input/30',
+                      'flex h-11 w-full items-center justify-between rounded-xl border border-input bg-transparent text-sm shadow-xs md:h-9 md:rounded-md dark:bg-input/30',
                       item.category ? 'p-1' : 'px-2.5 text-muted-foreground',
                     )"
                   >

@@ -16,11 +16,7 @@ import {
 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
+import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Separator } from '@/components/ui/separator'
 import { formatFileSize } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -403,11 +399,14 @@ function maxFileSizeLabel(): string {
       >
 
       <div class="flex items-center gap-1">
-        <Popover
+        <ResponsivePopover
           v-model:open="linkPopoverOpen"
+          title="Link hinzufügen"
+          align="end"
+          content-class="w-80 p-3"
           @update:open="(open) => { if (!open) resetLinkForm() }"
         >
-          <PopoverTrigger as-child>
+          <template #trigger>
             <Button
               type="button"
               variant="ghost"
@@ -416,63 +415,59 @@ function maxFileSizeLabel(): string {
               <Link2 class="size-3.5" />
               Link
             </Button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            class="w-80 p-3"
+          </template>
+
+          <form
+            class="flex flex-col gap-3 md:gap-2.5"
+            @submit.prevent="submitLink"
           >
-            <form
-              class="flex flex-col gap-2.5"
-              @submit.prevent="submitLink"
+            <span class="hidden text-sm font-medium text-foreground md:inline">
+              Link hinzufügen
+            </span>
+
+            <Input
+              v-model="linkUrl"
+              placeholder="https://docs.google.com/…"
+              aria-label="Google Drive oder Datei-URL"
+              @input="linkError = ''"
+            />
+
+            <Input
+              v-model="linkName"
+              :placeholder="detectedLinkPreview?.defaultName || 'Titel (optional)'"
+              aria-label="Anzeigename"
+            />
+
+            <p
+              v-if="linkError"
+              class="text-xs text-destructive"
             >
-              <span class="text-sm font-medium text-foreground">
-                Link hinzufügen
-              </span>
+              {{ linkError }}
+            </p>
 
-              <Input
-                v-model="linkUrl"
-                placeholder="https://docs.google.com/…"
-                aria-label="Google Drive oder Datei-URL"
-                @input="linkError = ''"
-              />
-
-              <Input
-                v-model="linkName"
-                :placeholder="detectedLinkPreview?.defaultName || 'Titel (optional)'"
-                aria-label="Anzeigename"
-              />
-
-              <p
-                v-if="linkError"
-                class="text-xs text-destructive"
+            <div class="flex items-center justify-end gap-1.5 pt-1 md:pt-0.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                @click="linkPopoverOpen = false"
               >
-                {{ linkError }}
-              </p>
-
-              <div class="flex items-center justify-end gap-1.5 pt-0.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  @click="linkPopoverOpen = false"
-                >
-                  Abbrechen
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  :disabled="isFetchingLinkTitle"
-                >
-                  <Loader2
-                    v-if="isFetchingLinkTitle"
-                    class="size-3.5 animate-spin"
-                  />
-                  Hinzufügen
-                </Button>
-              </div>
-            </form>
-          </PopoverContent>
-        </Popover>
+                Abbrechen
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                :disabled="isFetchingLinkTitle"
+              >
+                <Loader2
+                  v-if="isFetchingLinkTitle"
+                  class="size-3.5 animate-spin"
+                />
+                Hinzufügen
+              </Button>
+            </div>
+          </form>
+        </ResponsivePopover>
 
         <Separator
           orientation="vertical"
@@ -635,15 +630,15 @@ function maxFileSizeLabel(): string {
     <button
       v-else
       type="button"
-      class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-4 text-center text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+      class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-4 text-center text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground active:bg-muted/60 active:text-foreground"
       @click="fileInputRef?.click()"
     >
       <Upload class="size-4 shrink-0" />
-      <span class="text-sm">
-        Dateien hier ablegen oder auswählen
-      </span>
-      <span class="text-xs text-muted-foreground/80">
-        · max. {{ maxFileSizeLabel() }}
+      <span class="whitespace-nowrap text-sm">
+        Datei auswählen
+        <span class="text-xs text-muted-foreground/80">
+          (max. {{ maxFileSizeLabel().replace(',0 ', ' ') }})
+        </span>
       </span>
     </button>
   </section>

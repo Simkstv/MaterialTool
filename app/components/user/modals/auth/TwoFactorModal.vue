@@ -193,7 +193,7 @@ function downloadRecoveryCodes() {
             v-model="password"
             placeholder="Aktuelles Passwort eingeben"
             autocomplete="current-password"
-            input-class="h-9 rounded-[10px]"
+            input-class="md:h-9 md:rounded-[10px]"
             :disabled="loading"
             required
           />
@@ -216,9 +216,9 @@ function downloadRecoveryCodes() {
         <div class="grid gap-1.5">
           <Label for="two-factor-secret">Manueller Einrichtungsschlüssel</Label>
           <div class="relative">
-            <Input id="two-factor-secret" :model-value="setup.secret" readonly class="h-9 rounded-[10px] pr-10 font-mono text-xs" />
+            <Input id="two-factor-secret" :model-value="setup.secret" readonly class="pr-12 font-mono text-xs md:h-9 md:rounded-[10px] md:pr-10" />
             <Button type="button" variant="ghost" size="icon"
-              class="absolute inset-y-0 right-0 size-9" aria-label="Einrichtungsschlüssel kopieren"
+              class="absolute inset-y-0 right-0 size-11 md:size-9" aria-label="Einrichtungsschlüssel kopieren"
               @click="copyText('secret')">
               <Check v-if="copied === 'secret'" class="size-4 text-green-600" />
               <Copy v-else class="size-4" />

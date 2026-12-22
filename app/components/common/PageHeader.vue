@@ -21,10 +21,10 @@ interface PageTab {
 type PageHeaderIconTone = 'indigo' | 'mint' | 'amber' | 'neutral'
 
 const iconToneClasses: Record<PageHeaderIconTone, string> = {
-  indigo: 'bg-brand-indigo text-brand-indigo-foreground',
-  mint: 'bg-brand-mint text-brand-mint-foreground',
-  amber: 'bg-brand-amber text-brand-amber-foreground',
-  neutral: 'bg-secondary text-foreground',
+  indigo: 'text-brand-indigo-foreground',
+  mint: 'text-brand-mint-foreground',
+  amber: 'text-brand-amber-foreground',
+  neutral: 'text-foreground',
 }
 
 const props = withDefaults(defineProps<{
@@ -88,16 +88,12 @@ onBeforeUnmount(() => {
           : 'pointer-events-none -translate-y-full opacity-0',
       )"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-2.5">
-        <div
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <component
+          :is="icon"
           v-if="icon"
-          :class="cn(
-            'flex size-7 shrink-0 items-center justify-center rounded-md',
-            iconToneClasses[props.iconTone],
-          )"
-        >
-          <component :is="icon" class="size-4" />
-        </div>
+          :class="cn('size-5 shrink-0', iconToneClasses[props.iconTone])"
+        />
 
         <span class="truncate text-base font-semibold leading-6 text-foreground">
           {{ title }}
@@ -114,8 +110,10 @@ onBeforeUnmount(() => {
 
     <header
       :class="cn(
-        'flex w-full shrink-0 flex-col gap-5 bg-background md:gap-4',
-        props.showBorder && 'border-b border-border pb-4 md:pb-3',
+        'flex shrink-0 flex-col gap-5 bg-background md:gap-4',
+        props.showBorder
+          ? '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 pb-4 md:mx-0 md:w-full md:px-0 md:pb-3'
+          : 'w-full',
         props.class
       )"
     >
@@ -127,18 +125,14 @@ onBeforeUnmount(() => {
       >
 
         <!-- Title -->
-        <div class="flex min-w-0 flex-1 items-center gap-3">
+        <div class="flex min-w-0 flex-1 items-center gap-2.5">
 
           <!-- Optional heading icon -->
-          <div
+          <component
+            :is="icon"
             v-if="icon"
-            :class="cn(
-              'flex size-8 shrink-0 items-center justify-center rounded-lg',
-              iconToneClasses[props.iconTone],
-            )"
-          >
-            <component :is="icon" class="size-4.5" />
-          </div>
+            :class="cn('size-5 shrink-0 md:size-6', iconToneClasses[props.iconTone])"
+          />
 
           <div class="flex min-w-0 items-baseline gap-x-2.5">
             <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
