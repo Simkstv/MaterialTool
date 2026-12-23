@@ -5,11 +5,13 @@ import {
   CalendarRange,
   Package,
   Settings,
+  ShoppingCart,
   UsersRound,
 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
+import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
 
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
@@ -26,6 +28,11 @@ const tabs = [
     label: 'Planer',
     value: 'calendar',
     icon: CalendarDays,
+  },
+  {
+    label: 'Einkaufsliste',
+    value: 'shoppinglist',
+    icon: ShoppingCart,
   },
   {
     label: 'Materialliste',
@@ -89,6 +96,11 @@ const tabs = [
     <!-- Planer -->
     <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-0 md:pt-4">
       <ActionPlaner />
+    </TabsContent>
+
+    <!-- Einkaufsliste -->
+    <TabsContent value="shoppinglist" class="m-0 flex min-h-0 flex-1 flex-col pt-5 md:pt-4">
+      <ActionShoppingList @open-planer="activeTab = 'calendar'" />
     </TabsContent>
 
     <!-- TODO(backend): Platzhalter-Inhalte für Materialliste, Helfende & Teilnehmende umsetzen -->

@@ -32,7 +32,7 @@ import {
 } from '@/lib/ingredientLineParser'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
-import { useRecipes, type RecipeOption } from '@/composables/useRecipes'
+import { RECIPE_DIET_FORMS, useRecipes, type RecipeOption } from '@/composables/useRecipes'
 import {
   useIngredientCatalog,
   type CatalogIngredient,
@@ -116,6 +116,7 @@ function getFormSnapshot(): string {
     name: form.name,
     portions: form.portions,
     category: form.category,
+    dietForm: form.dietForm,
     tags: form.tags,
     ingredients: form.ingredients.map(({ name, amount, unit, category, type }) => ({
       name,
@@ -215,6 +216,7 @@ const form = reactive({
   name: '',
   portions: 10,
   category: 'Hauptgericht',
+  dietForm: 'Vegetarisch',
   tags: [] as string[],
   ingredients: [createIngredient()],
   steps: [
@@ -683,6 +685,7 @@ function hydrateFormFromRecipe(recipe: RecipeOption) {
   form.name = recipe.name
   form.portions = recipe.portions > 0 ? recipe.portions : 10
   form.category = recipe.category
+  form.dietForm = recipe.dietForm
   form.tags = [...recipe.tags]
   form.ingredients = recipe.ingredients.length
     ? recipe.ingredients.map((item) => {
@@ -757,6 +760,7 @@ function resetFormToEmpty() {
   form.name = ''
   form.portions = 10
   form.category = 'Hauptgericht'
+  form.dietForm = 'Vegetarisch'
   form.tags = []
   form.ingredients = [createIngredient()]
   form.steps = [
@@ -988,11 +992,36 @@ function handleSave() {
           </Select>
         </div>
 
+        <!-- Ernährungsform -->
+        <div class="flex items-center justify-between">
+          <Label>Ernährungsform</Label>
+
+          <Select v-model="form.dietForm">
+            <SelectTrigger
+              size="sm"
+              aria-label="Ernährungsform"
+              class="w-auto"
+            >
+              <SelectValue />
+            </SelectTrigger>
+
+            <SelectContent>
+              <SelectItem
+                v-for="dietForm in RECIPE_DIET_FORMS"
+                :key="dietForm"
+                :value="dietForm"
+              >
+                {{ dietForm }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
         <Separator />
 
-        <!-- Tags -->
+        <!-- Unverträglichkeiten & Tags -->
         <div class="flex flex-col gap-2">
-          <Label>Tags</Label>
+          <Label>Unverträglichkeiten &amp; Tags</Label>
 
           <div class="flex flex-wrap items-center gap-1.5">
             <button

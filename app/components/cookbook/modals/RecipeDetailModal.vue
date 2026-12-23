@@ -5,10 +5,13 @@ import {
   Check,
   Link2,
   Pencil,
+  Printer,
   UtensilsCrossed,
   X,
 } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import RecipeArchivePopover from '@/components/cookbook/RecipeArchivePopover.vue'
+import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
 import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
@@ -210,6 +213,8 @@ const stepsCountLabel = computed(() => {
   return `${count} ${count === 1 ? 'Schritt' : 'Schritte'}`
 })
 
+const usageHistory = computed(() => props.recipe?.usageHistory ?? [])
+
 const headerButtonVariant = computed<'secondary' | 'ghost'>(() =>
   headerBgProgress.value >= 0.5 ? 'ghost' : 'secondary',
 )
@@ -221,6 +226,12 @@ function copyRecipeLink() {
   window.setTimeout(() => {
     copiedLink.value = false
   }, 1600)
+}
+
+function openPrintView() {
+  if (!import.meta.client || !props.recipe) return
+  const params = new URLSearchParams({ portions: String(portions.value) })
+  window.open(`/cookbook/${encodeURIComponent(props.recipe.id)}/print?${params.toString()}`, '_blank', 'noopener,noreferrer')
 }
 </script>
 
@@ -288,7 +299,7 @@ function copyRecipeLink() {
         <div class="relative z-10 flex shrink-0 items-center gap-2">
           <div
             :class="cn(
-              'flex items-center gap-2',
+              'flex items-center gap-1.5',
               headerTitleProgress < 0.05 && 'pointer-events-none',
             )"
             :style="{
@@ -296,6 +307,17 @@ function copyRecipeLink() {
               transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
             }"
           >
+            <RecipeArchivePopover
+              :entries="usageHistory"
+              variant="ghost"
+              compact
+            />
+
+            <Separator
+              orientation="vertical"
+              class="mx-1 data-[orientation=vertical]:h-4"
+            />
+
             <Button
               type="button"
               variant="ghost"
@@ -317,26 +339,50 @@ function copyRecipeLink() {
               </span>
             </Button>
 
-            <Tooltip v-if="props.showEdit">
+            <Tooltip>
               <TooltipTrigger as-child>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Rezept bearbeiten"
-                  @click="emit('edit', recipe)"
+                  aria-label="Rezept als PDF drucken"
+                  @click="openPrintView"
                 >
-                  <Pencil class="size-4" />
+                  <Printer class="size-4" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                Rezept bearbeiten
+                Drucken / PDF
               </TooltipContent>
             </Tooltip>
 
+            <template v-if="props.showEdit">
+              <Separator
+                orientation="vertical"
+                class="mx-1 data-[orientation=vertical]:h-4"
+              />
+
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Rezept bearbeiten"
+                    @click="emit('edit', recipe)"
+                  >
+                    <Pencil class="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  Rezept bearbeiten
+                </TooltipContent>
+              </Tooltip>
+            </template>
+
             <Separator
               orientation="vertical"
-              class="mx-0.5 data-[orientation=vertical]:h-5"
+              class="mx-1 data-[orientation=vertical]:h-4"
             />
           </div>
 
@@ -382,7 +428,17 @@ function copyRecipeLink() {
                 {{ recipe.name }}
               </h2>
 
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex shrink-0 items-center gap-1.5">
+                <RecipeArchivePopover
+                  :entries="usageHistory"
+                  variant="outline"
+                />
+
+                <Separator
+                  orientation="vertical"
+                  class="mx-1 data-[orientation=vertical]:h-4"
+                />
+
                 <Button
                   type="button"
                   variant="outline"
@@ -404,22 +460,46 @@ function copyRecipeLink() {
                   </span>
                 </Button>
 
-                <Tooltip v-if="props.showEdit">
+                <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
                       type="button"
                       variant="outline"
                       size="icon-sm"
-                      aria-label="Rezept bearbeiten"
-                      @click="emit('edit', recipe)"
+                      aria-label="Rezept als PDF drucken"
+                      @click="openPrintView"
                     >
-                      <Pencil class="size-4" />
+                      <Printer class="size-4" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>
-                    Rezept bearbeiten
+                    Drucken / PDF
                   </TooltipContent>
                 </Tooltip>
+
+                <template v-if="props.showEdit">
+                  <Separator
+                    orientation="vertical"
+                    class="mx-1 data-[orientation=vertical]:h-4"
+                  />
+
+                  <Tooltip>
+                    <TooltipTrigger as-child>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label="Rezept bearbeiten"
+                        @click="emit('edit', recipe)"
+                      >
+                        <Pencil class="size-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      Rezept bearbeiten
+                    </TooltipContent>
+                  </Tooltip>
+                </template>
               </div>
             </div>
 
@@ -428,10 +508,11 @@ function copyRecipeLink() {
                 <Badge variant="secondary">
                   {{ recipe.category }}
                 </Badge>
+                <RecipeDietBadge :diet-form="recipe.dietForm" />
                 <Badge
                   v-for="tag in recipe.tags"
                   :key="tag"
-                  variant="secondary"
+                  variant="outline"
                 >
                   {{ tag }}
                 </Badge>

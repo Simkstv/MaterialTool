@@ -14,12 +14,26 @@ export const RECIPE_CATEGORIES = [
 
 export type RecipeCategory = (typeof RECIPE_CATEGORIES)[number]
 
-export const DEFAULT_RECIPE_TAGS = [
-  'Vegetarisch',
+export const RECIPE_DIET_FORMS = [
   'Vegan',
+  'Vegetarisch',
+  'Mit Fleisch',
+  'Mit Fisch',
+] as const
+
+export type RecipeDietForm = (typeof RECIPE_DIET_FORMS)[number]
+
+export const DEFAULT_RECIPE_TAGS = [
   'Laktosefrei',
   'Glutenfrei',
 ] as const
+
+export interface RecipeArchiveEntry {
+  id: string
+  eventName: string
+  dateLabel: string
+  portions: number
+}
 
 export interface RecipeIngredientSummary {
   name: string
@@ -43,17 +57,20 @@ export interface RecipeOption {
   id: string
   name: string
   category: RecipeCategory
+  dietForm: RecipeDietForm
   tags: string[]
   diet: string
   imageUrl?: string
   portions: number
   ingredients: RecipeIngredientSummary[]
   steps: RecipeStepSummary[]
+  usageHistory?: RecipeArchiveEntry[]
 }
 
 export interface RecipeModalSavePayload {
   name: string
   category?: string
+  dietForm?: string
   tags: string[]
   portions?: number
   image?: File | null
@@ -87,6 +104,13 @@ function resolveRecipeCategory(raw?: string): RecipeCategory {
     return raw as RecipeCategory
   }
   return 'Hauptgericht'
+}
+
+function resolveRecipeDietForm(raw?: string): RecipeDietForm {
+  if (raw && (RECIPE_DIET_FORMS as readonly string[]).includes(raw)) {
+    return raw as RecipeDietForm
+  }
+  return 'Vegetarisch'
 }
 
 export function createRecipeFromModalData(
@@ -136,13 +160,16 @@ export function createRecipeFromModalData(
     .filter(step => step.lines.length > 0)
 
   const tags = data.tags.map(tag => tag.trim()).filter(Boolean)
+  const dietForm = resolveRecipeDietForm(data.dietForm ?? existing?.dietForm)
+  const dietParts = [dietForm, ...tags]
 
   return {
     id: existing?.id ?? `recipe-${Date.now()}`,
     name: data.name.trim(),
     category: resolveRecipeCategory(data.category),
+    dietForm,
     tags,
-    diet: tags.length ? tags.join(' · ') : 'Rezept',
+    diet: dietParts.join(' · '),
     portions: data.portions && data.portions > 0 ? data.portions : (existing?.portions ?? 10),
     imageUrl: data.image
       ? URL.createObjectURL(data.image)
@@ -151,6 +178,7 @@ export function createRecipeFromModalData(
         : existing?.imageUrl,
     ingredients: mappedIngredients,
     steps: mappedSteps,
+    usageHistory: existing?.usageHistory ?? [],
   }
 }
 
@@ -160,10 +188,17 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'linsencurry',
     name: 'Linsencurry',
     category: 'Hauptgericht',
-    tags: ['Vegetarisch', 'Laktosefrei', 'Vegan'],
-    diet: 'Vegetarisch · Laktosefrei · Vegan',
+    dietForm: 'Vegan',
+    tags: ['Laktosefrei'],
+    diet: 'Vegan · Laktosefrei',
     imageUrl: linsencurryImg,
     portions: 10,
+    usageHistory: [
+      { id: 'lc-1', eventName: 'Sommerlager 2026', dateLabel: 'Aug. 2026', portions: 48 },
+      { id: 'lc-2', eventName: 'Pfingstlager 2026', dateLabel: 'Mai 2026', portions: 32 },
+      { id: 'lc-3', eventName: 'Herbstwochenende 2025', dateLabel: 'Okt. 2025', portions: 24 },
+      { id: 'lc-4', eventName: 'Sommerlager 2025', dateLabel: 'Aug. 2025', portions: 44 },
+    ],
     ingredients: [
       { name: 'Rote Linsen (getrocknet)', amount: '750 g', category: 'Nudeln, Reis & Co.' },
       { name: 'Basmatireis', amount: '900 g', category: 'Nudeln, Reis & Co.' },
@@ -254,10 +289,16 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'lagerdoener',
     name: 'Lagerdöner',
     category: 'Hauptgericht',
-    tags: ['Vegetarisch'],
+    dietForm: 'Vegetarisch',
+    tags: [],
     diet: 'Vegetarisch',
     imageUrl: lagerdoenerImg,
     portions: 10,
+    usageHistory: [
+      { id: 'ld-1', eventName: 'Sommerlager 2026', dateLabel: 'Aug. 2026', portions: 50 },
+      { id: 'ld-2', eventName: 'Osterlager 2026', dateLabel: 'Apr. 2026', portions: 28 },
+      { id: 'ld-3', eventName: 'Pfingstlager 2025', dateLabel: 'Jun. 2025', portions: 36 },
+    ],
     ingredients: [
       { name: 'Fladenbrot (Sesam, groß)', amount: '5 Stk.', category: 'Brot / Gebäck' },
       { name: 'Sojaschnetzel (grob, getrocknet)', amount: '600 g', category: 'Konserven / Fertiggerichte' },
@@ -347,9 +388,14 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'kartoffeln',
     name: 'Kartoffeln mit Kräuterquark und Leinöl',
     category: 'Hauptgericht',
-    tags: ['Vegetarisch', 'Glutenfrei'],
+    dietForm: 'Vegetarisch',
+    tags: ['Glutenfrei'],
     diet: 'Vegetarisch · Glutenfrei',
     portions: 10,
+    usageHistory: [
+      { id: 'kk-1', eventName: 'Sippenwochenende 2026', dateLabel: 'Jun. 2026', portions: 18 },
+      { id: 'kk-2', eventName: 'Sommerlager 2025', dateLabel: 'Aug. 2025', portions: 44 },
+    ],
     ingredients: [
       { name: 'Kartoffeln (vorwiegend festkochend)', amount: '3 kg', category: 'Obst, Gemüse & Kräuter' },
       { name: 'Speisequark (Magerstufe)', amount: '1,2 kg', category: 'Milchprodukte, Käse, Eier & Co.' },
@@ -421,10 +467,14 @@ const sharedRecipes = ref<RecipeOption[]>([
     id: 'bolognese',
     name: 'Bolognese',
     category: 'Hauptgericht',
-    tags: ['Vegetarisch'],
+    dietForm: 'Vegetarisch',
+    tags: [],
     diet: 'Vegetarisch',
     imageUrl: bologneseImg,
     portions: 10,
+    usageHistory: [
+      { id: 'bo-1', eventName: 'Osterlager 2026', dateLabel: 'Apr. 2026', portions: 30 },
+    ],
     ingredients: [
       { name: 'Spaghetti', amount: '1,2 kg', category: 'Nudeln, Reis & Co.' },
       { name: 'Braune oder rote Linsen (getrocknet)', amount: '350 g', category: 'Nudeln, Reis & Co.' },

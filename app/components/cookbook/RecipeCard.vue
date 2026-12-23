@@ -1,18 +1,23 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { UtensilsCrossed } from '@lucide/vue'
+import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import { Badge } from '@/components/ui/badge'
+import type { RecipeDietForm } from '@/composables/useRecipes'
 
 const props = withDefaults(defineProps<{
   name: string
   category?: string
+  dietForm: RecipeDietForm
   portions: number
   ingredientsCount?: number
+  usageCount?: number
   tags?: string[]
   imageUrl?: string
 }>(), {
   category: undefined,
   ingredientsCount: undefined,
+  usageCount: 0,
   tags: () => [],
   imageUrl: undefined,
 })
@@ -27,6 +32,9 @@ const metaLabel = computed(() => {
   ]
   if (props.ingredientsCount !== undefined && props.ingredientsCount > 0) {
     parts.push(`${props.ingredientsCount} ${props.ingredientsCount === 1 ? 'Zutat' : 'Zutaten'}`)
+  }
+  if (props.usageCount > 0) {
+    parts.push(`${props.usageCount}× gekocht`)
   }
   return parts.join(' · ')
 })
@@ -70,14 +78,12 @@ const metaLabel = computed(() => {
       </p>
     </div>
 
-    <div
-      v-if="props.tags.length > 0"
-      class="flex w-full flex-wrap items-center gap-1.5"
-    >
+    <div class="flex w-full flex-wrap items-center gap-1.5">
+      <RecipeDietBadge :diet-form="props.dietForm" />
       <Badge
         v-for="tag in props.tags"
         :key="tag"
-        variant="secondary"
+        variant="outline"
       >
         {{ tag }}
       </Badge>

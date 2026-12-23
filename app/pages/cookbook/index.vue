@@ -26,8 +26,10 @@ import {
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import {
   RECIPE_CATEGORIES,
+  RECIPE_DIET_FORMS,
   createRecipeFromModalData,
   useRecipes,
+  type RecipeDietForm,
   type RecipeModalSavePayload,
   type RecipeOption,
 } from '@/composables/useRecipes'
@@ -46,11 +48,13 @@ const tabs = [
 
 const activeTab = ref<string>('alle')
 const search = ref('')
+const selectedDietForms = ref<RecipeDietForm[]>([])
 const selectedTags = ref<string[]>([])
 const recipeModalOpen = ref(false)
 const editingRecipe = ref<RecipeOption | null>(null)
 
-const hasFilters = computed(() => selectedTags.value.length > 0)
+const activeFilterCount = computed(() => selectedDietForms.value.length + selectedTags.value.length)
+const hasFilters = computed(() => activeFilterCount.value > 0)
 const hasActiveQuery = computed(() =>
   activeTab.value !== 'alle' || hasFilters.value || search.value.trim().length > 0,
 )
@@ -61,6 +65,9 @@ const filteredRecipes = computed(() => {
     if (activeTab.value !== 'alle' && recipe.category !== activeTab.value) {
       return false
     }
+    if (selectedDietForms.value.length > 0 && !selectedDietForms.value.includes(recipe.dietForm)) {
+      return false
+    }
     if (selectedTags.value.length > 0) {
       const matchesAll = selectedTags.value.every(tag => recipe.tags.includes(tag))
       if (!matchesAll) return false
@@ -69,6 +76,7 @@ const filteredRecipes = computed(() => {
       const matchesMeta = matchesFuzzyQuery(q, [
         recipe.name,
         recipe.category,
+        recipe.dietForm,
         ...recipe.tags,
       ])
       const matchesIngredient = q.length >= 3 && recipe.ingredients.some(ingredient =>
@@ -80,6 +88,15 @@ const filteredRecipes = computed(() => {
   })
 })
 
+function toggleDietForm(dietForm: RecipeDietForm) {
+  if (selectedDietForms.value.includes(dietForm)) {
+    selectedDietForms.value = selectedDietForms.value.filter(item => item !== dietForm)
+  }
+  else {
+    selectedDietForms.value = [...selectedDietForms.value, dietForm]
+  }
+}
+
 function toggleTag(tag: string) {
   if (selectedTags.value.includes(tag)) {
     selectedTags.value = selectedTags.value.filter(item => item !== tag)
@@ -90,12 +107,14 @@ function toggleTag(tag: string) {
 }
 
 function resetFilters() {
+  selectedDietForms.value = []
   selectedTags.value = []
 }
 
 function resetAllQueries() {
   activeTab.value = 'alle'
   search.value = ''
+  selectedDietForms.value = []
   selectedTags.value = []
 }
 
@@ -222,7 +241,7 @@ function handleRecipeClick(recipe: RecipeOption) {
               v-if="hasFilters"
               variant="secondary"
             >
-              {{ selectedTags.length }}
+              {{ activeFilterCount }}
             </Badge>
             <ChevronDown class="size-4 text-muted-foreground" />
           </Button>
@@ -230,10 +249,23 @@ function handleRecipeClick(recipe: RecipeOption) {
 
         <DropdownMenuContent
           align="end"
-          class="w-56"
+          class="w-60"
         >
-          <DropdownMenuLabel>Ernährung &amp; Tags</DropdownMenuLabel>
+          <DropdownMenuLabel>Ernährungsform</DropdownMenuLabel>
+          <DropdownMenuItem
+            v-for="dietForm in RECIPE_DIET_FORMS"
+            :key="dietForm"
+            class="flex items-center justify-between gap-2"
+            @select.prevent="toggleDietForm(dietForm)"
+          >
+            <span>{{ dietForm }}</span>
+            <Check
+              v-if="selectedDietForms.includes(dietForm)"
+              class="size-4 text-foreground"
+            />
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
+          <DropdownMenuLabel>Unverträglichkeiten &amp; Tags</DropdownMenuLabel>
           <DropdownMenuItem
             v-for="tag in availableTags"
             :key="tag"
@@ -276,8 +308,10 @@ function handleRecipeClick(recipe: RecipeOption) {
         :key="recipe.id"
         :name="recipe.name"
         :category="activeTab === 'alle' ? recipe.category : undefined"
+        :diet-form="recipe.dietForm"
         :portions="recipe.portions"
         :ingredients-count="recipe.ingredients.length"
+        :usage-count="recipe.usageHistory?.length ?? 0"
         :tags="recipe.tags"
         :image-url="recipe.imageUrl"
         @click="handleRecipeClick(recipe)"
