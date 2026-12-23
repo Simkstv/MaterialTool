@@ -220,7 +220,7 @@ function downloadRecoveryCodes() {
             <Button type="button" variant="ghost" size="icon"
               class="absolute inset-y-0 right-0 size-11 md:size-9" aria-label="Einrichtungsschlüssel kopieren"
               @click="copyText('secret')">
-              <Check v-if="copied === 'secret'" class="size-4 text-green-600" />
+              <Check v-if="copied === 'secret'" class="size-4 text-status-in-stock-foreground" />
               <Copy v-else class="size-4" />
             </Button>
           </div>
@@ -243,8 +243,8 @@ function downloadRecoveryCodes() {
       <!-- Step 3: The server has confirmed activation. -->
       <div v-else-if="step === 3" class="flex flex-col gap-4">
         <div class="flex flex-col items-center gap-2 text-center">
-          <div class="flex size-14 items-center justify-center rounded-full bg-green-500/10">
-            <ShieldCheck class="size-7 text-foreground" />
+          <div class="flex size-14 items-center justify-center rounded-full bg-brand-mint">
+            <ShieldCheck class="size-7 text-brand-mint-foreground" />
           </div>
           <h3 class="text-lg font-semibold leading-[27px]">2FA erfolgreich aktiviert</h3>
           <p class="text-sm text-muted-foreground">Dein Benutzerkonto ist jetzt zusätzlich geschützt.</p>

@@ -15,7 +15,6 @@ export function useOrganizationModules() {
       cookbook: true,
       material: true,
       materialGroups: true,
-      group: true,
       scanner: true,
     }),
   )

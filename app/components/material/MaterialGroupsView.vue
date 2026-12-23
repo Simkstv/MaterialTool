@@ -12,6 +12,7 @@ import {
   LoaderCircle,
   Lock,
   LockOpen,
+  MessageSquareText,
   Package,
   Plus,
   Trash2,
@@ -658,7 +659,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
 <template>
   <PageHeader
     title="Materialgruppen"
-    meta="Gruppierungen & Kits"
     :show-border="false"
     :show-tab-nav="false"
   >
@@ -1362,7 +1362,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                       aria-hidden="true"
                     >
                       <span
-                        class="absolute top-0 w-px bg-border"
+                        class="absolute w-px bg-border"
                         :class="[
                           idx === 0 ? 'top-4' : 'top-0',
                           idx === upcomingBookings.length - 1 && !(showPastBookings && pastBookings.length > 0)
@@ -1391,18 +1391,18 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                   <!-- Trenner zwischen Geplant & Vergangen -->
                   <div
                     v-if="showPastBookings && pastBookings.length > 0"
-                    class="relative flex items-center gap-3 py-1.5"
+                    class="relative flex items-stretch gap-3"
                   >
                     <div
-                      class="relative flex w-4 shrink-0 self-stretch justify-center"
+                      class="relative flex w-4 shrink-0 justify-center"
                       aria-hidden="true"
                     >
                       <span
                         v-if="upcomingBookings.length > 0"
-                        class="h-full w-px bg-border"
+                        class="absolute inset-y-0 w-px bg-border"
                       />
                     </div>
-                    <span class="px-2.5 text-xs font-medium text-muted-foreground">
+                    <span class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
                       Vergangen
                     </span>
                   </div>
@@ -1439,6 +1439,17 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                         <span class="min-w-0 flex-1 truncate text-sm font-medium text-muted-foreground">
                           {{ booking.actionName }}
                         </span>
+                        <Tooltip v-if="booking.returnNote">
+                          <TooltipTrigger as-child>
+                            <span class="flex min-w-0 max-w-[45%] items-center gap-1.5 text-xs text-muted-foreground/80">
+                              <MessageSquareText class="size-3.5 shrink-0" />
+                              <span class="truncate">{{ booking.returnNote }}</span>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" class="max-w-xs">
+                            {{ booking.returnNote }}
+                          </TooltipContent>
+                        </Tooltip>
                         <ChevronRight class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                       </button>
                     </div>

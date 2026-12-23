@@ -478,9 +478,8 @@ function removeBlock() {
 
               <Button
                 type="button"
-                variant="ghost"
+                variant="ghost-destructive"
                 size="icon-sm"
-                class="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 aria-label="Gericht entfernen"
                 @click="form.recipeId = undefined"
               >
@@ -497,8 +496,7 @@ function removeBlock() {
           <Button
             v-if="form.id"
             type="button"
-            variant="ghost"
-            class="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            variant="ghost-destructive"
             @click="removeBlock"
           >
             <Trash2 class="size-4" />

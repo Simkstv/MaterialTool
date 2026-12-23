@@ -10,8 +10,6 @@ import {
   Calendar,
   ListFilter,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Info,
   Pencil,
   Trash2,
@@ -23,6 +21,7 @@ import { Badge } from '@/components/ui/badge'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import PaginationBar from '@/components/common/PaginationBar.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 
 import {
@@ -45,6 +44,7 @@ import {
   resolveMaterialIcon,
   statusStyles,
 } from './materialConfig'
+import { exampleMaterials } from './materialMockData'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import materialEmptyBoat from '@/assets/img/emptyStates/material-empty-1.jpg'
 import materialEmptyPepps from '@/assets/img/emptyStates/material-empty-pepps.png'
@@ -54,14 +54,6 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs'
-
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 
 import {
   DropdownMenu,
@@ -90,14 +82,14 @@ const columns = computed<DataTableColumn[]>(() => [
     colClass: isGroupsMode.value
       ? 'w-[36%]'
       : showBelongsTo.value
-        ? 'w-[26%]'
-        : 'w-[28%]',
+        ? 'w-[23%]'
+        : 'w-[26%]',
   },
   ...(showQuantity.value
     ? [{ key: 'quantity', label: 'Menge', colClass: 'w-20' }]
     : []),
   ...(showBelongsTo.value
-    ? [{ key: 'belongsTo', label: 'Gehört zu', colClass: 'w-[13%]' }]
+    ? [{ key: 'belongsTo', label: 'Gehört zu', colClass: 'w-[11%]' }]
     : []),
   ...(showLocation.value
     ? [{ key: 'location', label: 'Lagerort' }]
@@ -108,11 +100,11 @@ const columns = computed<DataTableColumn[]>(() => [
     colClass: isGroupsMode.value
       ? 'w-[20%]'
       : showBelongsTo.value
-        ? 'w-[13%]'
-        : 'w-[15%]',
+        ? 'w-[12%]'
+        : 'w-[14%]',
   },
   { key: 'booking', label: 'Buchung' },
-  { key: 'actions', label: 'Aktionen', colClass: 'w-30' },
+  { key: 'actions', label: 'Aktionen', colClass: 'w-32' },
 ])
 
 // Events
@@ -175,153 +167,6 @@ const currentPage = ref(1)
 const pageSize = ref('30')
 
 const expandedItems = ref<number[]>([1, 10])
-
-// Example data
-
-function createMaterial(
-  id: number,
-  name: string,
-  overrides: Partial<Material> = {},
-): Material {
-  return {
-    id,
-    name,
-    quantity: 1,
-    category: 'zelt',
-    location: 'Materialkeller / vorne',
-    status: 'Im Lager',
-    ...overrides,
-  }
-}
-
-// TODO(backend): Platzhalter-Materialliste später über Material-API laden
-const exampleMaterials: Material[] = [
-  createMaterial(1, 'Kothe 1', {
-    subCategory: 'Zelte',
-    icon: 'Kothe',
-    isContainer: true,
-    nextBooking: {
-      actionName: 'Pfingstlager',
-      dateRange: '14.–17. Mai',
-    },
-    children: [
-      createMaterial(10, 'Kiste Kothe 1', {
-        belongsTo: 'Kothe 1',
-        subCategory: 'Zelte / Kiste',
-        icon: 'Kiste',
-        isContainer: true,
-        nextBooking: {
-          actionName: 'Pfingstlager',
-          dateRange: '14.–17. Mai',
-        },
-        children: [
-          ...Array.from({ length: 4 }, (_, index) =>
-            createMaterial(101 + index, 'Kothenblatt', {
-              belongsTo: 'Kothe 1',
-              subCategory: 'Zelte / Material',
-              icon: 'Kothenblatt',
-              status: index === 1 ? 'Defekt' : 'Im Lager',
-              nextBooking: index === 1
-                ? undefined
-                : {
-                    actionName: 'Pfingstlager',
-                    dateRange: '14.–17. Mai',
-                  },
-            }),
-          ),
-          createMaterial(107, 'Heringe', {
-            belongsTo: 'Kothe 1',
-            subCategory: 'Zelte / Material',
-            icon: 'Heringe',
-            quantity: 8,
-            nextBooking: {
-              actionName: 'Pfingstlager',
-              dateRange: '14.–17. Mai',
-            },
-          }),
-        ],
-      }),
-      createMaterial(105, 'Seil', {
-        belongsTo: 'Kothe 1',
-        subCategory: 'Zelte / Material',
-        icon: 'Seil',
-        quantity: 2,
-      }),
-      createMaterial(2, 'Stangen Kothe 1', {
-        belongsTo: 'Kothe 1',
-        subCategory: 'Zelte / Material',
-        icon: 'Stangen',
-        quantity: 4,
-        location: 'Materialkeller / Stangenlager',
-        nextBooking: {
-          actionName: 'Pfingstlager',
-          dateRange: '14.–17. Mai',
-        },
-      }),
-    ],
-  }),
-
-  createMaterial(3, 'T-Hering Kiste', {
-    isContainer: true,
-    children: [
-      createMaterial(301, 'T-Hering', {
-        quantity: 20,
-      }),
-    ],
-  }),
-
-  createMaterial(4, 'Nebelmaschine', {
-    category: 'sonstiges',
-    location: 'Materialkeller / hinten',
-    status: 'Beschädigt',
-  }),
-
-  createMaterial(5, 'Sudan 1', {
-    belongsTo: 'Sudan 1',
-    subCategory: 'Zelte',
-    icon: 'Sudan',
-    isContainer: true,
-    nextBooking: {
-      actionName: 'Sommerlager',
-      dateRange: '18.–25. Juli',
-    },
-  }),
-
-  createMaterial(6, 'Jurte 1', {
-    subCategory: 'Zelte',
-    icon: 'Jurte',
-    isContainer: true,
-  }),
-
-  createMaterial(7, 'SG 20', {
-    subCategory: 'Zelte',
-    icon: 'SG 20/30',
-    isContainer: true,
-  }),
-
-  createMaterial(8, 'Topf', {
-    category: 'kueche',
-    subCategory: 'Küche',
-    icon: 'Topf',
-    location: 'Materialkeller / hinten',
-    status: 'Außer Haus',
-    nextBooking: {
-      actionName: 'Stufenwochenende',
-      dateRange: '05.–07. Juni',
-    },
-  }),
-
-  createMaterial(9, 'Outdoor Lichterkette', {
-    category: 'sonstiges',
-    quantity: 2,
-    location: 'Gruppenraum',
-  }),
-
-  createMaterial(14, 'Werkzeug Kiste', {
-    category: 'tools',
-    isContainer: true,
-  }),
-]
 
 const props = withDefaults(defineProps<{
   items?: Material[]
@@ -462,32 +307,6 @@ const paginatedMaterials = computed(() => {
     start + Number(pageSize.value),
   )
 })
-
-const visiblePages = computed<(number | string)[]>(() => {
-  const total = totalPages.value
-  const page = currentPage.value
-
-  if (total <= 5) {
-    return Array.from({ length: total }, (_, i) => i + 1)
-  }
-
-  if (page <= 3) {
-    return [1, 2, 3, '...', total]
-  }
-
-  if (page >= total - 2) {
-    return [1, '...', total - 2, total - 1, total]
-  }
-
-  return [1, 'left', page, 'right', total]
-})
-
-function changePage(page: number) {
-  currentPage.value = Math.min(
-    totalPages.value,
-    Math.max(1, page),
-  )
-}
 
 watch(
   [activeTab, search, statusFilter, pageSize],
@@ -789,7 +608,7 @@ function isRowExpanded(material: Material) {
     <DataTable
       :columns="columns"
       :empty="visibleRows.length === 0"
-      :table-class="isGroupsMode ? 'min-w-[760px]' : 'min-w-[1100px]'"
+      :table-class="isGroupsMode ? 'min-w-[760px]' : 'min-w-[920px]'"
     >
       <template #empty>
         <EmptyState
@@ -907,7 +726,7 @@ function isRowExpanded(material: Material) {
               <TableCell>
                 <TooltipProvider :delay-duration="250">
                   <div
-                    class="flex items-center gap-2 transition-opacity
+                    class="flex items-center gap-1 transition-opacity
                            pointer-fine:opacity-0
                            group-hover:opacity-100
                            has-[:focus-visible]:opacity-100"
@@ -916,8 +735,7 @@ function isRowExpanded(material: Material) {
                       <TooltipTrigger as-child>
                         <Button
                           variant="ghost"
-                          size="icon"
-                          class="size-7"
+                          size="icon-sm"
                           aria-label="Details anzeigen"
                           @click="requestDetails(row.material)"
                         >
@@ -933,8 +751,7 @@ function isRowExpanded(material: Material) {
                       <TooltipTrigger as-child>
                         <Button
                           variant="ghost"
-                          size="icon"
-                          class="size-7"
+                          size="icon-sm"
                           aria-label="Bearbeiten"
                           @click="emit('edit', row.material)"
                         >
@@ -949,11 +766,8 @@ function isRowExpanded(material: Material) {
                     <Tooltip>
                       <TooltipTrigger as-child>
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          class="size-7 text-destructive
-                                 hover:bg-destructive/10
-                                 hover:text-destructive"
+                          variant="ghost-destructive"
+                          size="icon-sm"
                           aria-label="Löschen"
                           @click="requestDelete(row.material)"
                         >
@@ -974,99 +788,11 @@ function isRowExpanded(material: Material) {
     </DataTable>
 
     <!-- Pagination -->
-
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-4">
-
-      <!-- Page navigation -->
-
-      <div class="flex items-center gap-0.5">
-
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Vorherige Seite"
-          :disabled="currentPage === 1"
-          @click="changePage(currentPage - 1)"
-        >
-          <ChevronLeft class="size-4" />
-        </Button>
-
-        <div class="flex h-9 items-center rounded-lg bg-secondary p-1">
-
-          <template
-            v-for="page in visiblePages"
-            :key="page"
-          >
-
-            <Button
-              v-if="typeof page === 'number'"
-              variant="ghost"
-              size="icon"
-              class="size-7 font-medium"
-              :class="currentPage === page
-                ? 'bg-background text-foreground hover:bg-background'
-                : 'text-muted-foreground'"
-              :aria-current="currentPage === page ? 'page' : undefined"
-              @click="changePage(page)"
-            >
-              {{ page }}
-            </Button>
-
-            <span
-              v-else
-              class="flex size-7 items-center justify-center
-                     text-sm text-muted-foreground"
-            >
-              ...
-            </span>
-
-          </template>
-
-        </div>
-
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Nächste Seite"
-          :disabled="currentPage === totalPages"
-          @click="changePage(currentPage + 1)"
-        >
-          <ChevronRight class="size-4" />
-        </Button>
-
-      </div>
-
-      <!-- Items per page -->
-
-      <div class="flex items-center gap-2 text-sm text-muted-foreground">
-
-        <span>Pro Seite</span>
-
-        <Select v-model="pageSize">
-
-          <SelectTrigger
-            class="w-auto min-w-15 text-foreground"
-            aria-label="Einträge pro Seite"
-          >
-            <SelectValue />
-          </SelectTrigger>
-
-          <SelectContent>
-            <SelectItem
-              v-for="size in [10, 20, 30, 50, 100]"
-              :key="size"
-              :value="String(size)"
-            >
-              {{ size }}
-            </SelectItem>
-          </SelectContent>
-
-        </Select>
-
-        <span>von {{ totalItems }} Items</span>
-
-      </div>
-    </div>
+    <PaginationBar
+      v-model:current-page="currentPage"
+      v-model:page-size="pageSize"
+      :total-items="totalItems"
+    />
 
     <MaterialDetailsDrawer
       v-model:open="detailsDrawerOpen"

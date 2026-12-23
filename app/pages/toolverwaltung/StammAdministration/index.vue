@@ -2,6 +2,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import PageHeader from '@/components/common/PageHeader.vue'
+import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 
@@ -43,21 +45,12 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <div class="flex w-full min-w-0 flex-col gap-5">
-
-    <!-- Page Header -->
-    <div class="flex flex-col gap-1">
-      <h1 class="text-2xl font-semibold">
-        Organisationsadministration
-      </h1>
-
-      <p class="text-sm text-muted-foreground">
-        Verwalte Organisationen und deren verfügbare Module.
-      </p>
-    </div>
-
+  <PageHeader
+    title="Organisationsadministration"
+    meta="Verwalte Organisationen und deren verfügbare Module."
+  >
     <!-- Modulverwaltung -->
-    <Card>
+    <Card class="shadow-none">
       <CardHeader>
         <div class="flex items-start justify-between gap-4">
 
@@ -72,13 +65,13 @@ const groups = computed(() => {
             </CardDescription>
           </div>
 
-          <span
-            class="shrink-0 rounded-md bg-muted
-                   px-2.5 py-1 text-xs font-medium"
+          <Badge
+            variant="secondary"
+            class="shrink-0"
           >
             {{ activeModuleCount }} /
             {{ totalModuleCount }} aktiv
-          </span>
+          </Badge>
 
         </div>
       </CardHeader>
@@ -133,7 +126,7 @@ const groups = computed(() => {
                   :model-value="modules[module.key]"
                   :disabled="!canEdit"
                   :aria-label="`${module.title} aktivieren`"
-                  class="data-[state=checked]:bg-green-600"
+                  class="data-[state=checked]:bg-brand-mint-solid"
                   @update:model-value="
                     setModuleEnabled(module.key, $event)
                   "
@@ -147,6 +140,5 @@ const groups = computed(() => {
 
       </CardContent>
     </Card>
-
-  </div>
+  </PageHeader>
 </template>

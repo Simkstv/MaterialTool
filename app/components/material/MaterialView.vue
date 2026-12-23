@@ -284,16 +284,12 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     )
   }
 }
-const headerMeta = computed(() =>
-  props.mode === 'groups' ? 'Gruppierungen & Kits' : 'Bestand & Status',
-)
 </script>
 
 <template>
   <PageHeader
     v-model="activeTab"
     :title="title"
-    :meta="headerMeta"
     :tabs="tabs"
     :show-border="false"
   >

@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-4">
 
     <h1 class="text-2xl font-bold">
-      Schäden
+      Benutzerverwaltung
     </h1>
 
     <div class="grid auto-rows-min gap-4 md:grid-cols-3">

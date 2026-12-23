@@ -52,6 +52,7 @@ export interface MaterialGroupBooking {
   dateRange: string
   actionName: string
   isPast?: boolean
+  returnNote?: string
 }
 
 export interface MaterialGroup {
@@ -280,8 +281,8 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
       { id: 'b-1', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
       { id: 'b-2', dateRange: '12.–14. Jun.', actionName: 'Sommerwochenende' },
       { id: 'b-3', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
-      { id: 'b-p1', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true },
-      { id: 'b-p2', dateRange: '04.–06. Sep. 2026', actionName: 'Stufenwochenende', isPast: true },
+      { id: 'b-p1', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true, returnNote: 'Abspannseil gerissen, trocken eingepackt' },
+      { id: 'b-p2', dateRange: '04.–06. Sep. 2026', actionName: 'Stufenwochenende', isPast: true, returnNote: 'Vollständig zurück' },
     ],
     items: [
       { id: 'k1-1', catalogId: 'kothenblatt-1', name: 'Kothenblatt 1', amount: 4, status: 'Im Lager' },
@@ -302,7 +303,7 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
     bookings: [
       { id: 'b-4', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
       { id: 'b-5', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
-      { id: 'b-p3', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true },
+      { id: 'b-p3', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true, returnNote: 'Abspannseil gerissen – wartet auf Ersatzteil' },
     ],
     items: [
       { id: 's1-1', catalogId: 'sudanplane', name: 'Sudanplane', amount: 1, status: 'Im Lager' },
@@ -346,7 +347,7 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
     notesHtml: '',
     bookings: [
       { id: 'b-8', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
-      { id: 'b-p4', dateRange: '11.–12. Jul. 2026', actionName: 'Arbeitseinsatz Heim', isPast: true },
+      { id: 'b-p4', dateRange: '11.–12. Jul. 2026', actionName: 'Arbeitseinsatz Heim', isPast: true, returnNote: 'Latthammer-Stiel locker' },
     ],
     items: [
       { id: 'w-1', catalogId: 'akkuschrauber', name: 'Akkuschrauber 18V', amount: 1, status: 'Im Lager' },

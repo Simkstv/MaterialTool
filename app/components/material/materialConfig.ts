@@ -18,6 +18,17 @@ export interface MaterialBooking {
   dateRange: string
 }
 
+export type MaterialLogType = 'booking' | 'note' | 'damage' | 'checked'
+
+export interface MaterialLogEntry {
+  id: string
+  type: MaterialLogType
+  date: string
+  title: string
+  text?: string
+  author?: string
+}
+
 export interface Material {
   id: number
   name: string
@@ -30,6 +41,8 @@ export interface Material {
   location: string
   status: MaterialStatus
   nextBooking?: MaterialBooking
+  lastChecked?: { date: string; by: string }
+  logEntries?: MaterialLogEntry[]
   organization?: string
   damageLock?: string
   inventoryNumber?: string

@@ -5,7 +5,6 @@ import {
   Package,
   Layers,
   ScanLine,
-  UserRoundCog,
   TriangleAlert,
   ListTodo,
   Database,
@@ -51,14 +50,6 @@ export const organizationModules = [
     group: 'Material & Lager',
     url: '/scanner',
     icon: ScanLine,
-  },
-  {
-    key: 'group',
-    title: 'Gruppen',
-    description: 'Gruppen verwalten',
-    group: 'Material & Lager',
-    url: '/group',
-    icon: UserRoundCog,
   },
 ] as const
 
