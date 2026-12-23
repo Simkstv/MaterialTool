@@ -49,9 +49,67 @@ const categoryOrder = new Map(
   ingredientCategories.map((cat, idx) => [cat.label, idx] as const),
 )
 
+export interface ShoppingListDayLabelInput {
+  dayNumber: number
+  shortLabel: string
+  date: string
+}
+
+/**
+ * Erzeugt automatisch einen klaren Titel aus den ausgewählten Lagertagen,
+ * z. B. "Tag 1 · Fr, 14. Mai", "Tag 1–2 (Fr–Sa)" oder "Tag 1, 3–4".
+ */
+export function formatShoppingListDaysTitle(days: ShoppingListDayLabelInput[]): string {
+  if (days.length === 0) return 'Einkaufsliste'
+
+  const uniqueByNumber = new Map<number, ShoppingListDayLabelInput>()
+  for (const day of days) {
+    if (!uniqueByNumber.has(day.dayNumber)) {
+      uniqueByNumber.set(day.dayNumber, day)
+    }
+  }
+
+  const sorted = Array.from(uniqueByNumber.values()).sort((a, b) => a.dayNumber - b.dayNumber)
+  if (sorted.length === 1) {
+    const only = sorted[0]!
+    return `Tag ${only.dayNumber} · ${only.shortLabel}, ${only.date}`
+  }
+
+  const ranges: Array<{ start: ShoppingListDayLabelInput; end: ShoppingListDayLabelInput }> = []
+  let start = sorted[0]!
+  let end = sorted[0]!
+
+  for (let i = 1; i < sorted.length; i += 1) {
+    const current = sorted[i]!
+    if (current.dayNumber === end.dayNumber + 1) {
+      end = current
+    }
+    else {
+      ranges.push({ start, end })
+      start = current
+      end = current
+    }
+  }
+  ranges.push({ start, end })
+
+  if (ranges.length === 1) {
+    const only = ranges[0]!
+    return `Tag ${only.start.dayNumber}–${only.end.dayNumber} (${only.start.shortLabel}–${only.end.shortLabel})`
+  }
+
+  const parts = ranges.map(({ start: s, end: e }) => (
+    s.dayNumber === e.dayNumber ? `${s.dayNumber}` : `${s.dayNumber}–${e.dayNumber}`
+  ))
+  return `Tag ${parts.join(', ')}`
+}
+
+export interface ShoppingListRecipeInput {
+  recipe: RecipeOption
+  portions: number
+}
+
 export function aggregateShoppingList(
-  recipes: RecipeOption[],
-  portions: number,
+  entries: ShoppingListRecipeInput[],
 ): ShoppingCategoryGroup[] {
   interface Accumulator {
     key: string
@@ -64,7 +122,7 @@ export function aggregateShoppingList(
 
   const map = new Map<string, Accumulator>()
 
-  for (const recipe of recipes) {
+  for (const { recipe, portions } of entries) {
     const basePortions = recipe.portions > 0 ? recipe.portions : 1
     const factor = portions / basePortions
 

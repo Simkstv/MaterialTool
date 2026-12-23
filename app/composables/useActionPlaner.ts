@@ -522,10 +522,16 @@ export function getEventRecipeIds(event: Pick<PlanerEvent, 'recipeId' | 'recipeI
   return Array.from(new Set(ids.filter(Boolean)))
 }
 
+// TODO(backend): Platzhalter-Portionen (Teilnehmende + Helfende) später aus der Aktion laden
+export const DEFAULT_ACTION_PORTIONS = 35
+
+const sharedDefaultPortions = ref(DEFAULT_ACTION_PORTIONS)
+
 export function useActionPlaner() {
   return {
     days: PLANER_DAYS,
     events: sharedEvents,
+    defaultPortions: sharedDefaultPortions,
     getEventRecipeIds,
   }
 }

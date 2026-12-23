@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { UtensilsCrossed } from '@lucide/vue'
+import { History, Users, Utensils, UtensilsCrossed } from '@lucide/vue'
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import { Badge } from '@/components/ui/badge'
 import type { RecipeDietForm } from '@/composables/useRecipes'
@@ -26,27 +26,39 @@ const emit = defineEmits<{
   click: []
 }>()
 
-const metaLabel = computed(() => {
-  const parts: string[] = [
-    `${props.portions} ${props.portions === 1 ? 'Person' : 'Personen'}`,
+const metaItems = computed(() => {
+  const items = [
+    {
+      key: 'portions',
+      icon: Users,
+      label: `${props.portions} ${props.portions === 1 ? 'Person' : 'Personen'}`,
+    },
   ]
   if (props.ingredientsCount !== undefined && props.ingredientsCount > 0) {
-    parts.push(`${props.ingredientsCount} ${props.ingredientsCount === 1 ? 'Zutat' : 'Zutaten'}`)
+    items.push({
+      key: 'ingredients',
+      icon: Utensils,
+      label: `${props.ingredientsCount} ${props.ingredientsCount === 1 ? 'Zutat' : 'Zutaten'}`,
+    })
   }
   if (props.usageCount > 0) {
-    parts.push(`${props.usageCount}× gekocht`)
+    items.push({
+      key: 'usage',
+      icon: History,
+      label: `${props.usageCount}× gekocht`,
+    })
   }
-  return parts.join(' · ')
+  return items
 })
 </script>
 
 <template>
   <button
     type="button"
-    class="group flex w-full cursor-pointer flex-col items-start gap-2.5 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:gap-2"
+    class="group flex w-full cursor-pointer flex-col items-start gap-3 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:gap-2.5"
     @click="emit('click')"
   >
-    <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-secondary">
+    <div class="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-secondary">
       <img
         v-if="props.imageUrl"
         :src="props.imageUrl"
@@ -69,13 +81,24 @@ const metaLabel = computed(() => {
       </span>
     </div>
 
-    <div class="flex w-full min-w-0 flex-col items-start gap-1 md:gap-0.5">
-      <h2 class="w-full truncate text-base font-semibold leading-6 text-foreground">
+    <div class="flex w-full min-w-0 flex-col items-start gap-1.5">
+      <h2 class="line-clamp-2 w-full text-base font-semibold leading-snug text-foreground">
         {{ props.name }}
       </h2>
-      <p class="w-full truncate text-xs font-normal leading-4 text-muted-foreground tabular-nums">
-        {{ metaLabel }}
-      </p>
+      <div class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal leading-4 text-muted-foreground tabular-nums">
+        <span
+          v-for="item in metaItems"
+          :key="item.key"
+          class="inline-flex items-center gap-1"
+        >
+          <component
+            :is="item.icon"
+            class="size-3.5 shrink-0"
+            aria-hidden="true"
+          />
+          <span>{{ item.label }}</span>
+        </span>
+      </div>
     </div>
 
     <div class="flex w-full flex-wrap items-center gap-1.5">

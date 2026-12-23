@@ -1,47 +1,51 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import {
-  RotateCcw,
-  ShoppingCart,
-  UtensilsCrossed,
-} from '@lucide/vue'
+import { computed, ref } from 'vue'
+import { ChevronRight, Plus, UtensilsCrossed } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
-import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
-import { useRecipes, type RecipeOption } from '@/composables/useRecipes'
+import { useRecipes } from '@/composables/useRecipes'
+import {
+  useShoppingLists,
+  type PlannedRecipeEntry,
+  type ShoppingDayGroup,
+  type ShoppingListRecord,
+} from '@/composables/useShoppingLists'
 import { formatMinutes } from '@/lib/format'
-import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
-import { aggregateShoppingList } from '@/lib/shoppingList'
+import {
+  aggregateShoppingList,
+  formatShoppingListDaysTitle,
+} from '@/lib/shoppingList'
 import { cn } from '@/lib/utils'
-
-interface PlannedRecipeEntry {
-  key: string
-  eventId: string
-  mealTitle: string
-  timeLabel: string
-  startMinutes: number
-  recipe: RecipeOption
-}
-
-interface ShoppingDayGroup {
-  day: PlanerDay
-  entries: PlannedRecipeEntry[]
-}
+import ShoppingListDetail, { type ResolvedEntryWithDay } from './ShoppingListDetail.vue'
+import ShoppingListModal from './ShoppingListModal.vue'
 
 const emit = defineEmits<{
   openPlaner: []
 }>()
 
-const { days, events, getEventRecipeIds } = useActionPlaner()
+const { days, events, defaultPortions, getEventRecipeIds } = useActionPlaner()
 const { findRecipe } = useRecipes()
+const {
+  shoppingLists,
+  addShoppingList,
+  updateShoppingList,
+  deleteShoppingList,
+  toggleIngredient,
+  resetChecked,
+} = useShoppingLists()
 
-const portions = ref(20)
-const selectedDayIds = ref<string[]>([])
-const checkedIngredientKeys = ref<string[]>([])
+const activeListId = ref<string | null>(null)
+const detailOpen = ref(false)
+const modalOpen = ref(false)
+const editingList = ref<ShoppingListRecord | null>(null)
 
 const dayGroups = computed<ShoppingDayGroup[]>(() => {
   const groups: ShoppingDayGroup[] = []
@@ -77,395 +81,285 @@ const dayGroups = computed<ShoppingDayGroup[]>(() => {
   return groups
 })
 
-const unlinkedMealCount = computed(() => {
-  return events.value.filter(
-    ev => ev.type === 'Essen' && getEventRecipeIds(ev).length === 0,
-  ).length
-})
-
-const availableDayIds = computed(() => dayGroups.value.map(group => group.day.id))
-
-// Standardmäßig alle Tage mit eingeplanten Rezepten auswählen; gelöschte/leere Tage bereinigen
-watch(
-  availableDayIds,
-  (ids, prevIds) => {
-    if (!prevIds) {
-      selectedDayIds.value = [...ids]
-      return
-    }
-    const idSet = new Set(ids)
-    const kept = selectedDayIds.value.filter(id => idSet.has(id))
-    const prevSet = new Set(prevIds)
-    const newlyAdded = ids.filter(id => !prevSet.has(id))
-    selectedDayIds.value = [...kept, ...newlyAdded]
-  },
-  { immediate: true },
-)
-
-const selectedDayIdSet = computed(() => new Set(selectedDayIds.value))
-
-const selectedRecipes = computed<RecipeOption[]>(() => {
-  const list: RecipeOption[] = []
+const entryByKey = computed(() => {
+  const map = new Map<string, ResolvedEntryWithDay & { day: PlanerDay }>()
   for (const group of dayGroups.value) {
-    if (!selectedDayIdSet.value.has(group.day.id)) continue
     for (const entry of group.entries) {
-      list.push(entry.recipe)
+      map.set(entry.key, {
+        ...entry,
+        day: group.day,
+        dayLabel: `Tag ${group.day.dayNumber} · ${group.day.shortLabel}`,
+      })
     }
   }
-  return list
+  return map
 })
 
-const totalRecipeCount = computed(() =>
-  dayGroups.value.reduce((sum, group) => sum + group.entries.length, 0),
-)
+function resolveEntries(list: ShoppingListRecord): Array<ResolvedEntryWithDay & { day: PlanerDay }> {
+  const resolved: Array<ResolvedEntryWithDay & { day: PlanerDay }> = []
+  for (const key of list.recipeEntryKeys) {
+    const found = entryByKey.value.get(key)
+    if (found) resolved.push(found)
+  }
+  return resolved
+}
 
-const shoppingGroups = computed(() =>
-  aggregateShoppingList(selectedRecipes.value, portions.value),
-)
-
-const totalIngredientCount = computed(() =>
-  shoppingGroups.value.reduce((sum, group) => sum + group.items.length, 0),
-)
-
-const checkedSet = computed(() => new Set(checkedIngredientKeys.value))
-
-const checkedInCurrentListCount = computed(() => {
-  let count = 0
-  for (const group of shoppingGroups.value) {
-    for (const item of group.items) {
-      if (checkedSet.value.has(item.key)) count += 1
+const listSummaries = computed(() =>
+  shoppingLists.value.map((list) => {
+    const entries = resolveEntries(list)
+    const title = formatShoppingListDaysTitle(entries.map(e => e.day))
+    const groups = aggregateShoppingList(
+      entries.map(e => ({
+        recipe: e.recipe,
+        portions: list.recipePortionOverrides[e.key] ?? defaultPortions.value,
+      })),
+    )
+    const totalIngredients = groups.reduce((sum, g) => sum + g.items.length, 0)
+    const checkedSet = new Set(list.checkedIngredientKeys)
+    let checkedCount = 0
+    for (const group of groups) {
+      for (const item of group.items) {
+        if (checkedSet.has(item.key)) checkedCount += 1
+      }
     }
+    const progressPercent = totalIngredients > 0
+      ? Math.round((checkedCount / totalIngredients) * 100)
+      : 0
+
+    return {
+      list,
+      title,
+      entries,
+      totalIngredients,
+      checkedCount,
+      progressPercent,
+      isComplete: totalIngredients > 0 && checkedCount === totalIngredients,
+    }
+  }),
+)
+
+const activeList = computed(() => {
+  if (!activeListId.value) return null
+  return shoppingLists.value.find(l => l.id === activeListId.value) ?? null
+})
+
+const activeListEntries = computed(() =>
+  activeList.value ? resolveEntries(activeList.value) : [],
+)
+
+const activeListTitle = computed(() =>
+  formatShoppingListDaysTitle(activeListEntries.value.map(e => e.day)),
+)
+
+const unscheduledRecipeCount = computed(() => {
+  const used = new Set<string>()
+  for (const list of shoppingLists.value) {
+    for (const key of list.recipeEntryKeys) used.add(key)
+  }
+  let count = 0
+  for (const key of entryByKey.value.keys()) {
+    if (!used.has(key)) count += 1
   }
   return count
 })
 
-const allDaysSelected = computed(
-  () => availableDayIds.value.length > 0 && selectedDayIds.value.length === availableDayIds.value.length,
-)
-
-function isDaySelected(dayId: string): boolean {
-  return selectedDayIdSet.value.has(dayId)
+function openDetail(listId: string) {
+  activeListId.value = listId
+  detailOpen.value = true
 }
 
-function toggleDay(dayId: string, next?: boolean | 'indeterminate') {
-  const shouldSelect = typeof next === 'boolean' ? next : !isDaySelected(dayId)
-  if (shouldSelect) {
-    if (!selectedDayIdSet.value.has(dayId)) {
-      selectedDayIds.value = [...selectedDayIds.value, dayId]
-    }
+function openCreateModal() {
+  editingList.value = null
+  modalOpen.value = true
+}
+
+function openEditModal(list: ShoppingListRecord) {
+  editingList.value = list
+  modalOpen.value = true
+}
+
+function handleSaveModal(payload: {
+  recipeEntryKeys: string[]
+  recipePortionOverrides: Record<string, number>
+}) {
+  if (editingList.value) {
+    updateShoppingList(editingList.value.id, payload)
     return
   }
-  selectedDayIds.value = selectedDayIds.value.filter(id => id !== dayId)
+  const created = addShoppingList(payload)
+  openDetail(created.id)
 }
 
-function selectAllDays() {
-  selectedDayIds.value = [...availableDayIds.value]
+function handleDeleteActiveList() {
+  if (!activeList.value) return
+  deleteShoppingList(activeList.value.id)
+  detailOpen.value = false
+  activeListId.value = null
 }
 
-function clearDaySelection() {
-  selectedDayIds.value = []
-}
-
-function toggleIngredient(key: string, next?: boolean | 'indeterminate') {
-  const shouldCheck = typeof next === 'boolean' ? next : !checkedSet.value.has(key)
-  if (shouldCheck) {
-    if (!checkedSet.value.has(key)) {
-      checkedIngredientKeys.value = [...checkedIngredientKeys.value, key]
-    }
-    return
-  }
-  checkedIngredientKeys.value = checkedIngredientKeys.value.filter(k => k !== key)
-}
-
-function resetCheckedIngredients() {
-  checkedIngredientKeys.value = []
-}
-
-function recipeCountLabel(count: number): string {
-  return `${count} ${count === 1 ? 'Rezept' : 'Rezepte'}`
-}
-
-function ingredientCountLabel(count: number): string {
-  return `${count} ${count === 1 ? 'Zutat' : 'Zutaten'}`
-}
+const isCompleteLabel = (complete: boolean, checked: number, total: number) =>
+  complete ? 'Fertig' : `${checked}/${total}`
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-4">
-    <!-- Leerzustand: noch keine Rezepte im Planer -->
+    <!-- Leerzustand: keine Rezepte im Planer -->
     <EmptyState
       v-if="dayGroups.length === 0"
       title="Noch keine Rezepte eingeplant"
-      description="Verknüpfe im Planer Essensblöcke mit Rezepten aus dem Kochbuch, damit sie hier nach Tagen sortiert für den Einkauf erscheinen."
+      description="Verknüpfe im Planer Essensblöcke mit Rezepten aus dem Kochbuch, um daraus Einkaufslisten anzulegen."
       action-label="Zum Planer"
       @action="emit('openPlaner')"
     />
 
+    <!-- Übersicht der vorbereiteten Einkaufslisten -->
     <template v-else>
-      <!-- Kompakte Steuerleiste -->
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            :variant="allDaysSelected ? 'secondary' : 'outline'"
-            size="sm"
-            @click="selectAllDays"
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-col gap-0.5">
+          <p class="text-sm font-medium text-foreground tabular-nums">
+            {{ shoppingLists.length }} {{ shoppingLists.length === 1 ? 'Einkaufsliste' : 'Einkaufslisten' }}
+          </p>
+          <p
+            v-if="unscheduledRecipeCount > 0"
+            class="text-xs text-muted-foreground"
           >
-            Alle Tage
-          </Button>
-          <Button
-            v-if="selectedDayIds.length > 0"
-            type="button"
-            variant="ghost"
-            size="sm"
-            @click="clearDaySelection"
-          >
-            Auswahl leeren
-          </Button>
-
-          <span class="pl-1 text-sm text-muted-foreground tabular-nums">
-            {{ selectedDayIds.length }} von {{ dayGroups.length }} Tagen ausgewählt
-            · {{ recipeCountLabel(selectedRecipes.length) }}
-          </span>
+            {{ unscheduledRecipeCount }} eingeplante {{ unscheduledRecipeCount === 1 ? 'Mahlzeit ist' : 'Mahlzeiten sind' }} noch keiner Liste zugeordnet.
+          </p>
         </div>
 
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-medium text-muted-foreground">
-            Portionen pro Rezept
-          </span>
-          <RecipePortionsStepper
-            id="shopping-list-portions"
-            v-model="portions"
-            :min="1"
-            :max="500"
-          />
-        </div>
+        <Button
+          type="button"
+          size="sm"
+          @click="openCreateModal"
+        >
+          <Plus class="size-4" />
+          <span>Einkaufsliste anlegen</span>
+        </Button>
       </div>
 
-      <!-- Hauptbereich: Tage/Rezepte links, Einkaufsliste rechts -->
-      <div class="grid min-h-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <!-- Linke Spalte: Eingeplante Rezepte nach Tagen -->
-        <section
-          class="flex flex-col gap-3"
-          aria-label="Eingeplante Rezepte nach Tagen"
+      <!-- Leerzustand: noch keine Einkaufsliste angelegt -->
+      <EmptyState
+        v-if="listSummaries.length === 0"
+        title="Noch keine Einkaufsliste angelegt"
+        description="Erstelle zum Beispiel eine Liste für jeden zweiten Lagertag und wähle die Rezepte aus, die du dafür einkaufen möchtest."
+        action-label="Einkaufsliste anlegen"
+        @action="openCreateModal"
+      />
+
+      <!-- Karten-Raster der vorbereiteten Einkaufslisten -->
+      <div
+        v-else
+        class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+      >
+        <button
+          v-for="summary in listSummaries"
+          :key="summary.list.id"
+          type="button"
+          class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-foreground/25 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="openDetail(summary.list.id)"
         >
-          <div
-            v-for="group in dayGroups"
-            :key="group.day.id"
-            :class="cn(
-              'overflow-hidden rounded-lg border bg-background transition-colors',
-              isDaySelected(group.day.id) ? 'border-brand-mint-ring/40' : 'border-border',
-            )"
-          >
-            <!-- Tageskopf -->
-            <div
-              role="button"
-              tabindex="0"
-              :aria-pressed="isDaySelected(group.day.id)"
-              :class="cn(
-                'flex cursor-pointer items-center justify-between gap-3 border-b border-border px-4 py-3 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                isDaySelected(group.day.id)
-                  ? 'bg-brand-mint/35 dark:bg-brand-mint/50'
-                  : 'bg-muted/40 hover:bg-muted/70',
-              )"
-              @click="toggleDay(group.day.id)"
-              @keydown.enter.prevent="toggleDay(group.day.id)"
-              @keydown.space.prevent="toggleDay(group.day.id)"
-            >
-              <div class="flex min-w-0 items-center gap-3">
-                <Checkbox
-                  :model-value="isDaySelected(group.day.id)"
-                  :aria-label="`Tag ${group.day.dayNumber} (${group.day.label}, ${group.day.date}) für den Einkauf auswählen`"
-                  @click.stop
-                  @update:model-value="value => toggleDay(group.day.id, value)"
-                />
-                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  <span class="text-sm font-semibold text-foreground">
-                    Tag {{ group.day.dayNumber }} · {{ group.day.label }}
-                  </span>
-                  <span class="text-xs font-medium text-muted-foreground">
-                    {{ group.day.date }}
-                  </span>
-                </div>
-              </div>
-
-              <Badge
-                :variant="isDaySelected(group.day.id) ? 'default' : 'secondary'"
-                :class="cn(
-                  'shrink-0 tabular-nums',
-                  isDaySelected(group.day.id) && 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint',
-                )"
-              >
-                {{ recipeCountLabel(group.entries.length) }}
-              </Badge>
-            </div>
-
-            <!-- Rezepte des Tages -->
-            <ul class="divide-y divide-border/70">
-              <li
-                v-for="entry in group.entries"
-                :key="entry.key"
-                :class="cn(
-                  'flex items-center gap-3 px-4 py-3 transition-opacity',
-                  !isDaySelected(group.day.id) && 'opacity-55',
-                )"
-              >
-                <div class="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-secondary text-muted-foreground">
-                  <img
-                    v-if="entry.recipe.imageUrl"
-                    :src="entry.recipe.imageUrl"
-                    :alt="entry.recipe.name"
-                    class="size-full object-cover"
-                  >
-                  <UtensilsCrossed v-else class="size-4" />
-                </div>
-
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span class="truncate text-sm font-medium text-foreground">
-                      {{ entry.recipe.name }}
-                    </span>
-                    <RecipeDietBadge :diet-form="entry.recipe.dietForm" />
-                  </div>
-                  <div class="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
-                    <span>{{ entry.mealTitle }}</span>
-                    <span>·</span>
-                    <span>{{ entry.timeLabel }}</span>
-                    <span>·</span>
-                    <span>{{ ingredientCountLabel(entry.recipe.ingredients.length) }}</span>
-                  </div>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <p
-            v-if="unlinkedMealCount > 0"
-            class="px-1 text-xs text-muted-foreground"
-          >
-            {{ unlinkedMealCount }} weitere {{ unlinkedMealCount === 1 ? 'Essensblock' : 'Essensblöcke' }} im Planer {{ unlinkedMealCount === 1 ? 'hat' : 'haben' }} noch kein verknüpftes Rezept.
-          </p>
-        </section>
-
-        <!-- Rechte Spalte: Aggregierte Einkaufsliste -->
-        <aside
-          class="flex flex-col overflow-hidden rounded-lg border border-border bg-background lg:sticky lg:top-4"
-          aria-label="Einkaufsliste"
-        >
-          <div class="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
-            <div class="flex min-w-0 flex-col gap-0.5">
-              <div class="flex items-center gap-2">
-                <ShoppingCart class="size-4 shrink-0 text-muted-foreground" />
-                <h2 class="text-sm font-semibold text-foreground">
-                  Einkaufsliste
-                </h2>
-              </div>
-              <p class="text-xs text-muted-foreground tabular-nums">
-                <template v-if="selectedRecipes.length > 0">
-                  {{ ingredientCountLabel(totalIngredientCount) }} aus {{ recipeCountLabel(selectedRecipes.length) }} · {{ portions }} {{ portions === 1 ? 'Portion' : 'Portionen' }}
-                  <span v-if="checkedInCurrentListCount > 0">
-                    · {{ checkedInCurrentListCount }} abgehakt
-                  </span>
-                </template>
-                <template v-else>
-                  Keine Tage ausgewählt ({{ recipeCountLabel(totalRecipeCount) }} verfügbar)
-                </template>
+          <!-- Card-Kopf -->
+          <div class="flex items-start justify-between gap-3 border-b border-dashed border-border p-4">
+            <div class="min-w-0 flex-1">
+              <h3 class="truncate text-base font-semibold text-foreground">
+                {{ summary.title }}
+              </h3>
+              <p class="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                {{ summary.entries.length }} {{ summary.entries.length === 1 ? 'Rezept' : 'Rezepte' }}
+                · {{ summary.totalIngredients }} Zutaten
               </p>
             </div>
 
-            <Button
-              v-if="checkedInCurrentListCount > 0"
-              type="button"
-              variant="ghost"
-              size="xs"
-              aria-label="Abgehakte Zutaten zurücksetzen"
-              @click="resetCheckedIngredients"
+            <Badge
+              :variant="summary.isComplete ? 'default' : 'secondary'"
+              :class="cn(
+                'shrink-0 tabular-nums',
+                summary.isComplete && 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint',
+              )"
             >
-              <RotateCcw class="size-3.5" />
-              <span class="hidden sm:inline">Zurücksetzen</span>
-            </Button>
+              {{ isCompleteLabel(summary.isComplete, summary.checkedCount, summary.totalIngredients) }}
+            </Badge>
           </div>
 
-          <div
-            v-if="selectedRecipes.length === 0"
-            class="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center"
-          >
-            <ShoppingCart class="size-6 text-muted-foreground/60" />
-            <p class="text-sm font-medium text-foreground">
-              Keine Tage ausgewählt
-            </p>
-            <p class="max-w-xs text-xs leading-relaxed text-muted-foreground">
-              Wähle links mindestens einen Tag aus, für den du einkaufen möchtest.
-            </p>
-          </div>
+          <div class="flex flex-1 flex-col gap-3.5 p-4">
+            <!-- Kompakte Bild-Leiste der Rezepte -->
+            <TooltipProvider :delay-duration="150">
+              <div class="flex flex-wrap items-center gap-2">
+                <Tooltip
+                  v-for="entry in summary.entries.slice(0, 6)"
+                  :key="entry.key"
+                >
+                  <TooltipTrigger as-child>
+                    <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary text-muted-foreground">
+                      <img
+                        v-if="entry.recipe.imageUrl"
+                        :src="entry.recipe.imageUrl"
+                        :alt="entry.recipe.name"
+                        class="size-full object-cover"
+                      >
+                      <UtensilsCrossed v-else class="size-4" />
+                    </div>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p class="font-medium">{{ entry.recipe.name }}</p>
+                    <p class="text-[11px] opacity-80 tabular-nums">
+                      {{ entry.dayLabel }} · {{ entry.mealTitle }} · {{ summary.list.recipePortionOverrides[entry.key] ?? defaultPortions }} Port.
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
 
-          <div
-            v-else
-            class="divide-y divide-border"
-          >
-            <div
-              v-for="catGroup in shoppingGroups"
-              :key="catGroup.category"
-              class="flex flex-col"
-            >
-              <div class="flex items-center gap-2 bg-muted/40 px-4 py-2">
-                <component
-                  :is="resolveIngredientCategoryIcon(catGroup.category)"
-                  class="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
+                <Tooltip v-if="summary.entries.length > 6">
+                  <TooltipTrigger as-child>
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-xs font-semibold text-muted-foreground tabular-nums">
+                      +{{ summary.entries.length - 6 }}
+                    </div>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p class="font-medium">{{ summary.entries.length - 6 }} weitere Rezepte</p>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            </TooltipProvider>
+
+            <!-- Fortschritt & Öffnen-Hinweis -->
+            <div class="mt-auto flex flex-col gap-2 pt-1">
+              <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  class="h-full rounded-full bg-brand-mint-solid transition-all duration-300"
+                  :style="{ width: `${summary.progressPercent}%` }"
                 />
-                <h3 class="text-xs font-semibold text-muted-foreground">
-                  {{ catGroup.category }}
-                </h3>
               </div>
 
-              <ul class="divide-y divide-border/60">
-                <li
-                  v-for="item in catGroup.items"
-                  :key="item.key"
-                  :class="cn(
-                    'flex cursor-pointer items-center justify-between gap-3 px-4 py-2.5 transition-colors hover:bg-muted/30',
-                    checkedSet.has(item.key) && 'opacity-55',
-                  )"
-                  @click="toggleIngredient(item.key)"
-                >
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <Checkbox
-                      :model-value="checkedSet.has(item.key)"
-                      :aria-label="`${item.name} abhaken`"
-                      @click.stop
-                      @update:model-value="value => toggleIngredient(item.key, value)"
-                    />
-                    <span
-                      :class="cn(
-                        'truncate text-sm font-medium text-foreground',
-                        checkedSet.has(item.key) && 'line-through',
-                      )"
-                    >
-                      {{ item.name }}
-                    </span>
-                    <span
-                      v-if="item.recipeCount > 1"
-                      class="shrink-0 text-xs text-muted-foreground tabular-nums"
-                    >
-                      ({{ item.recipeCount }}×)
-                    </span>
-                  </div>
-
-                  <span
-                    :class="cn(
-                      'shrink-0 text-right text-sm font-semibold text-foreground tabular-nums',
-                      checkedSet.has(item.key) && 'line-through',
-                    )"
-                  >
-                    {{ item.amountLabel }}
-                  </span>
-                </li>
-              </ul>
+              <div class="flex items-center justify-between text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
+                <span>Einkaufsliste öffnen</span>
+                <ChevronRight class="size-4 transition-transform group-hover:translate-x-0.5" />
+              </div>
             </div>
           </div>
-        </aside>
+        </button>
       </div>
     </template>
+
+    <!-- Detail-Sheet (rechts auf Desktop, Full-Screen auf Mobile) -->
+    <ShoppingListDetail
+      v-model:open="detailOpen"
+      :list="activeList"
+      :title="activeListTitle"
+      :entries="activeListEntries"
+      :default-portions="defaultPortions"
+      @edit="activeList && openEditModal(activeList)"
+      @delete="handleDeleteActiveList"
+      @toggle-ingredient="(key, checked) => activeList && toggleIngredient(activeList.id, key, checked)"
+      @reset-checked="activeList && resetChecked(activeList.id)"
+    />
+
+    <!-- Anlegen / Bearbeiten Modal -->
+    <ShoppingListModal
+      v-model:open="modalOpen"
+      :day-groups="dayGroups"
+      :default-portions="defaultPortions"
+      :editing-list="editingList"
+      @save="handleSaveModal"
+    />
   </div>
 </template>
