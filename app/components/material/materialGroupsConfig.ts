@@ -1,0 +1,310 @@
+import {
+  Blocks,
+  Hammer,
+  SoapDispenserDroplet,
+  Tent,
+  Utensils,
+} from '@lucide/vue'
+import type { MaterialCategory, MaterialStatus } from './materialConfig'
+
+export interface MaterialGroupCategoryMeta {
+  key: MaterialCategory
+  label: string
+  heading: string
+  icon: typeof Tent
+}
+
+export const MATERIAL_GROUP_CATEGORIES: MaterialGroupCategoryMeta[] = [
+  { key: 'zelt', label: 'Zelte', heading: 'ZELTE', icon: Tent },
+  { key: 'tools', label: 'Werkzeuge & Technik', heading: 'WERKZEUGE & TECHNIK', icon: Hammer },
+  { key: 'kueche', label: 'Küche', heading: 'KÜCHE', icon: Utensils },
+  { key: 'hygiene', label: 'Hygiene', heading: 'HYGIENE', icon: SoapDispenserDroplet },
+  { key: 'sonstiges', label: 'Sonstiges', heading: 'SONSTIGES', icon: Blocks },
+]
+
+export function getGroupCategoryMeta(key: MaterialCategory): MaterialGroupCategoryMeta {
+  return MATERIAL_GROUP_CATEGORIES.find(c => c.key === key) ?? MATERIAL_GROUP_CATEGORIES[4]!
+}
+
+export interface MaterialGroupCatalogItem {
+  id: string
+  name: string
+  materialType?: string
+  inventoryNumber?: string
+  isPool?: boolean
+  category: MaterialCategory
+  location: string
+  status: MaterialStatus
+  stockCount: number
+  unit: string
+}
+
+export interface MaterialGroupItem {
+  id: string
+  catalogId?: string
+  name: string
+  amount: number
+  status?: MaterialStatus
+}
+
+export interface MaterialGroupBooking {
+  id: string
+  dateRange: string
+  actionName: string
+  isPast?: boolean
+}
+
+export interface MaterialGroup {
+  id: string
+  name: string
+  category: MaterialCategory
+  isLocked?: boolean
+  lockReason?: string
+  notesHtml: string
+  bookings: MaterialGroupBooking[]
+  items: MaterialGroupItem[]
+}
+
+export interface MaterialGroupStatusSummary {
+  primaryStatus: MaterialStatus
+  issueCount: number
+  issueSeverity: 'defect' | 'warning' | null
+  filledItemsCount: number
+}
+
+const DEFECT_STATUSES: MaterialStatus[] = ['Defekt', 'Beschädigt', 'Leer']
+const WARNING_STATUSES: MaterialStatus[] = ['In Reparatur', 'Überprüfen', 'Verbraucht']
+
+export function computeGroupStatusSummary(group: MaterialGroup): MaterialGroupStatusSummary {
+  const filledItems = group.items.filter(item => item.name.trim().length > 0)
+  let defectCount = 0
+  let warningCount = 0
+  let hasOutOfStock = false
+
+  for (const item of filledItems) {
+    if (!item.status) continue
+    if (DEFECT_STATUSES.includes(item.status)) {
+      defectCount += 1
+    }
+    else if (WARNING_STATUSES.includes(item.status)) {
+      warningCount += 1
+    }
+    else if (item.status === 'Außer Haus') {
+      hasOutOfStock = true
+    }
+  }
+
+  const issueCount = defectCount + warningCount
+  const issueSeverity: 'defect' | 'warning' | null = defectCount > 0
+    ? 'defect'
+    : warningCount > 0
+      ? 'warning'
+      : null
+
+  return {
+    primaryStatus: hasOutOfStock ? 'Außer Haus' : 'Im Lager',
+    issueCount,
+    issueSeverity,
+    filledItemsCount: filledItems.length,
+  }
+}
+
+export function createEmptyGroupItem(): MaterialGroupItem {
+  return {
+    id: `grp-item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: '',
+    amount: 1,
+  }
+}
+
+export function suggestDuplicateGroupName(sourceName: string, existingNames: string[]): string {
+  const trimmed = sourceName.trim() || 'Neue Gruppe'
+  const normalizedExisting = new Set(existingNames.map(n => n.trim().toLowerCase()))
+  const match = trimmed.match(/^(.*?)\s+(\d+)$/)
+
+  if (match) {
+    const prefix = match[1]!
+    let nextNumber = Number.parseInt(match[2]!, 10) + 1
+    let candidate = `${prefix} ${nextNumber}`
+    while (normalizedExisting.has(candidate.toLowerCase())) {
+      nextNumber += 1
+      candidate = `${prefix} ${nextNumber}`
+    }
+    return candidate
+  }
+
+  let candidate = `${trimmed} (Kopie)`
+  let counter = 2
+  while (normalizedExisting.has(candidate.toLowerCase())) {
+    candidate = `${trimmed} (Kopie ${counter})`
+    counter += 1
+  }
+  return candidate
+}
+
+export function suggestClonedItemName(
+  sourceItemName: string,
+  sourceGroupName: string,
+  targetGroupName: string,
+): string {
+  const baseName = sourceItemName.trim()
+  const targetMatch = targetGroupName.trim().match(/\s(\d+)$/)
+  const sourceMatch = sourceGroupName.trim().match(/\s(\d+)$/)
+  const itemMatch = baseName.match(/^(.*?)\s+(\d+)$/)
+
+  if (targetMatch && sourceMatch && itemMatch && itemMatch[2] === sourceMatch[2]) {
+    return `${itemMatch[1]} ${targetMatch[1]}`
+  }
+  if (targetMatch) {
+    return `${baseName.replace(/\s+\d+$/, '')} (${targetGroupName.trim()})`
+  }
+  return `${baseName} (${targetGroupName.trim()})`
+}
+
+export function generateInventoryNumber(
+  materialType: string,
+  existingNumbers: string[],
+): string {
+  const prefix = materialType
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '')
+    .slice(0, 4) || 'MAT'
+  const existing = new Set(existingNumbers.map(n => n.toUpperCase()))
+
+  let index = 1
+  while (index < 10000) {
+    const candidate = `DB-${prefix}-${String(index).padStart(3, '0')}`
+    if (!existing.has(candidate)) {
+      return candidate
+    }
+    index += 1
+  }
+  return `DB-${prefix}-${Date.now().toString().slice(-4)}`
+}
+
+// TODO(backend): Materialkatalog über API laden (`GET /api/organizations/{id}/materials`)
+export const INITIAL_MATERIAL_CATALOG: MaterialGroupCatalogItem[] = [
+  { id: 'kothenblatt-1', name: 'Kothenblatt 1', materialType: 'Kothenblatt', inventoryNumber: 'DB-KOTH-001', category: 'zelt', location: 'Materialkeller / vorne', status: 'Im Lager', stockCount: 4, unit: 'Stk.' },
+  { id: 'kothenblatt-2', name: 'Kothenblatt 2', materialType: 'Kothenblatt', inventoryNumber: 'DB-KOTH-002', category: 'zelt', location: 'Materialkeller / vorne', status: 'Beschädigt', stockCount: 1, unit: 'Stk.' },
+  { id: 'kothenkreuz', name: 'Kothenkreuz', materialType: 'Kothenkreuz', inventoryNumber: 'DB-KRZ-001', category: 'zelt', location: 'Materialkeller / Stangenlager', status: 'Im Lager', stockCount: 6, unit: 'Stk.' },
+  { id: 'jurtenbahn', name: 'Jurtenbahn (Seitenwand)', materialType: 'Jurtenbahn', inventoryNumber: 'DB-JURT-001', category: 'zelt', location: 'Materialkeller / hinten', status: 'Im Lager', stockCount: 8, unit: 'Stk.' },
+  { id: 'jurtendach', name: 'Jurtendach', materialType: 'Jurtendach', inventoryNumber: 'DB-JDAC-001', category: 'zelt', location: 'Materialkeller / hinten', status: 'Im Lager', stockCount: 2, unit: 'Stk.' },
+  { id: 'jurtenstangen', name: 'Jurtenstangen', materialType: 'Jurtenstangen', inventoryNumber: 'DB-JSTA-001', category: 'zelt', location: 'Materialkeller / Stangenlager', status: 'Außer Haus', stockCount: 12, unit: 'Stk.' },
+  { id: 'heringe-stahl', name: 'Heringe (Stahl)', materialType: 'Heringe (Stahl)', inventoryNumber: 'DB-HERI-001', isPool: true, category: 'zelt', location: 'Materialkeller / vorne', status: 'Im Lager', stockCount: 40, unit: 'Stk.' },
+  { id: 'heringe-holz', name: 'Heringe (Holz)', materialType: 'Heringe (Holz)', inventoryNumber: 'DB-HERH-001', isPool: true, category: 'zelt', location: 'Materialkeller / vorne', status: 'Überprüfen', stockCount: 16, unit: 'Stk.' },
+  { id: 'seil-sisal', name: 'Seile (10m) — Sisal', materialType: 'Seil (10m) — Sisal', inventoryNumber: 'DB-SEIL-001', isPool: true, category: 'zelt', location: 'Materialkeller / vorne', status: 'Im Lager', stockCount: 18, unit: 'Stk.' },
+  { id: 'abspannseil', name: 'Abspannseil Kothe', materialType: 'Abspannseil Kothe', inventoryNumber: 'DB-ABSP-001', category: 'zelt', location: 'Materialkeller / vorne', status: 'Defekt', stockCount: 2, unit: 'Stk.' },
+  { id: 'sudanplane', name: 'Sudanplane', materialType: 'Sudanplane', inventoryNumber: 'DB-SUDA-001', category: 'zelt', location: 'Materialkeller / hinten', status: 'Im Lager', stockCount: 2, unit: 'Stk.' },
+  { id: 'sg20-stangen', name: 'SG 20 Stangensatz', materialType: 'SG 20 Stangensatz', inventoryNumber: 'DB-SG20-001', category: 'zelt', location: 'Materialkeller / Stangenlager', status: 'Im Lager', stockCount: 1, unit: 'Set' },
+  { id: 'gummihammer', name: 'Gummihammer', materialType: 'Gummihammer', inventoryNumber: 'DB-GHAM-001', isPool: true, category: 'tools', location: 'Materialkeller / vorne', status: 'Im Lager', stockCount: 5, unit: 'Stk.' },
+  { id: 'latthammer', name: 'Latthammer', materialType: 'Latthammer', inventoryNumber: 'DB-LHAM-001', isPool: true, category: 'tools', location: 'Gruppenraum', status: 'In Reparatur', stockCount: 1, unit: 'Stk.' },
+  { id: 'akkuschrauber', name: 'Akkuschrauber 18V', materialType: 'Akkuschrauber 18V', inventoryNumber: 'DB-AKKU-001', category: 'tools', location: 'Gruppenraum', status: 'Im Lager', stockCount: 2, unit: 'Stk.' },
+  { id: 'kabeltrommel', name: 'Kabeltrommel (25m)', materialType: 'Kabeltrommel (25m)', inventoryNumber: 'DB-KABE-001', isPool: true, category: 'tools', location: 'Materialkeller / vorne', status: 'Im Lager', stockCount: 3, unit: 'Stk.' },
+  { id: 'topf-set', name: 'Großes Topf-Set', materialType: 'Großes Topf-Set', inventoryNumber: 'DB-TOPF-001', category: 'kueche', location: 'Materialkeller / hinten', status: 'Im Lager', stockCount: 2, unit: 'Set' },
+  { id: 'gaskocher', name: 'Gaskocher (2-flammig)', materialType: 'Gaskocher (2-flammig)', inventoryNumber: 'DB-GASK-001', category: 'kueche', location: 'Materialkeller / hinten', status: 'Im Lager', stockCount: 3, unit: 'Stk.' },
+  { id: 'gasflasche', name: 'Gasflasche 11kg', materialType: 'Gasflasche 11kg', inventoryNumber: 'DB-GASF-001', isPool: true, category: 'kueche', location: 'Materialkeller / hinten', status: 'Leer', stockCount: 1, unit: 'Stk.' },
+  { id: 'kuechenbesteck', name: 'Kochbesteck-Rolle', materialType: 'Kochbesteck-Rolle', inventoryNumber: 'DB-KOCH-001', category: 'kueche', location: 'Materialkeller / hinten', status: 'Im Lager', stockCount: 2, unit: 'Set' },
+  { id: 'erste-hilfe', name: 'Erste-Hilfe-Set', materialType: 'Erste-Hilfe-Set', inventoryNumber: 'DB-EHIL-001', category: 'hygiene', location: 'Gruppenraum', status: 'Überprüfen', stockCount: 2, unit: 'Stk.' },
+  { id: 'flatterband', name: 'Flatterband rot', materialType: 'Flatterband rot', inventoryNumber: 'DB-FLAT-001', isPool: true, category: 'sonstiges', location: 'Gruppenraum', status: 'Im Lager', stockCount: 6, unit: 'Roll.' },
+]
+
+// TODO(backend): Materialgruppen über API laden & live speichern
+export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
+  {
+    id: 'kothe-1',
+    name: 'Kothe 1',
+    category: 'zelt',
+    notesHtml: '<p>Beim letzten Lager trocken eingepackt. Ein Abspannseil muss vor dem Pfingstlager noch getauscht werden.</p>',
+    bookings: [
+      { id: 'b-1', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
+      { id: 'b-2', dateRange: '12.–14. Jun.', actionName: 'Sommerwochenende' },
+      { id: 'b-3', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
+      { id: 'b-p1', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true },
+      { id: 'b-p2', dateRange: '04.–06. Sep. 2026', actionName: 'Stufenwochenende', isPast: true },
+    ],
+    items: [
+      { id: 'k1-1', catalogId: 'kothenblatt-1', name: 'Kothenblatt 1', amount: 4, status: 'Im Lager' },
+      { id: 'k1-2', catalogId: 'kothenkreuz', name: 'Kothenkreuz', amount: 1, status: 'Im Lager' },
+      { id: 'k1-3', catalogId: 'heringe-stahl', name: 'Heringe (Stahl)', amount: 12, status: 'Im Lager' },
+      { id: 'k1-4', catalogId: 'abspannseil', name: 'Abspannseil Kothe', amount: 2, status: 'Defekt' },
+      { id: 'k1-5', catalogId: 'kothenblatt-2', name: 'Kothenblatt 2', amount: 1, status: 'Beschädigt' },
+      { id: 'k1-6', catalogId: 'gummihammer', name: 'Gummihammer', amount: 1, status: 'Im Lager' },
+    ],
+  },
+  {
+    id: 'sudan-1',
+    name: 'Sudan 1',
+    category: 'zelt',
+    isLocked: true,
+    lockReason: 'Abspannseil gerissen – wartet auf Ersatzteil',
+    notesHtml: '',
+    bookings: [
+      { id: 'b-4', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
+      { id: 'b-5', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
+      { id: 'b-p3', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true },
+    ],
+    items: [
+      { id: 's1-1', catalogId: 'sudanplane', name: 'Sudanplane', amount: 1, status: 'Im Lager' },
+      { id: 's1-2', catalogId: 'seil-sisal', name: 'Seile (10m) — Sisal', amount: 4, status: 'Im Lager' },
+      { id: 's1-3', catalogId: 'abspannseil', name: 'Abspannseil Kothe', amount: 1, status: 'Defekt' },
+      { id: 's1-4', catalogId: 'heringe-holz', name: 'Heringe (Holz)', amount: 10, status: 'Überprüfen' },
+    ],
+  },
+  {
+    id: 'jurte-1',
+    name: 'Jurte 1',
+    category: 'zelt',
+    notesHtml: '<p>Vollständig im hinteren Regal gelagert.</p>',
+    bookings: [],
+    items: [
+      { id: 'j1-1', catalogId: 'jurtendach', name: 'Jurtendach', amount: 1, status: 'Im Lager' },
+      { id: 'j1-2', catalogId: 'jurtenbahn', name: 'Jurtenbahn (Seitenwand)', amount: 6, status: 'Im Lager' },
+      { id: 'j1-3', catalogId: 'jurtenstangen', name: 'Jurtenstangen', amount: 12, status: 'Außer Haus' },
+      { id: 'j1-4', catalogId: 'heringe-stahl', name: 'Heringe (Stahl)', amount: 24, status: 'Im Lager' },
+    ],
+  },
+  {
+    id: 'sg-20',
+    name: 'SG 20',
+    category: 'zelt',
+    notesHtml: '',
+    bookings: [
+      { id: 'b-6', dateRange: '12.–14. Jun.', actionName: 'Sommerwochenende' },
+      { id: 'b-7', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
+    ],
+    items: [
+      { id: 'sg-1', catalogId: 'sg20-stangen', name: 'SG 20 Stangensatz', amount: 1, status: 'Im Lager' },
+      { id: 'sg-2', catalogId: 'heringe-stahl', name: 'Heringe (Stahl)', amount: 16, status: 'Im Lager' },
+      { id: 'sg-3', catalogId: 'gummihammer', name: 'Gummihammer', amount: 2, status: 'Im Lager' },
+    ],
+  },
+  {
+    id: 'werkzeugkiste',
+    name: 'Werkzeugkiste',
+    category: 'tools',
+    notesHtml: '',
+    bookings: [
+      { id: 'b-8', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
+      { id: 'b-p4', dateRange: '11.–12. Jul. 2026', actionName: 'Arbeitseinsatz Heim', isPast: true },
+    ],
+    items: [
+      { id: 'w-1', catalogId: 'akkuschrauber', name: 'Akkuschrauber 18V', amount: 1, status: 'Im Lager' },
+      { id: 'w-2', catalogId: 'latthammer', name: 'Latthammer', amount: 1, status: 'In Reparatur' },
+      { id: 'w-3', catalogId: 'kabeltrommel', name: 'Kabeltrommel (25m)', amount: 1, status: 'Im Lager' },
+    ],
+  },
+  {
+    id: 'kuechen-kiste-1',
+    name: 'Küchen-Kiste 1',
+    category: 'kueche',
+    notesHtml: '',
+    bookings: [
+      { id: 'b-9', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
+    ],
+    items: [
+      { id: 'kk-1', catalogId: 'topf-set', name: 'Großes Topf-Set', amount: 1, status: 'Im Lager' },
+      { id: 'kk-2', catalogId: 'gaskocher', name: 'Gaskocher (2-flammig)', amount: 1, status: 'Im Lager' },
+      { id: 'kk-3', catalogId: 'kuechenbesteck', name: 'Kochbesteck-Rolle', amount: 1, status: 'Im Lager' },
+    ],
+  },
+]

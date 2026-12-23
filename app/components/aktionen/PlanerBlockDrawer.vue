@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
   ArrowRight,
   ArrowRightToLine,
-  Bold,
   Calendar,
   Check,
   ChevronDown,
@@ -13,10 +12,7 @@ import {
   Ellipsis,
   FileText,
   Flag,
-  Italic,
   Link2,
-  List,
-  ListOrdered,
   LoaderCircle,
   Package,
   Plus,
@@ -24,7 +20,6 @@ import {
   Tag,
   Tent,
   Trash2,
-  Underline,
   Users,
   Utensils,
   UtensilsCrossed,
@@ -37,6 +32,7 @@ import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vu
 import { createRecipeFromModalData } from '@/composables/useRecipes'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
+import RichTextEditor from '@/components/common/RichTextEditor.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import OverflowBadgeList from '@/components/common/OverflowBadgeList.vue'
@@ -62,7 +58,6 @@ import {
   Popover,
   PopoverAnchor,
   PopoverContent,
-  PopoverTrigger,
 } from '@/components/ui/popover'
 import {
   Sheet,
@@ -225,7 +220,6 @@ const detailRecipe = ref<RecipeOption | null>(null)
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const expandedRecipeIds = reactive<Record<string, boolean>>({})
-const notesEditorRef = ref<HTMLDivElement | null>(null)
 const scrollAreaRef = ref<{ $el?: HTMLElement } | null>(null)
 const titleAnchorRef = ref<HTMLElement | null>(null)
 const drawerHeaderRef = ref<HTMLElement | null>(null)
@@ -234,19 +228,6 @@ const tabContentMinHeight = ref(0)
 const isTitleHidden = ref(false)
 let titleObserver: IntersectionObserver | null = null
 let layoutObserver: ResizeObserver | null = null
-const noteLinkPopoverOpen = ref(false)
-const noteLinkUrl = ref('')
-const noteLinkText = ref('')
-const noteLinkError = ref('')
-let savedNoteRange: Range | null = null
-const noteFormats = reactive({
-  bold: false,
-  italic: false,
-  underline: false,
-  unorderedList: false,
-  orderedList: false,
-  link: false,
-})
 const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
 let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -399,12 +380,7 @@ const tabContentStyle = computed(() =>
     : undefined,
 )
 
-onMounted(() => {
-  document.addEventListener('selectionchange', syncNoteFormats)
-})
-
 onBeforeUnmount(() => {
-  document.removeEventListener('selectionchange', syncNoteFormats)
   disconnectTitleObserver()
   disconnectLayoutObserver()
   flushEmitUpdate()
@@ -476,9 +452,6 @@ watch(
     nextTick(() => {
       const viewport = getScrollViewport()
       if (viewport) viewport.scrollTop = 0
-      if (notesEditorRef.value) {
-        notesEditorRef.value.innerHTML = draft.value?.notesHtml ?? ''
-      }
       requestAnimationFrame(() => {
         if (!open.value) return
         setupTitleObserver()
@@ -487,15 +460,6 @@ watch(
     })
   },
   { immediate: true },
-)
-
-watch(
-  notesEditorRef,
-  (el) => {
-    if (el && draft.value) {
-      el.innerHTML = draft.value.notesHtml ?? ''
-    }
-  },
 )
 
 function emitUpdate() {
@@ -578,184 +542,6 @@ function removePerson(label: string) {
   draft.value.people = draft.value.people.filter(e => e !== label)
   emitUpdate()
 }
-
-// ── Rich Text Notes helpers ─────────────────────────────
-function handleNotesInput() {
-  if (!draft.value || !notesEditorRef.value) return
-  draft.value.notesHtml = notesEditorRef.value.innerHTML
-  scheduleEmitUpdate()
-}
-
-function syncNoteFormats() {
-  const editor = notesEditorRef.value
-  const selection = window.getSelection()
-  const isInside = Boolean(
-    editor &&
-    selection &&
-    selection.rangeCount > 0 &&
-    editor.contains(selection.anchorNode),
-  )
-  if (!isInside) {
-    noteFormats.bold = false
-    noteFormats.italic = false
-    noteFormats.underline = false
-    noteFormats.unorderedList = false
-    noteFormats.orderedList = false
-    noteFormats.link = false
-    return
-  }
-  try {
-    noteFormats.bold = document.queryCommandState('bold')
-    noteFormats.italic = document.queryCommandState('italic')
-    noteFormats.underline = document.queryCommandState('underline')
-    noteFormats.unorderedList = document.queryCommandState('insertUnorderedList')
-    noteFormats.orderedList = document.queryCommandState('insertOrderedList')
-  }
-  catch {
-    // ignore browser queryCommandState errors
-  }
-  const anchorEl = selection?.anchorNode instanceof HTMLElement
-    ? selection.anchorNode
-    : selection?.anchorNode?.parentElement
-  noteFormats.link = Boolean(anchorEl?.closest('a') && editor?.contains(anchorEl.closest('a')))
-}
-
-function execFormat(command: string) {
-  notesEditorRef.value?.focus()
-  document.execCommand(command, false)
-  syncNoteFormats()
-  handleNotesInput()
-}
-
-function resetNoteLinkForm() {
-  noteLinkUrl.value = ''
-  noteLinkText.value = ''
-  noteLinkError.value = ''
-  savedNoteRange = null
-}
-
-function captureNoteSelection() {
-  const editor = notesEditorRef.value
-  const selection = window.getSelection()
-  if (!editor || !selection || selection.rangeCount === 0) {
-    savedNoteRange = null
-    noteLinkText.value = ''
-    return
-  }
-  const range = selection.getRangeAt(0)
-  if (!editor.contains(range.commonAncestorContainer)) {
-    savedNoteRange = null
-    noteLinkText.value = ''
-    return
-  }
-  savedNoteRange = range.cloneRange()
-  noteLinkText.value = range.toString()
-}
-
-function handleNoteLinkOpenChange(isOpen: boolean) {
-  if (isOpen) {
-    if (!savedNoteRange) {
-      captureNoteSelection()
-    }
-  }
-  else {
-    resetNoteLinkForm()
-  }
-}
-
-function submitNoteLink() {
-  let raw = noteLinkUrl.value.trim()
-  if (!raw) {
-    noteLinkError.value = 'Bitte einen Link einfügen.'
-    return
-  }
-  if (!/^https?:\/\//i.test(raw)) {
-    raw = `https://${raw}`
-  }
-
-  try {
-    // eslint-disable-next-line no-new
-    new URL(raw)
-  }
-  catch {
-    noteLinkError.value = 'Bitte eine gültige URL eingeben.'
-    return
-  }
-
-  const editor = notesEditorRef.value
-  if (!editor) return
-
-  const linkLabel = noteLinkText.value.trim() || raw
-  const rangeToRestore = savedNoteRange
-  editor.focus()
-
-  const selection = window.getSelection()
-  if (selection && rangeToRestore && editor.contains(rangeToRestore.commonAncestorContainer)) {
-    selection.removeAllRanges()
-    selection.addRange(rangeToRestore)
-    if (!rangeToRestore.collapsed) {
-      document.execCommand('createLink', false, raw)
-      const anchor = selection.anchorNode?.parentElement?.closest('a')
-      if (anchor) {
-        anchor.target = '_blank'
-        anchor.rel = 'noopener noreferrer'
-        if (noteLinkText.value.trim() && anchor.textContent !== noteLinkText.value.trim()) {
-          anchor.textContent = noteLinkText.value.trim()
-        }
-      }
-    }
-    else {
-      const anchor = document.createElement('a')
-      anchor.href = raw
-      anchor.target = '_blank'
-      anchor.rel = 'noopener noreferrer'
-      anchor.textContent = linkLabel
-      rangeToRestore.insertNode(anchor)
-      rangeToRestore.setStartAfter(anchor)
-      rangeToRestore.collapse(true)
-      selection.removeAllRanges()
-      selection.addRange(rangeToRestore)
-    }
-  }
-  else {
-    const anchor = document.createElement('a')
-    anchor.href = raw
-    anchor.target = '_blank'
-    anchor.rel = 'noopener noreferrer'
-    anchor.textContent = linkLabel
-    editor.appendChild(anchor)
-  }
-
-  handleNotesInput()
-  noteLinkPopoverOpen.value = false
-}
-
-function handleNotesKeydown(event: KeyboardEvent) {
-  if (!(event.metaKey || event.ctrlKey) || event.altKey) return
-  const key = event.key.toLowerCase()
-  if (key === 'b') {
-    event.preventDefault()
-    event.stopPropagation()
-    execFormat('bold')
-  }
-  else if (key === 'i') {
-    event.preventDefault()
-    event.stopPropagation()
-    execFormat('italic')
-  }
-  else if (key === 'u') {
-    event.preventDefault()
-    event.stopPropagation()
-    execFormat('underline')
-  }
-}
-
-const isNotesEmpty = computed(() => {
-  const html = draft.value?.notesHtml ?? ''
-  if (/<(ul|ol|li)\b/i.test(html)) return false
-  const stripped = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
-  return stripped.length === 0
-})
 
 // ── Attachments helpers ─────────────────────────────────
 function addFiles(files: File[]) {
@@ -1483,170 +1269,18 @@ function confirmDelete() {
               value="overview"
               class="m-0 flex flex-col gap-7"
             >
-              <!-- Notizen (auto-hugging Rich Text Box with bottom Ghost Toolbar) -->
+              <!-- Notizen (shared RichTextEditor component) -->
               <section class="flex flex-col gap-3">
                 <h3 class="text-base font-semibold leading-6 text-foreground">
                   Notizen
                 </h3>
-                <div class="group flex flex-col gap-4 rounded-lg border border-border bg-background px-4 pt-3.5 pb-3 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20">
-                  <div class="relative min-h-40">
-                    <span
-                      v-if="isNotesEmpty"
-                      class="pointer-events-none absolute inset-0 text-sm leading-6 text-muted-foreground"
-                    >
-                      Notizen oder Ablauf hinzufügen …
-                    </span>
-                    <div
-                      ref="notesEditorRef"
-                      contenteditable="true"
-                      role="textbox"
-                      aria-multiline="true"
-                      aria-label="Notizen"
-                      class="min-h-40 w-full text-sm leading-6 text-foreground outline-none [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_a]:underline"
-                      @input="handleNotesInput"
-                      @keydown="handleNotesKeydown"
-                      @keyup="syncNoteFormats"
-                      @mouseup="syncNoteFormats"
-                      @focus="syncNoteFormats"
-                    />
-                  </div>
-
-                  <div
-                    :class="cn(
-                      'flex items-center gap-0.5 transition-opacity duration-150',
-                      noteLinkPopoverOpen
-                        ? 'opacity-100 pointer-events-auto'
-                        : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto',
-                    )"
-                  >
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Fett"
-                      :aria-pressed="noteFormats.bold"
-                      :class="noteFormats.bold && 'bg-secondary text-foreground'"
-                      @mousedown.prevent="execFormat('bold')"
-                    >
-                      <Bold class="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Kursiv"
-                      :aria-pressed="noteFormats.italic"
-                      :class="noteFormats.italic && 'bg-secondary text-foreground'"
-                      @mousedown.prevent="execFormat('italic')"
-                    >
-                      <Italic class="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Unterstrichen"
-                      :aria-pressed="noteFormats.underline"
-                      :class="noteFormats.underline && 'bg-secondary text-foreground'"
-                      @mousedown.prevent="execFormat('underline')"
-                    >
-                      <Underline class="size-3.5" />
-                    </Button>
-                    <span class="mx-1 h-3.5 w-px bg-border" />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Aufzählungsliste"
-                      :aria-pressed="noteFormats.unorderedList"
-                      :class="noteFormats.unorderedList && 'bg-secondary text-foreground'"
-                      @mousedown.prevent="execFormat('insertUnorderedList')"
-                    >
-                      <List class="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label="Nummerierte Liste"
-                      :aria-pressed="noteFormats.orderedList"
-                      :class="noteFormats.orderedList && 'bg-secondary text-foreground'"
-                      @mousedown.prevent="execFormat('insertOrderedList')"
-                    >
-                      <ListOrdered class="size-3.5" />
-                    </Button>
-                    <span class="mx-1 h-3.5 w-px bg-border" />
-                    <Popover
-                      v-model:open="noteLinkPopoverOpen"
-                      @update:open="handleNoteLinkOpenChange"
-                    >
-                      <PopoverTrigger as-child>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label="Link einfügen"
-                          :aria-pressed="noteFormats.link"
-                          :class="noteFormats.link && 'bg-secondary text-foreground'"
-                          @mousedown="captureNoteSelection"
-                        >
-                          <Link2 class="size-3.5" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        align="start"
-                        :side-offset="6"
-                        class="w-80 p-3"
-                      >
-                        <form
-                          class="flex flex-col gap-2.5"
-                          @submit.prevent="submitNoteLink"
-                        >
-                          <span class="text-sm font-medium text-foreground">
-                            Link einfügen
-                          </span>
-
-                          <Input
-                            v-model="noteLinkUrl"
-                            placeholder="https://…"
-                            aria-label="Link-URL"
-                            @input="noteLinkError = ''"
-                          />
-
-                          <Input
-                            v-model="noteLinkText"
-                            placeholder="Anzeigetext (optional)"
-                            aria-label="Anzeigetext"
-                          />
-
-                          <p
-                            v-if="noteLinkError"
-                            class="text-xs text-destructive"
-                          >
-                            {{ noteLinkError }}
-                          </p>
-
-                          <div class="flex items-center justify-end gap-1.5 pt-0.5">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              @click="noteLinkPopoverOpen = false"
-                            >
-                              Abbrechen
-                            </Button>
-                            <Button
-                              type="submit"
-                              size="sm"
-                            >
-                              Einfügen
-                            </Button>
-                          </div>
-                        </form>
-                      </PopoverContent>
-                    </Popover>
-                  </div>
-                </div>
+                <RichTextEditor
+                  v-model="draft.notesHtml"
+                  placeholder="Notizen oder Ablauf hinzufügen …"
+                  aria-label="Notizen"
+                  min-height-class="min-h-40"
+                  @update:model-value="scheduleEmitUpdate()"
+                />
               </section>
 
               <!-- Anhänge (Google Drive-style preview cards + Drive link support) -->

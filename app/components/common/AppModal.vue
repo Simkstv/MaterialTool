@@ -101,7 +101,7 @@ function save() {
       :class="cn(
         'fixed inset-0 top-0 left-0 flex h-dvh w-full max-w-none max-h-none translate-x-0 translate-y-0 flex-col gap-0',
         'overflow-hidden rounded-none border-0 bg-background p-0 shadow-lg',
-        'md:top-[50%] md:left-[50%] md:h-auto md:max-h-[90dvh] md:w-[calc(100%_-_2rem)] md:translate-x-[-50%] md:translate-y-[-50%] md:rounded-xl md:border',
+        'md:top-[50%] md:right-auto md:bottom-auto md:left-[50%] md:h-auto md:max-h-[90dvh] md:w-[calc(100%_-_2rem)] md:translate-x-[-50%] md:translate-y-[-50%] md:rounded-xl md:border',
         sizeClasses[size],
         dialogClass
       )"

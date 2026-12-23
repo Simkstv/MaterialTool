@@ -1,11 +1,7 @@
 <script setup lang="ts">
-import MaterialView from '@/components/material/MaterialView.vue'
+import MaterialGroupsView from '@/components/material/MaterialGroupsView.vue'
 </script>
 
 <template>
-  <MaterialView
-    mode="groups"
-    title="Materialgruppen"
-    add-label="Gruppe hinzufügen"
-  />
+  <MaterialGroupsView />
 </template>

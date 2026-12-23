@@ -554,6 +554,74 @@ function findMaterialByName(items: Material[], name: string): Material | null {
   return null
 }
 
+function collectInventoryNumbers(items: Material[]): string[] {
+  const result: string[] = []
+  for (const item of items) {
+    if (item.inventoryNumber) result.push(item.inventoryNumber)
+    if (item.children?.length) {
+      result.push(...collectInventoryNumbers(item.children))
+    }
+  }
+  return result
+}
+
+function collectContainerNames(items: Material[]): string[] {
+  const names: string[] = []
+  for (const item of items) {
+    if (item.isContainer || item.children?.length) {
+      names.push(item.name)
+    }
+    if (item.children?.length) {
+      names.push(...collectContainerNames(item.children))
+    }
+  }
+  return Array.from(new Set(names))
+}
+
+function getNextMaterialId(items: Material[]): number {
+  let maxId = 0
+  for (const item of items) {
+    if (item.id > maxId) maxId = item.id
+    if (item.children?.length) {
+      const childMax = getNextMaterialId(item.children)
+      if (childMax > maxId) maxId = childMax
+    }
+  }
+  return maxId + 1
+}
+
+function addMaterials(newItems: Material[]) {
+  if (newItems.length === 0) return
+
+  const topLevel: Material[] = []
+  for (const item of newItems) {
+    if (item.belongsTo) {
+      const parent = findMaterialByName(localMaterials.value, item.belongsTo)
+      if (parent) {
+        parent.children = parent.children ? [item, ...parent.children] : [item]
+        parent.isContainer = true
+        if (!expandedItems.value.includes(parent.id)) {
+          expandedItems.value.push(parent.id)
+        }
+        continue
+      }
+    }
+    topLevel.push(item)
+  }
+
+  if (topLevel.length > 0) {
+    localMaterials.value = [...topLevel, ...localMaterials.value]
+  }
+  currentPage.value = 1
+}
+
+defineExpose({
+  addMaterials,
+  getExistingInventoryNumbers: () => collectInventoryNumbers(materials.value),
+  getContainerNames: () => collectContainerNames(materials.value),
+  getNextId: () => getNextMaterialId(materials.value),
+})
+
 function openBelongsToMaterial(belongsTo: string) {
   const match = findMaterialByName(materials.value, belongsTo)
   if (match) {

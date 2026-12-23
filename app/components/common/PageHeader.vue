@@ -23,11 +23,13 @@ const props = withDefaults(defineProps<{
   meta?: string
   tabs?: PageTab[]
   showBorder?: boolean
+  showTabNav?: boolean
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
   tabs: () => [],
   showBorder: true,
+  showTabNav: true,
 })
 
 const activeTab = defineModel<string>()
@@ -95,7 +97,9 @@ onBeforeUnmount(() => {
         'flex shrink-0 flex-col gap-5 bg-background md:gap-4',
         props.showBorder
           ? '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 pb-4 md:mx-0 md:w-full md:px-0 md:pb-3'
-          : 'w-full',
+          : !props.showTabNav
+            ? 'w-full pb-5 md:pb-4'
+            : 'w-full',
         props.class
       )"
     >
@@ -134,7 +138,7 @@ onBeforeUnmount(() => {
 
       <!-- Tabs and secondary actions -->
       <div
-        v-if="tabs.length || $slots['tab-actions']"
+        v-if="props.showTabNav && (tabs.length || $slots['tab-actions'])"
         class="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-4"
       >
 

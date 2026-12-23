@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { toast } from 'vue-sonner'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import MaterialCreateModal, {
+  type MaterialCreatePayload,
+} from '@/components/material/MaterialCreateModal.vue'
 import MaterialTable from '@/components/material/MaterialTable.vue'
 
 import { Button } from '@/components/ui/button'
@@ -36,8 +40,11 @@ import {
 } from '@lucide/vue'
 
 import type {
+  Material,
+  MaterialCategory,
   MaterialStatus,
 } from '@/components/material/materialConfig'
+import { generateInventoryNumber } from '@/components/material/materialGroupsConfig'
 
 const props = defineProps<{
   mode: 'items' | 'groups'
@@ -79,6 +86,25 @@ const search = ref('')
 
 const locationFilter = ref<string>('all')
 const statusFilter = ref<MaterialStatus | 'all'>('all')
+const createModalOpen = ref(false)
+const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
+
+const defaultCreateCategory = computed<MaterialCategory>(() => {
+  const allowed: MaterialCategory[] = ['zelt', 'kueche', 'tools', 'hygiene', 'sonstiges']
+  return allowed.includes(activeTab.value as MaterialCategory)
+    ? (activeTab.value as MaterialCategory)
+    : 'zelt'
+})
+
+const defaultCreateLocation = computed(() =>
+  locationFilter.value !== 'all'
+    ? locationFilter.value
+    : 'Materialkeller / vorne',
+)
+
+const containerOptions = computed(() =>
+  materialTableRef.value?.getContainerNames() ?? [],
+)
 
 const hasFilters = computed(() =>
   locationFilter.value !== 'all' ||
@@ -136,8 +162,63 @@ function resetFilters() {
 }
 
 function handleCreateClick() {
-  console.log(props.mode === 'groups' ? 'Neue Gruppe anlegen' : 'Neues Material anlegen')
-  // TODO(backend): Erstellung von Material / Materialgruppe anbinden
+  if (props.mode === 'groups') {
+    console.log('Neue Gruppe anlegen')
+    // TODO(backend): Erstellung von Materialgruppe anbinden
+    return
+  }
+  createModalOpen.value = true
+}
+
+function handleCreateMaterial(payload: MaterialCreatePayload) {
+  const table = materialTableRef.value
+  const existingInventoryNumbers = table?.getExistingInventoryNumbers() ?? []
+  let nextId = table?.getNextId() ?? Date.now()
+
+  const created: Material[] = []
+  for (let i = 0; i < payload.copies; i += 1) {
+    const itemName = payload.copies > 1
+      ? `${payload.name} ${i + 1}`
+      : payload.name
+    const invNumber = payload.inventoryNumber && payload.copies === 1
+      ? payload.inventoryNumber
+      : generateInventoryNumber(payload.name, existingInventoryNumbers)
+
+    existingInventoryNumbers.push(invNumber)
+
+    created.push({
+      id: nextId,
+      name: itemName,
+      quantity: payload.quantity,
+      category: payload.category,
+      location: payload.location,
+      status: payload.status,
+      belongsTo: payload.belongsTo,
+      inventoryNumber: invNumber,
+      isContainer: payload.isContainer,
+      children: payload.isContainer ? [] : undefined,
+    })
+    nextId += 1
+  }
+
+  table?.addMaterials(created)
+
+  // TODO(backend): Neu erstelltes Material per API speichern
+  if (created.length === 1) {
+    const only = created[0]!
+    toast.success(
+      payload.belongsTo
+        ? `„${only.name}“ zu „${payload.belongsTo}“ hinzugefügt.`
+        : `Material „${only.name}“ angelegt.`,
+    )
+  }
+  else {
+    toast.success(
+      payload.belongsTo
+        ? `${created.length} Exemplare von „${payload.name}“ zu „${payload.belongsTo}“ hinzugefügt.`
+        : `${created.length} Exemplare von „${payload.name}“ angelegt.`,
+    )
+  }
 }
 const headerMeta = computed(() =>
   props.mode === 'groups' ? 'Gruppierungen & Kits' : 'Bestand & Status',
@@ -316,6 +397,7 @@ const headerMeta = computed(() =>
                flex-col overflow-hidden"
       >
         <MaterialTable
+          ref="materialTableRef"
           :active-tab="activeTab"
           :search="search"
           :location-filter="locationFilter"
@@ -328,5 +410,14 @@ const headerMeta = computed(() =>
         />
       </div>
     </div>
+
+    <MaterialCreateModal
+      v-if="mode === 'items'"
+      v-model:open="createModalOpen"
+      :default-category="defaultCreateCategory"
+      :default-location="defaultCreateLocation"
+      :container-options="containerOptions"
+      @save="handleCreateMaterial"
+    />
   </PageHeader>
 </template>
