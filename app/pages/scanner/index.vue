@@ -29,6 +29,7 @@ import {
   type ReturnMode,
   type ReturnableMaterial,
 } from '@/composables/useMaterialReturn'
+import { formatTimeShort } from '@/lib/format'
 
 const route = useRoute()
 
@@ -128,18 +129,6 @@ async function handleReturnSubmit(payload: MaterialReturnPayload) {
   }
   catch (error) {
     toast.error(error instanceof Error ? error.message : 'Fehler beim Speichern.')
-  }
-}
-
-function formatTime(isoString: string): string {
-  try {
-    return new Date(isoString).toLocaleTimeString('de-DE', {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-  catch {
-    return ''
   }
 }
 
@@ -367,7 +356,7 @@ watch(
               </p>
               <MaterialStatusBadge :status="entry.status" />
               <span class="text-xs text-muted-foreground tabular-nums">
-                {{ formatTime(entry.returnedAt) }}
+                {{ formatTimeShort(entry.returnedAt) }}
               </span>
             </div>
             <p v-if="entry.note" class="mt-1 text-xs text-muted-foreground">
@@ -404,7 +393,7 @@ watch(
       :src="previewRecord?.photoPreviewUrl ?? null"
       :alt="previewRecord?.photoName || (previewRecord ? `Angehängtes Foto zu ${previewRecord.materialName}` : 'Angehängtes Foto')"
       :title="previewRecord?.photoName || previewRecord?.materialName || 'Angehängtes Foto'"
-      :meta="previewRecord ? `${previewRecord.materialName} · ${previewRecord.status} · ${formatTime(previewRecord.returnedAt)} · Von ${previewRecord.returnedBy}` : undefined"
+      :meta="previewRecord ? `${previewRecord.materialName} · ${previewRecord.status} · ${formatTimeShort(previewRecord.returnedAt)} · Von ${previewRecord.returnedBy}` : undefined"
       :description="previewRecord?.note || undefined"
     />
   </div>

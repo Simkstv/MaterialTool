@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
+  type Material,
   type MaterialCategory,
   type MaterialStatus,
 } from './materialConfig'
@@ -38,9 +39,11 @@ export interface MaterialCreatePayload {
 }
 
 const props = withDefaults(defineProps<{
+  material?: Material | null
   defaultCategory?: MaterialCategory
   defaultLocation?: string
 }>(), {
+  material: null,
   defaultCategory: 'zelt',
   defaultLocation: 'Materialkeller / vorne',
 })
@@ -78,6 +81,16 @@ const nameInputRef = ref<{ $el?: HTMLElement } | HTMLInputElement | null>(null)
 
 const activeCategoryMeta = computed(() => getGroupCategoryMeta(category.value))
 
+const isEditMode = computed(() => Boolean(props.material))
+
+const locationOptions = computed(() => {
+  const custom = props.material?.location?.trim()
+  if (custom && !LOCATION_OPTIONS.includes(custom)) {
+    return [custom, ...LOCATION_OPTIONS]
+  }
+  return LOCATION_OPTIONS
+})
+
 const canSave = computed(() => name.value.trim().length > 0)
 
 function focusNameInput() {
@@ -94,13 +107,22 @@ function focusNameInput() {
 
 watch(open, (isOpen) => {
   if (!isOpen) return
-  name.value = ''
-  category.value = props.defaultCategory
-  location.value = LOCATION_OPTIONS.includes(props.defaultLocation)
-    ? props.defaultLocation
-    : LOCATION_OPTIONS[0]!
-  quantity.value = 1
-  status.value = 'Im Lager'
+  if (props.material) {
+    name.value = props.material.name
+    category.value = props.material.category
+    location.value = props.material.location || LOCATION_OPTIONS[0]!
+    quantity.value = Math.max(1, props.material.quantity || 1)
+    status.value = props.material.status
+  }
+  else {
+    name.value = ''
+    category.value = props.defaultCategory
+    location.value = LOCATION_OPTIONS.includes(props.defaultLocation)
+      ? props.defaultLocation
+      : LOCATION_OPTIONS[0]!
+    quantity.value = 1
+    status.value = 'Im Lager'
+  }
   focusNameInput()
 }, { immediate: true })
 
@@ -121,10 +143,12 @@ function handleSave() {
 <template>
   <AppModal
     v-model:open="open"
-    title="Neues Material anlegen"
-    description="Lege ein neues Einzelmaterial mit Menge, Lagerort und Status an."
+    :title="isEditMode ? 'Material bearbeiten' : 'Neues Material anlegen'"
+    :description="isEditMode
+      ? 'Bearbeite Name, Kategorie, Menge, Lagerort und Status des Materials.'
+      : 'Lege ein neues Einzelmaterial mit Menge, Lagerort und Status an.'"
     :show-header="false"
-    save-label="Anlegen"
+    :save-label="isEditMode ? 'Speichern' : 'Anlegen'"
     :disabled="!canSave"
     size="md"
     content-class="p-0 md:p-0"
@@ -219,7 +243,7 @@ function handleSave() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem
-                  v-for="loc in LOCATION_OPTIONS"
+                  v-for="loc in locationOptions"
                   :key="loc"
                   :value="loc"
                 >

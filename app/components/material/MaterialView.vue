@@ -91,6 +91,7 @@ const search = ref('')
 const locationFilter = ref<string>('all')
 const statusFilter = ref<MaterialStatus | 'all'>('all')
 const createModalOpen = ref(false)
+const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
 
@@ -168,15 +169,41 @@ function handleCreateClick() {
     // TODO(backend): Erstellung von Materialgruppe anbinden
     return
   }
+  editingMaterial.value = null
   createModalOpen.value = true
 }
 
-function handleCreateMaterial(payload: MaterialCreatePayload) {
+function handleEditMaterial(material: Material) {
+  if (props.mode === 'groups') {
+    console.log('Bearbeiten', material)
+    // TODO(backend): Bearbeitung von Materialgruppe anbinden
+    return
+  }
+  editingMaterial.value = material
+  createModalOpen.value = true
+}
+
+function handleSaveMaterial(payload: MaterialCreatePayload) {
   const table = materialTableRef.value
+
+  if (editingMaterial.value) {
+    const updated = table?.updateMaterial(editingMaterial.value.id, {
+      name: payload.name,
+      category: payload.category,
+      location: payload.location,
+      quantity: payload.quantity,
+      status: payload.status,
+    })
+    editingMaterial.value = null
+
+    // TODO(backend): Bearbeitetes Material per API speichern
+    toast.success(`Material „${updated?.name ?? payload.name}“ gespeichert.`)
+    return
+  }
+
   const existingInventoryNumbers = table?.getExistingInventoryNumbers() ?? []
   const nextId = table?.getNextId() ?? Date.now()
-  const invNumber = payload.inventoryNumber
-    ?? generateInventoryNumber(payload.name, existingInventoryNumbers)
+  const invNumber = generateInventoryNumber(payload.name, existingInventoryNumbers)
 
   const created: Material = {
     id: nextId,
@@ -488,7 +515,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
           :view-mode="mode"
           hide-toolbar
           @details="material => console.log('Details', material)"
-          @edit="material => console.log('Bearbeiten', material)"
+          @edit="handleEditMaterial"
           @delete="material => console.log('Löschen', material)"
         />
       </div>
@@ -497,9 +524,10 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     <MaterialCreateModal
       v-if="mode === 'items'"
       v-model:open="createModalOpen"
+      :material="editingMaterial"
       :default-category="defaultCreateCategory"
       :default-location="defaultCreateLocation"
-      @save="handleCreateMaterial"
+      @save="handleSaveMaterial"
     />
 
     <MaterialPresetModal

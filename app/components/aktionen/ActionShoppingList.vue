@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronRight, Plus, UtensilsCrossed } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
 import { useRecipes } from '@/composables/useRecipes'
 import {
@@ -23,7 +15,7 @@ import {
   aggregateShoppingList,
   formatShoppingListDaysTitle,
 } from '@/lib/shoppingList'
-import { cn } from '@/lib/utils'
+import ShoppingListCard from './ShoppingListCard.vue'
 import ShoppingListDetail, { type ResolvedEntryWithDay } from './ShoppingListDetail.vue'
 import ShoppingListModal from './ShoppingListModal.vue'
 
@@ -186,8 +178,7 @@ function handleSaveModal(payload: {
     updateShoppingList(editingList.value.id, payload)
     return
   }
-  const created = addShoppingList(payload)
-  openDetail(created.id)
+  addShoppingList(payload)
 }
 
 function handleDeleteActiveList() {
@@ -196,9 +187,6 @@ function handleDeleteActiveList() {
   detailOpen.value = false
   activeListId.value = null
 }
-
-const isCompleteLabel = (complete: boolean, checked: number, total: number) =>
-  complete ? 'Fertig' : `${checked}/${total}`
 </script>
 
 <template>
@@ -214,29 +202,6 @@ const isCompleteLabel = (complete: boolean, checked: number, total: number) =>
 
     <!-- Übersicht der vorbereiteten Einkaufslisten -->
     <template v-else>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-col gap-0.5">
-          <p class="text-sm font-medium text-foreground tabular-nums">
-            {{ shoppingLists.length }} {{ shoppingLists.length === 1 ? 'Einkaufsliste' : 'Einkaufslisten' }}
-          </p>
-          <p
-            v-if="unscheduledRecipeCount > 0"
-            class="text-xs text-muted-foreground"
-          >
-            {{ unscheduledRecipeCount }} eingeplante {{ unscheduledRecipeCount === 1 ? 'Mahlzeit ist' : 'Mahlzeiten sind' }} noch keiner Liste zugeordnet.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          size="sm"
-          @click="openCreateModal"
-        >
-          <Plus class="size-4" />
-          <span>Einkaufsliste anlegen</span>
-        </Button>
-      </div>
-
       <!-- Leerzustand: noch keine Einkaufsliste angelegt -->
       <EmptyState
         v-if="listSummaries.length === 0"
@@ -251,90 +216,46 @@ const isCompleteLabel = (complete: boolean, checked: number, total: number) =>
         v-else
         class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
       >
-        <button
+        <ShoppingListCard
           v-for="summary in listSummaries"
           :key="summary.list.id"
-          type="button"
-          class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-foreground/25 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          :title="summary.title"
+          :entries="summary.entries"
+          :portion-overrides="summary.list.recipePortionOverrides"
+          :default-portions="defaultPortions"
+          :total-ingredients="summary.totalIngredients"
+          :checked-count="summary.checkedCount"
+          :progress-percent="summary.progressPercent"
+          :is-complete="summary.isComplete"
           @click="openDetail(summary.list.id)"
-        >
-          <!-- Card-Kopf -->
-          <div class="flex items-start justify-between gap-3 border-b border-dashed border-border p-4">
-            <div class="min-w-0 flex-1">
-              <h3 class="truncate text-base font-semibold text-foreground">
-                {{ summary.title }}
-              </h3>
-              <p class="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                {{ summary.entries.length }} {{ summary.entries.length === 1 ? 'Rezept' : 'Rezepte' }}
-                · {{ summary.totalIngredients }} Zutaten
-              </p>
-            </div>
+        />
 
-            <Badge
-              :variant="summary.isComplete ? 'default' : 'secondary'"
-              :class="cn(
-                'shrink-0 tabular-nums',
-                summary.isComplete && 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint',
-              )"
-            >
-              {{ isCompleteLabel(summary.isComplete, summary.checkedCount, summary.totalIngredients) }}
-            </Badge>
+        <!-- Inline-Karte zum Anlegen einer weiteren Einkaufsliste -->
+        <button
+          type="button"
+          class="group flex min-h-[168px] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border bg-background/50 p-4 text-center transition-colors hover:border-foreground/30 hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="openCreateModal"
+        >
+          <div class="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-secondary group-hover:text-foreground">
+            <Plus class="size-5" />
           </div>
 
-          <div class="flex flex-1 flex-col gap-3.5 p-4">
-            <!-- Kompakte Bild-Leiste der Rezepte -->
-            <TooltipProvider :delay-duration="150">
-              <div class="flex flex-wrap items-center gap-2">
-                <Tooltip
-                  v-for="entry in summary.entries.slice(0, 6)"
-                  :key="entry.key"
-                >
-                  <TooltipTrigger as-child>
-                    <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-secondary text-muted-foreground">
-                      <img
-                        v-if="entry.recipe.imageUrl"
-                        :src="entry.recipe.imageUrl"
-                        :alt="entry.recipe.name"
-                        class="size-full object-cover"
-                      >
-                      <UtensilsCrossed v-else class="size-4" />
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p class="font-medium">{{ entry.recipe.name }}</p>
-                    <p class="text-[11px] opacity-80 tabular-nums">
-                      {{ entry.dayLabel }} · {{ entry.mealTitle }} · {{ summary.list.recipePortionOverrides[entry.key] ?? defaultPortions }} Port.
-                    </p>
-                  </TooltipContent>
-                </Tooltip>
-
-                <Tooltip v-if="summary.entries.length > 6">
-                  <TooltipTrigger as-child>
-                    <div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-xs font-semibold text-muted-foreground tabular-nums">
-                      +{{ summary.entries.length - 6 }}
-                    </div>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p class="font-medium">{{ summary.entries.length - 6 }} weitere Rezepte</p>
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-            </TooltipProvider>
-
-            <!-- Fortschritt & Öffnen-Hinweis -->
-            <div class="mt-auto flex flex-col gap-2 pt-1">
-              <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  class="h-full rounded-full bg-brand-mint-solid transition-all duration-300"
-                  :style="{ width: `${summary.progressPercent}%` }"
-                />
-              </div>
-
-              <div class="flex items-center justify-between text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
-                <span>Einkaufsliste öffnen</span>
-                <ChevronRight class="size-4 transition-transform group-hover:translate-x-0.5" />
-              </div>
-            </div>
+          <div class="flex flex-col gap-0.5">
+            <span class="text-sm font-medium text-foreground">
+              Einkaufsliste anlegen
+            </span>
+            <span
+              v-if="unscheduledRecipeCount > 0"
+              class="text-xs text-muted-foreground tabular-nums"
+            >
+              {{ unscheduledRecipeCount }} {{ unscheduledRecipeCount === 1 ? 'eingeplante Mahlzeit' : 'eingeplante Mahlzeiten' }} noch ohne Liste
+            </span>
+            <span
+              v-else
+              class="text-xs text-muted-foreground"
+            >
+              Alle Mahlzeiten sind zugeordnet
+            </span>
           </div>
         </button>
       </div>

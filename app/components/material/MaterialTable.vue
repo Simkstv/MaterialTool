@@ -434,18 +434,44 @@ function addMaterials(newItems: Material[]) {
   currentPage.value = 1
 }
 
+function findMaterialById(items: Material[], id: number): Material | null {
+  for (const item of items) {
+    if (item.id === id) return item
+    if (item.children?.length) {
+      const nested = findMaterialById(item.children, id)
+      if (nested) return nested
+    }
+  }
+  return null
+}
+
+function updateMaterial(id: number, updates: Partial<Material>): Material | null {
+  const target = findMaterialById(localMaterials.value, id)
+  if (!target) return null
+
+  Object.assign(target, updates)
+  if (detailsTarget.value?.id === id) {
+    detailsTarget.value = target
+  }
+  return target
+}
+
 defineExpose({
   addMaterials,
+  updateMaterial,
   getExistingInventoryNumbers: () => collectInventoryNumbers(materials.value),
   getContainerNames: () => collectContainerNames(materials.value),
   getNextId: () => getNextMaterialId(materials.value),
 })
 
 function openBelongsToMaterial(belongsTo: string) {
-  const match = findMaterialByName(materials.value, belongsTo)
-  if (match) {
-    detailsTarget.value = match
-  }
+  const groupName = belongsTo.trim()
+  if (!groupName) return
+  detailsDrawerOpen.value = false
+  navigateTo({
+    path: '/material/gruppen',
+    query: { group: groupName },
+  })
 }
 
 function requestDetails(material: Material) {

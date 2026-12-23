@@ -90,7 +90,19 @@ const groups = ref<MaterialGroup[]>(
   })),
 )
 
-const selectedGroupId = ref<string | null>(groups.value[0]?.id ?? null)
+const route = useRoute()
+
+function findGroupFromQuery(queryValue: unknown): MaterialGroup | null {
+  if (typeof queryValue !== 'string') return null
+  const needle = queryValue.trim().toLowerCase()
+  if (!needle) return null
+  return groups.value.find(
+    g => g.id.toLowerCase() === needle || g.name.trim().toLowerCase() === needle,
+  ) ?? null
+}
+
+const initialQueryGroup = findGroupFromQuery(route.query.group)
+const selectedGroupId = ref<string | null>(initialQueryGroup?.id ?? groups.value[0]?.id ?? null)
 const search = ref('')
 const statusFilter = ref<GroupFilter>('all')
 
@@ -160,8 +172,11 @@ const filteredGroups = computed(() => {
       return false
     }
     if (!q) return true
-    if (matchesFuzzyQuery(group.name, q)) return true
-    return group.items.some(item => matchesFuzzyQuery(item.name, q))
+    return matchesFuzzyQuery(q, [
+      group.name,
+      getGroupCategoryMeta(group.category).label,
+      ...group.items.map(item => item.name),
+    ])
   })
 })
 
@@ -221,6 +236,17 @@ function setCategoryExpanded(key: string, expanded: boolean) {
     [key]: !expanded,
   }
 }
+
+watch(
+  () => route.query.group,
+  (queryValue) => {
+    const match = findGroupFromQuery(queryValue)
+    if (!match) return
+    selectedGroupId.value = match.id
+    setCategoryExpanded(match.category, true)
+  },
+  { immediate: true },
+)
 
 watch(activeGroup, (group) => {
   if (!group) return
@@ -383,14 +409,16 @@ const activeItemRow = computed(() =>
 )
 
 const filteredCatalog = computed(() => {
-  const q = (activeItemRow.value?.name ?? '').trim().toLowerCase()
+  const q = (activeItemRow.value?.name ?? '').trim()
   if (!q) return catalog.value
   return catalog.value.filter(item =>
-    item.name.toLowerCase().includes(q)
-    || (item.materialType?.toLowerCase().includes(q) ?? false)
-    || (item.inventoryNumber?.toLowerCase().includes(q) ?? false)
-    || item.location.toLowerCase().includes(q)
-    || item.status.toLowerCase().includes(q),
+    matchesFuzzyQuery(q, [
+      item.name,
+      item.materialType,
+      item.inventoryNumber,
+      item.location,
+      item.status,
+    ]),
   )
 })
 

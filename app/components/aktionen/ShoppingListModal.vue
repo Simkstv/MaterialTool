@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { UtensilsCrossed } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
+import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -226,15 +226,11 @@ function handleSave() {
                   @update:model-value="value => toggleRecipeEntry(entry.key, value)"
                 />
 
-                <div class="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-secondary text-muted-foreground">
-                  <img
-                    v-if="entry.recipe.imageUrl"
-                    :src="entry.recipe.imageUrl"
-                    :alt="entry.recipe.name"
-                    class="size-full object-cover"
-                  >
-                  <UtensilsCrossed v-else class="size-4" />
-                </div>
+                <RecipeThumbnail
+                  :src="entry.recipe.imageUrl"
+                  :alt="entry.recipe.name"
+                  size="sm"
+                />
 
                 <div class="flex min-w-0 flex-1 flex-col">
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">

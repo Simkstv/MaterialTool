@@ -10,13 +10,13 @@ import {
   RotateCcw,
   ShoppingBasket,
   Trash2,
-  UtensilsCrossed,
   X,
 } from '@lucide/vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Progress } from '@/components/ui/progress'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,6 +37,7 @@ import type {
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { aggregateShoppingList } from '@/lib/shoppingList'
 import { cn } from '@/lib/utils'
+import ShoppingListIngredientRow from './ShoppingListIngredientRow.vue'
 
 export interface ResolvedEntryWithDay extends PlannedRecipeEntry {
   dayLabel: string
@@ -60,6 +61,47 @@ const emit = defineEmits<{
 
 const confirmDeleteOpen = ref(false)
 const checkedExpanded = ref(true)
+const pendingCheckKeys = ref<string[]>([])
+const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+const pendingCheckSet = computed(() => new Set(pendingCheckKeys.value))
+
+function isVisuallyChecked(key: string): boolean {
+  return checkedSet.value.has(key) || pendingCheckSet.value.has(key)
+}
+
+function handleToggleIngredient(key: string, explicit?: boolean) {
+  const isCurrentlyStored = checkedSet.value.has(key)
+  const isPending = pendingCheckSet.value.has(key)
+
+  // If user cancels during the 320ms feedback pause
+  if (isPending && (explicit === false || explicit === undefined)) {
+    const timer = pendingTimers.get(key)
+    if (timer) clearTimeout(timer)
+    pendingTimers.delete(key)
+    pendingCheckKeys.value = pendingCheckKeys.value.filter(k => k !== key)
+    return
+  }
+
+  // Unchecking an already-done item happens immediately
+  if (isCurrentlyStored) {
+    if (explicit === true) return
+    emit('toggleIngredient', key, false)
+    return
+  }
+
+  // Checking an open item: show immediate primary checkbox + strikethrough,
+  // then move it down to "Erledigt" after ~320ms
+  if (explicit === false) return
+  if (isPending) return
+  pendingCheckKeys.value = [...pendingCheckKeys.value, key]
+  const timer = setTimeout(() => {
+    pendingTimers.delete(key)
+    pendingCheckKeys.value = pendingCheckKeys.value.filter(k => k !== key)
+    emit('toggleIngredient', key, true)
+  }, 320)
+  pendingTimers.set(key, timer)
+}
 
 const recipeScrollRef = ref<HTMLElement | null>(null)
 const listScrollRef = ref<HTMLElement | null>(null)
@@ -179,6 +221,10 @@ onBeforeUnmount(() => {
     clearTimeout(scrollLockTimer)
     scrollLockTimer = null
   }
+  for (const timer of pendingTimers.values()) {
+    clearTimeout(timer)
+  }
+  pendingTimers.clear()
 })
 
 function getEffectivePortions(entryKey: string): number {
@@ -330,19 +376,15 @@ const isComplete = computed(
 
           <!-- Fortschrittsbalken + Zähler -->
           <div class="flex items-center gap-3">
-            <div class="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-              <div
-                class="h-full rounded-full bg-brand-mint-solid transition-all duration-300 ease-out"
-                :style="{ width: `${progressPercent}%` }"
-              />
-            </div>
+            <Progress
+              :model-value="progressPercent"
+              variant="success"
+              class="flex-1"
+            />
 
             <Badge
-              :variant="isComplete ? 'default' : 'secondary'"
-              :class="cn(
-                'shrink-0 tabular-nums',
-                isComplete && 'bg-brand-mint text-brand-mint-foreground hover:bg-brand-mint',
-              )"
+              :variant="isComplete ? 'success' : 'secondary'"
+              class="shrink-0 tabular-nums"
             >
               {{ checkedCount }} / {{ totalIngredientCount }}
             </Badge>
@@ -363,15 +405,11 @@ const isComplete = computed(
                 :key="entry.key"
                 class="flex shrink-0 items-center gap-2.5"
               >
-                <div class="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-secondary text-muted-foreground">
-                  <img
-                    v-if="entry.recipe.imageUrl"
-                    :src="entry.recipe.imageUrl"
-                    :alt="entry.recipe.name"
-                    class="size-full object-cover"
-                  >
-                  <UtensilsCrossed v-else class="size-4" />
-                </div>
+                <RecipeThumbnail
+                  :src="entry.recipe.imageUrl"
+                  :alt="entry.recipe.name"
+                  size="sm"
+                />
                 <div class="flex min-w-0 flex-col">
                   <span class="whitespace-nowrap text-sm font-medium leading-tight text-foreground">
                     {{ entry.recipe.name }}
@@ -481,42 +519,14 @@ const isComplete = computed(
                 </div>
 
                 <ul class="divide-y divide-border/60">
-                  <li
+                  <ShoppingListIngredientRow
                     v-for="item in catGroup.items"
                     :key="item.key"
-                    role="checkbox"
-                    aria-checked="false"
-                    tabindex="0"
-                    class="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors select-none active:bg-accent/60 hover:bg-muted/35 md:min-h-[48px] md:px-5"
-                    @click="emit('toggleIngredient', item.key)"
-                    @keydown.enter.prevent="emit('toggleIngredient', item.key)"
-                    @keydown.space.prevent="emit('toggleIngredient', item.key)"
-                  >
-                    <div class="flex min-w-0 items-center gap-3.5">
-                      <Checkbox
-                        :model-value="false"
-                        :aria-label="`${item.name} abhaken`"
-                        class="size-5 rounded-md md:size-4 md:rounded-[4px]"
-                        @click.stop
-                        @update:model-value="value => emit('toggleIngredient', item.key, typeof value === 'boolean' ? value : undefined)"
-                      />
-                      <div class="flex min-w-0 flex-col">
-                        <span class="text-[15px] leading-snug font-medium text-foreground md:text-sm">
-                          {{ item.name }}
-                        </span>
-                        <span
-                          v-if="item.recipeCount > 1"
-                          class="text-xs text-muted-foreground tabular-nums"
-                        >
-                          Für {{ item.recipeCount }} Rezepte
-                        </span>
-                      </div>
-                    </div>
-
-                    <span class="shrink-0 rounded-md bg-secondary px-2 py-1 text-right text-sm font-semibold text-foreground tabular-nums md:bg-transparent md:px-0 md:py-0">
-                      {{ item.amountLabel }}
-                    </span>
-                  </li>
+                    :item="item"
+                    :checked="isVisuallyChecked(item.key)"
+                    show-recipe-count
+                    @toggle="checked => handleToggleIngredient(item.key, checked)"
+                  />
                 </ul>
               </section>
             </div>
@@ -547,34 +557,13 @@ const isComplete = computed(
                 v-if="checkedExpanded"
                 class="divide-y divide-border/60"
               >
-                <li
+                <ShoppingListIngredientRow
                   v-for="item in checkedItems"
                   :key="item.key"
-                  role="checkbox"
-                  aria-checked="true"
-                  tabindex="0"
-                  class="flex min-h-[54px] cursor-pointer items-center justify-between gap-3 px-4 py-3 transition-colors select-none active:bg-accent/60 hover:bg-muted/35 md:min-h-[48px] md:px-5"
-                  @click="emit('toggleIngredient', item.key)"
-                  @keydown.enter.prevent="emit('toggleIngredient', item.key)"
-                  @keydown.space.prevent="emit('toggleIngredient', item.key)"
-                >
-                  <div class="flex min-w-0 items-center gap-3.5">
-                    <Checkbox
-                      :model-value="true"
-                      :aria-label="`${item.name} wieder öffnen`"
-                      class="size-5 rounded-md md:size-4 md:rounded-[4px]"
-                      @click.stop
-                      @update:model-value="value => emit('toggleIngredient', item.key, typeof value === 'boolean' ? value : undefined)"
-                    />
-                    <span class="text-[15px] leading-snug font-medium text-muted-foreground line-through md:text-sm">
-                      {{ item.name }}
-                    </span>
-                  </div>
-
-                  <span class="shrink-0 rounded-md bg-secondary/60 px-2 py-1 text-right text-sm font-semibold text-muted-foreground line-through tabular-nums md:bg-transparent md:px-0 md:py-0">
-                    {{ item.amountLabel }}
-                  </span>
-                </li>
+                  :item="item"
+                  :checked="true"
+                  @toggle="checked => handleToggleIngredient(item.key, checked)"
+                />
               </ul>
             </section>
           </div>

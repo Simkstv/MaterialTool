@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   AlertTriangle,
-  Check,
   QrCode,
   Wrench,
 } from '@lucide/vue'
@@ -10,16 +9,14 @@ import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
-import MaterialIconWrapper from '@/components/material/MaterialIconWrapper.vue'
-import MaterialStatusBadge from '@/components/material/MaterialStatusBadge.vue'
-import { resolveMaterialIcon, type MaterialStatus } from '@/components/material/materialConfig'
-import { Badge } from '@/components/ui/badge'
+import type { MaterialStatus } from '@/components/material/materialConfig'
+import DamageIssueCard from '@/components/scanner/DamageIssueCard.vue'
 import { Button } from '@/components/ui/button'
 import {
-  RETURN_ISSUE_TAG_LABELS,
   useMaterialReturn,
   type MaterialReturnRecord,
 } from '@/composables/useMaterialReturn'
+import { formatDateTimeShort } from '@/lib/format'
 
 type DamageTab = 'all' | 'urgent' | 'repair' | 'check'
 
@@ -93,21 +90,6 @@ async function handleStatusChange(
       : `${materialName} auf „In Reparatur“ gesetzt`,
   )
 }
-
-function formatTime(isoString?: string): string {
-  if (!isoString) return ''
-  try {
-    return new Date(isoString).toLocaleString('de-DE', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-  catch {
-    return ''
-  }
-}
 </script>
 
 <template>
@@ -135,88 +117,14 @@ function formatTime(isoString?: string): string {
     />
 
     <div v-else class="flex flex-col gap-3">
-      <div
+      <DamageIssueCard
         v-for="{ material, latestRecord } in filteredIssues"
         :key="material.id"
-        class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-start"
-      >
-        <div class="flex min-w-0 flex-1 items-start gap-3">
-          <button
-            v-if="latestRecord?.photoPreviewUrl"
-            type="button"
-            class="shrink-0 cursor-pointer overflow-hidden rounded-lg transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            :aria-label="`Schadensfoto zu ${material.name} vergrößern`"
-            @click="openPhotoPreview(latestRecord)"
-          >
-            <img
-              :src="latestRecord.photoPreviewUrl"
-              :alt="latestRecord.photoName || `Schadensfoto zu ${material.name}`"
-              class="size-14 object-cover"
-            >
-          </button>
-          <MaterialIconWrapper
-            v-else
-            :icon="resolveMaterialIcon(material)"
-            class="size-11"
-          />
-
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <p class="text-sm font-semibold text-foreground">
-                {{ material.name }}
-              </p>
-              <MaterialStatusBadge :status="material.status" />
-            </div>
-
-            <p class="mt-0.5 text-xs text-muted-foreground">
-              <span v-if="material.inventoryNumber" class="font-mono">{{ material.inventoryNumber }} · </span>
-              {{ material.location }}
-              <template v-if="latestRecord?.returnedBy">
-                · Gemeldet von {{ latestRecord.returnedBy }} ({{ formatTime(latestRecord.returnedAt) }})
-              </template>
-            </p>
-
-            <p
-              v-if="material.lastReturnNote || latestRecord?.note"
-              class="mt-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-sm text-foreground"
-            >
-              {{ material.lastReturnNote || latestRecord?.note }}
-            </p>
-
-            <div
-              v-if="latestRecord?.issueTags?.length"
-              class="mt-2 flex flex-wrap gap-1.5"
-            >
-              <Badge
-                v-for="tag in latestRecord.issueTags"
-                :key="tag"
-                variant="outline"
-              >
-                {{ RETURN_ISSUE_TAG_LABELS[tag] }}
-              </Badge>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-stretch">
-          <Button
-            v-if="material.status !== 'In Reparatur'"
-            variant="outline"
-            size="sm"
-            @click="handleStatusChange(material.id, material.name, 'In Reparatur')"
-          >
-            <Wrench class="size-3.5" />
-            In Reparatur
-          </Button>
-          <Button
-            size="sm"
-            @click="handleStatusChange(material.id, material.name, 'Im Lager')"
-          >
-            <Check class="size-3.5" />
-            Wieder okay
-          </Button>
-        </div>
-      </div>
+        :material="material"
+        :latest-record="latestRecord"
+        @open-photo="openPhotoPreview"
+        @change-status="nextStatus => handleStatusChange(material.id, material.name, nextStatus)"
+      />
     </div>
 
     <PhotoPreviewDialog
@@ -224,7 +132,7 @@ function formatTime(isoString?: string): string {
       :src="previewRecord?.photoPreviewUrl ?? null"
       :alt="previewRecord?.photoName || (previewRecord ? `Schadensfoto zu ${previewRecord.materialName}` : 'Schadensfoto')"
       :title="previewRecord?.photoName || previewRecord?.materialName || 'Schadensfoto'"
-      :meta="previewRecord ? `${previewRecord.materialName} · ${previewRecord.status} · ${formatTime(previewRecord.returnedAt)} · Von ${previewRecord.returnedBy}` : undefined"
+      :meta="previewRecord ? `${previewRecord.materialName} · ${previewRecord.status} · ${formatDateTimeShort(previewRecord.returnedAt)} · Von ${previewRecord.returnedBy}` : undefined"
       :description="previewRecord?.note || undefined"
     />
   </div>

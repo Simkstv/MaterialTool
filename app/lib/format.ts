@@ -17,3 +17,31 @@ export function formatDateDe(
   const date = typeof value === 'string' ? new Date(value) : value
   return new Intl.DateTimeFormat('de-DE', options).format(date)
 }
+
+export function formatDateTimeShort(isoString?: string): string {
+  if (!isoString) return ''
+  try {
+    return new Date(isoString).toLocaleString('de-DE', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+  catch {
+    return ''
+  }
+}
+
+export function formatTimeShort(isoString?: string): string {
+  if (!isoString) return ''
+  try {
+    return new Date(isoString).toLocaleTimeString('de-DE', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+  catch {
+    return ''
+  }
+}

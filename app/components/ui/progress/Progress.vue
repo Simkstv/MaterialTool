@@ -9,13 +9,19 @@ import {
 } from "reka-ui"
 
 const props = withDefaults(
-  defineProps<ProgressRootProps & { class?: HTMLAttributes["class"] }>(),
+  defineProps<ProgressRootProps & {
+    variant?: "default" | "success"
+    size?: "default" | "sm"
+    class?: HTMLAttributes["class"]
+  }>(),
   {
     modelValue: 0,
+    variant: "default",
+    size: "default",
   },
 )
 
-const delegatedProps = reactiveOmit(props, "class")
+const delegatedProps = reactiveOmit(props, "class", "variant", "size")
 </script>
 
 <template>
@@ -24,14 +30,21 @@ const delegatedProps = reactiveOmit(props, "class")
     v-bind="delegatedProps"
     :class="
       cn(
-        'bg-primary/20 relative h-2 w-full overflow-hidden rounded-full',
+        'relative w-full overflow-hidden rounded-full',
+        props.size === 'sm' ? 'h-1.5' : 'h-2',
+        props.variant === 'success' ? 'bg-muted' : 'bg-primary/20',
         props.class,
       )
     "
   >
     <ProgressIndicator
       data-slot="progress-indicator"
-      class="bg-primary h-full w-full flex-1 transition-all"
+      :class="
+        cn(
+          'h-full w-full flex-1 rounded-full transition-all duration-300 ease-out',
+          props.variant === 'success' ? 'bg-brand-mint-solid' : 'bg-primary',
+        )
+      "
       :style="`transform: translateX(-${100 - (props.modelValue ?? 0)}%);`"
     />
   </ProgressRoot>
