@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
 import {
   LayoutGrid,
   CalendarDays,
@@ -12,11 +13,24 @@ import {
 import PageHeader from '@/components/common/PageHeader.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
 import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
+import { useRecentActions } from '@/composables/useRecentActions'
 
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
 
-const activeTab = ref('overview')
+const route = useRoute()
+const router = useRouter()
+const { recordActionVisit } = useRecentActions()
+
+// TODO(backend): Echte Aktions-ID, Titel, Route und Zeitraum übergeben, sobald mehrere Aktionen geladen werden
+onMounted(() => {
+  recordActionVisit({
+    id: 'sommerlager-2027',
+    title: 'Sommerlager',
+    url: '/actions',
+    dateRange: '14.–27. Mai 2027',
+  })
+})
 
 const tabs = [
   {
@@ -45,12 +59,48 @@ const tabs = [
     value: 'helfende',
     icon: UsersRound,
   },
-    {
+  {
     label: 'Teilnehmende',
     value: 'teilnehmer',
     icon: UsersRound,
   },
 ]
+
+const validTabValues = new Set(tabs.map(tab => tab.value))
+
+function resolveTabFromQuery(value: unknown): string | null {
+  if (typeof value === 'string' && validTabValues.has(value)) {
+    return value
+  }
+  return null
+}
+
+const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
+
+watch(
+  () => route.query.tab,
+  (tabQuery) => {
+    const resolved = resolveTabFromQuery(tabQuery)
+    if (resolved && resolved !== activeTab.value) {
+      activeTab.value = resolved
+    }
+  },
+)
+
+watch(activeTab, (tab) => {
+  const current = typeof route.query.tab === 'string' ? route.query.tab : undefined
+  if (tab === 'overview' && !current) return
+  if (current === tab) return
+
+  const nextQuery = { ...route.query }
+  if (tab === 'overview') {
+    delete nextQuery.tab
+  }
+  else {
+    nextQuery.tab = tab
+  }
+  router.replace({ query: nextQuery })
+})
 </script>
 
 <template>

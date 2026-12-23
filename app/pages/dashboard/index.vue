@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PageHeader from '@/components/common/PageHeader.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import ShoppingQuickAccessButton from '@/components/navigation/ShoppingQuickAccessButton.vue'
 </script>
 <template>
   <PageHeader
@@ -13,4 +14,6 @@ import EmptyState from '@/components/common/EmptyState.vue'
       :image-size="100"
     />
   </PageHeader>
+
+  <ShoppingQuickAccessButton />
 </template>

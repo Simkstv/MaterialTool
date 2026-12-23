@@ -656,7 +656,7 @@ function isRowExpanded(material: Material) {
             @delete="requestDelete(row.material)"
           >
             <TableRow
-              class="group h-14 border-b-0 font-medium hover:bg-muted/50"
+              class="group h-14 border-b-0 hover:bg-muted/50"
               @dblclick="handleRowDoubleClick(row.material, $event)"
             >
 
@@ -684,7 +684,10 @@ function isRowExpanded(material: Material) {
 
               <!-- Quantity -->
 
-              <TableCell v-if="showQuantity">
+              <TableCell
+                v-if="showQuantity"
+                class="font-normal tabular-nums text-foreground"
+              >
                 {{ row.material.quantity }}
               </TableCell>
 
@@ -700,13 +703,19 @@ function isRowExpanded(material: Material) {
                   {{ row.material.belongsTo }}
                 </Badge>
 
-                <span v-else>-</span>
+                <span
+                  v-else
+                  class="text-muted-foreground"
+                >-</span>
 
               </TableCell>
 
               <!-- Location -->
 
-              <TableCell v-if="showLocation">
+              <TableCell
+                v-if="showLocation"
+                class="font-normal text-muted-foreground"
+              >
                 <div
                   class="truncate"
                   :title="row.material.location"
@@ -731,7 +740,7 @@ function isRowExpanded(material: Material) {
                 >
                   <Calendar class="size-4 shrink-0 text-muted-foreground" />
                   <div class="flex min-w-0 flex-col">
-                    <span class="truncate text-sm leading-5 font-medium text-foreground">
+                    <span class="truncate text-sm leading-5 font-normal text-foreground">
                       {{ row.material.nextBooking.actionName }}
                     </span>
                     <span class="truncate text-xs leading-4 font-normal text-muted-foreground">

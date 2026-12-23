@@ -8,6 +8,7 @@ import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useNavigation } from '@/composables/useNavigation'
 
 import NavMain from '@/components/navigation/NavMain.vue'
+import NavRecentActions from '@/components/navigation/NavRecentActions.vue'
 import NavUser from '@/components/navigation/NavUser.vue'
 
 import {
@@ -56,6 +57,7 @@ const { isMobile, open } = useSidebar()
     <!-- Navigation -->
     <SidebarContent>
       <NavMain :items="navigation" />
+      <NavRecentActions />
     </SidebarContent>
 
     <!-- Benutzerprofil -->
