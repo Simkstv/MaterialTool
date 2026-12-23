@@ -118,50 +118,6 @@ export function createEmptyGroupItem(): MaterialGroupItem {
   }
 }
 
-export function suggestDuplicateGroupName(sourceName: string, existingNames: string[]): string {
-  const trimmed = sourceName.trim() || 'Neue Gruppe'
-  const normalizedExisting = new Set(existingNames.map(n => n.trim().toLowerCase()))
-  const match = trimmed.match(/^(.*?)\s+(\d+)$/)
-
-  if (match) {
-    const prefix = match[1]!
-    let nextNumber = Number.parseInt(match[2]!, 10) + 1
-    let candidate = `${prefix} ${nextNumber}`
-    while (normalizedExisting.has(candidate.toLowerCase())) {
-      nextNumber += 1
-      candidate = `${prefix} ${nextNumber}`
-    }
-    return candidate
-  }
-
-  let candidate = `${trimmed} (Kopie)`
-  let counter = 2
-  while (normalizedExisting.has(candidate.toLowerCase())) {
-    candidate = `${trimmed} (Kopie ${counter})`
-    counter += 1
-  }
-  return candidate
-}
-
-export function suggestClonedItemName(
-  sourceItemName: string,
-  sourceGroupName: string,
-  targetGroupName: string,
-): string {
-  const baseName = sourceItemName.trim()
-  const targetMatch = targetGroupName.trim().match(/\s(\d+)$/)
-  const sourceMatch = sourceGroupName.trim().match(/\s(\d+)$/)
-  const itemMatch = baseName.match(/^(.*?)\s+(\d+)$/)
-
-  if (targetMatch && sourceMatch && itemMatch && itemMatch[2] === sourceMatch[2]) {
-    return `${itemMatch[1]} ${targetMatch[1]}`
-  }
-  if (targetMatch) {
-    return `${baseName.replace(/\s+\d+$/, '')} (${targetGroupName.trim()})`
-  }
-  return `${baseName} (${targetGroupName.trim()})`
-}
-
 export function generateInventoryNumber(
   materialType: string,
   existingNumbers: string[],

@@ -11,6 +11,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import MaterialIconWrapper from '@/components/material/MaterialIconWrapper.vue'
 import MaterialStatusBadge from '@/components/material/MaterialStatusBadge.vue'
 import { resolveMaterialIcon } from '@/components/material/materialConfig'
@@ -24,6 +25,7 @@ import { Progress } from '@/components/ui/progress'
 import {
   useMaterialReturn,
   type MaterialReturnPayload,
+  type MaterialReturnRecord,
   type ReturnMode,
   type ReturnableMaterial,
 } from '@/composables/useMaterialReturn'
@@ -48,6 +50,14 @@ const codeInput = ref('')
 const lookupError = ref<string | null>(null)
 const drawerOpen = ref(false)
 const selectedMaterial = ref<ReturnableMaterial | null>(null)
+const photoPreviewOpen = ref(false)
+const previewRecord = ref<MaterialReturnRecord | null>(null)
+
+function openPhotoPreview(record: MaterialReturnRecord) {
+  if (!record.photoPreviewUrl) return
+  previewRecord.value = record
+  photoPreviewOpen.value = true
+}
 
 const headerTabs = computed(() => [
   { label: 'Einzel-Scan', value: 'single', icon: QrCode },
@@ -330,12 +340,19 @@ watch(
           :key="entry.id"
           class="flex items-start gap-3 rounded-lg border border-border bg-card p-3"
         >
-          <img
+          <button
             v-if="entry.photoPreviewUrl"
-            :src="entry.photoPreviewUrl"
-            alt="Angehängtes Foto"
-            class="size-11 shrink-0 rounded-md object-cover"
+            type="button"
+            class="shrink-0 cursor-pointer overflow-hidden rounded-md transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :aria-label="`Foto zu ${entry.materialName} vergrößern`"
+            @click="openPhotoPreview(entry)"
           >
+            <img
+              :src="entry.photoPreviewUrl"
+              :alt="entry.photoName || `Angehängtes Foto zu ${entry.materialName}`"
+              class="size-11 object-cover"
+            >
+          </button>
           <div
             v-else
             class="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
@@ -380,6 +397,15 @@ watch(
       :action-id="activeMode === 'action' ? activeAction.id : undefined"
       :is-submitting="isSubmitting"
       @submit="handleReturnSubmit"
+    />
+
+    <PhotoPreviewDialog
+      v-model:open="photoPreviewOpen"
+      :src="previewRecord?.photoPreviewUrl ?? null"
+      :alt="previewRecord?.photoName || (previewRecord ? `Angehängtes Foto zu ${previewRecord.materialName}` : 'Angehängtes Foto')"
+      :title="previewRecord?.photoName || previewRecord?.materialName || 'Angehängtes Foto'"
+      :meta="previewRecord ? `${previewRecord.materialName} · ${previewRecord.status} · ${formatTime(previewRecord.returnedAt)} · Von ${previewRecord.returnedBy}` : undefined"
+      :description="previewRecord?.note || undefined"
     />
   </div>
 </template>

@@ -40,7 +40,9 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
+import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useMaterialReturn } from '@/composables/useMaterialReturn'
 import MaterialIconWrapper from './MaterialIconWrapper.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import TableCellMaterial from './TableCellMaterial.vue'
@@ -67,6 +69,7 @@ const emit = defineEmits<{
 }>()
 
 const { user: currentUser } = useCurrentUser()
+const { getRecordsForMaterial } = useMaterialReturn()
 const currentUserName = computed(() =>
   currentUser.value.firstName?.trim() || 'Frontend Developer',
 )
@@ -86,6 +89,10 @@ const inventoryCopied = ref(false)
 const newNoteText = ref('')
 const editingEntryId = ref<string | null>(null)
 const editNoteText = ref('')
+
+// Foto-Lightbox für Logbuch-Anhänge
+const previewDialogOpen = ref(false)
+const previewEntry = ref<MaterialLogEntry | null>(null)
 
 // TODO(backend): Logbuch-Einträge pro Material über API laden & persistieren
 const localLogsByMaterialId = reactive<Record<number, MaterialLogEntry[]>>({})
@@ -170,11 +177,41 @@ watch(
   { immediate: true },
 )
 
+function formatShortDateDe(isoString: string): string {
+  try {
+    return new Intl.DateTimeFormat('de-DE', {
+      day: '2-digit',
+      month: 'short',
+    }).format(new Date(isoString))
+  }
+  catch {
+    return ''
+  }
+}
+
 const currentLogEntries = computed<MaterialLogEntry[]>(() => {
-  const id = props.material?.id
-  if (id === undefined) return []
-  return localLogsByMaterialId[id] ?? []
+  const material = props.material
+  if (!material) return []
+
+  const returnEntries: MaterialLogEntry[] = getRecordsForMaterial(material).map(record => ({
+    id: `log-ret-${record.id}`,
+    type: record.status === 'Im Lager' ? 'checked' : 'damage',
+    date: formatShortDateDe(record.returnedAt),
+    title: `Rückgabe · ${record.status}`,
+    text: record.note || undefined,
+    author: record.returnedBy,
+    photoUrl: record.photoPreviewUrl ?? null,
+    photoName: record.photoName ?? null,
+  }))
+
+  return [...returnEntries, ...(localLogsByMaterialId[material.id] ?? [])]
 })
+
+function openPhotoPreview(entry: MaterialLogEntry) {
+  if (!entry.photoUrl) return
+  previewEntry.value = entry
+  previewDialogOpen.value = true
+}
 
 const logTypeMeta: Record<MaterialLogType, { icon: typeof Calendar; dotClass: string }> = {
   booking: {
@@ -704,6 +741,29 @@ const belongsToIcon = computed(() => {
                       >
                         {{ entry.text }}
                       </p>
+
+                      <!-- Angehängtes Foto (z. B. aus Rückgabe) -->
+                      <button
+                        v-if="entry.photoUrl"
+                        type="button"
+                        class="mt-1 inline-flex w-fit cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/30 p-1.5 pr-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        :aria-label="`Foto ansehen: ${entry.photoName || entry.title}`"
+                        @click="openPhotoPreview(entry)"
+                      >
+                        <img
+                          :src="entry.photoUrl"
+                          :alt="entry.photoName || `Angehängtes Foto zu ${entry.title}`"
+                          class="size-12 shrink-0 rounded-md object-cover"
+                        >
+                        <div class="flex min-w-0 flex-col">
+                          <span class="max-w-48 truncate text-xs font-medium text-foreground">
+                            {{ entry.photoName || 'Foto ansehen' }}
+                          </span>
+                          <span class="text-xs text-muted-foreground">
+                            Zum Vergrößern anklicken
+                          </span>
+                        </div>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -793,4 +853,13 @@ const belongsToIcon = computed(() => {
       </template>
     </SheetContent>
   </Sheet>
+
+  <PhotoPreviewDialog
+    v-model:open="previewDialogOpen"
+    :src="previewEntry?.photoUrl ?? null"
+    :alt="previewEntry?.photoName || previewEntry?.title || 'Angehängtes Foto'"
+    :title="previewEntry?.photoName || previewEntry?.title || 'Angehängtes Foto'"
+    :meta="previewEntry ? [previewEntry.date, previewEntry.title, previewEntry.author].filter(Boolean).join(' · ') : undefined"
+    :description="previewEntry?.text"
+  />
 </template>

@@ -71,6 +71,7 @@ export interface MaterialReturnRecord {
   note: string
   missingChildNames: string[]
   photoPreviewUrl?: string | null
+  photoName?: string | null
   returnedBy: string
   returnedAt: string
 }
@@ -376,6 +377,7 @@ export function useMaterialReturn() {
         note: formattedNote,
         missingChildNames,
         photoPreviewUrl: payload.photoPreviewUrl ?? null,
+        photoName: payload.photoFile?.name ?? null,
         returnedBy: payload.returnedBy,
         returnedAt: payload.clientTimestamp,
       }
@@ -401,6 +403,12 @@ export function useMaterialReturn() {
     }
   }
 
+  function revokeRecordPhoto(url?: string | null) {
+    if (typeof window !== 'undefined' && url && url.startsWith('blob:')) {
+      URL.revokeObjectURL(url)
+    }
+  }
+
   /**
    * TODO (Backend-Anbindung):
    * Ersetzen durch: await $fetch(`/api/material-returns/${recordId}`, { method: 'DELETE' })
@@ -421,14 +429,26 @@ export function useMaterialReturn() {
       target.lastReturnNote = undefined
     }
 
+    revokeRecordPhoto(record.photoPreviewUrl)
     records.value = records.value.filter(entry => entry.id !== recordId)
     return true
   }
 
   function resetDemo() {
+    for (const record of records.value) {
+      revokeRecordPhoto(record.photoPreviewUrl)
+    }
     materials.value = structuredClone(INITIAL_MOCK_MATERIALS)
     records.value = []
     lastError.value = null
+  }
+
+  function getRecordsForMaterial(material: { id: number; inventoryNumber?: string }): MaterialReturnRecord[] {
+    const normalizedInv = material.inventoryNumber ? normalizeCode(material.inventoryNumber) : ''
+    return records.value.filter(record =>
+      record.materialId === material.id
+      || Boolean(normalizedInv && record.inventoryNumber && normalizeCode(record.inventoryNumber) === normalizedInv),
+    )
   }
 
   return {
@@ -445,5 +465,6 @@ export function useMaterialReturn() {
     updateIssueStatus,
     undoReturn,
     resetDemo,
+    getRecordsForMaterial,
   }
 }

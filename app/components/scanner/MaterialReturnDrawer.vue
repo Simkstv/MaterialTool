@@ -326,6 +326,12 @@ function submitWithIssue() {
   if (!props.material || !selectedStatus.value) return
   stopSpeech()
 
+  const submittedPhotoFile = photoFile.value
+  const submittedPhotoPreviewUrl = photoPreviewUrl.value
+  // Besitz der Blob-URL geht an den Rückgabe-Eintrag über, damit das Foto im Logbuch sichtbar bleibt
+  photoFile.value = null
+  photoPreviewUrl.value = null
+
   emit('submit', {
     materialId: props.material.id,
     actionId: props.actionId,
@@ -334,8 +340,8 @@ function submitWithIssue() {
     issueTags: [...selectedTags.value],
     note: note.value.trim(),
     missingChildIds: missingChildIds.value,
-    photoFile: photoFile.value,
-    photoPreviewUrl: photoPreviewUrl.value,
+    photoFile: submittedPhotoFile,
+    photoPreviewUrl: submittedPhotoPreviewUrl,
     returnedBy: currentUserName.value,
     clientTimestamp: new Date().toISOString(),
   })

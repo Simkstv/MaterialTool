@@ -27,6 +27,8 @@ export interface MaterialLogEntry {
   title: string
   text?: string
   author?: string
+  photoUrl?: string | null
+  photoName?: string | null
 }
 
 export interface Material {

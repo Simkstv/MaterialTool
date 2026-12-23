@@ -9,18 +9,31 @@ import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import MaterialIconWrapper from '@/components/material/MaterialIconWrapper.vue'
 import MaterialStatusBadge from '@/components/material/MaterialStatusBadge.vue'
 import { resolveMaterialIcon, type MaterialStatus } from '@/components/material/materialConfig'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { RETURN_ISSUE_TAG_LABELS, useMaterialReturn } from '@/composables/useMaterialReturn'
+import {
+  RETURN_ISSUE_TAG_LABELS,
+  useMaterialReturn,
+  type MaterialReturnRecord,
+} from '@/composables/useMaterialReturn'
 
 type DamageTab = 'all' | 'urgent' | 'repair' | 'check'
 
 const { openIssues, updateIssueStatus } = useMaterialReturn()
 
 const activeTab = ref<DamageTab>('all')
+const photoPreviewOpen = ref(false)
+const previewRecord = ref<MaterialReturnRecord | null>(null)
+
+function openPhotoPreview(record: MaterialReturnRecord) {
+  if (!record.photoPreviewUrl) return
+  previewRecord.value = record
+  photoPreviewOpen.value = true
+}
 
 const counts = computed(() => {
   const all = openIssues.value.length
@@ -128,12 +141,19 @@ function formatTime(isoString?: string): string {
         class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-start"
       >
         <div class="flex min-w-0 flex-1 items-start gap-3">
-          <img
+          <button
             v-if="latestRecord?.photoPreviewUrl"
-            :src="latestRecord.photoPreviewUrl"
-            alt="Schadensfoto"
-            class="size-14 shrink-0 rounded-lg object-cover"
+            type="button"
+            class="shrink-0 cursor-pointer overflow-hidden rounded-lg transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :aria-label="`Schadensfoto zu ${material.name} vergrößern`"
+            @click="openPhotoPreview(latestRecord)"
           >
+            <img
+              :src="latestRecord.photoPreviewUrl"
+              :alt="latestRecord.photoName || `Schadensfoto zu ${material.name}`"
+              class="size-14 object-cover"
+            >
+          </button>
           <MaterialIconWrapper
             v-else
             :icon="resolveMaterialIcon(material)"
@@ -198,5 +218,14 @@ function formatTime(isoString?: string): string {
         </div>
       </div>
     </div>
+
+    <PhotoPreviewDialog
+      v-model:open="photoPreviewOpen"
+      :src="previewRecord?.photoPreviewUrl ?? null"
+      :alt="previewRecord?.photoName || (previewRecord ? `Schadensfoto zu ${previewRecord.materialName}` : 'Schadensfoto')"
+      :title="previewRecord?.photoName || previewRecord?.materialName || 'Schadensfoto'"
+      :meta="previewRecord ? `${previewRecord.materialName} · ${previewRecord.status} · ${formatTime(previewRecord.returnedAt)} · Von ${previewRecord.returnedBy}` : undefined"
+      :description="previewRecord?.note || undefined"
+    />
   </div>
 </template>

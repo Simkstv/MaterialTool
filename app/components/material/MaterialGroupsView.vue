@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronRight,
   CircleAlert,
-  Copy,
   ListFilter,
   LoaderCircle,
   Lock,
@@ -63,9 +62,6 @@ import {
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
-import MaterialGroupDuplicateModal, {
-  type DuplicateGroupPayload,
-} from './MaterialGroupDuplicateModal.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import { statusStyles } from './materialConfig'
 import {
@@ -74,9 +70,7 @@ import {
   MATERIAL_GROUP_CATEGORIES,
   computeGroupStatusSummary,
   createEmptyGroupItem,
-  generateInventoryNumber,
   getGroupCategoryMeta,
-  suggestClonedItemName,
   type MaterialGroup,
   type MaterialGroupCatalogItem,
   type MaterialGroupItem,
@@ -101,7 +95,6 @@ const search = ref('')
 const statusFilter = ref<GroupFilter>('all')
 
 const deleteDialogOpen = ref(false)
-const duplicateModalOpen = ref(false)
 const lockModalOpen = ref(false)
 const lockReasonInput = ref('')
 const pendingActionGroupId = ref<string | null>(null)
@@ -252,7 +245,7 @@ function getGroupMetaLine(group: MaterialGroup): string {
   return `${itemLabel} · ${bookingLabel}`
 }
 
-// ── Create / Duplicate / Delete ─────────────────────────
+// ── Create / Delete ────────────────────────────────────
 function focusGroupNameInput() {
   nextTick(() => {
     const raw = groupNameInputRef.value
@@ -291,103 +284,6 @@ function setGroupCategory(category: MaterialGroup['category']) {
   if (!activeGroup.value || activeGroup.value.category === category) return
   activeGroup.value.category = category
   triggerAutoSave()
-}
-
-function openDuplicateModal(target: MaterialGroup | null = activeGroup.value) {
-  if (!target) return
-  pendingActionGroupId.value = target.id
-  duplicateModalOpen.value = true
-}
-
-function handleDuplicateGroupConfirm(payload: DuplicateGroupPayload) {
-  const source = pendingActionGroup.value
-  if (!source) return
-
-  const cloneSet = new Set(payload.cloneItemIds)
-  const existingInventoryNumbers = catalog.value
-    .map(c => c.inventoryNumber)
-    .filter((n): n is string => Boolean(n))
-
-  let clonedCount = 0
-  let sharedCount = 0
-  const stamp = Date.now()
-
-  const nextItems: MaterialGroupItem[] = source.items
-    .filter(item => item.name.trim().length > 0)
-    .map((item, idx) => {
-      const rowId = `grp-item-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`
-      const shouldClone = payload.mode === 'clone-items' && cloneSet.has(item.id)
-
-      if (!shouldClone) {
-        sharedCount += 1
-        return {
-          ...item,
-          id: rowId,
-        }
-      }
-
-      const sourceCatalogItem = item.catalogId
-        ? catalog.value.find(c => c.id === item.catalogId)
-        : undefined
-      const materialType = sourceCatalogItem?.materialType ?? item.name.trim()
-      const newInventoryNumber = generateInventoryNumber(materialType, existingInventoryNumbers)
-      existingInventoryNumbers.push(newInventoryNumber)
-
-      const newCatalogId = `item-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`
-      const newName = suggestClonedItemName(item.name, source.name, payload.name)
-
-      const newCatalogItem: MaterialGroupCatalogItem = {
-        id: newCatalogId,
-        name: newName,
-        materialType,
-        inventoryNumber: newInventoryNumber,
-        isPool: false,
-        category: sourceCatalogItem?.category ?? source.category,
-        location: sourceCatalogItem?.location ?? 'Materialkeller / vorne',
-        status: 'Im Lager',
-        stockCount: Math.max(1, item.amount || 1),
-        unit: sourceCatalogItem?.unit ?? 'Stk.',
-      }
-      catalog.value.push(newCatalogItem)
-      clonedCount += 1
-
-      return {
-        id: rowId,
-        catalogId: newCatalogId,
-        name: newName,
-        amount: Math.max(1, item.amount || 1),
-        status: 'Im Lager',
-      }
-    })
-
-  const duplicated: MaterialGroup = {
-    id: `group-${stamp}`,
-    name: payload.name,
-    category: source.category,
-    notesHtml: payload.includeNotes ? source.notesHtml : '',
-    bookings: [],
-    items: nextItems.length > 0 ? nextItems : [createEmptyGroupItem()],
-  }
-
-  const sourceIndex = groups.value.findIndex(g => g.id === source.id)
-  if (sourceIndex >= 0) {
-    groups.value.splice(sourceIndex + 1, 0, duplicated)
-  }
-  else {
-    groups.value.push(duplicated)
-  }
-
-  setCategoryExpanded(duplicated.category, true)
-  selectedGroupId.value = duplicated.id
-  pendingActionGroupId.value = null
-
-  // TODO(backend): Gruppe + neu erzeugte Material-Exemplare per API speichern
-  if (payload.mode === 'clone-items') {
-    toast.success(`Gruppe „${duplicated.name}“ angelegt (${clonedCount} neue Exemplare, ${sharedCount} verknüpft).`)
-  }
-  else {
-    toast.success(`Gruppe „${duplicated.name}“ angelegt (${sharedCount} Artikel verknüpft).`)
-  }
 }
 
 const deleteDescription = computed(() => {
@@ -675,7 +571,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
     <!-- Master-Detail Container (Mail-App Aufbau gemäß Figma 942:167513) -->
     <div class="flex min-h-0 w-full min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
-      <aside class="flex w-[300px] shrink-0 flex-col border-r border-border bg-background">
+      <aside class="flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-r border-border bg-background">
         <!-- Suche & Filter (32px, identische Höhe h-14 wie rechter Header) -->
         <div class="flex h-14 shrink-0 items-center gap-2 px-4">
           <SearchInput
@@ -727,7 +623,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
         </div>
 
         <!-- Scrollbare Liste -->
-        <ScrollArea class="min-h-0 flex-1">
+        <ScrollArea class="min-h-0 flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
           <div class="flex flex-col gap-3 px-4 pb-4">
             <template v-if="groupedSections.length > 0">
               <Collapsible
@@ -848,10 +744,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                         <LockOpen class="size-4" />
                         Sperre aufheben
                       </ContextMenuItem>
-                      <ContextMenuItem @select="openDuplicateModal(group)">
-                        <Copy class="size-4" />
-                        Gruppe duplizieren
-                      </ContextMenuItem>
                       <ContextMenuSeparator />
                       <ContextMenuItem
                         variant="destructive"
@@ -883,7 +775,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
       </aside>
 
       <!-- Rechte Spalte: Gruppen-Details & Live-Bearbeitung -->
-      <section class="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <template v-if="activeGroup && activeCategoryMeta && activeSummary">
           <!-- Gruppen-Header (exakt h-14, 3-Spalten: Titel | Status | Aktionen) -->
           <div class="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border px-4">
@@ -1013,23 +905,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                 Sperren
               </Button>
 
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    class="text-muted-foreground hover:text-foreground"
-                    aria-label="Gruppe duplizieren"
-                    @click="openDuplicateModal()"
-                  >
-                    <Copy class="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  Duplizieren
-                </TooltipContent>
-              </Tooltip>
-
               <span
                 class="mx-1 h-4 w-px bg-border"
                 aria-hidden="true"
@@ -1055,7 +930,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
           </div>
 
           <!-- Scrollbarer Inhalt -->
-          <ScrollArea class="min-h-0 flex-1">
+          <ScrollArea class="min-h-0 flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
             <div
               :key="activeGroup.id"
               class="mx-auto flex w-full max-w-4xl flex-col gap-8 px-10 py-6 xl:px-16"
@@ -1494,15 +1369,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
         </div>
       </section>
     </div>
-
-    <!-- Modal: Gruppe duplizieren -->
-    <MaterialGroupDuplicateModal
-      v-model:open="duplicateModalOpen"
-      :source-group="pendingActionGroup"
-      :existing-names="groups.map(g => g.name)"
-      :catalog="catalog"
-      @confirm="handleDuplicateGroupConfirm"
-    />
 
     <!-- Modal: Gruppe sperren -->
     <AppModal
