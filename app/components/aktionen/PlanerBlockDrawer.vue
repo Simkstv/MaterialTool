@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
+  ArrowRight,
   ArrowRightToLine,
   Bold,
   Calendar,
@@ -10,7 +11,6 @@ import {
   CookingPot,
   Copy,
   Ellipsis,
-  Eye,
   FileText,
   Flag,
   Italic,
@@ -39,10 +39,10 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
+import OverflowBadgeList from '@/components/common/OverflowBadgeList.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -222,9 +222,6 @@ const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
 const recipeDetailModalOpen = ref(false)
 const detailRecipe = ref<RecipeOption | null>(null)
-const openEyeTooltipId = ref<string | null>(null)
-const suppressEyeTooltip = ref(false)
-let suppressEyeTooltipTimer: ReturnType<typeof setTimeout> | null = null
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const expandedRecipeIds = reactive<Record<string, boolean>>({})
@@ -412,10 +409,6 @@ onBeforeUnmount(() => {
   disconnectLayoutObserver()
   flushEmitUpdate()
   clearSaveFeedbackTimer()
-  if (suppressEyeTooltipTimer) {
-    clearTimeout(suppressEyeTooltipTimer)
-    suppressEyeTooltipTimer = null
-  }
   for (const url of createdObjectUrls) {
     URL.revokeObjectURL(url)
   }
@@ -1087,38 +1080,10 @@ function removeRecipe(recipeId: string) {
   }
 }
 
-function handleEyeTooltipOpenChange(recipeId: string, isOpen: boolean) {
-  if (isOpen && suppressEyeTooltip.value) return
-  if (isOpen) {
-    openEyeTooltipId.value = recipeId
-  }
-  else if (openEyeTooltipId.value === recipeId) {
-    openEyeTooltipId.value = null
-  }
-}
-
 function openRecipeDetail(recipe: RecipeOption) {
-  if (suppressEyeTooltipTimer) {
-    clearTimeout(suppressEyeTooltipTimer)
-    suppressEyeTooltipTimer = null
-  }
-  openEyeTooltipId.value = null
-  suppressEyeTooltip.value = true
   detailRecipe.value = recipe
   recipeDetailModalOpen.value = true
 }
-
-watch(recipeDetailModalOpen, (isOpen, wasOpen) => {
-  if (wasOpen && !isOpen) {
-    openEyeTooltipId.value = null
-    suppressEyeTooltip.value = true
-    if (suppressEyeTooltipTimer) clearTimeout(suppressEyeTooltipTimer)
-    suppressEyeTooltipTimer = setTimeout(() => {
-      suppressEyeTooltip.value = false
-      suppressEyeTooltipTimer = null
-    }, 250)
-  }
-})
 
 function setRecipeExpanded(recipeId: string, value: boolean) {
   expandedRecipeIds[recipeId] = value
@@ -1969,7 +1934,7 @@ function confirmDelete() {
                   :key="recipe.id"
                   class="overflow-hidden rounded-xl border border-border bg-card"
                 >
-                  <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3.5 p-3.5">
+                  <div class="flex items-stretch gap-3.5 p-3.5">
                     <button
                       type="button"
                       class="group flex size-28 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-secondary text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -1985,62 +1950,50 @@ function confirmDelete() {
                       <UtensilsCrossed v-else class="size-7" />
                     </button>
 
-                    <div class="flex min-w-0 flex-col gap-2 py-0.5">
-                      <span class="truncate text-base font-semibold leading-6 text-foreground">
-                        {{ recipe.name }}
-                      </span>
+                    <div class="flex min-w-0 flex-1 flex-col gap-2">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="flex min-w-0 flex-1 flex-col gap-2 py-0.5">
+                          <span class="truncate text-base font-semibold leading-6 text-foreground">
+                            {{ recipe.name }}
+                          </span>
 
-                      <div
-                        v-if="getRecipeTags(recipe).length"
-                        class="flex flex-wrap items-center gap-1.5"
-                      >
-                        <Badge
-                          v-for="tag in getRecipeTags(recipe)"
-                          :key="tag"
-                          variant="secondary"
-                        >
-                          {{ tag }}
-                        </Badge>
+                          <OverflowBadgeList
+                            v-if="getRecipeTags(recipe).length"
+                            :items="getRecipeTags(recipe)"
+                            variant="secondary"
+                          />
+                        </div>
+
+                        <Tooltip>
+                          <TooltipTrigger as-child>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              class="shrink-0"
+                              aria-label="Aus Termin entfernen"
+                              @click="removeRecipe(recipe.id)"
+                            >
+                              <X class="size-4" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom">
+                            Aus Termin entfernen
+                          </TooltipContent>
+                        </Tooltip>
                       </div>
-                    </div>
 
-                    <div class="flex shrink-0 items-center gap-0.5">
-                      <Tooltip
-                        :open="openEyeTooltipId === recipe.id"
-                        @update:open="(val) => handleEyeTooltipOpenChange(recipe.id, val)"
-                      >
-                        <TooltipTrigger as-child>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Rezept ansehen"
-                            @click="openRecipeDetail(recipe)"
-                          >
-                            <Eye class="size-4" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">
+                      <div class="mt-auto flex items-center justify-end">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          @click="openRecipeDetail(recipe)"
+                        >
                           Rezept ansehen
-                        </TooltipContent>
-                      </Tooltip>
-
-                      <Tooltip>
-                        <TooltipTrigger as-child>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Aus Termin entfernen"
-                            @click="removeRecipe(recipe.id)"
-                          >
-                            <X class="size-4" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">
-                          Aus Termin entfernen
-                        </TooltipContent>
-                      </Tooltip>
+                          <ArrowRight class="size-4" />
+                        </Button>
+                      </div>
                     </div>
                   </div>
 

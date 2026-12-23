@@ -284,23 +284,26 @@ watch(
       class="w-full flex-1 rounded-lg bg-muted/65"
     />
 
-    <!-- Card body -->
+    <!-- Card body (opaque backing prevents timeline grid lines from showing through translucent dark-mode tints) -->
     <div
       v-else
-      ref="cardRef"
-      :role="isInteractive ? 'button' : undefined"
-      :tabindex="isInteractive ? 0 : undefined"
-      :class="cn(
-        'group/block relative flex w-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg px-2 transition-colors',
-        isUltraShort ? 'justify-center gap-0 py-0' : 'gap-1.5 py-1.5',
-        isInteractive && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
-        isFloating ? ['cursor-grabbing shadow-lg', typeMeta.floatingRingClass] : 'cursor-pointer',
-        typeMeta.blockClass,
-        isSelected && !isFloating && typeMeta.selectedClass,
-      )"
-      @pointerdown.stop="emit('startMove', $event)"
-      @keydown="handleCardKeydown"
+      class="flex w-full min-h-0 flex-1 flex-col rounded-lg bg-background"
     >
+      <div
+        ref="cardRef"
+        :role="isInteractive ? 'button' : undefined"
+        :tabindex="isInteractive ? 0 : undefined"
+        :class="cn(
+          'group/block relative flex w-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg px-2 transition-colors',
+          isUltraShort ? 'justify-center gap-0 py-0' : 'gap-1.5 py-1.5',
+          isInteractive && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background',
+          isFloating ? ['cursor-grabbing shadow-lg', typeMeta.floatingRingClass] : 'cursor-pointer',
+          typeMeta.blockClass,
+          isSelected && !isFloating && typeMeta.selectedClass,
+        )"
+        @pointerdown.stop="emit('startMove', $event)"
+        @keydown="handleCardKeydown"
+      >
       <div
         :class="cn(
           'flex w-full min-w-0 font-medium',
@@ -441,6 +444,7 @@ watch(
             </Tooltip>
           </TooltipProvider>
         </div>
+      </div>
       </div>
     </div>
 

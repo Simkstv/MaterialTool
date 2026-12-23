@@ -35,6 +35,7 @@ import {
 } from '@/composables/useIngredientCatalog'
 
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -1353,7 +1354,7 @@ function handleSave() {
                   </div>
 
                   <!-- Menge und Einheit -->
-                  <div class="flex">
+                  <ButtonGroup class="w-full">
                     <Input
                       :ref="el => setIngredientAmountRef(ingredient.id, el)"
                       v-model.number="ingredient.amount"
@@ -1362,7 +1363,7 @@ function handleSave() {
                       step="any"
                       placeholder="0"
                       aria-label="Menge"
-                      class="w-16 rounded-r-none text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      class="w-16 rounded-r-none text-right [appearance:textfield] md:rounded-r-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       @update:model-value="clearIngredientBaseAmount(ingredient.id)"
                       @keydown.enter.prevent="handleIngredientAmountEnter(index)"
                     />
@@ -1370,7 +1371,7 @@ function handleSave() {
                     <button
                       type="button"
                       aria-label="Einheit"
-                      class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-[72px] items-center justify-between gap-1 rounded-xl rounded-l-none border border-l-0 bg-transparent px-2 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md md:rounded-l-none"
+                      class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-[72px] shrink-0 items-center justify-between gap-1 rounded-xl rounded-l-none border border-l-0 bg-transparent px-2 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md md:rounded-l-none"
                       @click="openCellDropdown(index, 'unit', $event.currentTarget as HTMLElement)"
                     >
                       <span class="min-w-0 flex-1 truncate text-left">
@@ -1378,7 +1379,7 @@ function handleSave() {
                       </span>
                       <ChevronDown class="size-4 shrink-0 opacity-50" />
                     </button>
-                  </div>
+                  </ButtonGroup>
 
                   <!-- Zutatenkategorie (Icon-only + natives title) -->
                   <button
@@ -1450,25 +1451,25 @@ function handleSave() {
                   tabindex="-1"
                 />
 
-                <div class="flex">
+                <ButtonGroup class="w-full">
                   <Input
                     :model-value="ingredient.amount"
                     type="number"
                     placeholder="0"
                     readonly
                     tabindex="-1"
-                    class="w-16 rounded-r-none text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    class="w-16 rounded-r-none text-right [appearance:textfield] md:rounded-r-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
 
                   <div
-                    class="border-input dark:bg-input/30 flex h-11 w-[72px] items-center justify-between gap-2 rounded-xl rounded-l-none border border-l-0 bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs md:h-9 md:rounded-md md:rounded-l-none"
+                    class="border-input dark:bg-input/30 flex h-11 w-[72px] shrink-0 items-center justify-between gap-2 rounded-xl rounded-l-none border border-l-0 bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs md:h-9 md:rounded-md md:rounded-l-none"
                   >
                     <span class="min-w-0 flex-1 truncate text-left">
                       {{ ingredient.unit }}
                     </span>
                     <ChevronDown class="size-4 shrink-0 opacity-50" />
                   </div>
-                </div>
+                </ButtonGroup>
 
                 <div
                   class="border-input dark:bg-input/30 flex h-11 w-full items-center rounded-xl border bg-transparent p-1 text-sm whitespace-nowrap shadow-xs md:h-9 md:rounded-md"
