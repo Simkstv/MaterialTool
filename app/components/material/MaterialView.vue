@@ -7,6 +7,9 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import MaterialCreateModal, {
   type MaterialCreatePayload,
 } from '@/components/material/MaterialCreateModal.vue'
+import MaterialPresetModal, {
+  type MaterialPresetCreatePayload,
+} from '@/components/material/MaterialPresetModal.vue'
 import MaterialTable from '@/components/material/MaterialTable.vue'
 
 import { Button } from '@/components/ui/button'
@@ -37,6 +40,7 @@ import {
   ChevronDown,
   Check,
   Plus,
+  Layers,
 } from '@lucide/vue'
 
 import type {
@@ -87,6 +91,7 @@ const search = ref('')
 const locationFilter = ref<string>('all')
 const statusFilter = ref<MaterialStatus | 'all'>('all')
 const createModalOpen = ref(false)
+const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
 
 const defaultCreateCategory = computed<MaterialCategory>(() => {
@@ -100,10 +105,6 @@ const defaultCreateLocation = computed(() =>
   locationFilter.value !== 'all'
     ? locationFilter.value
     : 'Materialkeller / vorne',
-)
-
-const containerOptions = computed(() =>
-  materialTableRef.value?.getContainerNames() ?? [],
 )
 
 const hasFilters = computed(() =>
@@ -173,50 +174,113 @@ function handleCreateClick() {
 function handleCreateMaterial(payload: MaterialCreatePayload) {
   const table = materialTableRef.value
   const existingInventoryNumbers = table?.getExistingInventoryNumbers() ?? []
+  const nextId = table?.getNextId() ?? Date.now()
+  const invNumber = payload.inventoryNumber
+    ?? generateInventoryNumber(payload.name, existingInventoryNumbers)
+
+  const created: Material = {
+    id: nextId,
+    name: payload.name,
+    quantity: payload.quantity,
+    category: payload.category,
+    location: payload.location,
+    status: payload.status,
+    inventoryNumber: invNumber,
+  }
+
+  table?.addMaterials([created])
+
+  // TODO(backend): Neu erstelltes Material per API speichern
+  toast.success(`Material „${created.name}“ angelegt.`)
+}
+
+function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
+  const table = materialTableRef.value
+  const existingInventoryNumbers = table?.getExistingInventoryNumbers() ?? []
   let nextId = table?.getNextId() ?? Date.now()
-
   const created: Material[] = []
-  for (let i = 0; i < payload.copies; i += 1) {
-    const itemName = payload.copies > 1
-      ? `${payload.name} ${i + 1}`
-      : payload.name
-    const invNumber = payload.inventoryNumber && payload.copies === 1
-      ? payload.inventoryNumber
-      : generateInventoryNumber(payload.name, existingInventoryNumbers)
 
-    existingInventoryNumbers.push(invNumber)
+  const poolItems = payload.items.filter(item => item.isPool)
+  const individualItems = payload.items.filter(item => !item.isPool)
 
+  for (let setIdx = 1; setIdx <= payload.count; setIdx += 1) {
+    const groupName = `${payload.preset.name} ${setIdx}`
+
+    if (payload.createGroups) {
+      const children: Material[] = []
+      for (const item of individualItems) {
+        const inv = generateInventoryNumber(item.name, existingInventoryNumbers)
+        existingInventoryNumbers.push(inv)
+        children.push({
+          id: nextId++,
+          name: item.name,
+          quantity: item.amount,
+          category: payload.preset.category,
+          location: payload.location,
+          status: 'Im Lager',
+          belongsTo: groupName,
+          inventoryNumber: inv,
+        })
+      }
+
+      created.push({
+        id: nextId++,
+        name: groupName,
+        quantity: 1,
+        category: payload.preset.category,
+        subCategory: payload.preset.category === 'zelt' ? 'Zelte' : undefined,
+        location: payload.location,
+        status: 'Im Lager',
+        isContainer: true,
+        children,
+      })
+    }
+    else {
+      for (const item of individualItems) {
+        const inv = generateInventoryNumber(item.name, existingInventoryNumbers)
+        existingInventoryNumbers.push(inv)
+        created.push({
+          id: nextId++,
+          name: item.name,
+          quantity: item.amount,
+          category: payload.preset.category,
+          location: payload.location,
+          status: 'Im Lager',
+          inventoryNumber: inv,
+        })
+      }
+    }
+  }
+
+  for (const poolItem of poolItems) {
+    const inv = generateInventoryNumber(poolItem.name, existingInventoryNumbers)
+    existingInventoryNumbers.push(inv)
     created.push({
-      id: nextId,
-      name: itemName,
-      quantity: payload.quantity,
-      category: payload.category,
+      id: nextId++,
+      name: poolItem.name,
+      quantity: poolItem.amount * payload.count,
+      category: payload.preset.category,
       location: payload.location,
-      status: payload.status,
-      belongsTo: payload.belongsTo,
-      inventoryNumber: invNumber,
-      isContainer: payload.isContainer,
-      children: payload.isContainer ? [] : undefined,
+      status: 'Im Lager',
+      inventoryNumber: inv,
     })
-    nextId += 1
   }
 
   table?.addMaterials(created)
 
-  // TODO(backend): Neu erstelltes Material per API speichern
-  if (created.length === 1) {
-    const only = created[0]!
+  // TODO(backend): Aus Vorlage erzeugte Materialien & Gruppen per API speichern
+  if (payload.count === 1) {
     toast.success(
-      payload.belongsTo
-        ? `„${only.name}“ zu „${payload.belongsTo}“ hinzugefügt.`
-        : `Material „${only.name}“ angelegt.`,
+      payload.createGroups
+        ? `Vorlage „${payload.preset.name} 1“ inkl. Materialgruppe angelegt.`
+        : `Einzelteile aus Vorlage „${payload.preset.name}“ angelegt.`,
     )
   }
   else {
     toast.success(
-      payload.belongsTo
-        ? `${created.length} Exemplare von „${payload.name}“ zu „${payload.belongsTo}“ hinzugefügt.`
-        : `${created.length} Exemplare von „${payload.name}“ angelegt.`,
+      payload.createGroups
+        ? `${payload.count}× „${payload.preset.name}“ inkl. Materialgruppen angelegt.`
+        : `${payload.count} Sets aus Vorlage „${payload.preset.name}“ angelegt.`,
     )
   }
 }
@@ -235,7 +299,30 @@ const headerMeta = computed(() =>
   >
     <!-- Header Actions -->
     <template #actions>
+      <div
+        v-if="mode === 'items'"
+        class="flex items-center gap-2"
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          @click="presetModalOpen = true"
+        >
+          <Layers class="size-4" />
+          Aus Vorlage
+        </Button>
+
+        <Button
+          size="sm"
+          @click="handleCreateClick"
+        >
+          <Plus class="size-4" />
+          {{ addLabel }}
+        </Button>
+      </div>
+
       <Button
+        v-else
         size="sm"
         @click="handleCreateClick"
       >
@@ -416,8 +503,14 @@ const headerMeta = computed(() =>
       v-model:open="createModalOpen"
       :default-category="defaultCreateCategory"
       :default-location="defaultCreateLocation"
-      :container-options="containerOptions"
       @save="handleCreateMaterial"
+    />
+
+    <MaterialPresetModal
+      v-if="mode === 'items'"
+      v-model:open="presetModalOpen"
+      :default-location="defaultCreateLocation"
+      @save="handleCreateFromPreset"
     />
   </PageHeader>
 </template>

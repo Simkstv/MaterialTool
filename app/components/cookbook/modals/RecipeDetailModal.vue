@@ -449,7 +449,7 @@ function copyRecipeLink() {
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section class="flex flex-col gap-4 lg:sticky lg:top-[88px]">
               <div class="flex h-8 items-center justify-between gap-3">
-                <h3 class="text-lg font-semibold leading-7 text-foreground">
+                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                   Zutaten
                 </h3>
 
@@ -480,7 +480,7 @@ function copyRecipeLink() {
               :style="isDesktopLayout && recipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
             >
               <div class="flex h-8 items-center">
-                <h3 class="text-lg font-semibold leading-7 text-foreground">
+                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                   Zubereitung
                 </h3>
               </div>

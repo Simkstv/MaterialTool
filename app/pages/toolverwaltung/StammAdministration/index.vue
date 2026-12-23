@@ -91,7 +91,7 @@ const groups = computed(() => {
           :key="group.title"
           class="flex flex-col gap-2"
         >
-          <h3 class="text-sm font-medium text-muted-foreground">
+          <h3 class="text-sm font-medium leading-5 text-muted-foreground">
             {{ group.title }}
           </h3>
 

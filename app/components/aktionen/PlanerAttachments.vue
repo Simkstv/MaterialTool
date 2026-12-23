@@ -378,7 +378,7 @@ function maxFileSizeLabel(): string {
     <!-- Header -->
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <h3 class="text-base font-semibold leading-6 text-foreground">
+        <h3 class="text-sm font-medium leading-5 text-muted-foreground">
           Anhänge
         </h3>
         <span

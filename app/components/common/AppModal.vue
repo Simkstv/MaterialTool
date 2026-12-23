@@ -112,10 +112,12 @@ function save() {
       <!-- Modal Header -->
       <template v-if="showHeader">
         <div
-          class="flex shrink-0 items-start
-                 justify-between gap-2 px-5 py-4 md:p-4"
+          :class="cn(
+            'flex shrink-0 justify-between gap-2 px-5 py-4 md:p-4',
+            description ? 'items-start' : 'items-center',
+          )"
         >
-          <div class="flex min-w-0 flex-1 flex-col gap-2">
+          <div :class="cn('flex min-w-0 flex-1 flex-col', description && 'gap-2')">
             <DialogTitle
               class="text-base leading-6 font-medium
                      text-popover-foreground"

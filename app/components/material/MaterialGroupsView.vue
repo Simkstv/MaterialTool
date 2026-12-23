@@ -742,7 +742,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                     type="button"
                     class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span class="text-xs font-medium leading-4 tracking-wide text-muted-foreground">
+                    <span class="text-sm font-medium leading-5 text-muted-foreground">
                       {{ section.meta.heading }} ({{ section.items.length }})
                     </span>
                     <ChevronDown
@@ -1093,7 +1093,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
               <!-- 1. Material-Liste (Hauptfokus) mit Autocomplete & Status -->
               <section class="flex flex-col gap-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <h3 class="text-base font-semibold leading-6 text-foreground">
+                  <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                     Material
                   </h3>
                   <span
@@ -1307,7 +1307,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
 
               <!-- 2. Notizen -->
               <section class="flex flex-col gap-3">
-                <h3 class="text-base font-semibold leading-6 text-foreground">
+                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                   Notizen
                 </h3>
                 <RichTextEditor
@@ -1323,7 +1323,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
               <section class="flex flex-col gap-3">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2">
-                    <h3 class="text-base font-semibold leading-6 text-foreground">
+                    <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                       Buchungen
                     </h3>
                     <span

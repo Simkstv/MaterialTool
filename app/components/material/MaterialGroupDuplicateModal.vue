@@ -197,7 +197,9 @@ function handleConfirm() {
         class="flex flex-col gap-2"
       >
         <div class="flex items-center justify-between gap-2">
-          <Label>Welche Teile neu anlegen?</Label>
+          <h3 class="text-sm font-medium leading-5 text-muted-foreground">
+            Welche Teile neu anlegen?
+          </h3>
           <span class="text-xs text-muted-foreground tabular-nums">
             {{ selectedCloneCount }} neu · {{ sharedCount }} verknüpft
           </span>

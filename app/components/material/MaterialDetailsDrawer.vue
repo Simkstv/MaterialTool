@@ -277,7 +277,7 @@ const metadataItems = computed(() => {
           <!-- Inhalt -->
           <div class="flex min-h-0 flex-1 flex-col gap-3">
             <div class="flex items-center justify-between gap-2">
-              <h3 class="text-base font-semibold leading-6 text-foreground">
+              <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                 Inhalt
               </h3>
               <span

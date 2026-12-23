@@ -1271,7 +1271,7 @@ function confirmDelete() {
             >
               <!-- Notizen (shared RichTextEditor component) -->
               <section class="flex flex-col gap-3">
-                <h3 class="text-base font-semibold leading-6 text-foreground">
+                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                   Notizen
                 </h3>
                 <RichTextEditor

@@ -101,7 +101,7 @@ Ergänzend zu den App-Farben nutzt [materialConfig.ts](file:///Users/benni/Docum
 | --- | --- |
 | **Seitentitel (`PageHeader`)** | `text-2xl font-semibold leading-8 text-foreground` |
 | **Modal-Titel (`AppModal`)** | `text-base font-medium leading-6 text-popover-foreground` |
-| **Sektions-Überschrift (Drawer)** | `text-base font-semibold leading-6 text-foreground` |
+| **Sektions- & Tabellen-Labels** | `text-sm font-medium leading-5 text-muted-foreground` |
 | **EmptyState-Titel** | `text-lg font-semibold` |
 | **Standard-UI, Tabellenzellen, Tabs** | `text-sm font-medium leading-5` |
 | **Betonte Werte in Übersichtskarten** | `text-sm font-bold leading-5` |

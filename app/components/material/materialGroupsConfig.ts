@@ -208,6 +208,67 @@ export const INITIAL_MATERIAL_CATALOG: MaterialGroupCatalogItem[] = [
   { id: 'flatterband', name: 'Flatterband rot', materialType: 'Flatterband rot', inventoryNumber: 'DB-FLAT-001', isPool: true, category: 'sonstiges', location: 'Gruppenraum', status: 'Im Lager', stockCount: 6, unit: 'Roll.' },
 ]
 
+export interface MaterialSetPresetItem {
+  id: string
+  name: string
+  amount: number
+  isPool?: boolean
+}
+
+export interface MaterialSetPreset {
+  id: string
+  name: string
+  category: MaterialCategory
+  items: MaterialSetPresetItem[]
+}
+
+// TODO(backend): Set-Vorlagen über API laden (`GET /api/material-presets`)
+export const INITIAL_MATERIAL_PRESETS: MaterialSetPreset[] = [
+  {
+    id: 'preset-kothe',
+    name: 'Kothe',
+    category: 'zelt',
+    items: [
+      { id: 'pk-blatt', name: 'Kothenblatt', amount: 4 },
+      { id: 'pk-kreuz', name: 'Kothenkreuz', amount: 1 },
+      { id: 'pk-seil', name: 'Abspannseil Kothe', amount: 2 },
+      { id: 'pk-heringe', name: 'Heringe (Stahl)', amount: 12, isPool: true },
+    ],
+  },
+  {
+    id: 'preset-jurte',
+    name: 'Jurte',
+    category: 'zelt',
+    items: [
+      { id: 'pj-dach', name: 'Jurtendach', amount: 1 },
+      { id: 'pj-bahn', name: 'Jurtenbahn (Seitenwand)', amount: 6 },
+      { id: 'pj-stangen', name: 'Jurtenstangen', amount: 12 },
+      { id: 'pj-heringe', name: 'Heringe (Stahl)', amount: 24, isPool: true },
+    ],
+  },
+  {
+    id: 'preset-sudan',
+    name: 'Sudan',
+    category: 'zelt',
+    items: [
+      { id: 'ps-plane', name: 'Sudanplane', amount: 1 },
+      { id: 'ps-seil', name: 'Seile (10m) — Sisal', amount: 4, isPool: true },
+      { id: 'ps-abspann', name: 'Abspannseil', amount: 2 },
+      { id: 'ps-heringe', name: 'Heringe (Holz)', amount: 10, isPool: true },
+    ],
+  },
+  {
+    id: 'preset-kueche',
+    name: 'Küchen-Kiste',
+    category: 'kueche',
+    items: [
+      { id: 'pkk-topf', name: 'Großes Topf-Set', amount: 1 },
+      { id: 'pkk-kocher', name: 'Gaskocher (2-flammig)', amount: 1 },
+      { id: 'pkk-besteck', name: 'Kochbesteck-Rolle', amount: 1 },
+    ],
+  },
+]
+
 // TODO(backend): Materialgruppen über API laden & live speichern
 export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
   {
