@@ -46,28 +46,31 @@ function isActive(url: string): boolean {
 <template>
   <nav
     aria-label="Hauptnavigation"
-    class="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+    class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] dark:bg-card"
   >
-    <div
-      class="pointer-events-auto flex w-full max-w-md items-center justify-between rounded-full border border-border bg-background p-1.5 shadow-lg dark:bg-card"
-    >
+    <div class="mx-auto flex min-h-16 w-full max-w-lg items-stretch justify-around px-2">
       <NuxtLink
         v-for="item in navItems"
         :key="item.url"
         :to="item.url"
         :aria-current="isActive(item.url) ? 'page' : undefined"
         :aria-label="item.label"
-        :class="cn(
-          'flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13px] whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          isActive(item.url)
-            ? 'bg-secondary px-3 font-semibold text-foreground'
-            : 'px-2 font-medium text-muted-foreground hover:text-foreground active:bg-secondary/80 active:text-foreground',
-        )"
+        class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 focus-visible:outline-none"
       >
-        <template v-if="isActive(item.url)">
+        <span
+          :class="cn(
+            'relative flex h-8 w-14 shrink-0 items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+            isActive(item.url)
+              ? 'bg-secondary text-foreground'
+              : 'text-muted-foreground group-hover:bg-muted/70 group-hover:text-foreground group-active:bg-secondary/70',
+          )"
+        >
           <Avatar
             v-if="item.isProfile"
-            class="size-4.5 shrink-0 rounded-full"
+            :class="cn(
+              'size-6 shrink-0 rounded-full transition-shadow duration-200',
+              isActive(item.url) ? 'ring-2 ring-foreground/20' : 'ring-1 ring-border',
+            )"
           >
             <AvatarImage
               :src="sidebarUser.avatar || defaultAvatar"
@@ -85,11 +88,18 @@ function isActive(url: string): boolean {
           <component
             :is="item.icon"
             v-else
-            class="size-4 shrink-0"
+            class="size-5 shrink-0"
           />
-        </template>
+        </span>
 
-        <span class="leading-none tracking-tight">
+        <span
+          :class="cn(
+            'max-w-full truncate text-xs leading-4 tracking-[0.01em] transition-colors duration-200',
+            isActive(item.url)
+              ? 'font-semibold text-foreground'
+              : 'font-medium text-muted-foreground group-hover:text-foreground',
+          )"
+        >
           {{ item.label }}
         </span>
       </NuxtLink>

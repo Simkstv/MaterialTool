@@ -11,6 +11,7 @@ import {
   useForwardPropsEmits,
 } from "reka-ui"
 import DialogOverlay from "./DialogOverlay.vue"
+import { useBackGestureClose } from "@/composables/useBackGestureClose"
 
 defineOptions({
   inheritAttrs: false,
@@ -25,6 +26,8 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+
+useBackGestureClose()
 </script>
 
 <template>

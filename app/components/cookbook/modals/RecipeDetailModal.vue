@@ -12,6 +12,7 @@ import {
   X,
 } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import RecipeArchiveList from '@/components/cookbook/RecipeArchiveList.vue'
 import RecipeArchivePopover from '@/components/cookbook/RecipeArchivePopover.vue'
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
@@ -73,7 +74,7 @@ const modalBodyRef = ref<HTMLElement | null>(null)
 const titleBlockRef = ref<HTMLElement | null>(null)
 
 const [DefineMobileActionsMenu, ReuseMobileActionsMenu] = createReusableTemplate<{
-  variant: 'outline' | 'ghost'
+  variant: 'secondary' | 'ghost'
 }>()
 
 let scrollViewport: HTMLElement | null = null
@@ -267,8 +268,9 @@ function openPrintView() {
     :show-header="false"
     :show-footer="false"
     :show-handle="false"
+    mobile-fullscreen
     :show-overlay="props.showOverlay"
-    dialog-class="h-[92dvh] md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
+    dialog-class="md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
     content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
   >
     <DefineMobileActionsMenu v-slot="{ variant }">
@@ -324,7 +326,7 @@ function openPrintView() {
       <!-- Safe-area top bar: smooth scroll-linked opaque background & title reveal -->
       <header
         :class="cn(
-          'absolute inset-x-0 top-0 z-20 flex h-16 items-center justify-between gap-4 overflow-hidden px-5 sm:px-8',
+          'absolute inset-x-0 top-0 z-20 flex min-h-16 items-center justify-between gap-3 overflow-hidden px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-8 md:h-16 md:py-0',
           headerBgProgress < 0.01 && 'pointer-events-none',
         )"
       >
@@ -341,34 +343,17 @@ function openPrintView() {
           />
         </div>
 
-        <div
-          :class="cn(
-            'relative z-10 flex min-w-0 items-center gap-3',
-            headerTitleProgress < 0.05 && 'pointer-events-none',
-          )"
-          :style="{
-            opacity: headerTitleProgress,
-            transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
-          }"
-        >
-          <span class="truncate text-base font-semibold text-foreground">
-            {{ displayedRecipe.name }}
-          </span>
-          <Badge
-            variant="secondary"
-            class="hidden shrink-0 sm:inline-flex"
-          >
-            {{ displayedRecipe.category }}
-          </Badge>
-          <span class="hidden shrink-0 text-xs text-muted-foreground md:inline">
-            {{ portions }} {{ portionsUnitLabel }} · {{ stepsCountLabel }}
-          </span>
-        </div>
+        <div class="relative z-10 flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+          <MobileBackButton
+            :variant="headerButtonVariant"
+            class="pointer-events-auto"
+            aria-label="Zurück"
+            @click="open = false"
+          />
 
-        <div class="relative z-10 flex shrink-0 items-center gap-2">
           <div
             :class="cn(
-              'flex items-center gap-1.5',
+              'flex min-w-0 flex-1 items-center justify-center gap-3 md:flex-none md:justify-start',
               headerTitleProgress < 0.05 && 'pointer-events-none',
             )"
             :style="{
@@ -376,42 +361,86 @@ function openPrintView() {
               transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
             }"
           >
-            <div class="flex sm:hidden">
-              <ReuseMobileActionsMenu variant="ghost" />
-            </div>
+            <span class="truncate text-center text-base font-semibold text-foreground md:text-left">
+              {{ displayedRecipe.name }}
+            </span>
+            <Badge
+              variant="secondary"
+              class="hidden shrink-0 sm:inline-flex"
+            >
+              {{ displayedRecipe.category }}
+            </Badge>
+            <span class="hidden shrink-0 text-xs text-muted-foreground md:inline">
+              {{ portions }} {{ portionsUnitLabel }} · {{ stepsCountLabel }}
+            </span>
+          </div>
+        </div>
 
-            <div class="hidden sm:flex items-center gap-1.5">
-              <RecipeArchivePopover
-                :entries="usageHistory"
-                variant="ghost"
-                compact
+        <div class="relative z-10 flex shrink-0 items-center gap-2">
+          <div
+            :class="cn(
+              'hidden items-center gap-1.5 sm:flex',
+              headerTitleProgress < 0.05 && 'pointer-events-none',
+            )"
+            :style="{
+              opacity: headerTitleProgress,
+              transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
+            }"
+          >
+            <RecipeArchivePopover
+              :entries="usageHistory"
+              variant="ghost"
+              compact
+            />
+
+            <Separator
+              orientation="vertical"
+              class="mx-1 data-[orientation=vertical]:h-4"
+            />
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="px-3"
+              aria-label="Rezept-Link kopieren"
+              @click="copyRecipeLink"
+            >
+              <Check
+                v-if="copiedLink"
+                class="size-4 text-brand-mint-solid"
               />
+              <Link2
+                v-else
+                class="size-4"
+              />
+              <span>
+                {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
+              </span>
+            </Button>
 
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Rezept als PDF drucken"
+                  @click="openPrintView"
+                >
+                  <Printer class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                Drucken / PDF
+              </TooltipContent>
+            </Tooltip>
+
+            <template v-if="props.showEdit">
               <Separator
                 orientation="vertical"
                 class="mx-1 data-[orientation=vertical]:h-4"
               />
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="px-3"
-                aria-label="Rezept-Link kopieren"
-                @click="copyRecipeLink"
-              >
-                <Check
-                  v-if="copiedLink"
-                  class="size-4 text-brand-mint-solid"
-                />
-                <Link2
-                  v-else
-                  class="size-4"
-                />
-                <span>
-                  {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
-                </span>
-              </Button>
 
               <Tooltip>
                 <TooltipTrigger as-child>
@@ -419,53 +448,33 @@ function openPrintView() {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Rezept als PDF drucken"
-                    @click="openPrintView"
+                    aria-label="Rezept bearbeiten"
+                    @click="emit('edit', displayedRecipe)"
                   >
-                    <Printer class="size-4" />
+                    <Pencil class="size-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
-                  Drucken / PDF
+                  Rezept bearbeiten
                 </TooltipContent>
               </Tooltip>
+            </template>
 
-              <template v-if="props.showEdit">
-                <Separator
-                  orientation="vertical"
-                  class="mx-1 data-[orientation=vertical]:h-4"
-                />
+            <Separator
+              orientation="vertical"
+              class="mx-1 data-[orientation=vertical]:h-4"
+            />
+          </div>
 
-                <Tooltip>
-                  <TooltipTrigger as-child>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Rezept bearbeiten"
-                      @click="emit('edit', displayedRecipe)"
-                    >
-                      <Pencil class="size-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">
-                    Rezept bearbeiten
-                  </TooltipContent>
-                </Tooltip>
-              </template>
-
-              <Separator
-                orientation="vertical"
-                class="mx-1 data-[orientation=vertical]:h-4"
-              />
-            </div>
+          <div class="pointer-events-auto flex sm:hidden">
+            <ReuseMobileActionsMenu :variant="headerButtonVariant" />
           </div>
 
           <Button
             type="button"
             :variant="headerButtonVariant"
             size="icon-sm"
-            class="pointer-events-auto"
+            class="pointer-events-auto hidden md:inline-flex"
             aria-label="Schließen"
             @click="open = false"
           >
@@ -502,10 +511,6 @@ function openPrintView() {
               <h2 class="text-2xl font-semibold leading-8 text-foreground">
                 {{ displayedRecipe.name }}
               </h2>
-
-              <div class="shrink-0 sm:hidden">
-                <ReuseMobileActionsMenu variant="outline" />
-              </div>
 
               <div class="hidden shrink-0 items-center gap-1.5 sm:flex">
                 <RecipeArchivePopover

@@ -121,11 +121,11 @@ const drawerStyle = computed(() => {
     <DrawerContent
       :style="drawerStyle"
       :class="cn(
-        'max-h-[85dvh] rounded-t-2xl border-t border-border bg-background pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl',
+        'max-h-[85dvh] pb-[max(1rem,env(safe-area-inset-bottom))]',
         props.drawerContentClass,
       )"
     >
-      <DrawerHeader class="shrink-0 px-5 pt-3 pb-2 text-left">
+      <DrawerHeader class="shrink-0 px-5 pt-3 pb-2 text-center">
         <DrawerTitle class="text-base font-semibold leading-6 text-foreground">
           {{ props.title }}
         </DrawerTitle>

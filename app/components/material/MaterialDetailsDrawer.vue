@@ -40,6 +40,7 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialReturn } from '@/composables/useMaterialReturn'
@@ -383,15 +384,20 @@ const belongsToIcon = computed(() => {
           Detailansicht für {{ material.name }}
         </SheetDescription>
 
-        <!-- Header mit Name, Status und Schließen -->
-        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-3.5 md:px-6">
-          <div class="flex min-w-0 items-center gap-3">
+        <!-- Header mit Zurück (Mobile), Name (mittig auf Mobile), Status und Schließen (Desktop) -->
+        <div class="grid shrink-0 grid-cols-[2rem_1fr_auto] items-center gap-2 border-b border-border px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 md:flex md:justify-between md:gap-3 md:px-6 md:py-3.5">
+          <MobileBackButton
+            aria-label="Zurück zur Übersicht"
+            @click="open = false"
+          />
+
+          <div class="flex min-w-0 flex-col items-center text-center md:flex-row md:items-center md:gap-3 md:text-left">
             <MaterialIconWrapper
               :icon="resolveMaterialIcon(material)"
-              class="size-9 shrink-0 [&_svg]:size-5"
+              class="hidden size-9 shrink-0 md:flex [&_svg]:size-5"
             />
             <div class="flex min-w-0 flex-col">
-              <h2 class="truncate text-lg font-semibold leading-6 text-foreground">
+              <h2 class="truncate text-base font-semibold leading-6 text-foreground md:text-lg">
                 {{ material.name }}
               </h2>
               <span class="truncate text-xs font-medium text-muted-foreground">
@@ -400,12 +406,13 @@ const belongsToIcon = computed(() => {
             </div>
           </div>
 
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="flex shrink-0 items-center justify-end gap-2">
             <MaterialStatusBadge :status="material.status" />
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
+              class="hidden md:inline-flex"
               aria-label="Schließen"
               @click="open = false"
             >

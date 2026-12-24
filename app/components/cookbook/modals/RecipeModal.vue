@@ -16,6 +16,7 @@ import {
 
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
@@ -871,16 +872,30 @@ function handleSave() {
     :save-label="isEditMode ? 'Änderungen speichern' : 'Speichern'"
     size="xl"
     :show-header="false"
+    mobile-fullscreen
     :show-overlay="props.showOverlay"
     :loading="loading"
     :disabled="!valid"
     :prevent-close="loading"
     :confirm-close="isDirty"
-    dialog-class="h-[92dvh] md:h-[720px] md:max-w-[1080px]"
+    dialog-class="md:h-[720px] md:max-w-[1080px]"
     content-class="flex flex-col overflow-hidden p-0 md:p-0"
     @close-attempt="requestClose"
     @save="handleSave"
   >
+    <!-- Mobile Top Bar (Fullscreen Back Button oben links, Titel mittig) -->
+    <div class="grid shrink-0 grid-cols-[2rem_1fr_2rem] items-center gap-2 border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:hidden">
+      <MobileBackButton
+        aria-label="Zurück"
+        :disabled="loading"
+        @click="requestClose"
+      />
+      <span class="truncate text-center text-base font-semibold leading-6 text-foreground">
+        {{ isEditMode ? 'Rezept bearbeiten' : 'Gericht erstellen' }}
+      </span>
+      <div aria-hidden="true" />
+    </div>
+
     <div
       class="flex min-h-0 flex-1 flex-col md:flex-row"
     >
@@ -1092,6 +1107,7 @@ function handleSave() {
               type="button"
               variant="ghost"
               size="icon"
+              class="hidden md:inline-flex"
               aria-label="Schließen"
               :disabled="loading"
               @click="requestClose"

@@ -4,7 +4,6 @@ import { toast } from 'vue-sonner'
 import {
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Copy,
   Download,
@@ -19,6 +18,7 @@ import {
   X,
 } from '@lucide/vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -540,16 +540,11 @@ function handleDownloadCsv() {
         <header class="flex shrink-0 flex-col gap-3 bg-brand-mint px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 text-brand-mint-foreground md:px-5 md:pt-4">
           <!-- Obere Zeile: Mobile [Zurück | Titel zentriert | Menü], Desktop [Titel links | Menü + Schließen] -->
           <div class="grid grid-cols-[2rem_1fr_auto] items-center gap-2 md:flex md:justify-between">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground md:hidden"
+            <MobileBackButton
+              class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground"
               aria-label="Zurück zur Übersicht"
               @click="open = false"
-            >
-              <ChevronLeft class="size-5" />
-            </Button>
+            />
 
             <SheetTitle class="min-w-0 truncate text-center text-base font-semibold leading-6 tracking-tight text-brand-mint-foreground md:flex-1 md:text-left md:text-lg">
               {{ props.title }}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DialogContentEmits, DialogContentProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
-import { ArrowRightToLine } from "@lucide/vue"
+import { ArrowRightToLine, ChevronLeft } from "@lucide/vue"
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
 import {
@@ -11,6 +11,7 @@ import {
   useForwardPropsEmits,
 } from "reka-ui"
 import SheetOverlay from "./SheetOverlay.vue"
+import { useBackGestureClose } from "@/composables/useBackGestureClose"
 
 interface SheetContentProps extends DialogContentProps {
   class?: HTMLAttributes["class"]
@@ -33,6 +34,8 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showCloseButton")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+
+useBackGestureClose()
 </script>
 
 <template>
@@ -61,13 +64,21 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
     >
       <slot />
 
-      <DialogClose
-        v-if="showCloseButton"
-        class="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none md:top-4 md:right-4 md:size-auto md:rounded-xs"
-      >
-        <ArrowRightToLine class="size-4" />
-        <span class="sr-only">Schließen</span>
-      </DialogClose>
+      <template v-if="showCloseButton">
+        <DialogClose
+          class="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-[max(0.75rem,env(safe-area-inset-top))] left-3 inline-flex size-9 items-center justify-center rounded-md opacity-80 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none md:hidden"
+        >
+          <ChevronLeft class="size-5" />
+          <span class="sr-only">Zurück</span>
+        </DialogClose>
+
+        <DialogClose
+          class="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute top-4 right-4 hidden items-center justify-center rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none md:inline-flex"
+        >
+          <ArrowRightToLine class="size-4" />
+          <span class="sr-only">Schließen</span>
+        </DialogClose>
+      </template>
     </DialogContent>
   </DialogPortal>
 </template>

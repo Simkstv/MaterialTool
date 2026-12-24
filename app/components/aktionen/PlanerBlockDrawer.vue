@@ -31,6 +31,7 @@ import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.v
 import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vue'
 import { createRecipeFromModalData } from '@/composables/useRecipes'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import RichTextEditor from '@/components/common/RichTextEditor.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
@@ -953,28 +954,35 @@ function confirmDelete() {
         <!-- Top Action Bar (Asana-style: Type Left | Title Center (on scroll) | More | Close Right, tinted by block type) -->
         <div
           :class="cn(
-            'relative flex shrink-0 items-center justify-between gap-2 px-5 py-3 transition-colors md:px-6',
+            'relative flex shrink-0 items-center justify-between gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 transition-colors md:px-6 md:py-3',
             currentTypeMeta.headerClass,
           )"
         >
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <button
-                type="button"
-                aria-label="Blocktyp ändern"
-                :class="cn(
-                  '-ml-2 inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-ml-2.5 sm:gap-1.5 sm:px-2.5',
-                  currentTypeMeta.actionButtonClass,
-                )"
-              >
-                <component
-                  :is="currentTypeMeta.icon"
-                  class="size-4 shrink-0 sm:size-3.5"
-                />
-                <span class="hidden sm:inline">{{ currentTypeMeta.label }}</span>
-                <ChevronDown class="size-3.5 opacity-70" />
-              </button>
-            </DropdownMenuTrigger>
+          <div class="flex shrink-0 items-center gap-1">
+            <MobileBackButton
+              aria-label="Zurück zum Planer"
+              :class="currentTypeMeta.actionButtonClass"
+              @click="open = false"
+            />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <button
+                  type="button"
+                  aria-label="Blocktyp ändern"
+                  :class="cn(
+                    'inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:-ml-2.5 md:gap-1.5 md:px-2.5',
+                    currentTypeMeta.actionButtonClass,
+                  )"
+                >
+                  <component
+                    :is="currentTypeMeta.icon"
+                    class="size-4 shrink-0 sm:size-3.5"
+                  />
+                  <span class="hidden sm:inline">{{ currentTypeMeta.label }}</span>
+                  <ChevronDown class="size-3.5 opacity-70" />
+                </button>
+              </DropdownMenuTrigger>
             <DropdownMenuContent
               align="start"
               class="w-44"
@@ -1014,6 +1022,7 @@ function confirmDelete() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          </div>
 
           <span
             :aria-hidden="!isTitleHidden"
@@ -1088,7 +1097,7 @@ function confirmDelete() {
 
             <span
               aria-hidden="true"
-              :class="cn('h-4.5 w-px transition-colors', currentTypeMeta.dividerClass)"
+              :class="cn('hidden h-4.5 w-px transition-colors md:block', currentTypeMeta.dividerClass)"
             />
 
             <Button
@@ -1096,7 +1105,7 @@ function confirmDelete() {
               variant="ghost"
               size="icon-sm"
               aria-label="Schließen"
-              :class="currentTypeMeta.actionButtonClass"
+              :class="cn('hidden md:inline-flex', currentTypeMeta.actionButtonClass)"
               @click="open = false"
             >
               <ArrowRightToLine class="size-4" />

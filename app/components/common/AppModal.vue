@@ -6,6 +6,7 @@ import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 
 import {
   Dialog,
@@ -19,6 +20,12 @@ import {
   DrawerTitle,
   DrawerDescription,
 } from '@/components/ui/drawer'
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetDescription,
+} from '@/components/ui/sheet'
 
 const open = defineModel<boolean>('open', {
   required: true,
@@ -34,6 +41,7 @@ const props = withDefaults(defineProps<{
   showCloseButton?: boolean
   showOverlay?: boolean
   showHandle?: boolean
+  mobileFullscreen?: boolean
   loading?: boolean
   disabled?: boolean
   preventClose?: boolean
@@ -50,6 +58,7 @@ const props = withDefaults(defineProps<{
   showCloseButton: true,
   showOverlay: true,
   showHandle: true,
+  mobileFullscreen: false,
   loading: false,
   disabled: false,
   preventClose: false,
@@ -74,6 +83,15 @@ const emit = defineEmits<{
 }>()
 
 const isMobile = useMediaQuery('(max-width: 767px)')
+const useSheetOnMobile = computed(() => isMobile.value && props.mobileFullscreen)
+const titleComponent = computed(() => {
+  if (!isMobile.value) return DialogTitle
+  return props.mobileFullscreen ? SheetTitle : DrawerTitle
+})
+const descriptionComponent = computed(() => {
+  if (!isMobile.value) return DialogDescription
+  return props.mobileFullscreen ? SheetDescription : DrawerDescription
+})
 const keyboardInset = ref(0)
 const maxSheetHeight = ref<number | null>(null)
 let isClosing = false
@@ -103,9 +121,9 @@ function detachViewportListeners() {
 }
 
 watch(
-  [open, isMobile],
-  ([isOpen, mobile]) => {
-    if (isOpen && mobile) {
+  [open, isMobile, () => props.mobileFullscreen],
+  ([isOpen, mobile, fullscreen]) => {
+    if (isOpen && mobile && !fullscreen) {
       attachViewportListeners()
     }
     else if (!isOpen) {
@@ -184,6 +202,18 @@ function handleDrawerOpenChange(value: boolean, details: DrawerOpenChangeDetails
   open.value = value
 }
 
+function handleSheetOpenChange(value: boolean) {
+  if (!value) {
+    if (props.preventClose || props.loading) return
+    if (props.confirmClose) {
+      emit('closeAttempt')
+      return
+    }
+  }
+
+  open.value = value
+}
+
 function save() {
   if (props.disabled || props.loading) return
 
@@ -197,20 +227,37 @@ function save() {
     <template v-if="showHeader">
       <div
         :class="cn(
-          'flex shrink-0 justify-between gap-2 px-5 pt-3 pb-4 md:p-4',
-          description ? 'items-start' : 'items-center',
+          'shrink-0 gap-2 px-6 pt-3 pb-4 md:flex md:justify-between md:p-4',
+          mobileFullscreen
+            ? 'grid grid-cols-[2rem_1fr_2rem] items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:p-4'
+            : (showCloseButton
+                ? 'grid grid-cols-[2.25rem_1fr_2.25rem] md:flex'
+                : 'flex flex-col md:flex-row'),
+          description ? 'md:items-start' : 'items-center',
         )"
       >
-        <div :class="cn('flex min-w-0 flex-1 flex-col', description && 'gap-2')">
+        <MobileBackButton
+          v-if="showCloseButton && mobileFullscreen"
+          aria-label="Zurück"
+          :disabled="preventClose || loading"
+          @click="cancel"
+        />
+        <div
+          v-else-if="showCloseButton"
+          aria-hidden="true"
+          class="size-9 md:hidden"
+        />
+
+        <div :class="cn('flex min-w-0 flex-1 flex-col text-center md:text-left', description && 'gap-2')">
           <component
-            :is="isMobile ? DrawerTitle : DialogTitle"
+            :is="titleComponent"
             class="text-base leading-6 font-medium text-popover-foreground"
           >
             {{ title }}
           </component>
 
           <component
-            :is="isMobile ? DrawerDescription : DialogDescription"
+            :is="descriptionComponent"
             :class="description
               ? 'text-sm leading-5 text-muted-foreground'
               : 'sr-only'"
@@ -224,13 +271,18 @@ function save() {
           type="button"
           variant="ghost"
           size="icon"
-          class="size-9 shrink-0 rounded-lg"
+          :class="cn('size-9 shrink-0 rounded-lg justify-self-end', mobileFullscreen && 'hidden md:inline-flex')"
           aria-label="Schließen"
           :disabled="preventClose || loading"
           @click="cancel"
         >
           <X class="size-4" />
         </Button>
+        <div
+          v-if="showCloseButton && mobileFullscreen"
+          aria-hidden="true"
+          class="size-8 md:hidden"
+        />
       </div>
 
       <Separator />
@@ -239,14 +291,14 @@ function save() {
     <!-- Accessible Header -->
     <template v-else>
       <component
-        :is="isMobile ? DrawerTitle : DialogTitle"
+        :is="titleComponent"
         class="sr-only"
       >
         {{ title }}
       </component>
 
       <component
-        :is="isMobile ? DrawerDescription : DialogDescription"
+        :is="descriptionComponent"
         class="sr-only"
       >
         {{ description || title }}
@@ -257,7 +309,7 @@ function save() {
     <div
       :class="cn(
         'min-h-0 min-w-0 flex-1 overflow-y-auto',
-        'px-5 py-5 md:px-4',
+        'px-6 py-5 md:px-4',
         !showFooter && isMobile && 'pb-[max(1.25rem,env(safe-area-inset-bottom))]',
         contentClass,
       )"
@@ -269,7 +321,7 @@ function save() {
     <div
       v-if="showFooter"
       class="flex shrink-0 items-center justify-end
-             gap-2 border-t border-border bg-muted/50 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-4"
+             gap-2 border-t border-border bg-muted/50 px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-4"
     >
       <slot name="footer">
         <Button
@@ -296,8 +348,28 @@ function save() {
     </div>
   </DefineModalBody>
 
+  <Sheet
+    v-if="useSheetOnMobile"
+    :open="open"
+    @update:open="handleSheetOpenChange"
+  >
+    <SheetContent
+      side="right"
+      variant="floating"
+      :show-close-button="false"
+      :class="cn(
+        'flex flex-col gap-0 overflow-hidden p-0',
+        dialogClass,
+      )"
+      @escape-key-down="handleDismiss"
+      @interact-outside="handleDismiss"
+    >
+      <ReuseModalBody />
+    </SheetContent>
+  </Sheet>
+
   <Drawer
-    v-if="isMobile"
+    v-else-if="isMobile"
     :open="open"
     swipe-direction="down"
     @update:open="handleDrawerOpenChange"
@@ -307,7 +379,7 @@ function save() {
       :show-handle="showHandle"
       :style="drawerStyle"
       :class="cn(
-        'data-[swipe-direction=down]:mt-0 data-[swipe-direction=down]:max-h-[92dvh] data-[swipe-direction=down]:rounded-t-2xl overflow-hidden border-t border-border bg-background p-0 shadow-xl',
+        'overflow-hidden p-0',
         dialogClass,
       )"
       @escape-key-down="handleDismiss"

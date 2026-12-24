@@ -9,6 +9,7 @@ import {
   AlertDialogPortal,
   useForwardPropsEmits,
 } from "reka-ui"
+import { useBackGestureClose } from "@/composables/useBackGestureClose"
 
 defineOptions({
   inheritAttrs: false,
@@ -20,6 +21,8 @@ const emits = defineEmits<AlertDialogContentEmits>()
 const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+
+useBackGestureClose()
 </script>
 
 <template>
