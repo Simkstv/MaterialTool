@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import {
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Download,
+  Mail,
   MoreVertical,
   Pencil,
   Plus,
@@ -40,6 +44,9 @@ import type {
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import {
   aggregateShoppingList,
+  buildShoppingListExportFilename,
+  formatShoppingListAsCsv,
+  formatShoppingListAsText,
   parseQuickShoppingItem,
   type AggregatedIngredient,
 } from '@/lib/shoppingList'
@@ -475,6 +482,49 @@ const progressPercent = computed(() => {
 const isComplete = computed(
   () => totalIngredientCount.value > 0 && checkedCount.value === totalIngredientCount.value,
 )
+
+const exportGroups = computed(() =>
+  uncheckedGroups.value.length > 0 ? uncheckedGroups.value : shoppingGroups.value,
+)
+
+async function handleCopyAsText() {
+  const text = formatShoppingListAsText(props.title, exportGroups.value)
+  try {
+    await navigator.clipboard.writeText(text)
+    toast.success('Einkaufsliste in Zwischenablage kopiert')
+  }
+  catch {
+    toast.error('Kopieren nicht möglich')
+  }
+}
+
+function handleSendByEmail() {
+  const text = formatShoppingListAsText(props.title, exportGroups.value)
+  const subject = encodeURIComponent(`Einkaufsliste ${props.title}`)
+  const body = encodeURIComponent(text)
+  const mailtoUrl = `mailto:?subject=${subject}&body=${body}`
+
+  // Manche Mail-Clients kürzen sehr lange mailto-URLs: parallel in Zwischenablage sichern
+  if (mailtoUrl.length > 1800 && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => {})
+    toast.info('Mail geöffnet – vollständige Liste liegt auch in der Zwischenablage')
+  }
+  window.location.href = mailtoUrl
+}
+
+function handleDownloadCsv() {
+  const csv = formatShoppingListAsCsv(exportGroups.value)
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = buildShoppingListExportFilename(props.title, 'csv')
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+  toast.success('CSV-Datei heruntergeladen')
+}
 </script>
 
 <template>
@@ -533,6 +583,21 @@ const isComplete = computed(
                     <RotateCcw class="size-4" />
                     <span>Häkchen zurücksetzen</span>
                   </DropdownMenuItem>
+                  <template v-if="exportGroups.length > 0">
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem @select="handleCopyAsText">
+                      <Copy class="size-4" />
+                      <span>Als Text kopieren</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem @select="handleSendByEmail">
+                      <Mail class="size-4" />
+                      <span>Per E-Mail senden</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem @select="handleDownloadCsv">
+                      <Download class="size-4" />
+                      <span>Als CSV herunterladen</span>
+                    </DropdownMenuItem>
+                  </template>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     variant="destructive"

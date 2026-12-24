@@ -440,3 +440,72 @@ export function aggregateShoppingList(
       items: items.sort((a, b) => a.name.localeCompare(b.name, 'de')),
     }))
 }
+
+/**
+ * Formatiert eine Einkaufsliste als gut lesbaren Klartext (nach Kategorien sortiert),
+ * ideal zum Einfügen in eine E-Mail an den Markt (z. B. Kaufland-Vorbestellung).
+ */
+export function formatShoppingListAsText(
+  title: string,
+  groups: ShoppingCategoryGroup[],
+): string {
+  const totalCount = groups.reduce((sum, group) => sum + group.items.length, 0)
+  const lines: string[] = [
+    `Einkaufsliste: ${title}`,
+    `${totalCount} ${totalCount === 1 ? 'Artikel' : 'Artikel'}`,
+  ]
+
+  for (const group of groups) {
+    if (group.items.length === 0) continue
+    lines.push('', group.category.toUpperCase())
+    for (const item of group.items) {
+      const amount = item.amountLabel
+        ? item.amountHint
+          ? `${item.amountLabel} (${item.amountHint})`
+          : item.amountLabel
+        : ''
+      lines.push(amount ? `- ${item.name}: ${amount}` : `- ${item.name}`)
+    }
+  }
+
+  return lines.join('\n')
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[;"\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`
+  }
+  return value
+}
+
+/**
+ * Exportiert eine Einkaufsliste als Excel-kompatible UTF-8-CSV (mit BOM & Semikolon-Trenner).
+ */
+export function formatShoppingListAsCsv(groups: ShoppingCategoryGroup[]): string {
+  const rows: string[] = ['Kategorie;Artikel;Menge;Hinweis']
+
+  for (const group of groups) {
+    for (const item of group.items) {
+      rows.push([
+        escapeCsvCell(group.category),
+        escapeCsvCell(item.name),
+        escapeCsvCell(item.amountLabel),
+        escapeCsvCell(item.amountHint ?? ''),
+      ].join(';'))
+    }
+  }
+
+  return `\uFEFF${rows.join('\r\n')}`
+}
+
+export function buildShoppingListExportFilename(title: string, ext: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${slug || 'einkaufsliste'}.${ext}`
+}
