@@ -66,7 +66,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Tabs v-model="selectedTab" class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0">
+  <Tabs v-model="selectedTab" class="flex min-h-full w-full min-w-0 flex-col gap-0 md:min-h-0 md:flex-1">
 
     <!-- Mobile: Einschiebender Sticky-Abdecker beim Scrollen -->
     <div

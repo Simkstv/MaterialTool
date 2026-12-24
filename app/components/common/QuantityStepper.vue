@@ -36,6 +36,7 @@ withDefaults(defineProps<{
     v-model="modelValue"
     :min="min"
     :max="max"
+    :focus-on-change="false"
     :aria-label="ariaLabel"
     :class="fullWidth ? 'w-full' : 'w-[134px] md:w-[78px]'"
   >

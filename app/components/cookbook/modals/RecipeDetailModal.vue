@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import {
   Check,
+  History,
   Link2,
+  MoreVertical,
   Pencil,
   Printer,
   UtensilsCrossed,
   X,
 } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import RecipeArchiveList from '@/components/cookbook/RecipeArchiveList.vue'
 import RecipeArchivePopover from '@/components/cookbook/RecipeArchivePopover.vue'
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
@@ -17,6 +20,13 @@ import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.v
 import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -51,14 +61,20 @@ const STICKY_CONTENT_OFFSET = 88
 const CONTENT_BOTTOM_PADDING = 28
 
 const isDesktopLayout = useMediaQuery('(min-width: 1024px)')
+const displayedRecipe = ref<RecipeOption | null>(props.recipe)
 const portions = ref(10)
 const copiedLink = ref(false)
+const archiveModalOpen = ref(false)
 const headerBgProgress = ref(0)
 const headerTitleProgress = ref(0)
 const activeStepIndex = ref(0)
 const trailingSpacePx = ref(0)
 const modalBodyRef = ref<HTMLElement | null>(null)
 const titleBlockRef = ref<HTMLElement | null>(null)
+
+const [DefineMobileActionsMenu, ReuseMobileActionsMenu] = createReusableTemplate<{
+  variant: 'outline' | 'ghost'
+}>()
 
 let scrollViewport: HTMLElement | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -159,27 +175,34 @@ function resetPortionsForRecipe(recipe: RecipeOption | null) {
 watch(
   () => [props.recipe, open.value] as const,
   ([recipe, isOpen]) => {
+    if (recipe) {
+      displayedRecipe.value = recipe
+    }
     if (recipe && isOpen) {
       resetPortionsForRecipe(recipe)
       copiedLink.value = false
+      archiveModalOpen.value = false
       activeStepIndex.value = 0
+    }
+    else if (!isOpen) {
+      archiveModalOpen.value = false
     }
   },
   { immediate: true },
 )
 
 const scaleFactor = computed(() => {
-  const base = props.recipe?.portions
+  const base = displayedRecipe.value?.portions
   if (!base || base <= 0) return 1
   return portions.value / base
 })
 
 const isScaled = computed(() =>
-  Boolean(props.recipe && portions.value !== props.recipe.portions),
+  Boolean(displayedRecipe.value && portions.value !== displayedRecipe.value.portions),
 )
 
 const scaledIngredients = computed(() => {
-  const list = props.recipe?.ingredients ?? []
+  const list = displayedRecipe.value?.ingredients ?? []
   if (!isScaled.value) return list
   return list.map(item => ({
     ...item,
@@ -188,8 +211,8 @@ const scaledIngredients = computed(() => {
 })
 
 const activeIngredientNames = computed<string[]>(() => {
-  const step = props.recipe?.steps[activeStepIndex.value]
-  const ingredients = props.recipe?.ingredients ?? []
+  const step = displayedRecipe.value?.steps[activeStepIndex.value]
+  const ingredients = displayedRecipe.value?.ingredients ?? []
   if (!step || !ingredients.length) return []
   const chips = step.lines
     .flat()
@@ -209,11 +232,11 @@ const portionsUnitLabel = computed(() =>
 )
 
 const stepsCountLabel = computed(() => {
-  const count = props.recipe?.steps.length ?? 0
+  const count = displayedRecipe.value?.steps.length ?? 0
   return `${count} ${count === 1 ? 'Schritt' : 'Schritte'}`
 })
 
-const usageHistory = computed(() => props.recipe?.usageHistory ?? [])
+const usageHistory = computed(() => displayedRecipe.value?.usageHistory ?? [])
 
 const headerButtonVariant = computed<'secondary' | 'ghost'>(() =>
   headerBgProgress.value >= 0.5 ? 'ghost' : 'secondary',
@@ -229,26 +252,72 @@ function copyRecipeLink() {
 }
 
 function openPrintView() {
-  if (!import.meta.client || !props.recipe) return
+  if (!import.meta.client || !displayedRecipe.value) return
   const params = new URLSearchParams({ portions: String(portions.value) })
-  window.open(`/cookbook/${encodeURIComponent(props.recipe.id)}/print?${params.toString()}`, '_blank', 'noopener,noreferrer')
+  window.open(`/cookbook/${encodeURIComponent(displayedRecipe.value.id)}/print?${params.toString()}`, '_blank', 'noopener,noreferrer')
 }
 </script>
 
 <template>
   <AppModal
     v-model:open="open"
-    :title="recipe?.name ?? 'Rezeptdetails'"
-    :description="recipe ? `${recipe.category} · ${recipe.portions} ${recipe.portions === 1 ? 'Portion' : 'Portionen'}` : 'Rezeptansicht'"
+    :title="displayedRecipe?.name ?? 'Rezeptdetails'"
+    :description="displayedRecipe ? `${displayedRecipe.category} · ${displayedRecipe.portions} ${displayedRecipe.portions === 1 ? 'Portion' : 'Portionen'}` : 'Rezeptansicht'"
     size="2xl"
     :show-header="false"
     :show-footer="false"
+    :show-handle="false"
     :show-overlay="props.showOverlay"
-    dialog-class="md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
+    dialog-class="h-[92dvh] md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
     content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
   >
+    <DefineMobileActionsMenu v-slot="{ variant }">
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button
+            type="button"
+            :variant="variant"
+            size="icon-sm"
+            aria-label="Weitere Aktionen"
+          >
+            <MoreVertical class="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem @select="archiveModalOpen = true">
+            <History class="size-4" />
+            <span>
+              {{ usageHistory.length > 0 ? `Archiv (${usageHistory.length}× gekocht)` : 'Archiv' }}
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem @select="copyRecipeLink">
+            <Check
+              v-if="copiedLink"
+              class="size-4 text-brand-mint-solid"
+            />
+            <Link2
+              v-else
+              class="size-4"
+            />
+            <span>{{ copiedLink ? 'Link kopiert' : 'Teilen' }}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem @select="openPrintView">
+            <Printer class="size-4" />
+            <span>Drucken / PDF</span>
+          </DropdownMenuItem>
+          <template v-if="props.showEdit && displayedRecipe">
+            <DropdownMenuSeparator />
+            <DropdownMenuItem @select="emit('edit', displayedRecipe)">
+              <Pencil class="size-4" />
+              <span>Rezept bearbeiten</span>
+            </DropdownMenuItem>
+          </template>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </DefineMobileActionsMenu>
+
     <div
-      v-if="recipe"
+      v-if="displayedRecipe"
       ref="modalBodyRef"
       class="relative flex min-h-0 flex-1 flex-col bg-background"
     >
@@ -283,13 +352,13 @@ function openPrintView() {
           }"
         >
           <span class="truncate text-base font-semibold text-foreground">
-            {{ recipe.name }}
+            {{ displayedRecipe.name }}
           </span>
           <Badge
             variant="secondary"
             class="hidden shrink-0 sm:inline-flex"
           >
-            {{ recipe.category }}
+            {{ displayedRecipe.category }}
           </Badge>
           <span class="hidden shrink-0 text-xs text-muted-foreground md:inline">
             {{ portions }} {{ portionsUnitLabel }} · {{ stepsCountLabel }}
@@ -307,60 +376,42 @@ function openPrintView() {
               transform: `translateY(${(1 - headerTitleProgress) * 6}px)`,
             }"
           >
-            <RecipeArchivePopover
-              :entries="usageHistory"
-              variant="ghost"
-              compact
-            />
+            <div class="flex sm:hidden">
+              <ReuseMobileActionsMenu variant="ghost" />
+            </div>
 
-            <Separator
-              orientation="vertical"
-              class="mx-1 data-[orientation=vertical]:h-4"
-            />
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="w-11 px-0 sm:w-auto sm:px-3"
-              aria-label="Rezept-Link kopieren"
-              @click="copyRecipeLink"
-            >
-              <Check
-                v-if="copiedLink"
-                class="size-4 text-brand-mint-solid"
+            <div class="hidden sm:flex items-center gap-1.5">
+              <RecipeArchivePopover
+                :entries="usageHistory"
+                variant="ghost"
+                compact
               />
-              <Link2
-                v-else
-                class="size-4"
-              />
-              <span class="hidden sm:inline">
-                {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
-              </span>
-            </Button>
 
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Rezept als PDF drucken"
-                  @click="openPrintView"
-                >
-                  <Printer class="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                Drucken / PDF
-              </TooltipContent>
-            </Tooltip>
-
-            <template v-if="props.showEdit">
               <Separator
                 orientation="vertical"
                 class="mx-1 data-[orientation=vertical]:h-4"
               />
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="px-3"
+                aria-label="Rezept-Link kopieren"
+                @click="copyRecipeLink"
+              >
+                <Check
+                  v-if="copiedLink"
+                  class="size-4 text-brand-mint-solid"
+                />
+                <Link2
+                  v-else
+                  class="size-4"
+                />
+                <span>
+                  {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
+                </span>
+              </Button>
 
               <Tooltip>
                 <TooltipTrigger as-child>
@@ -368,22 +419,46 @@ function openPrintView() {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Rezept bearbeiten"
-                    @click="emit('edit', recipe)"
+                    aria-label="Rezept als PDF drucken"
+                    @click="openPrintView"
                   >
-                    <Pencil class="size-4" />
+                    <Printer class="size-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
-                  Rezept bearbeiten
+                  Drucken / PDF
                 </TooltipContent>
               </Tooltip>
-            </template>
 
-            <Separator
-              orientation="vertical"
-              class="mx-1 data-[orientation=vertical]:h-4"
-            />
+              <template v-if="props.showEdit">
+                <Separator
+                  orientation="vertical"
+                  class="mx-1 data-[orientation=vertical]:h-4"
+                />
+
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Rezept bearbeiten"
+                      @click="emit('edit', displayedRecipe)"
+                    >
+                      <Pencil class="size-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    Rezept bearbeiten
+                  </TooltipContent>
+                </Tooltip>
+              </template>
+
+              <Separator
+                orientation="vertical"
+                class="mx-1 data-[orientation=vertical]:h-4"
+              />
+            </div>
           </div>
 
           <Button
@@ -404,9 +479,9 @@ function openPrintView() {
           <!-- Hero Image (clear & unwashed) -->
           <div class="relative h-60 w-full shrink-0 overflow-hidden bg-secondary sm:h-72 lg:h-80">
             <img
-              v-if="recipe.imageUrl"
-              :src="recipe.imageUrl"
-              :alt="recipe.name"
+              v-if="displayedRecipe.imageUrl"
+              :src="displayedRecipe.imageUrl"
+              :alt="displayedRecipe.name"
               class="size-full object-cover"
             >
             <div
@@ -423,12 +498,16 @@ function openPrintView() {
             ref="titleBlockRef"
             class="flex flex-col gap-2.5 px-5 pb-1 pt-5 sm:px-8 sm:pt-6"
           >
-            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div class="flex items-start justify-between gap-3 sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
               <h2 class="text-2xl font-semibold leading-8 text-foreground">
-                {{ recipe.name }}
+                {{ displayedRecipe.name }}
               </h2>
 
-              <div class="flex shrink-0 items-center gap-1.5">
+              <div class="shrink-0 sm:hidden">
+                <ReuseMobileActionsMenu variant="outline" />
+              </div>
+
+              <div class="hidden shrink-0 items-center gap-1.5 sm:flex">
                 <RecipeArchivePopover
                   :entries="usageHistory"
                   variant="outline"
@@ -443,7 +522,7 @@ function openPrintView() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  class="w-11 px-0 sm:w-auto sm:px-3"
+                  class="px-3"
                   aria-label="Rezept-Link kopieren"
                   @click="copyRecipeLink"
                 >
@@ -455,7 +534,7 @@ function openPrintView() {
                     v-else
                     class="size-4"
                   />
-                  <span class="hidden sm:inline">
+                  <span>
                     {{ copiedLink ? 'Link kopiert' : 'Teilen' }}
                   </span>
                 </Button>
@@ -490,7 +569,7 @@ function openPrintView() {
                         variant="outline"
                         size="icon-sm"
                         aria-label="Rezept bearbeiten"
-                        @click="emit('edit', recipe)"
+                        @click="emit('edit', displayedRecipe)"
                       >
                         <Pencil class="size-4" />
                       </Button>
@@ -506,11 +585,11 @@ function openPrintView() {
             <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div class="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">
-                  {{ recipe.category }}
+                  {{ displayedRecipe.category }}
                 </Badge>
-                <RecipeDietBadge :diet-form="recipe.dietForm" />
+                <RecipeDietBadge :diet-form="displayedRecipe.dietForm" />
                 <Badge
-                  v-for="tag in recipe.tags"
+                  v-for="tag in displayedRecipe.tags"
                   :key="tag"
                   variant="outline"
                 >
@@ -519,7 +598,7 @@ function openPrintView() {
               </div>
 
               <p class="shrink-0 text-sm text-muted-foreground">
-                {{ recipe.ingredients.length }} {{ recipe.ingredients.length === 1 ? 'Zutat' : 'Zutaten' }}
+                {{ displayedRecipe.ingredients.length }} {{ displayedRecipe.ingredients.length === 1 ? 'Zutat' : 'Zutaten' }}
                 · {{ stepsCountLabel }}
               </p>
             </div>
@@ -558,7 +637,7 @@ function openPrintView() {
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
             <section
               class="flex min-w-0 flex-col gap-4"
-              :style="isDesktopLayout && recipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
+              :style="isDesktopLayout && displayedRecipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
             >
               <div class="flex h-8 items-center">
                 <h3 class="text-sm font-medium leading-5 text-muted-foreground">
@@ -567,8 +646,8 @@ function openPrintView() {
               </div>
 
               <RecipeStepsList
-                v-if="recipe.steps.length"
-                :steps="recipe.steps"
+                v-if="displayedRecipe.steps.length"
+                :steps="displayedRecipe.steps"
                 :scale-factor="scaleFactor"
                 :snap-offset="STICKY_CONTENT_OFFSET"
                 :focus-active-step="isDesktopLayout"
@@ -585,5 +664,19 @@ function openPrintView() {
         </div>
       </ScrollArea>
     </div>
+  </AppModal>
+
+  <AppModal
+    v-model:open="archiveModalOpen"
+    title="Archiv"
+    :description="usageHistory.length === 0 ? 'Noch nicht gekocht' : `${usageHistory.length}× gekocht`"
+    size="sm"
+    :show-footer="false"
+    content-class="p-0 md:p-0"
+  >
+    <RecipeArchiveList
+      :entries="usageHistory"
+      list-class="max-h-[60dvh]"
+    />
   </AppModal>
 </template>

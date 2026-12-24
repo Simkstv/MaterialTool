@@ -876,13 +876,13 @@ function handleSave() {
     :disabled="!valid"
     :prevent-close="loading"
     :confirm-close="isDirty"
-    dialog-class="md:h-[720px] md:max-w-[1080px]"
-    content-class="overflow-hidden p-0 md:p-0"
+    dialog-class="h-[92dvh] md:h-[720px] md:max-w-[1080px]"
+    content-class="flex flex-col overflow-hidden p-0 md:p-0"
     @close-attempt="requestClose"
     @save="handleSave"
   >
     <div
-      class="flex h-full min-h-0 flex-col md:flex-row"
+      class="flex min-h-0 flex-1 flex-col md:flex-row"
     >
 
       <!-- Linke Sidebar -->

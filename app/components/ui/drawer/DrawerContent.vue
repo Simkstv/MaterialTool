@@ -15,25 +15,28 @@ defineOptions({
   inheritAttrs: false,
 })
 
-const props = defineProps<DrawerContentProps & { class?: HTMLAttributes["class"] }>()
+const props = withDefaults(defineProps<DrawerContentProps & { class?: HTMLAttributes["class"], showOverlay?: boolean, showHandle?: boolean }>(), {
+  showOverlay: true,
+  showHandle: true,
+})
 const emits = defineEmits<DrawerContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class")
+const delegatedProps = reactiveOmit(props, "class", "showOverlay", "showHandle")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 </script>
 
 <template>
   <DrawerPortal>
-    <DrawerOverlay />
+    <DrawerOverlay v-if="showOverlay" />
     <DrawerContent
       data-slot="drawer-content"
       v-bind="{ ...$attrs, ...forwarded }"
       :class="cn(
         'group/drawer-content bg-background fixed z-50 flex h-auto flex-col',
         'will-change-transform transform-[translate3d(var(--drawer-swipe-movement-x,0px),var(--drawer-swipe-movement-y,0px),0)]',
-        'data-swiping:transition-none data-swiping:select-none',
-        'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:ease-in',
+        'transition-none data-swiping:select-none',
+        'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:duration-300 data-[state=closed]:duration-150 data-[state=open]:ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:fill-mode-forwards',
         'data-[swipe-direction=up]:inset-x-0 data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:mb-24 data-[swipe-direction=up]:max-h-[80vh] data-[swipe-direction=up]:rounded-b-lg data-[swipe-direction=up]:data-[state=open]:slide-in-from-top data-[swipe-direction=up]:data-[state=closed]:slide-out-to-top',
         'data-[swipe-direction=down]:inset-x-0 data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:mt-24 data-[swipe-direction=down]:max-h-[80vh] data-[swipe-direction=down]:rounded-t-lg data-[swipe-direction=down]:data-[state=open]:slide-in-from-bottom data-[swipe-direction=down]:data-[state=closed]:slide-out-to-bottom',
         'data-[swipe-direction=right]:inset-y-0 data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:w-3/4 data-[swipe-direction=right]:sm:max-w-sm data-[swipe-direction=right]:data-[state=open]:slide-in-from-right data-[swipe-direction=right]:data-[state=closed]:slide-out-to-right',
@@ -41,7 +44,10 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
         props.class,
       )"
     >
-      <DrawerHandle class="bg-secondary relative mx-auto mt-3 hidden h-1 w-9 shrink-0 rounded-full before:absolute before:-inset-x-8 before:-inset-y-3 before:content-[''] group-data-[swipe-direction=down]/drawer-content:block" />
+      <DrawerHandle
+        v-if="showHandle"
+        class="bg-secondary relative mx-auto mt-3 hidden h-1 w-9 shrink-0 rounded-full before:absolute before:-inset-x-8 before:-inset-y-3 before:content-[''] group-data-[swipe-direction=down]/drawer-content:block"
+      />
       <slot />
     </DrawerContent>
   </DrawerPortal>
