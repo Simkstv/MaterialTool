@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Plus } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
 import { useRecipes } from '@/composables/useRecipes'
@@ -14,14 +15,24 @@ import { formatMinutes } from '@/lib/format'
 import {
   aggregateShoppingList,
   formatShoppingListDaysTitle,
+  type AggregatedIngredient,
 } from '@/lib/shoppingList'
 import ShoppingListCard from './ShoppingListCard.vue'
 import ShoppingListDetail, { type ResolvedEntryWithDay } from './ShoppingListDetail.vue'
 import ShoppingListModal from './ShoppingListModal.vue'
 
+const props = withDefaults(defineProps<{
+  actionTitle?: string
+}>(), {
+  actionTitle: '',
+})
+
 const emit = defineEmits<{
   openPlaner: []
 }>()
+
+const route = useRoute()
+const router = useRouter()
 
 const { days, events, defaultPortions, getEventRecipeIds } = useActionPlaner()
 const { findRecipe } = useRecipes()
@@ -32,12 +43,55 @@ const {
   deleteShoppingList,
   toggleIngredient,
   resetChecked,
+  addCustomItem,
+  removeCustomItem,
+  restoreCustomItem,
+  hideIngredient,
+  unhideIngredient,
 } = useShoppingLists()
 
-const activeListId = ref<string | null>(null)
-const detailOpen = ref(false)
+const lastActiveListId = ref<string | null>(null)
+const pushedListHistory = ref(false)
 const modalOpen = ref(false)
 const editingList = ref<ShoppingListRecord | null>(null)
+
+const activeListId = computed<string | null>(() => {
+  const raw = route.query.list
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw : null
+})
+
+watch(
+  activeListId,
+  (id) => {
+    if (id) {
+      lastActiveListId.value = id
+    }
+    else {
+      pushedListHistory.value = false
+    }
+  },
+  { immediate: true },
+)
+
+const activeList = computed(() => {
+  if (!activeListId.value) return null
+  return shoppingLists.value.find(l => l.id === activeListId.value) ?? null
+})
+
+const displayList = computed(() => {
+  if (activeList.value) return activeList.value
+  if (!lastActiveListId.value) return null
+  return shoppingLists.value.find(l => l.id === lastActiveListId.value) ?? null
+})
+
+const detailOpen = computed({
+  get: () => Boolean(activeList.value),
+  set: (isOpen: boolean) => {
+    if (!isOpen) {
+      closeDetail()
+    }
+  },
+})
 
 const dayGroups = computed<ShoppingDayGroup[]>(() => {
   const groups: ShoppingDayGroup[] = []
@@ -99,13 +153,20 @@ function resolveEntries(list: ShoppingListRecord): Array<ResolvedEntryWithDay & 
 const listSummaries = computed(() =>
   shoppingLists.value.map((list) => {
     const entries = resolveEntries(list)
-    const title = formatShoppingListDaysTitle(entries.map(e => e.day))
+    const title = formatShoppingListDaysTitle(entries.map(e => e.day), props.actionTitle)
+    const hiddenSet = new Set(list.hiddenIngredientKeys ?? [])
     const groups = aggregateShoppingList(
       entries.map(e => ({
         recipe: e.recipe,
         portions: list.recipePortionOverrides[e.key] ?? defaultPortions.value,
       })),
+      list.customItems,
     )
+      .map(g => ({
+        ...g,
+        items: g.items.filter(item => !hiddenSet.has(item.key)),
+      }))
+      .filter(g => g.items.length > 0)
     const totalIngredients = groups.reduce((sum, g) => sum + g.items.length, 0)
     const checkedSet = new Set(list.checkedIngredientKeys)
     let checkedCount = 0
@@ -130,17 +191,12 @@ const listSummaries = computed(() =>
   }),
 )
 
-const activeList = computed(() => {
-  if (!activeListId.value) return null
-  return shoppingLists.value.find(l => l.id === activeListId.value) ?? null
-})
-
 const activeListEntries = computed(() =>
-  activeList.value ? resolveEntries(activeList.value) : [],
+  displayList.value ? resolveEntries(displayList.value) : [],
 )
 
 const activeListTitle = computed(() =>
-  formatShoppingListDaysTitle(activeListEntries.value.map(e => e.day)),
+  formatShoppingListDaysTitle(activeListEntries.value.map(e => e.day), props.actionTitle),
 )
 
 const unscheduledRecipeCount = computed(() => {
@@ -156,8 +212,28 @@ const unscheduledRecipeCount = computed(() => {
 })
 
 function openDetail(listId: string) {
-  activeListId.value = listId
-  detailOpen.value = true
+  if (activeListId.value === listId) return
+  lastActiveListId.value = listId
+  pushedListHistory.value = true
+  router.push({
+    query: {
+      ...route.query,
+      tab: 'shoppinglist',
+      list: listId,
+    },
+  })
+}
+
+function closeDetail() {
+  if (!activeListId.value) return
+  if (pushedListHistory.value) {
+    pushedListHistory.value = false
+    router.back()
+    return
+  }
+  const nextQuery = { ...route.query }
+  delete nextQuery.list
+  router.replace({ query: nextQuery })
 }
 
 function openCreateModal() {
@@ -184,8 +260,37 @@ function handleSaveModal(payload: {
 function handleDeleteActiveList() {
   if (!activeList.value) return
   deleteShoppingList(activeList.value.id)
-  detailOpen.value = false
-  activeListId.value = null
+  lastActiveListId.value = null
+  closeDetail()
+}
+
+function handleRemoveItem(listId: string, item: AggregatedIngredient) {
+  const list = shoppingLists.value.find(l => l.id === listId)
+  if (!list) return
+  const wasChecked = list.checkedIngredientKeys.includes(item.key)
+
+  if (item.isCustom && item.customId) {
+    const existing = list.customItems.find(c => c.id === item.customId)
+    removeCustomItem(listId, item.customId)
+    if (!existing) return
+    toast(`${item.name} entfernt`, {
+      duration: 4500,
+      action: {
+        label: 'Rückgängig',
+        onClick: () => restoreCustomItem(listId, existing, wasChecked),
+      },
+    })
+    return
+  }
+
+  hideIngredient(listId, item.key)
+  toast(`${item.name} entfernt`, {
+    duration: 4500,
+    action: {
+      label: 'Rückgängig',
+      onClick: () => unhideIngredient(listId, item.key, wasChecked),
+    },
+  })
 }
 </script>
 
@@ -264,14 +369,16 @@ function handleDeleteActiveList() {
     <!-- Detail-Sheet (rechts auf Desktop, Full-Screen auf Mobile) -->
     <ShoppingListDetail
       v-model:open="detailOpen"
-      :list="activeList"
+      :list="displayList"
       :title="activeListTitle"
       :entries="activeListEntries"
       :default-portions="defaultPortions"
-      @edit="activeList && openEditModal(activeList)"
+      @edit="displayList && openEditModal(displayList)"
       @delete="handleDeleteActiveList"
-      @toggle-ingredient="(key, checked) => activeList && toggleIngredient(activeList.id, key, checked)"
-      @reset-checked="activeList && resetChecked(activeList.id)"
+      @toggle-ingredient="(key, checked) => displayList && toggleIngredient(displayList.id, key, checked)"
+      @reset-checked="displayList && resetChecked(displayList.id)"
+      @add-custom-item="payload => displayList && addCustomItem(displayList.id, payload)"
+      @remove-item="item => displayList && handleRemoveItem(displayList.id, item)"
     />
 
     <!-- Anlegen / Bearbeiten Modal -->

@@ -6,7 +6,140 @@ export interface AggregatedIngredient {
   name: string
   category: string
   amountLabel: string
+  amountHint?: string
   recipeCount: number
+  isCustom?: boolean
+  customId?: string
+}
+
+export interface CustomShoppingItemInput {
+  id: string
+  name: string
+  amount: string
+  category: string
+}
+
+const KNOWN_QUICK_UNITS = /^(?:g|kg|ml|l|el|tl|stk\.?|stück|x|packung|packungen|pck\.?|paket|pakete|rolle|rollen|dose|dosen|flasche|flaschen|kiste|kisten|kasten|kästen|becher|glas|gläser|bund|beutel|tüte|tüten|sack|säcke|tafel|tafeln|scheibe|scheiben)$/i
+
+const CATEGORY_KEYWORD_RULES: Array<{ category: string; pattern: RegExp }> = [
+  {
+    category: 'Drogerie',
+    pattern: /(?:klopapier|toilettenpapier|spüli|spülmittel|seife|handseife|müll|küchenrolle|zewa|schwamm|schwämme|lappen|putz|reiniger|desinfektion|zahnpasta|zahnbürste|duschgel|shampoo|deo|taschentücher|waschmittel|serviette|alufolie|frischhaltefolie|backpapier|gefrierbeutel|hygiene|tampon|binde)/i,
+  },
+  {
+    category: 'Getränke',
+    pattern: /(?:wasser|sprudel|saft|schorle|cola|limo|fanta|spezi|eistee|getränk|bier|wein|limonade|sirup)/i,
+  },
+  {
+    category: 'Obst, Gemüse & Kräuter',
+    pattern: /(?:apfel|äpfel|banane|tomate|gurke|karotte|möhre|zwiebel|knoblauch|kartoffel|salat|paprika|zitrone|limette|orange|beere|obst|gemüse|kräuter|basilikum|petersilie|ingwer|broccoli|brokkoli|zucchini|pilz|champignon)/i,
+  },
+  {
+    category: 'Brot / Gebäck',
+    pattern: /(?:brot|brötchen|toast|baguette|croissant|laugen|brezel|gebäck|kuchen|stuten|wrap|fladenbrot)/i,
+  },
+  {
+    category: 'Milchprodukte, Käse, Eier & Co.',
+    pattern: /(?:käse|butter|margarine|joghurt|quark|sahne|frischkäse|mozzarella|parmesan|feta|milch|schmand|crème|\beier\b|\bei\b)/i,
+  },
+  {
+    category: 'Kaffee & Tee',
+    pattern: /(?:kaffee|espresso|filterkaffee|cappuccino|teebeutel|\btee\b)/i,
+  },
+  {
+    category: 'Snack & Süßwaren',
+    pattern: /(?:schokolade|schoko|chips|keks|kekse|gummibärchen|haribo|riegel|snack|süß|popcorn|salzstangen|bonbon|nutella)/i,
+  },
+  {
+    category: 'Gewürze',
+    pattern: /(?:salz|pfeffer|paprikapulver|curry|oregano|thymian|zimt|muskat|gewürz|brühe)/i,
+  },
+]
+
+export function guessShoppingCategory(name: string): string {
+  for (const rule of CATEGORY_KEYWORD_RULES) {
+    if (rule.pattern.test(name)) return rule.category
+  }
+  return 'Sonstiges'
+}
+
+/**
+ * Zerlegt schnelle Eingaben in beliebiger Reihenfolge in Name, Menge und Kategorie:
+ * z. B. "2 Spüli", "2x Zwiebeln", "Zwiebeln 2", "Zwiebeln 2x", "Zwiebeln x2",
+ * "2 Packungen Klopapier", "Klopapier 2 Packungen", "500g Kaffee" oder "Klopapier".
+ */
+function capitalizeFirst(value: string): string {
+  if (!value) return value
+  return value.charAt(0).toUpperCase() + value.slice(1)
+}
+
+function cleanQty(raw: string): string {
+  return raw.replace(/[x×]/gi, '').trim()
+}
+
+export function parseQuickShoppingItem(raw: string): {
+  name: string
+  amount: string
+  category: string
+} | null {
+  const trimmed = raw.trim().replace(/\s+/g, ' ')
+  if (!trimmed) return null
+
+  let amount = ''
+  let name = trimmed
+
+  // 1) Zahl + optionale Einheit am Anfang: "2x Zwiebeln", "2 x Zwiebeln", "500g Kaffee", "2 Packungen Klopapier", "2 Spüli"
+  const leadingMatch = trimmed.match(/^(?:[x×]\s*)?(\d+(?:[.,]\d+)?)(?:\s*[x×])?(?:\s+([a-zäöüß.]+))?\s+(.+)$/i)
+  // 2) Zusammengezogene Zahl+Einheit am Anfang: "500g Kaffee"
+  const leadingCompactUnit = trimmed.match(/^(\d+(?:[.,]\d+)?)([a-zäöüß.]+)\s+(.+)$/i)
+
+  if (leadingCompactUnit && KNOWN_QUICK_UNITS.test(leadingCompactUnit[2]!)) {
+    const unit = leadingCompactUnit[2]!.toLowerCase()
+    amount = unit === 'x' ? leadingCompactUnit[1]! : `${leadingCompactUnit[1]!} ${leadingCompactUnit[2]!}`
+    name = leadingCompactUnit[3]!.trim()
+  }
+  else if (leadingMatch) {
+    const qty = cleanQty(leadingMatch[1]!)
+    const maybeUnit = leadingMatch[2]
+    const rest = leadingMatch[3]!.trim()
+
+    if (maybeUnit && KNOWN_QUICK_UNITS.test(maybeUnit)) {
+      amount = maybeUnit.toLowerCase() === 'x' ? qty : `${qty} ${maybeUnit}`
+      name = rest
+    }
+    else {
+      amount = qty
+      name = maybeUnit ? `${maybeUnit} ${rest}` : rest
+    }
+  }
+  else {
+    // 3) Zahl + optionale Einheit am Ende: "Zwiebeln 2", "Zwiebeln 2x", "Zwiebeln x2", "Kaffee 500g", "Klopapier 2 Packungen"
+    const trailingCompactUnit = trimmed.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)([a-zäöüß.]+)$/i)
+    const trailingUnitMatch = trimmed.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s+([a-zäöüß.]+)$/i)
+    const trailingQtyMatch = trimmed.match(/^(.+?)\s+(?:[x×]\s*)?(\d+(?:[.,]\d+)?)(?:\s*[x×])?$/i)
+
+    if (trailingCompactUnit && KNOWN_QUICK_UNITS.test(trailingCompactUnit[3]!)) {
+      const unit = trailingCompactUnit[3]!.toLowerCase()
+      name = trailingCompactUnit[1]!.trim()
+      amount = unit === 'x' ? trailingCompactUnit[2]! : `${trailingCompactUnit[2]!} ${trailingCompactUnit[3]!}`
+    }
+    else if (trailingUnitMatch && KNOWN_QUICK_UNITS.test(trailingUnitMatch[3]!)) {
+      const unit = trailingUnitMatch[3]!.toLowerCase()
+      name = trailingUnitMatch[1]!.trim()
+      amount = unit === 'x' ? trailingUnitMatch[2]! : `${trailingUnitMatch[2]!} ${trailingUnitMatch[3]!}`
+    }
+    else if (trailingQtyMatch) {
+      name = trailingQtyMatch[1]!.trim()
+      amount = cleanQty(trailingQtyMatch[2]!)
+    }
+  }
+
+  const finalName = capitalizeFirst(name.trim())
+  return {
+    name: finalName,
+    amount: amount.trim(),
+    category: guessShoppingCategory(finalName),
+  }
 }
 
 export interface ShoppingCategoryGroup {
@@ -30,15 +163,85 @@ function parseAmount(raw: string): ParsedAmount | null {
   }
 }
 
-function formatNumber(value: number): string {
-  const rounded = Math.round(value * 100) / 100
+function formatNumber(value: number, maxDecimals = 1): string {
+  const factor = 10 ** maxDecimals
+  const rounded = Math.round(value * factor) / factor
   if (Number.isInteger(rounded)) {
     return rounded.toLocaleString('de-DE')
   }
-  return (Math.round(value * 10) / 10).toLocaleString('de-DE', {
+  return rounded.toLocaleString('de-DE', {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 1,
+    maximumFractionDigits: maxDecimals,
   })
+}
+
+const LIQUID_INGREDIENT_REGEX = /(?:öl|essig|sojasoße|sojasauce|sauce|soße|wasser|brühe|milch|sahne|wein|sirup|honig|saft|balsamico|passata)/i
+
+const COUNTABLE_UNITS = new Set([
+  'zehe',
+  'zehen',
+  'stk',
+  'stk.',
+  'stück',
+  'dose',
+  'dosen',
+  'bund',
+  'glas',
+  'gläser',
+  'packung',
+  'packungen',
+  'pck',
+  'pck.',
+  'becher',
+  'flasche',
+  'flaschen',
+  'knolle',
+  'knollen',
+  'kopf',
+  'köpfe',
+  'ei',
+  'eier',
+  'scheibe',
+  'scheiben',
+  'zweig',
+  'zweige',
+  'stange',
+  'stangen',
+])
+
+const SPOON_ML_FACTORS: Record<string, number> = {
+  el: 15,
+  tl: 5,
+}
+
+function isLiquidIngredient(name: string): boolean {
+  return LIQUID_INGREDIENT_REGEX.test(name)
+}
+
+function formatScaledUnit(value: number, unitKey: string, unitLabel: string): string {
+  if (unitKey === 'g' && value >= 1000) {
+    return `${formatNumber(value / 1000, 2)} kg`
+  }
+  if (unitKey === 'ml' && value >= 1000) {
+    return `${formatNumber(value / 1000, 2)} l`
+  }
+  if (COUNTABLE_UNITS.has(unitKey)) {
+    const ceiled = Math.ceil(value - 1e-9)
+    return unitLabel ? `${formatNumber(ceiled, 0)} ${unitLabel}` : formatNumber(ceiled, 0)
+  }
+  const formatted = formatNumber(value, unitKey === 'kg' || unitKey === 'l' ? 2 : 1)
+  return unitLabel ? `${formatted} ${unitLabel}` : formatted
+}
+
+function normalizeUnitEntry(value: number, unit: string): { unitKey: string; unitLabel: string; value: number } {
+  const lower = unit.toLowerCase()
+  if (lower === 'kg') {
+    return { unitKey: 'g', unitLabel: 'g', value: value * 1000 }
+  }
+  if (lower === 'l') {
+    return { unitKey: 'ml', unitLabel: 'ml', value: value * 1000 }
+  }
+  return { unitKey: lower, unitLabel: unit, value }
 }
 
 function normalizeIngredientKey(name: string): string {
@@ -56,11 +259,15 @@ export interface ShoppingListDayLabelInput {
 }
 
 /**
- * Erzeugt automatisch einen klaren Titel aus den ausgewählten Lagertagen,
- * z. B. "Tag 1 · Fr, 14. Mai", "Tag 1–2 (Fr–Sa)" oder "Tag 1, 3–4".
+ * Erzeugt automatisch einen klaren Titel aus Aktionsname und ausgewählten Wochentagen,
+ * z. B. "Sommerlager · Fr", "Sommerlager · Fr–Sa" oder "Sommerlager · Fr, So–Mo".
  */
-export function formatShoppingListDaysTitle(days: ShoppingListDayLabelInput[]): string {
-  if (days.length === 0) return 'Einkaufsliste'
+export function formatShoppingListDaysTitle(
+  days: ShoppingListDayLabelInput[],
+  actionTitle?: string,
+): string {
+  const prefix = actionTitle?.trim()
+  if (days.length === 0) return prefix || 'Einkaufsliste'
 
   const uniqueByNumber = new Map<number, ShoppingListDayLabelInput>()
   for (const day of days) {
@@ -70,37 +277,39 @@ export function formatShoppingListDaysTitle(days: ShoppingListDayLabelInput[]): 
   }
 
   const sorted = Array.from(uniqueByNumber.values()).sort((a, b) => a.dayNumber - b.dayNumber)
+  let daysLabel: string
+
   if (sorted.length === 1) {
-    const only = sorted[0]!
-    return `Tag ${only.dayNumber} · ${only.shortLabel}, ${only.date}`
+    daysLabel = sorted[0]!.shortLabel
   }
+  else {
+    const ranges: Array<{ start: ShoppingListDayLabelInput; end: ShoppingListDayLabelInput }> = []
+    let start = sorted[0]!
+    let end = sorted[0]!
 
-  const ranges: Array<{ start: ShoppingListDayLabelInput; end: ShoppingListDayLabelInput }> = []
-  let start = sorted[0]!
-  let end = sorted[0]!
-
-  for (let i = 1; i < sorted.length; i += 1) {
-    const current = sorted[i]!
-    if (current.dayNumber === end.dayNumber + 1) {
-      end = current
+    for (let i = 1; i < sorted.length; i += 1) {
+      const current = sorted[i]!
+      if (current.dayNumber === end.dayNumber + 1) {
+        end = current
+      }
+      else {
+        ranges.push({ start, end })
+        start = current
+        end = current
+      }
     }
-    else {
-      ranges.push({ start, end })
-      start = current
-      end = current
-    }
-  }
-  ranges.push({ start, end })
+    ranges.push({ start, end })
 
-  if (ranges.length === 1) {
-    const only = ranges[0]!
-    return `Tag ${only.start.dayNumber}–${only.end.dayNumber} (${only.start.shortLabel}–${only.end.shortLabel})`
+    daysLabel = ranges
+      .map(({ start: s, end: e }) => (
+        s.dayNumber === e.dayNumber
+          ? s.shortLabel
+          : `${s.shortLabel}–${e.shortLabel}`
+      ))
+      .join(', ')
   }
 
-  const parts = ranges.map(({ start: s, end: e }) => (
-    s.dayNumber === e.dayNumber ? `${s.dayNumber}` : `${s.dayNumber}–${e.dayNumber}`
-  ))
-  return `Tag ${parts.join(', ')}`
+  return prefix ? `${prefix} · ${daysLabel}` : daysLabel
 }
 
 export interface ShoppingListRecipeInput {
@@ -110,6 +319,7 @@ export interface ShoppingListRecipeInput {
 
 export function aggregateShoppingList(
   entries: ShoppingListRecipeInput[],
+  customItems: CustomShoppingItemInput[] = [],
 ): ShoppingCategoryGroup[] {
   interface Accumulator {
     key: string
@@ -145,14 +355,16 @@ export function aggregateShoppingList(
 
       const parsed = parseAmount(ingredient.amount)
       if (parsed) {
-        const unitKey = parsed.unit.toLowerCase()
-        const existing = acc.unitTotals.get(unitKey)
-        const scaled = parsed.value * factor
+        const normalized = normalizeUnitEntry(parsed.value * factor, parsed.unit)
+        const existing = acc.unitTotals.get(normalized.unitKey)
         if (existing) {
-          existing.value += scaled
+          existing.value += normalized.value
         }
         else {
-          acc.unitTotals.set(unitKey, { unitLabel: parsed.unit, value: scaled })
+          acc.unitTotals.set(normalized.unitKey, {
+            unitLabel: normalized.unitLabel,
+            value: normalized.value,
+          })
         }
       }
       else if (ingredient.amount.trim()) {
@@ -165,9 +377,20 @@ export function aggregateShoppingList(
 
   for (const acc of map.values()) {
     const parts: string[] = []
-    for (const entry of acc.unitTotals.values()) {
-      const formatted = formatNumber(entry.value)
-      parts.push(entry.unitLabel ? `${formatted} ${entry.unitLabel}` : formatted)
+    const hintParts: string[] = []
+    const liquid = isLiquidIngredient(acc.name)
+
+    for (const [unitKey, entry] of acc.unitTotals.entries()) {
+      const spoonMl = liquid ? SPOON_ML_FACTORS[unitKey] : undefined
+      if (spoonMl) {
+        const rawMl = entry.value * spoonMl
+        const roundedMl = Math.max(5, Math.round(rawMl / 5) * 5)
+        parts.push(`≈ ${formatScaledUnit(roundedMl, 'ml', 'ml')}`)
+        hintParts.push(`${formatNumber(entry.value, 1)} ${entry.unitLabel}`)
+      }
+      else {
+        parts.push(formatScaledUnit(entry.value, unitKey, entry.unitLabel))
+      }
     }
     if (acc.rawExtras.length) {
       parts.push(...Array.from(new Set(acc.rawExtras)))
@@ -178,12 +401,31 @@ export function aggregateShoppingList(
       name: acc.name,
       category: acc.category,
       amountLabel: parts.join(' + '),
+      amountHint: hintParts.length > 0 ? hintParts.join(' + ') : undefined,
       recipeCount: acc.recipeCount,
     }
 
     const list = groups.get(acc.category) ?? []
     list.push(item)
     groups.set(acc.category, list)
+  }
+
+  for (const custom of customItems) {
+    const name = custom.name.trim()
+    if (!name) continue
+    const category = custom.category.trim() || 'Drogerie'
+    const item: AggregatedIngredient = {
+      key: `custom:${custom.id}`,
+      name,
+      category,
+      amountLabel: custom.amount.trim(),
+      recipeCount: 0,
+      isCustom: true,
+      customId: custom.id,
+    }
+    const list = groups.get(category) ?? []
+    list.push(item)
+    groups.set(category, list)
   }
 
   return Array.from(groups.entries())

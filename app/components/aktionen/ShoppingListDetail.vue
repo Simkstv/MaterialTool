@@ -7,7 +7,9 @@ import {
   ChevronRight,
   MoreVertical,
   Pencil,
+  Plus,
   RotateCcw,
+  SendHorizontal,
   ShoppingBasket,
   Trash2,
   X,
@@ -16,6 +18,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import {
   DropdownMenu,
@@ -35,7 +38,11 @@ import type {
   ShoppingListRecord,
 } from '@/composables/useShoppingLists'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
-import { aggregateShoppingList } from '@/lib/shoppingList'
+import {
+  aggregateShoppingList,
+  parseQuickShoppingItem,
+  type AggregatedIngredient,
+} from '@/lib/shoppingList'
 import { cn } from '@/lib/utils'
 import ShoppingListIngredientRow from './ShoppingListIngredientRow.vue'
 
@@ -57,10 +64,231 @@ const emit = defineEmits<{
   delete: []
   toggleIngredient: [key: string, checked?: boolean]
   resetChecked: []
+  addCustomItem: [payload: { name: string; amount: string; category: string }]
+  removeItem: [item: AggregatedIngredient]
 }>()
 
 const confirmDeleteOpen = ref(false)
 const checkedExpanded = ref(true)
+const listScrollRef = ref<HTMLElement | null>(null)
+const isQuickAddOpen = ref(false)
+const quickItemText = ref('')
+const quickFormRef = ref<HTMLElement | null>(null)
+const quickInputRef = ref<{ $el?: HTMLInputElement } | null>(null)
+const highlightedKey = ref<string | null>(null)
+const keyboardInset = ref(0)
+const toastLiftPx = ref(0)
+let highlightTimer: ReturnType<typeof setTimeout> | null = null
+let blurCloseTimer: ReturnType<typeof setTimeout> | null = null
+let toastObserver: MutationObserver | null = null
+let awaitingCustomScroll = false
+let ignoreScrollCloseUntil = 0
+let lastQuickScrollTop = 0
+let previousCustomIds = new Set<string>()
+
+function updateToastLift() {
+  if (typeof window === 'undefined' || window.innerWidth >= 768) {
+    toastLiftPx.value = 0
+    return
+  }
+  const activeToast = document.querySelector('[data-sonner-toast][data-removed="false"]') as HTMLElement | null
+  if (!activeToast) {
+    toastLiftPx.value = 0
+    return
+  }
+  const rect = activeToast.getBoundingClientRect()
+  toastLiftPx.value = rect.height > 0 ? Math.ceil(rect.height + 16) : 72
+}
+
+function attachToastObserver() {
+  if (typeof window === 'undefined' || toastObserver) return
+  updateToastLift()
+  const target = document.querySelector('[data-sonner-toaster]') ?? document.body
+  toastObserver = new MutationObserver(() => {
+    requestAnimationFrame(updateToastLift)
+  })
+  toastObserver.observe(target, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-removed', 'data-visible', 'data-mounted'],
+  })
+  window.addEventListener('resize', updateToastLift)
+}
+
+function detachToastObserver() {
+  toastObserver?.disconnect()
+  toastObserver = null
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', updateToastLift)
+  }
+  toastLiftPx.value = 0
+}
+
+function updateKeyboardInset() {
+  if (typeof window === 'undefined') {
+    keyboardInset.value = 0
+    return
+  }
+  const vv = window.visualViewport
+  if (!vv) {
+    keyboardInset.value = 0
+    return
+  }
+  const rawInset = Math.round(window.innerHeight - (vv.height + vv.offsetTop))
+  keyboardInset.value = rawInset > 40 ? rawInset : 0
+}
+
+function attachViewportListeners() {
+  if (typeof window === 'undefined') return
+  updateKeyboardInset()
+  window.visualViewport?.addEventListener('resize', updateKeyboardInset)
+  window.visualViewport?.addEventListener('scroll', updateKeyboardInset)
+}
+
+function detachViewportListeners() {
+  if (typeof window !== 'undefined') {
+    window.visualViewport?.removeEventListener('resize', updateKeyboardInset)
+    window.visualViewport?.removeEventListener('scroll', updateKeyboardInset)
+  }
+  keyboardInset.value = 0
+}
+
+function clearBlurCloseTimer() {
+  if (blurCloseTimer) {
+    clearTimeout(blurCloseTimer)
+    blurCloseTimer = null
+  }
+}
+
+function handleInteractOutside(event: Event) {
+  const target = event.target as Element | null
+  if (target?.closest('[data-sonner-toaster]')) {
+    event.preventDefault()
+  }
+}
+
+function handleDocumentPointerDown(event: PointerEvent) {
+  if (!isQuickAddOpen.value) return
+  const target = event.target as Node | null
+  if (!target) return
+  if (quickFormRef.value && quickFormRef.value.contains(target)) return
+  if (target instanceof Element && target.closest('[data-sonner-toaster]')) return
+  closeQuickAdd()
+}
+
+function handleQuickInputBlur() {
+  if (!isQuickAddOpen.value) return
+  clearBlurCloseTimer()
+  blurCloseTimer = setTimeout(() => {
+    blurCloseTimer = null
+    if (!isQuickAddOpen.value) return
+    const active = document.activeElement
+    if (active && quickFormRef.value?.contains(active)) return
+    closeQuickAdd()
+  }, 150)
+}
+
+function handleListScrollForQuickAdd(event: Event) {
+  const el = event.target as HTMLElement | null
+  if (!el) return
+  const current = el.scrollTop
+  const delta = Math.abs(current - lastQuickScrollTop)
+  lastQuickScrollTop = current
+  if (!isQuickAddOpen.value) return
+  if (Date.now() < ignoreScrollCloseUntil) return
+  if (delta > 8) {
+    closeQuickAdd()
+  }
+}
+
+async function openQuickAdd() {
+  clearBlurCloseTimer()
+  isQuickAddOpen.value = true
+  attachViewportListeners()
+  document.addEventListener('pointerdown', handleDocumentPointerDown, true)
+  await nextTick()
+  const el = quickInputRef.value?.$el
+  if (el && typeof el.focus === 'function') {
+    el.focus({ preventScroll: true })
+  }
+}
+
+function closeQuickAdd() {
+  clearBlurCloseTimer()
+  detachViewportListeners()
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', handleDocumentPointerDown, true)
+  }
+  isQuickAddOpen.value = false
+  quickItemText.value = ''
+}
+
+function submitQuickItem() {
+  clearBlurCloseTimer()
+  const parsed = parseQuickShoppingItem(quickItemText.value)
+  if (!parsed) return
+  previousCustomIds = new Set((props.list?.customItems ?? []).map(i => i.id))
+  awaitingCustomScroll = true
+  ignoreScrollCloseUntil = Date.now() + 900
+  emit('addCustomItem', parsed)
+  quickItemText.value = ''
+  nextTick(() => {
+    const el = quickInputRef.value?.$el
+    if (el && typeof el.focus === 'function') {
+      el.focus({ preventScroll: true })
+    }
+  })
+}
+
+function scrollHighlightedIntoView(key: string) {
+  const scroller = listScrollRef.value
+  const rowEl = document.querySelector(`[data-ingredient-key="${key}"]`) as HTMLElement | null
+  if (scroller && rowEl) {
+    const scrollerRect = scroller.getBoundingClientRect()
+    const rowRect = rowEl.getBoundingClientRect()
+    const vv = window.visualViewport
+    const keyboardTop = vv ? vv.offsetTop + vv.height : window.innerHeight
+    const visibleBottom = Math.min(scrollerRect.bottom, keyboardTop)
+    const formRect = quickFormRef.value?.getBoundingClientRect()
+    const formTop = formRect ? Math.min(formRect.top, visibleBottom - 56) : visibleBottom
+    // Mindestens 80 px über der sichtbaren Unterkante (inkl. Tastatur) und 16 px über dem Inputfeld
+    const targetBottom = Math.min(visibleBottom - 80, formTop - 16)
+    const targetTop = Math.max(0, scroller.scrollTop + (rowRect.bottom - targetBottom))
+    scroller.scrollTo({ top: targetTop, behavior: 'smooth' })
+  }
+  else if (rowEl && typeof rowEl.scrollIntoView === 'function') {
+    rowEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+}
+
+watch(
+  () => props.list?.customItems,
+  async (items) => {
+    if (!awaitingCustomScroll || !items || items.length === 0) return
+    const newest = [...items].reverse().find(i => !previousCustomIds.has(i.id))
+    if (!newest) return
+    awaitingCustomScroll = false
+    const key = `custom:${newest.id}`
+    highlightedKey.value = key
+    if (highlightTimer) clearTimeout(highlightTimer)
+    highlightTimer = setTimeout(() => {
+      if (highlightedKey.value === key) highlightedKey.value = null
+      highlightTimer = null
+    }, 2200)
+    await nextTick()
+    updateKeyboardInset()
+    requestAnimationFrame(() => scrollHighlightedIntoView(key))
+    // Mobile-Tastatur kann visualViewport erst leicht verzögert aktualisieren
+    setTimeout(() => {
+      if (highlightedKey.value === key) {
+        updateKeyboardInset()
+        scrollHighlightedIntoView(key)
+      }
+    }, 220)
+  },
+  { deep: true },
+)
 const pendingCheckKeys = ref<string[]>([])
 const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -104,68 +332,9 @@ function handleToggleIngredient(key: string, explicit?: boolean) {
 }
 
 const recipeScrollRef = ref<HTMLElement | null>(null)
-const listScrollRef = ref<HTMLElement | null>(null)
 const canScrollRecipesLeft = ref(false)
 const canScrollRecipesRight = ref(false)
-const isHeaderVisible = ref(true)
 let recipeResizeObserver: ResizeObserver | null = null
-let lastListScrollTop = 0
-let scrollAnchorTop = 0
-let scrollDirection: 'up' | 'down' | null = null
-let scrollLockTimer: ReturnType<typeof setTimeout> | null = null
-
-function lockScrollCheckBriefly() {
-  if (scrollLockTimer) clearTimeout(scrollLockTimer)
-  scrollLockTimer = setTimeout(() => {
-    scrollLockTimer = null
-    if (listScrollRef.value) {
-      lastListScrollTop = listScrollRef.value.scrollTop
-      scrollAnchorTop = lastListScrollTop
-    }
-  }, 240)
-}
-
-function handleListScroll() {
-  const el = listScrollRef.value
-  if (!el) return
-  const current = el.scrollTop
-  const step = current - lastListScrollTop
-  lastListScrollTop = current
-
-  if (current <= 24) {
-    scrollDirection = null
-    scrollAnchorTop = current
-    if (!isHeaderVisible.value) {
-      isHeaderVisible.value = true
-      lockScrollCheckBriefly()
-    }
-    return
-  }
-
-  if (scrollLockTimer) return
-
-  if (step > 0 && scrollDirection !== 'down') {
-    scrollDirection = 'down'
-    scrollAnchorTop = current
-  }
-  else if (step < 0 && scrollDirection !== 'up') {
-    scrollDirection = 'up'
-    scrollAnchorTop = current
-  }
-
-  const distance = current - scrollAnchorTop
-
-  if (current > 80 && distance >= 32 && isHeaderVisible.value) {
-    isHeaderVisible.value = false
-    scrollAnchorTop = current
-    lockScrollCheckBriefly()
-  }
-  else if (distance <= -24 && !isHeaderVisible.value) {
-    isHeaderVisible.value = true
-    scrollAnchorTop = current
-    lockScrollCheckBriefly()
-  }
-}
 
 function updateRecipeScrollState() {
   const el = recipeScrollRef.value
@@ -204,22 +373,30 @@ watch(
 
 watch(
   [open, () => props.list?.id, () => props.entries.length] as const,
-  async () => {
-    isHeaderVisible.value = true
-    lastListScrollTop = 0
-    scrollAnchorTop = 0
-    scrollDirection = null
+  async ([isOpen]) => {
+    closeQuickAdd()
+    if (isOpen) {
+      attachToastObserver()
+    }
+    else {
+      detachToastObserver()
+    }
     await nextTick()
     updateRecipeScrollState()
   },
+  { immediate: true },
 )
 
 onBeforeUnmount(() => {
+  clearBlurCloseTimer()
+  detachViewportListeners()
+  detachToastObserver()
+  document.removeEventListener('pointerdown', handleDocumentPointerDown, true)
   recipeResizeObserver?.disconnect()
   recipeResizeObserver = null
-  if (scrollLockTimer) {
-    clearTimeout(scrollLockTimer)
-    scrollLockTimer = null
+  if (highlightTimer) {
+    clearTimeout(highlightTimer)
+    highlightTimer = null
   }
   for (const timer of pendingTimers.values()) {
     clearTimeout(timer)
@@ -238,12 +415,19 @@ function hasCustomPortions(entryKey: string): boolean {
 
 const shoppingGroups = computed(() => {
   if (!props.list) return []
+  const hiddenSet = new Set(props.list.hiddenIngredientKeys ?? [])
   return aggregateShoppingList(
     props.entries.map(e => ({
       recipe: e.recipe,
       portions: getEffectivePortions(e.key),
     })),
+    props.list.customItems,
   )
+    .map(group => ({
+      ...group,
+      items: group.items.filter(item => !hiddenSet.has(item.key)),
+    }))
+    .filter(group => group.items.length > 0)
 })
 
 const totalIngredientCount = computed(() =>
@@ -261,10 +445,6 @@ const checkedCount = computed(() => {
   }
   return count
 })
-
-const remainingCount = computed(() =>
-  Math.max(0, totalIngredientCount.value - checkedCount.value),
-)
 
 const uncheckedGroups = computed(() =>
   shoppingGroups.value
@@ -303,37 +483,39 @@ const isComplete = computed(
       side="right"
       :show-close-button="false"
       class="flex h-dvh w-screen flex-col gap-0 overflow-hidden p-0 md:h-[calc(100dvh-1.5rem)] md:max-w-[520px]"
+      @interact-outside="handleInteractOutside"
     >
       <template v-if="props.list">
-        <!-- Fixer Kopf: blendet beim Runterscrollen sanft aus und beim Hochscrollen wieder ein -->
-        <div
-          :class="cn(
-            'grid shrink-0 transition-[grid-template-rows,opacity] duration-200 ease-out',
-            isHeaderVisible ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-          )"
-        >
-          <div class="overflow-hidden">
-            <header class="flex flex-col gap-3 border-b border-border bg-background px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 md:px-5 md:pt-4">
-          <!-- Obere Zeile: Titel + Aktionen -->
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0 flex-1 pt-0.5">
-              <SheetTitle class="truncate text-lg font-semibold leading-6 tracking-tight text-foreground">
-                {{ props.title }}
-              </SheetTitle>
-              <SheetDescription class="mt-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-                {{ remainingCount === 0 && totalIngredientCount > 0 ? 'Alles erledigt' : `${remainingCount} offen` }}
-                · {{ totalIngredientCount }} {{ totalIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}
-                · Standard {{ props.defaultPortions }} Port.
-              </SheetDescription>
-            </div>
+        <!-- Fixer Kopf: im Essens-Block-Grün (bg-brand-mint), ohne Trennlinie -->
+        <header class="flex shrink-0 flex-col gap-3 bg-brand-mint px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 text-brand-mint-foreground md:px-5 md:pt-4">
+          <!-- Obere Zeile: Mobile [Zurück | Titel zentriert | Menü], Desktop [Titel links | Menü + Schließen] -->
+          <div class="grid grid-cols-[2rem_1fr_auto] items-center gap-2 md:flex md:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground md:hidden"
+              aria-label="Zurück zur Übersicht"
+              @click="open = false"
+            >
+              <ChevronLeft class="size-5" />
+            </Button>
 
-            <div class="flex shrink-0 items-center gap-1">
+            <SheetTitle class="min-w-0 truncate text-center text-base font-semibold leading-6 tracking-tight text-brand-mint-foreground md:flex-1 md:text-left md:text-lg">
+              {{ props.title }}
+            </SheetTitle>
+            <SheetDescription class="sr-only">
+              Einkaufsliste für {{ props.title }} mit {{ totalIngredientCount }} {{ totalIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}.
+            </SheetDescription>
+
+            <div class="flex shrink-0 items-center justify-end gap-1">
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
+                    class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground"
                     aria-label="Weitere Aktionen"
                   >
                     <MoreVertical class="size-4" />
@@ -366,6 +548,7 @@ const isComplete = computed(
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                class="hidden text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground md:inline-flex"
                 aria-label="Einkaufsliste schließen"
                 @click="open = false"
               >
@@ -379,21 +562,32 @@ const isComplete = computed(
             <Progress
               :model-value="progressPercent"
               variant="success"
-              class="flex-1"
+              class="flex-1 bg-brand-mint-foreground/15"
             />
 
             <Badge
               :variant="isComplete ? 'success' : 'secondary'"
-              class="shrink-0 tabular-nums"
+              :class="cn(
+                'shrink-0 tabular-nums',
+                !isComplete && 'bg-brand-mint-foreground/12 text-brand-mint-foreground',
+              )"
             >
               {{ checkedCount }} / {{ totalIngredientCount }}
             </Badge>
           </div>
+        </header>
 
-          <!-- Zugeordnete Rezepte (einzeilig, edge-to-edge horizontal scrollbar + Desktop-Pfeile) -->
+        <!-- Eigener Scroll-Bereich für Rezepte (nicht sticky) und Zutaten (Kategorien sticky) -->
+        <div
+          ref="listScrollRef"
+          class="min-h-0 flex-1 overflow-y-auto scroll-pt-14 scroll-pb-20 pb-[max(5.5rem,calc(env(safe-area-inset-bottom)+5rem))]"
+          :style="keyboardInset > 0 ? { paddingBottom: `${keyboardInset + 88}px` } : undefined"
+          @scroll.passive="handleListScrollForQuickAdd"
+        >
+          <!-- Zugeordnete Rezepte (optisch Teil des grünen Headers, scrollt aber mit dem Inhalt weg) -->
           <div
             v-if="entries.length > 0"
-            class="relative -mx-4 pt-0.5 md:-mx-5"
+            class="relative bg-brand-mint py-3 text-brand-mint-foreground"
           >
             <div
               ref="recipeScrollRef"
@@ -408,38 +602,52 @@ const isComplete = computed(
                 <RecipeThumbnail
                   :src="entry.recipe.imageUrl"
                   :alt="entry.recipe.name"
-                  size="sm"
+                  size="md"
                 />
                 <div class="flex min-w-0 flex-col">
-                  <span class="whitespace-nowrap text-sm font-medium leading-tight text-foreground">
+                  <span class="whitespace-nowrap text-sm font-medium leading-tight text-brand-mint-foreground">
                     {{ entry.recipe.name }}
                   </span>
-                  <span class="whitespace-nowrap text-xs leading-tight text-muted-foreground tabular-nums">
+                  <span class="whitespace-nowrap text-xs leading-tight text-brand-mint-foreground/75 tabular-nums">
                     {{ entry.dayLabel }} · {{ entry.mealTitle }}
                     <template v-if="hasCustomPortions(entry.key)">
-                      · <strong class="font-medium text-foreground">{{ getEffectivePortions(entry.key) }} Port.</strong>
+                      · <strong class="font-medium text-brand-mint-foreground">{{ getEffectivePortions(entry.key) }} Port.</strong>
                     </template>
                   </span>
                 </div>
               </div>
             </div>
 
+            <!-- Mobile: nur sanfter Gradient links -->
+            <div
+              v-if="canScrollRecipesLeft"
+              class="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-brand-mint via-brand-mint/90 to-transparent md:hidden"
+              aria-hidden="true"
+            />
+
             <!-- Desktop: Scroll-Pfeil links -->
             <button
               v-if="canScrollRecipesLeft"
               type="button"
-              class="absolute inset-y-0 left-0 hidden w-12 cursor-pointer items-center justify-start bg-gradient-to-r from-background via-background/95 to-transparent pl-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
+              class="absolute inset-y-0 left-0 hidden w-12 cursor-pointer items-center justify-start bg-gradient-to-r from-brand-mint via-brand-mint/95 to-transparent pl-2.5 text-brand-mint-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:flex"
               aria-label="Rezepte nach links scrollen"
               @click="scrollRecipes('left')"
             >
               <ChevronLeft class="size-4" />
             </button>
 
+            <!-- Mobile: nur sanfter Gradient rechts -->
+            <div
+              v-if="canScrollRecipesRight"
+              class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-brand-mint via-brand-mint/90 to-transparent md:hidden"
+              aria-hidden="true"
+            />
+
             <!-- Desktop: Scroll-Pfeil rechts -->
             <button
               v-if="canScrollRecipesRight"
               type="button"
-              class="absolute inset-y-0 right-0 hidden w-12 cursor-pointer items-center justify-end bg-gradient-to-l from-background via-background/95 to-transparent pr-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
+              class="absolute inset-y-0 right-0 hidden w-12 cursor-pointer items-center justify-end bg-gradient-to-l from-brand-mint via-brand-mint/95 to-transparent pr-2.5 text-brand-mint-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:flex"
               aria-label="Rezepte nach rechts scrollen"
               @click="scrollRecipes('right')"
             >
@@ -447,16 +655,6 @@ const isComplete = computed(
             </button>
           </div>
 
-            </header>
-          </div>
-        </div>
-
-        <!-- Eigener Scroll-Bereich für die Zutaten -->
-        <div
-          ref="listScrollRef"
-          class="min-h-0 flex-1 overflow-y-auto pb-[max(1rem,env(safe-area-inset-bottom))]"
-          @scroll.passive="handleListScroll"
-        >
           <!-- Leerzustand: keine Rezepte -->
           <div
             v-if="shoppingGroups.length === 0"
@@ -502,20 +700,22 @@ const isComplete = computed(
                 :key="catGroup.category"
                 class="flex flex-col"
               >
-                <div class="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border/60 bg-muted px-4 py-2 md:px-5">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <component
-                      :is="resolveIngredientCategoryIcon(catGroup.category)"
-                      class="size-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <h3 class="truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                      {{ catGroup.category }}
-                    </h3>
+                <div class="sticky top-0 z-10 bg-background">
+                  <div class="flex items-center justify-between gap-2 border-b border-brand-mint-ring/20 bg-brand-mint/40 px-4 py-2 md:px-5">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <component
+                        :is="resolveIngredientCategoryIcon(catGroup.category)"
+                        class="size-3.5 shrink-0 text-brand-mint-foreground/70"
+                        aria-hidden="true"
+                      />
+                      <h3 class="truncate text-xs font-semibold tracking-wide text-brand-mint-foreground/80 uppercase">
+                        {{ catGroup.category }}
+                      </h3>
+                    </div>
+                    <span class="shrink-0 text-xs font-medium text-brand-mint-foreground/70 tabular-nums">
+                      {{ catGroup.items.length }}
+                    </span>
                   </div>
-                  <span class="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
-                    {{ catGroup.items.length }}
-                  </span>
                 </div>
 
                 <ul class="divide-y divide-border/60">
@@ -524,8 +724,10 @@ const isComplete = computed(
                     :key="item.key"
                     :item="item"
                     :checked="isVisuallyChecked(item.key)"
+                    :highlighted="highlightedKey === item.key"
                     show-recipe-count
                     @toggle="checked => handleToggleIngredient(item.key, checked)"
+                    @remove="emit('removeItem', item)"
                   />
                 </ul>
               </section>
@@ -538,16 +740,16 @@ const isComplete = computed(
             >
               <button
                 type="button"
-                class="flex w-full cursor-pointer items-center justify-between gap-2 bg-muted/40 px-4 py-2.5 text-left transition-colors hover:bg-muted/70 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-5"
+                class="flex w-full cursor-pointer items-center justify-between gap-2 bg-brand-mint/25 px-4 py-2.5 text-left transition-colors hover:bg-brand-mint/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:px-5"
                 :aria-expanded="checkedExpanded"
                 @click="checkedExpanded = !checkedExpanded"
               >
-                <span class="text-xs font-semibold tracking-wide text-muted-foreground uppercase tabular-nums">
+                <span class="text-xs font-semibold tracking-wide text-brand-mint-foreground/80 uppercase tabular-nums">
                   Erledigt ({{ checkedItems.length }})
                 </span>
                 <ChevronDown
                   :class="cn(
-                    'size-4 text-muted-foreground transition-transform duration-200',
+                    'size-4 text-brand-mint-foreground/70 transition-transform duration-200',
                     !checkedExpanded && '-rotate-90',
                   )"
                 />
@@ -562,12 +764,64 @@ const isComplete = computed(
                   :key="item.key"
                   :item="item"
                   :checked="true"
+                  :highlighted="highlightedKey === item.key"
                   @toggle="checked => handleToggleIngredient(item.key, checked)"
+                  @remove="emit('removeItem', item)"
                 />
               </ul>
             </section>
           </div>
         </div>
+
+        <!-- Floating Action Button unten rechts (weicht bei aktivem Mobile-Toast sanft nach oben aus) -->
+        <Button
+          v-if="!isQuickAddOpen"
+          type="button"
+          size="icon-lg"
+          class="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 size-14 shadow-lg transition-transform duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:right-5 md:bottom-5"
+          :style="toastLiftPx > 0 ? { transform: `translateY(-${toastLiftPx}px)` } : undefined"
+          aria-label="Artikel hinzufügen"
+          @click="openQuickAdd"
+        >
+          <Plus class="size-6" />
+        </Button>
+
+        <!-- Floating Eingabeleiste ohne Balken-Hintergrund (folgt per visualViewport über die Mobile-Tastatur) -->
+        <form
+          v-else
+          ref="quickFormRef"
+          class="absolute inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 md:inset-x-5 md:bottom-5"
+          :style="keyboardInset > 0 ? { bottom: `${keyboardInset + 12}px` } : undefined"
+          @submit.prevent="submitQuickItem"
+        >
+          <Input
+            id="shopping-quick-item"
+            ref="quickInputRef"
+            v-model="quickItemText"
+            name="quickItem"
+            type="text"
+            placeholder="z. B. 2 Spüli, Klopapier …"
+            aria-label="Artikel hinzufügen"
+            class="h-11 flex-1 bg-background shadow-lg md:h-10"
+            @blur="handleQuickInputBlur"
+            @focus="clearBlurCloseTimer"
+            @keydown.esc.prevent="closeQuickAdd"
+          />
+          <Button
+            type="submit"
+            :variant="quickItemText.trim() ? 'default' : 'outline'"
+            size="icon-lg"
+            :class="cn(
+              'shrink-0 shadow-lg',
+              !quickItemText.trim() && 'bg-background text-muted-foreground',
+            )"
+            aria-label="Artikel zur Liste hinzufügen"
+            :aria-disabled="!quickItemText.trim()"
+            @pointerdown.prevent="clearBlurCloseTimer"
+          >
+            <SendHorizontal class="size-5" />
+          </Button>
+        </form>
       </template>
     </SheetContent>
   </Sheet>

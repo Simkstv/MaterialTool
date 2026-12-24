@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronRight } from '@lucide/vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -51,7 +50,7 @@ function getEntryPortions(entryKey: string): number {
 <template>
   <button
     type="button"
-    class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-foreground/25 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    class="flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-foreground/25 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     @click="emit('click')"
   >
     <!-- Card-Kopf -->
@@ -110,18 +109,13 @@ function getEntryPortions(entryKey: string): number {
         </div>
       </TooltipProvider>
 
-      <!-- Fortschritt & Öffnen-Hinweis -->
-      <div class="mt-auto flex flex-col gap-2 pt-1">
+      <!-- Fortschritt -->
+      <div class="mt-auto pt-1">
         <Progress
           :model-value="props.progressPercent"
           variant="success"
           size="sm"
         />
-
-        <div class="flex items-center justify-between text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
-          <span>Einkaufsliste öffnen</span>
-          <ChevronRight class="size-4 transition-transform group-hover:translate-x-0.5" />
-        </div>
       </div>
     </div>
   </button>

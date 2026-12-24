@@ -23,10 +23,12 @@ const router = useRouter()
 const { recordActionVisit } = useRecentActions()
 
 // TODO(backend): Echte Aktions-ID, Titel, Route und Zeitraum übergeben, sobald mehrere Aktionen geladen werden
+const actionTitle = 'Sommerlager'
+
 onMounted(() => {
   recordActionVisit({
     id: 'sommerlager-2027',
-    title: 'Sommerlager',
+    title: actionTitle,
     url: '/actions',
     dateRange: '14.–27. Mai 2027',
   })
@@ -93,6 +95,9 @@ watch(activeTab, (tab) => {
   if (current === tab) return
 
   const nextQuery = { ...route.query }
+  if (tab !== 'shoppinglist') {
+    delete nextQuery.list
+  }
   if (tab === 'overview') {
     delete nextQuery.tab
   }
@@ -107,7 +112,7 @@ watch(activeTab, (tab) => {
   <!-- TODO(backend): Platzhalter-Aktionsname und -Datum durch echte Aktionsdaten ersetzen -->
   <PageHeader
     v-model="activeTab"
-    title="Sommerlager"
+    :title="actionTitle"
     :tabs="tabs"
   >
     <template #meta>
@@ -150,7 +155,10 @@ watch(activeTab, (tab) => {
 
     <!-- Einkaufsliste -->
     <TabsContent value="shoppinglist" class="m-0 flex min-h-0 flex-1 flex-col pt-5 md:pt-4">
-      <ActionShoppingList @open-planer="activeTab = 'calendar'" />
+      <ActionShoppingList
+        :action-title="actionTitle"
+        @open-planer="activeTab = 'calendar'"
+      />
     </TabsContent>
 
     <!-- TODO(backend): Platzhalter-Inhalte für Materialliste, Helfende & Teilnehmende umsetzen -->

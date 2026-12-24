@@ -57,7 +57,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 useEventListener("keydown", (event: KeyboardEvent) => {
-  if (event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
+  if (event.key?.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
     if (isEditableTarget(event.target)) return
     event.preventDefault()
     toggleSidebar()

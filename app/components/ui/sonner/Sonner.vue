@@ -40,3 +40,44 @@ const props = defineProps<ToasterProps>()
     </template>
   </Sonner>
 </template>
+
+<style>
+[data-sonner-toast] {
+  pointer-events: auto;
+}
+
+[data-sonner-toast][data-styled='true'] {
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+[data-sonner-toast][data-styled='true'] [data-button] {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: calc(var(--radius) * 0.8);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1;
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+[data-sonner-toast][data-styled='true'] [data-button]:hover {
+  background-color: color-mix(in oklch, var(--secondary) 80%, var(--foreground) 6%);
+}
+
+[data-sonner-toast][data-styled='true'] [data-button]:active {
+  transform: scale(0.97);
+}
+
+@media (min-width: 768px) {
+  [data-sonner-toast][data-styled='true'] [data-button] {
+    height: 32px;
+    padding: 0 12px;
+  }
+}
+</style>

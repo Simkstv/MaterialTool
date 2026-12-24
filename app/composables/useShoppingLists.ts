@@ -16,11 +16,22 @@ export interface ShoppingDayGroup {
   entries: PlannedRecipeEntry[]
 }
 
+export interface CustomShoppingItem {
+  id: string
+  name: string
+  amount: string
+  category: string
+}
+
 export interface ShoppingListRecord {
   id: string
   recipeEntryKeys: string[]
   /** Optionale abweichende Portionen pro Rezept-Eintrag (`${eventId}-${recipeId}`) */
   recipePortionOverrides: Record<string, number>
+  /** Manuell hinzugefügte Artikel ohne Rezeptbezug (z. B. Hygieneartikel, Getränke) */
+  customItems: CustomShoppingItem[]
+  /** Ausgeblendete Rezept-Zutaten (nur für diese Einkaufsliste, Rezepte bleiben unberührt) */
+  hiddenIngredientKeys: string[]
   checkedIngredientKeys: string[]
   createdAt: string
 }
@@ -36,6 +47,8 @@ const sharedShoppingLists = ref<ShoppingListRecord[]>([
     recipePortionOverrides: {
       'mittagessen-d2-linsencurry': 20,
     },
+    customItems: [],
+    hiddenIngredientKeys: [],
     checkedIngredientKeys: ['zwiebeln (gelb, mittelgroß)', 'basmatireis'],
     createdAt: '2027-05-12',
   },
@@ -47,6 +60,8 @@ const sharedShoppingLists = ref<ShoppingListRecord[]>([
       'mittagessen-d4-bolognese',
     ],
     recipePortionOverrides: {},
+    customItems: [],
+    hiddenIngredientKeys: [],
     checkedIngredientKeys: [],
     createdAt: '2027-05-13',
   },
@@ -61,6 +76,8 @@ export function useShoppingLists() {
       id: `shop-${Date.now()}`,
       recipeEntryKeys: Array.from(new Set(payload.recipeEntryKeys)),
       recipePortionOverrides: { ...payload.recipePortionOverrides },
+      customItems: [],
+      hiddenIngredientKeys: [],
       checkedIngredientKeys: [],
       createdAt: new Date().toISOString().slice(0, 10),
     }
@@ -117,6 +134,80 @@ export function useShoppingLists() {
     ))
   }
 
+  function addCustomItem(
+    listId: string,
+    payload: { name: string; amount?: string; category: string },
+  ) {
+    const name = payload.name.trim()
+    if (!name) return
+    const item: CustomShoppingItem = {
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      amount: payload.amount?.trim() ?? '',
+      category: payload.category.trim() || 'Drogerie',
+    }
+    sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
+      list.id === listId
+        ? { ...list, customItems: [...list.customItems, item] }
+        : list
+    ))
+  }
+
+  function removeCustomItem(listId: string, itemId: string) {
+    const key = `custom:${itemId}`
+    sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
+      list.id === listId
+        ? {
+            ...list,
+            customItems: list.customItems.filter(item => item.id !== itemId),
+            checkedIngredientKeys: list.checkedIngredientKeys.filter(k => k !== key),
+          }
+        : list
+    ))
+  }
+
+  function restoreCustomItem(listId: string, item: CustomShoppingItem, wasChecked = false) {
+    const key = `custom:${item.id}`
+    sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
+      if (list.id !== listId) return list
+      const exists = list.customItems.some(existing => existing.id === item.id)
+      const nextChecked = wasChecked && !list.checkedIngredientKeys.includes(key)
+        ? [...list.checkedIngredientKeys, key]
+        : list.checkedIngredientKeys
+      return {
+        ...list,
+        customItems: exists ? list.customItems : [...list.customItems, item],
+        checkedIngredientKeys: nextChecked,
+      }
+    })
+  }
+
+  function hideIngredient(listId: string, ingredientKey: string) {
+    sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
+      if (list.id !== listId) return list
+      if (list.hiddenIngredientKeys.includes(ingredientKey)) return list
+      return {
+        ...list,
+        hiddenIngredientKeys: [...list.hiddenIngredientKeys, ingredientKey],
+        checkedIngredientKeys: list.checkedIngredientKeys.filter(k => k !== ingredientKey),
+      }
+    })
+  }
+
+  function unhideIngredient(listId: string, ingredientKey: string, wasChecked = false) {
+    sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
+      if (list.id !== listId) return list
+      const nextChecked = wasChecked && !list.checkedIngredientKeys.includes(ingredientKey)
+        ? [...list.checkedIngredientKeys, ingredientKey]
+        : list.checkedIngredientKeys
+      return {
+        ...list,
+        hiddenIngredientKeys: list.hiddenIngredientKeys.filter(k => k !== ingredientKey),
+        checkedIngredientKeys: nextChecked,
+      }
+    })
+  }
+
   return {
     shoppingLists: sharedShoppingLists,
     addShoppingList,
@@ -124,5 +215,10 @@ export function useShoppingLists() {
     deleteShoppingList,
     toggleIngredient,
     resetChecked,
+    addCustomItem,
+    removeCustomItem,
+    restoreCustomItem,
+    hideIngredient,
+    unhideIngredient,
   }
 }

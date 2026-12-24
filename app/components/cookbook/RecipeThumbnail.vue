@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 const props = withDefaults(defineProps<{
   src?: string
   alt: string
-  size?: 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md' | 'lg'
 }>(), {
   src: undefined,
   size: 'sm',
@@ -16,7 +16,10 @@ const props = withDefaults(defineProps<{
   <div
     :class="cn(
       'flex shrink-0 items-center justify-center overflow-hidden border border-border bg-secondary text-muted-foreground',
-      props.size === 'md' ? 'size-10 rounded-lg' : 'size-9 rounded-md',
+      props.size === 'lg' && 'size-12 rounded-lg',
+      props.size === 'md' && 'size-10 rounded-lg',
+      props.size === 'sm' && 'size-9 rounded-md',
+      props.size === 'xs' && 'size-8 rounded-md',
     )"
   >
     <img
