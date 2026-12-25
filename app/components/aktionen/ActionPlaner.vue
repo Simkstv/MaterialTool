@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { ChevronLeft, ChevronRight, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
 import { ScrollBar } from '@/components/ui/scroll-area'
@@ -23,6 +23,8 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import AppModal from '@/components/common/AppModal.vue'
+import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
 import { PLANER_TIME_BOUNDS } from './planerConfig'
 import PlanerBlock, {
   type PlanerBlockSize,
@@ -58,10 +60,9 @@ const TIME_AXIS_WIDTH_PX = 68
 const MIN_DAY_COLUMN_WIDTH_PX = 220
 const DAY_START_MINUTES = PLANER_TIME_BOUNDS.dayStartMinutes
 const DAY_END_MINUTES = PLANER_TIME_BOUNDS.dayEndMinutes
-const TOTAL_MINUTES = DAY_END_MINUTES - DAY_START_MINUTES
+const NIGHT_END_MINUTES = 6 * 60
 const SNAP_MINUTES = PLANER_TIME_BOUNDS.stepMinutes
 const PIXELS_PER_HOUR = 84
-const TIMELINE_HEIGHT_PX = (TOTAL_MINUTES / 60) * PIXELS_PER_HOUR
 // PlanerBlock adds 4px top/bottom padding (py-1), so 8px + 4px = 12px visual padding matching px-3.
 const TIMELINE_PADDING_Y = 8
 
@@ -82,6 +83,20 @@ const timeTicks = [
 ]
 
 const { days, events } = useActionPlaner()
+
+const showNightHours = ref(false)
+const hasNightEvents = computed(() =>
+  events.value.some(ev => ev.startMinutes < NIGHT_END_MINUTES),
+)
+const effectiveDayStartMinutes = computed(() =>
+  showNightHours.value || hasNightEvents.value ? DAY_START_MINUTES : NIGHT_END_MINUTES,
+)
+const totalMinutes = computed(() => DAY_END_MINUTES - effectiveDayStartMinutes.value)
+const timelineHeightPx = computed(() => (totalMinutes.value / 60) * PIXELS_PER_HOUR)
+const visibleTimeTicks = computed(() => {
+  const startHour = Math.floor(effectiveDayStartMinutes.value / 60)
+  return timeTicks.filter((_, idx) => idx * 2 >= startHour)
+})
 
 function formatTimeRange(startMinutes: number, endMinutes: number): string {
   return `${formatMinutes(startMinutes)}–${formatMinutes(endMinutes)}`
@@ -276,9 +291,24 @@ function scrollToFirstBlock() {
   // Colored card starts 4px below block top (py-1), so -8px yields 12px visual top padding matching px-3.
   const targetTop = Math.max(
     0,
-    ((earliestStart - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 8,
+    ((earliestStart - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 8,
   )
   body.scrollTop = targetTop
+}
+
+function toggleNightHours() {
+  const next = !showNightHours.value
+  showNightHours.value = next
+  nextTick(() => {
+    const container = isMobileViewport.value ? mobileVerticalScrollRef.value : bodyScrollRef.value
+    if (!container) return
+    if (next) {
+      container.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+    else if (isMobileViewport.value) {
+      scrollMobileToFirstBlock(mobileDayIndex.value, 'auto')
+    }
+  })
 }
 
 function handleBodyResize() {
@@ -535,11 +565,11 @@ async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
 
   const dayRect = dayEl.getBoundingClientRect()
   const yInTimeline = event.clientY - dayRect.top - TIMELINE_PADDING_Y
-  if (yInTimeline < 0 || yInTimeline > TIMELINE_HEIGHT_PX) return
+  if (yInTimeline < 0 || yInTimeline > timelineHeightPx.value) return
 
-  const rawMinutes = DAY_START_MINUTES + (yInTimeline / PIXELS_PER_HOUR) * 60
+  const rawMinutes = effectiveDayStartMinutes.value + (yInTimeline / PIXELS_PER_HOUR) * 60
   const slotStart = Math.max(
-    DAY_START_MINUTES,
+    effectiveDayStartMinutes.value,
     Math.min(
       DAY_END_MINUTES - SNAP_MINUTES,
       Math.floor(rawMinutes / SNAP_MINUTES) * SNAP_MINUTES,
@@ -555,7 +585,7 @@ async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
   let endMinutes = Math.min(DAY_END_MINUTES, slotStart + 60)
 
   if (!isSlotOccupied) {
-    let gapStart = DAY_START_MINUTES
+    let gapStart = effectiveDayStartMinutes.value
     let gapEnd = DAY_END_MINUTES
     for (const ev of dayEvents) {
       if (ev.endMinutes <= slotStart && ev.endMinutes > gapStart) {
@@ -785,10 +815,16 @@ const mobileVerticalScrollRef = ref<HTMLElement | null>(null)
 const mobileDayPagerRef = ref<HTMLElement | null>(null)
 const mobilePaginationRef = ref<HTMLElement | null>(null)
 const mobileDayIndex = ref(0)
+const mobileDayPickerOpen = ref(false)
 const mobilePaginationRefs = new Map<number, HTMLElement>()
 let mobileScrollRafId: number | null = null
 
 const activeMobileDay = computed(() => days[mobileDayIndex.value] ?? days[0]!)
+
+function selectMobileDayFromPicker(index: number) {
+  mobileDayPickerOpen.value = false
+  scrollToMobileDay(index)
+}
 
 function setMobilePaginationRef(index: number, el: HTMLElement | null) {
   if (el) {
@@ -840,17 +876,35 @@ function scrollToMobileDay(index: number, behavior: ScrollBehavior = 'smooth') {
   nextTick(() => centerMobilePaginationPill(clamped))
 }
 
-function scrollMobileToFirstBlock() {
+function scrollMobileToFirstBlock(dayIndex = mobileDayIndex.value, behavior: ScrollBehavior = 'auto') {
   const container = mobileVerticalScrollRef.value
-  if (!container || events.value.length === 0) return
+  if (!container) return
 
-  const earliestStart = Math.min(...events.value.map(ev => ev.startMinutes))
+  const day = days[dayIndex]
+  const dayEvents = day ? events.value.filter(ev => ev.dayId === day.id) : []
+  const sourceEvents = dayEvents.length > 0 ? dayEvents : events.value
+  if (sourceEvents.length === 0) {
+    container.scrollTo({ top: 0, behavior })
+    return
+  }
+
+  const earliestStart = Math.min(...sourceEvents.map(ev => ev.startMinutes))
   const targetTop = Math.max(
     0,
-    ((earliestStart - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 12,
+    ((earliestStart - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 12,
   )
-  container.scrollTop = targetTop
+  if (behavior === 'smooth') {
+    container.scrollTo({ top: targetTop, behavior: 'smooth' })
+  }
+  else {
+    container.scrollTop = targetTop
+  }
 }
+
+watch(mobileDayIndex, (nextIndex) => {
+  if (!isMobileViewport.value) return
+  nextTick(() => scrollMobileToFirstBlock(nextIndex, 'smooth'))
+})
 
 function setupDesktopObserver() {
   resizeObserver?.disconnect()
@@ -1096,7 +1150,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
     if (cluster.length === 1) {
       const ev = cluster[0]!
       const duration = ev.endMinutes - ev.startMinutes
-      const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
+      const topPx = ((ev.startMinutes - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
       const heightPx = Math.max(0, (duration / 60) * PIXELS_PER_HOUR)
 
       const isMovingPlaceholder = isMovingPlaceholderId(ev.id, drag)
@@ -1160,7 +1214,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
 
     for (const { ev, colIndex } of assignments) {
       const duration = ev.endMinutes - ev.startMinutes
-      const topPx = ((ev.startMinutes - DAY_START_MINUTES) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
+      const topPx = ((ev.startMinutes - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y
       const heightPx = Math.max(0, (duration / 60) * PIXELS_PER_HOUR)
       const normalizedCol = compactedColMap.get(colIndex) ?? 0
 
@@ -1328,12 +1382,12 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
     previewDeltaMinutes: 0,
     minDeltaDay: -minDayIndex,
     maxDeltaDay: (days.length - 1) - maxDayIndex,
-    minDeltaMinutes: DAY_START_MINUTES - minStart,
+    minDeltaMinutes: effectiveDayStartMinutes.value - minStart,
     maxDeltaMinutes: DAY_END_MINUTES - maxEnd,
     multiOrigins,
     originBoundary: 0,
     previewBoundary: 0,
-    minBoundary: DAY_START_MINUTES,
+    minBoundary: effectiveDayStartMinutes.value,
     maxBoundary: DAY_END_MINUTES,
     upperIds: [],
     lowerIds: [],
@@ -1377,7 +1431,7 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
     : [ev.id]
   const multiOrigins = buildOriginsForIds(activeIds)
   const minDeltaMinutes = edge === 'top'
-    ? Math.max(...multiOrigins.map(o => DAY_START_MINUTES - o.startMinutes))
+    ? Math.max(...multiOrigins.map(o => effectiveDayStartMinutes.value - o.startMinutes))
     : Math.max(...multiOrigins.map(o => (o.startMinutes + SNAP_MINUTES) - o.endMinutes))
   const maxDeltaMinutes = edge === 'top'
     ? Math.min(...multiOrigins.map(o => (o.endMinutes - SNAP_MINUTES) - o.startMinutes))
@@ -1411,7 +1465,7 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
     multiOrigins,
     originBoundary: boundary,
     previewBoundary: boundary,
-    minBoundary: canRoll ? Math.max(...upperBlocks.map(b => b.startMinutes + SNAP_MINUTES)) : DAY_START_MINUTES,
+    minBoundary: canRoll ? Math.max(...upperBlocks.map(b => b.startMinutes + SNAP_MINUTES)) : effectiveDayStartMinutes.value,
     maxBoundary: canRoll ? Math.min(...lowerBlocks.map(b => b.endMinutes - SNAP_MINUTES)) : DAY_END_MINUTES,
     upperIds: canRoll ? upperBlocks.map(b => b.id) : [],
     lowerIds: canRoll ? lowerBlocks.map(b => b.id) : [],
@@ -1538,7 +1592,7 @@ function updateMovePreview(clientX: number, clientY: number) {
   if (!dayRect) return
 
   const blockTopInTimeline = floatingY.value - dayRect.top - TIMELINE_PADDING_Y
-  const rawStart = DAY_START_MINUTES + (blockTopInTimeline / PIXELS_PER_HOUR) * 60
+  const rawStart = effectiveDayStartMinutes.value + (blockTopInTimeline / PIXELS_PER_HOUR) * 60
   const rawDeltaMinutes = snapMinutes(rawStart - drag.originStart)
   const rawDeltaDay = getDayIndex(targetDayId) - drag.originDayIndex
 
@@ -1951,13 +2005,13 @@ onBeforeUnmount(() => {
       </nav>
     </div>
 
-    <!-- Mobile: Einzel-Tag mit horizontalem Scroll-Snap (läuft unter Bottom Nav weiter) -->
+    <!-- Mobile: Einzel-Tag mit horizontalem Scroll-Snap -->
     <div
       v-if="isMobileViewport"
-      class="-mx-5 -mb-28 flex min-h-0 flex-1 flex-col bg-background"
+      class="-mx-5 flex min-h-0 flex-1 flex-col bg-background"
     >
-      <!-- Gepinnter Tageskopf -->
-      <div class="flex h-10 shrink-0 items-center justify-between border-b border-border bg-background px-5">
+      <!-- Gepinnter Tageskopf (kompakt direkt unter der fixierten TabNav) -->
+      <div class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-background px-5">
         <span class="text-sm font-semibold leading-5 text-foreground">
           {{ activeMobileDay.label }}
         </span>
@@ -1972,6 +2026,22 @@ onBeforeUnmount(() => {
         class="min-h-0 flex-1 overflow-y-auto scrollbar-hidden"
       >
         <div
+          v-if="!hasNightEvents"
+          class="flex h-9 items-center justify-center border-b border-border bg-muted/30 px-4"
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7 gap-1.5 text-xs text-muted-foreground"
+            @click="toggleNightHours"
+          >
+            <ChevronUp v-if="showNightHours" class="size-3.5" />
+            <ChevronDown v-else class="size-3.5" />
+            {{ showNightHours ? '00:00–06:00 ausblenden' : '00:00–06:00 anzeigen' }}
+          </Button>
+        </div>
+
+        <div
           ref="mobileDayPagerRef"
           class="flex snap-x snap-mandatory overflow-x-auto scrollbar-hidden"
           @scroll.passive="handleMobileDayScroll"
@@ -1979,16 +2049,16 @@ onBeforeUnmount(() => {
           <div
             v-for="day in days"
             :key="day.id"
-            class="flex w-full shrink-0 snap-center snap-always items-stretch pb-44"
-            :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2 + 176}px` }"
+            class="flex w-full shrink-0 snap-center snap-always items-stretch pb-28"
+            :style="{ height: `${timelineHeightPx + TIMELINE_PADDING_Y * 2 + 112}px` }"
           >
             <!-- Zeitachse -->
             <div
               class="relative w-14 shrink-0 border-r border-border bg-background"
-              :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+              :style="{ height: `${timelineHeightPx + TIMELINE_PADDING_Y * 2}px` }"
             >
               <div
-                v-for="(tick, idx) in timeTicks"
+                v-for="(tick, idx) in visibleTimeTicks"
                 :key="tick"
                 class="absolute right-0 flex -translate-y-1/2 items-center gap-1"
                 :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
@@ -2003,7 +2073,7 @@ onBeforeUnmount(() => {
             <!-- Tages-Spalte (100% der restlichen Breite) -->
             <div
               class="relative min-w-0 flex-1 px-3"
-              :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+              :style="{ height: `${timelineHeightPx + TIMELINE_PADDING_Y * 2}px` }"
             >
               <!-- Horizontale Zeitlinien -->
               <div
@@ -2011,7 +2081,7 @@ onBeforeUnmount(() => {
                 class="pointer-events-none absolute inset-0"
               >
                 <div
-                  v-for="(tick, idx) in timeTicks"
+                  v-for="(tick, idx) in visibleTimeTicks"
                   :key="tick"
                   class="absolute inset-x-0 h-px -translate-y-1/2 bg-border"
                   :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
@@ -2058,37 +2128,99 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Floating Tages-Pagination über der Bottom Nav -->
-      <nav
-        aria-label="Lagertag wählen"
-        class="pointer-events-none fixed inset-x-0 bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+4.5rem)] z-30 flex justify-center px-5"
+      <!-- Floating Tages-Stepper-Toolbar + FAB (M3 Expressive style) -->
+      <FloatingToolbar
+        aria-label="Lagertag wechseln"
+        position="fixed"
+        visibility-class="md:hidden"
+        pill-class="gap-1 px-1.5"
+        :fab-icon="Plus"
+        fab-label="Block hinzufügen"
+        @fab-click="openCreateModal"
       >
-        <div
-          ref="mobilePaginationRef"
-          class="pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-border bg-background p-1 shadow-lg scrollbar-hidden dark:bg-card"
+        <button
+          type="button"
+          aria-label="Vorheriger Tag"
+          :disabled="mobileDayIndex <= 0"
+          class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground transition-all duration-200 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.95] disabled:pointer-events-none disabled:opacity-35 motion-reduce:transition-none motion-reduce:active:scale-100"
+          @click="scrollToMobileDay(mobileDayIndex - 1)"
         >
+          <ChevronLeft class="size-5 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          :aria-label="`Lagertag wählen, aktuell ${activeMobileDay.label}, ${activeMobileDay.date}`"
+          :aria-expanded="mobileDayPickerOpen"
+          class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium whitespace-nowrap text-primary-foreground shadow-xs transition-all duration-200 hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+          @click="mobileDayPickerOpen = true"
+        >
+          <span>{{ activeMobileDay.shortLabel }}, {{ activeMobileDay.date }}</span>
+          <ChevronDown class="size-4 shrink-0 opacity-80" />
+        </button>
+
+        <button
+          type="button"
+          aria-label="Nächster Tag"
+          :disabled="mobileDayIndex >= days.length - 1"
+          class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground transition-all duration-200 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.95] disabled:pointer-events-none disabled:opacity-35 motion-reduce:transition-none motion-reduce:active:scale-100"
+          @click="scrollToMobileDay(mobileDayIndex + 1)"
+        >
+          <ChevronRight class="size-5 shrink-0" />
+        </button>
+      </FloatingToolbar>
+
+      <AppModal
+        v-model:open="mobileDayPickerOpen"
+        title="Lagertag wählen"
+        :description="`${days.length} Tage insgesamt`"
+        size="sm"
+        :show-footer="false"
+        content-class="p-0 md:p-0"
+      >
+        <div class="flex max-h-[60dvh] flex-col gap-1 overflow-y-auto p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
             v-for="(day, index) in days"
             :key="day.id"
-            :ref="el => setMobilePaginationRef(index, el as HTMLElement | null)"
             type="button"
-            :aria-label="`Tag ${day.dayNumber}, ${day.label}, ${day.date}`"
             :aria-current="mobileDayIndex === index ? 'date' : undefined"
-            class="flex h-7 shrink-0 items-center justify-center rounded-full text-xs whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :class="mobileDayIndex === index
-              ? 'bg-secondary px-3 font-semibold text-foreground'
-              : 'px-2 font-medium text-muted-foreground hover:text-foreground active:bg-secondary/80 active:text-foreground'"
-            @click="scrollToMobileDay(index)"
+              ? 'bg-secondary text-foreground'
+              : 'text-foreground hover:bg-muted/70 active:bg-muted'"
+            @click="selectMobileDayFromPicker(index)"
           >
-            <template v-if="mobileDayIndex === index">
-              {{ day.shortLabel }} {{ day.date.split('.')[0] }}.
-            </template>
-            <template v-else>
-              {{ day.date.split('.')[0] }}
-            </template>
+            <div class="flex min-w-0 items-center gap-3">
+              <span
+                class="flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tabular-nums"
+                :class="mobileDayIndex === index
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground'"
+              >
+                {{ day.dayNumber }}
+              </span>
+              <div class="min-w-0">
+                <p class="truncate text-sm font-medium leading-5">
+                  {{ day.label }}
+                </p>
+                <p class="text-xs leading-4 text-muted-foreground">
+                  {{ day.date }}
+                </p>
+              </div>
+            </div>
+
+            <div class="flex shrink-0 items-center gap-2">
+              <span class="text-xs text-muted-foreground tabular-nums">
+                {{ positionedByDay[day.id]?.length ?? 0 }} {{ (positionedByDay[day.id]?.length ?? 0) === 1 ? 'Block' : 'Blöcke' }}
+              </span>
+              <Check
+                v-if="mobileDayIndex === index"
+                class="size-4 shrink-0 text-foreground"
+              />
+            </div>
           </button>
         </div>
-      </nav>
+      </AppModal>
     </div>
 
     <!-- Desktop: Zeitachse und Lagertage -->
@@ -2139,14 +2271,32 @@ onBeforeUnmount(() => {
           </div>
 
           <div
+            v-if="!hasNightEvents"
+            class="flex h-8 shrink-0 items-center border-b border-border bg-muted/30"
+          >
+            <div class="sticky left-0 z-20 flex items-center px-3">
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-6 gap-1.5 text-xs text-muted-foreground"
+                @click="toggleNightHours"
+              >
+                <ChevronUp v-if="showNightHours" class="size-3.5" />
+                <ChevronDown v-else class="size-3.5" />
+                {{ showNightHours ? '00:00–06:00 ausblenden' : '00:00–06:00 anzeigen' }}
+              </Button>
+            </div>
+          </div>
+
+          <div
             class="flex items-stretch"
-            :style="{ height: `${TIMELINE_HEIGHT_PX + TIMELINE_PADDING_Y * 2}px` }"
+            :style="{ height: `${timelineHeightPx + TIMELINE_PADDING_Y * 2}px` }"
             @pointerdown="startMarquee"
           >
           <!-- Zeitachse -->
           <div class="sticky left-0 z-20 w-[68px] shrink-0 border-r border-border bg-background">
             <div
-              v-for="(tick, idx) in timeTicks"
+              v-for="(tick, idx) in visibleTimeTicks"
               :key="tick"
               class="absolute right-0 flex -translate-y-1/2 items-center gap-1.5"
               :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"
@@ -2173,7 +2323,7 @@ onBeforeUnmount(() => {
               class="pointer-events-none absolute inset-0"
             >
               <div
-                v-for="(tick, idx) in timeTicks"
+                v-for="(tick, idx) in visibleTimeTicks"
                 :key="tick"
                 class="absolute inset-x-0 h-px -translate-y-1/2 bg-border"
                 :style="{ top: `${idx * 2 * PIXELS_PER_HOUR + TIMELINE_PADDING_Y}px` }"

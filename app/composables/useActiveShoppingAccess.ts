@@ -75,7 +75,7 @@ export function useActiveShoppingAccess() {
         startDate: exampleStart,
         endDate: exampleEnd,
         dateLabel: formatActionDateRange(exampleStart, exampleEnd),
-        url: '/actions?tab=shoppinglist',
+        url: '/actions/winterwochenende?tab=shoppinglist',
         openListsCount,
       },
       {
@@ -84,7 +84,7 @@ export function useActiveShoppingAccess() {
         startDate: summerStart,
         endDate: summerEnd,
         dateLabel: formatActionDateRange(summerStart, summerEnd),
-        url: '/actions?tab=shoppinglist',
+        url: '/actions/sommerlager-2027?tab=shoppinglist',
         openListsCount,
       },
     ]

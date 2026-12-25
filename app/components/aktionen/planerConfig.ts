@@ -100,7 +100,7 @@ export const PLANER_PEOPLE: PersonOption[] = [
     role: 'AK Programm',
     initials: 'BK',
     avatar: getProfileAvatar('Woodbadge'),
-    avatarClass: 'bg-sky-100 text-sky-700',
+    avatarClass: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
   },
   {
     id: 'maya',
@@ -109,7 +109,7 @@ export const PLANER_PEOPLE: PersonOption[] = [
     role: 'AK Programm',
     initials: 'MW',
     avatar: getProfileAvatar('Jungpfadfinder'),
-    avatarClass: 'bg-rose-100 text-rose-700',
+    avatarClass: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
   },
   {
     id: 'theresa',
@@ -145,7 +145,7 @@ export const PLANER_PEOPLE: PersonOption[] = [
     role: 'AK Programm',
     initials: 'LH',
     avatar: getProfileAvatar('Woelflinge'),
-    avatarClass: 'bg-violet-100 text-violet-700',
+    avatarClass: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
   },
   {
     id: 'noah',
@@ -154,7 +154,7 @@ export const PLANER_PEOPLE: PersonOption[] = [
     role: 'AK Technik',
     initials: 'NB',
     avatar: getProfileAvatar('Woelflinge'),
-    avatarClass: 'bg-violet-100 text-violet-700',
+    avatarClass: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
   },
 ]
 

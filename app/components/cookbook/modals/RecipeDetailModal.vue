@@ -14,6 +14,7 @@ import {
   X,
 } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
 import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import RecipeArchiveList from '@/components/cookbook/RecipeArchiveList.vue'
 import RecipeArchivePopover from '@/components/cookbook/RecipeArchivePopover.vue'
@@ -709,53 +710,44 @@ function openPrintView() {
       </ScrollArea>
 
       <!-- Mobile / Tablet Floating Toolbar + FAB (M3 Expressive style) -->
-      <nav
+      <FloatingToolbar
         aria-label="Rezeptansicht"
-        class="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex items-center justify-center gap-3 px-4 lg:hidden"
+        position="absolute"
+        visibility-class="z-20 lg:hidden"
+        :fab-icon="props.showEdit && displayedRecipe ? Pencil : undefined"
+        fab-label="Rezept bearbeiten"
+        @fab-click="displayedRecipe && emit('edit', displayedRecipe)"
       >
-        <div class="pointer-events-auto inline-flex h-16 items-center gap-1.5 rounded-full bg-popover/95 px-2.5 shadow-[0_10px_32px_-4px_rgb(0_0_0/0.14),0_2px_10px_-2px_rgb(0_0_0/0.07)] backdrop-blur-md dark:bg-secondary/95 dark:shadow-[0_12px_36px_-4px_rgb(0_0_0/0.45)]">
-          <button
-            type="button"
-            :aria-pressed="activeMobileTab === 'ingredients'"
-            :class="cn(
-              'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
-              activeMobileTab === 'ingredients'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )"
-            @click="activeMobileTab = 'ingredients'"
-          >
-            <Carrot class="size-[18px] shrink-0" />
-            <span>Zutaten</span>
-          </button>
-
-          <button
-            type="button"
-            :aria-pressed="activeMobileTab === 'instructions'"
-            :class="cn(
-              'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
-              activeMobileTab === 'instructions'
-                ? 'bg-primary text-primary-foreground shadow-xs'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )"
-            @click="activeMobileTab = 'instructions'"
-          >
-            <BookOpenText class="size-[18px] shrink-0" />
-            <span>Anleitung</span>
-          </button>
-        </div>
-
-        <Button
-          v-if="props.showEdit && displayedRecipe"
+        <button
           type="button"
-          size="icon"
-          aria-label="Rezept bearbeiten"
-          class="pointer-events-auto size-14 shrink-0 rounded-2xl shadow-[0_10px_28px_-4px_rgb(0_0_0/0.22),0_2px_10px_-2px_rgb(0_0_0/0.1)] transition-all duration-200 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
-          @click="emit('edit', displayedRecipe)"
+          :aria-pressed="activeMobileTab === 'ingredients'"
+          :class="cn(
+            'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
+            activeMobileTab === 'ingredients'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+          )"
+          @click="activeMobileTab = 'ingredients'"
         >
-          <Pencil class="size-5 shrink-0" />
-        </Button>
-      </nav>
+          <Carrot class="size-[18px] shrink-0" />
+          <span>Zutaten</span>
+        </button>
+
+        <button
+          type="button"
+          :aria-pressed="activeMobileTab === 'instructions'"
+          :class="cn(
+            'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
+            activeMobileTab === 'instructions'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+          )"
+          @click="activeMobileTab = 'instructions'"
+        >
+          <BookOpenText class="size-[18px] shrink-0" />
+          <span>Anleitung</span>
+        </button>
+      </FloatingToolbar>
     </div>
   </AppModal>
 

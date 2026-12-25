@@ -40,7 +40,7 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
-import MobileBackButton from '@/components/common/MobileBackButton.vue'
+import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialReturn } from '@/composables/useMaterialReturn'
@@ -385,12 +385,11 @@ const belongsToIcon = computed(() => {
         </SheetDescription>
 
         <!-- Header mit Zurück (Mobile), Name (mittig auf Mobile), Status und Schließen (Desktop) -->
-        <div class="grid shrink-0 grid-cols-[2rem_1fr_auto] items-center gap-2 border-b border-border px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 md:flex md:justify-between md:gap-3 md:px-6 md:py-3.5">
-          <MobileBackButton
-            aria-label="Zurück zur Übersicht"
-            @click="open = false"
-          />
-
+        <MobileBackHeader
+          back-label="Zurück zur Übersicht"
+          class="shrink-0 border-b border-border px-4 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 md:px-6 md:py-3.5"
+          @back="open = false"
+        >
           <div class="flex min-w-0 flex-col items-center text-center md:flex-row md:items-center md:gap-3 md:text-left">
             <MaterialIconWrapper
               :icon="resolveMaterialIcon(material)"
@@ -406,7 +405,7 @@ const belongsToIcon = computed(() => {
             </div>
           </div>
 
-          <div class="flex shrink-0 items-center justify-end gap-2">
+          <template #actions>
             <MaterialStatusBadge :status="material.status" />
             <Button
               type="button"
@@ -418,8 +417,8 @@ const belongsToIcon = computed(() => {
             >
               <ArrowRightToLine class="size-4" />
             </Button>
-          </div>
-        </div>
+          </template>
+        </MobileBackHeader>
 
         <!-- Scrollable Body -->
         <ScrollArea class="min-h-0 flex-1 overflow-hidden">

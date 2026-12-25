@@ -5,6 +5,7 @@ import type { Component, HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 
 import { Badge } from '@/components/ui/badge'
+import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import {
   Tabs,
   TabsList,
@@ -25,19 +26,28 @@ const props = withDefaults(defineProps<{
   tabs?: PageTab[]
   showBorder?: boolean
   showTabNav?: boolean
+  stickyTabNav?: boolean
   hideTabActionsOnMobile?: boolean
+  showBack?: boolean
+  backLabel?: string
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
   tabs: () => [],
   showBorder: true,
   showTabNav: true,
+  stickyTabNav: false,
   hideTabActionsOnMobile: false,
+  showBack: false,
+  backLabel: 'Zurück',
 })
 
 const emit = defineEmits<{
   'sticky-change': [visible: boolean]
+  back: [event: MouseEvent]
 }>()
+
+const mobileActionsResetClass = 'max-md:[&_[data-variant=outline]]:border-transparent max-md:[&_[data-variant=outline]]:bg-transparent max-md:[&_[data-variant=outline]]:shadow-none max-md:[&_[data-variant=outline]]:hover:bg-accent max-md:[&_[data-variant=outline]]:hover:text-accent-foreground max-md:[&_[data-variant=outline]]:active:bg-foreground/10 max-md:[&_[data-variant=outline]]:active:text-accent-foreground max-md:dark:[&_[data-variant=outline]]:border-transparent max-md:dark:[&_[data-variant=outline]]:bg-transparent max-md:dark:[&_[data-variant=outline]]:hover:bg-accent/50 max-md:dark:[&_[data-variant=outline]]:active:bg-foreground/15'
 
 const activeTab = defineModel<string>()
 
@@ -51,10 +61,21 @@ const selectedTab = computed({
 const titleRowRef = ref<HTMLElement | null>(null)
 const tabScrollRef = ref<HTMLElement | null>(null)
 const isStickyVisible = ref(false)
+const stickyOffsetPx = ref(61)
 const canScrollTabsLeft = ref(false)
 const canScrollTabsRight = ref(false)
 let scrollContainer: HTMLElement | null = null
 let tabResizeObserver: ResizeObserver | null = null
+let titleResizeObserver: ResizeObserver | null = null
+
+function updateStickyOffset() {
+  if (!titleRowRef.value) return
+  const titleMarginTop = Math.abs(Math.min(0, Number.parseFloat(getComputedStyle(titleRowRef.value).marginTop) || 0))
+  const containerPaddingTop = scrollContainer
+    ? Number.parseFloat(getComputedStyle(scrollContainer).paddingTop) || 0
+    : titleMarginTop
+  stickyOffsetPx.value = Math.max(0, Math.round(titleRowRef.value.offsetHeight - containerPaddingTop))
+}
 
 function updateScrollState() {
   if (!scrollContainer) return
@@ -95,6 +116,14 @@ onMounted(() => {
     scrollContainer.addEventListener('scroll', updateScrollState, { passive: true })
   }
 
+  updateStickyOffset()
+  if (titleRowRef.value && typeof ResizeObserver !== 'undefined') {
+    titleResizeObserver = new ResizeObserver(() => {
+      updateStickyOffset()
+    })
+    titleResizeObserver.observe(titleRowRef.value)
+  }
+
   updateTabScrollFades()
   if (tabScrollRef.value && typeof ResizeObserver !== 'undefined') {
     tabResizeObserver = new ResizeObserver(() => {
@@ -109,26 +138,43 @@ onBeforeUnmount(() => {
   scrollContainer = null
   tabResizeObserver?.disconnect()
   tabResizeObserver = null
+  titleResizeObserver?.disconnect()
+  titleResizeObserver = null
 })
 </script>
 
 <template>
-  <Tabs v-model="selectedTab" class="flex min-h-full w-full min-w-0 flex-col gap-0 md:min-h-0 md:flex-1">
+  <Tabs
+    v-model="selectedTab"
+    :class="cn(
+      'flex w-full min-w-0 flex-col gap-0 md:min-h-0 md:flex-1',
+      props.stickyTabNav ? 'min-h-0 flex-1' : 'min-h-full',
+    )"
+    :style="{ '--page-header-sticky-offset': `${stickyOffsetPx}px` }"
+  >
 
     <!-- Title and primary actions: single sticky row on mobile (zero duplicate slots, zero scroll drift) -->
     <div
       ref="titleRowRef"
       :class="cn(
-        'sticky -top-5 z-30 -mx-5 -mt-5 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 dark:bg-card md:dark:bg-transparent',
+        'sticky -top-5 z-30 -mx-5 -mt-5 flex shrink-0 items-center justify-between gap-3 border-b bg-background px-5 transition-[border-color] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 dark:bg-card md:dark:bg-transparent',
+        props.stickyTabNav
+          ? 'min-h-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem+1px)] pt-[max(0.75rem,env(safe-area-inset-top))] pb-2'
+          : 'min-h-[calc(max(1.25rem,env(safe-area-inset-top))+3.75rem+1px)] pt-[max(1.25rem,env(safe-area-inset-top))] pb-3',
         isStickyVisible
           ? 'border-border'
           : 'border-transparent',
       )"
     >
 
-      <!-- Title -->
-      <div class="flex min-w-0 flex-1 items-baseline gap-x-2.5">
-        <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+      <MobileBackHeader
+        v-if="props.showBack"
+        :back-label="props.backLabel"
+        content-class="flex items-baseline justify-center gap-x-2.5 md:justify-start"
+        :actions-class="mobileActionsResetClass"
+        @back="emit('back', $event)"
+      >
+        <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
           {{ title }}
         </h1>
 
@@ -140,23 +186,51 @@ onBeforeUnmount(() => {
             {{ meta }}
           </slot>
         </span>
-      </div>
 
-      <!-- Primary actions -->
-      <div
-        v-if="$slots.actions"
-        class="flex shrink-0 items-center gap-2 max-md:[&_[data-variant=outline]]:border-transparent max-md:[&_[data-variant=outline]]:bg-transparent max-md:[&_[data-variant=outline]]:shadow-none max-md:[&_[data-variant=outline]]:hover:bg-accent max-md:[&_[data-variant=outline]]:hover:text-accent-foreground max-md:[&_[data-variant=outline]]:active:bg-foreground/10 max-md:[&_[data-variant=outline]]:active:text-accent-foreground max-md:dark:[&_[data-variant=outline]]:border-transparent max-md:dark:[&_[data-variant=outline]]:bg-transparent max-md:dark:[&_[data-variant=outline]]:hover:bg-accent/50 max-md:dark:[&_[data-variant=outline]]:active:bg-foreground/15"
-      >
-        <slot name="actions" />
-      </div>
+        <template v-if="$slots.actions" #actions>
+          <slot name="actions" />
+        </template>
+      </MobileBackHeader>
+
+      <template v-else>
+        <!-- Title -->
+        <div class="flex min-w-0 flex-1 items-baseline gap-x-2.5">
+          <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+            {{ title }}
+          </h1>
+
+          <span
+            v-if="meta || $slots.meta"
+            class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+          >
+            <slot name="meta">
+              {{ meta }}
+            </slot>
+          </span>
+        </div>
+
+        <!-- Primary actions -->
+        <div
+          v-if="$slots.actions"
+          :class="cn('flex shrink-0 items-center gap-2', mobileActionsResetClass)"
+        >
+          <slot name="actions" />
+        </div>
+      </template>
 
     </div>
 
     <header
       :class="cn(
-        'flex shrink-0 flex-col gap-5 bg-background pt-2 md:gap-4 md:pt-4',
+        'flex shrink-0 flex-col bg-background md:gap-4 md:pt-4',
+        props.stickyTabNav
+          ? 'sticky top-[var(--page-header-sticky-offset,3.25rem)] z-20 gap-2 pt-0.5'
+          : 'gap-5 pt-2',
         props.showBorder
-          ? '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 pb-4 md:mx-0 md:w-full md:px-0 md:pb-3'
+          ? cn(
+              '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 md:mx-0 md:w-full md:px-0 md:pb-3',
+              props.stickyTabNav ? 'pb-2' : 'pb-4',
+            )
           : !props.showTabNav
             ? 'w-full pb-5 md:pb-4'
             : 'w-full',
@@ -180,7 +254,10 @@ onBeforeUnmount(() => {
         >
           <div
             ref="tabScrollRef"
-            class="min-w-0 overflow-x-auto overflow-y-hidden px-5 py-1.5 scrollbar-hidden md:px-0 md:py-0"
+            :class="cn(
+              'min-w-0 overflow-x-auto overflow-y-hidden px-5 scrollbar-hidden md:px-0 md:py-0',
+              props.stickyTabNav ? 'py-0.5' : 'py-1.5',
+            )"
             @scroll="updateTabScrollFades"
           >
             <TabsList

@@ -1,187 +1,87 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
 import {
-  LayoutGrid,
   CalendarDays,
   CalendarRange,
-  Package,
-  Settings,
-  ShoppingCart,
-  UsersRound,
+  ChevronRight,
+  Plus,
+  Tent,
 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
-import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
-import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
-import { useRecentActions } from '@/composables/useRecentActions'
-
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { TabsContent } from '@/components/ui/tabs'
 
-const route = useRoute()
-const router = useRouter()
-const { recordActionVisit } = useRecentActions()
-
-// TODO(backend): Echte Aktions-ID, Titel, Route und Zeitraum übergeben, sobald mehrere Aktionen geladen werden
-const actionTitle = 'Sommerlager'
-
-onMounted(() => {
-  recordActionVisit({
-    id: 'sommerlager-2027',
-    title: actionTitle,
-    url: '/actions',
-    dateRange: '14.–27. Mai 2027',
-  })
-})
-
-const tabs = [
-  {
-    label: 'Übersicht',
-    value: 'overview',
-    icon: LayoutGrid,
-  },
-  {
-    label: 'Planer',
-    value: 'calendar',
-    icon: CalendarDays,
-  },
-  {
-    label: 'Einkaufsliste',
-    value: 'shoppinglist',
-    icon: ShoppingCart,
-  },
-  {
-    label: 'Materialliste',
-    value: 'materiallist',
-    icon: Package,
-    // badge: 2,
-  },
-  {
-    label: 'Helfende',
-    value: 'helfende',
-    icon: UsersRound,
-  },
-  {
-    label: 'Teilnehmende',
-    value: 'teilnehmer',
-    icon: UsersRound,
-  },
-]
-
-const validTabValues = new Set(tabs.map(tab => tab.value))
-
-function resolveTabFromQuery(value: unknown): string | null {
-  if (typeof value === 'string' && validTabValues.has(value)) {
-    return value
-  }
-  return null
+interface ActionListItem {
+  id: string
+  title: string
+  dateRange: string
+  durationLabel: string
+  statusLabel: string
 }
 
-const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
-
-watch(
-  () => route.query.tab,
-  (tabQuery) => {
-    const resolved = resolveTabFromQuery(tabQuery)
-    if (resolved && resolved !== activeTab.value) {
-      activeTab.value = resolved
-    }
+// TODO(backend): Echte Aktionsliste aus der API laden
+const actions: ActionListItem[] = [
+  {
+    id: 'sommerlager-2027',
+    title: 'Sommerlager',
+    dateRange: '14.–27. Mai 2027',
+    durationLabel: '14 Tage',
+    statusLabel: 'In Planung',
   },
-)
-
-watch(activeTab, (tab) => {
-  const current = typeof route.query.tab === 'string' ? route.query.tab : undefined
-  if (tab === 'overview' && !current) return
-  if (current === tab) return
-
-  const nextQuery = { ...route.query }
-  if (tab !== 'shoppinglist') {
-    delete nextQuery.list
-  }
-  if (tab === 'overview') {
-    delete nextQuery.tab
-  }
-  else {
-    nextQuery.tab = tab
-  }
-  router.replace({ query: nextQuery })
-})
+]
 </script>
 
 <template>
-  <!-- TODO(backend): Platzhalter-Aktionsname und -Datum durch echte Aktionsdaten ersetzen -->
-  <PageHeader
-    v-model="activeTab"
-    :title="actionTitle"
-    :tabs="tabs"
-  >
-    <template #meta>
-      <CalendarRange class="size-3.5 shrink-0" />
-      <span>14.–27. Mai 2027</span>
-    </template>
-
+  <PageHeader title="Aktionen">
     <template #actions>
       <Button
-        variant="ghost"
-        size="icon-sm"
-        class="md:hidden"
-        aria-label="Einstellungen"
-      >
-        <Settings class="size-4" />
-      </Button>
-
-      <Button
-        variant="outline"
         size="sm"
         class="hidden md:inline-flex"
+        disabled
       >
-        <Settings class="size-4" />
-        Einstellungen
+        <Plus class="size-4" />
+        Aktion anlegen
       </Button>
     </template>
 
-    <!-- TODO(backend): Platzhalter-Inhalt für Übersicht durch echte Aktionsdaten ersetzen -->
-    <!-- Übersicht -->
-    <TabsContent value="overview" class="m-0 pt-5 md:pt-4">
-      <div>
-        Aktionsübersicht
-      </div>
-    </TabsContent>
+    <div class="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+      <NuxtLink
+        v-for="action in actions"
+        :key="action.id"
+        :to="`/actions/${action.id}`"
+        class="group flex flex-col gap-4 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-indigo text-brand-indigo-foreground">
+              <Tent class="size-5 shrink-0" />
+            </div>
 
-    <!-- Planer -->
-    <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-0 md:pt-4">
-      <ActionPlaner />
-    </TabsContent>
+            <div class="min-w-0">
+              <h2 class="truncate text-base font-semibold leading-6 text-foreground">
+                {{ action.title }}
+              </h2>
+              <p class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <CalendarRange class="size-3.5 shrink-0" />
+                <span>{{ action.dateRange }}</span>
+              </p>
+            </div>
+          </div>
 
-    <!-- Einkaufsliste -->
-    <TabsContent value="shoppinglist" class="m-0 flex min-h-0 flex-1 flex-col pt-5 md:pt-4">
-      <ActionShoppingList
-        :action-title="actionTitle"
-        @open-planer="activeTab = 'calendar'"
-      />
-    </TabsContent>
+          <ChevronRight class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+        </div>
 
-    <!-- TODO(backend): Platzhalter-Inhalte für Materialliste, Helfende & Teilnehmende umsetzen -->
-    <!-- Materialliste -->
-    <TabsContent value="materiallist" class="m-0 pt-5 md:pt-4">
-      <div>
-        Materialliste
-      </div>
-    </TabsContent>
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <CalendarDays class="size-3.5 shrink-0" />
+            <span>{{ action.durationLabel }}</span>
+          </div>
 
-    <!-- Helfende -->
-    <TabsContent value="helfende" class="m-0 pt-5 md:pt-4">
-      <div>
-        Helfende
-      </div>
-    </TabsContent>
-
-    <!-- Teilnehmer -->
-    <TabsContent value="teilnehmer" class="m-0 pt-5 md:pt-4">
-      <div>
-        Teilnehmer
-      </div>
-    </TabsContent>
-
+          <Badge variant="secondary">
+            {{ action.statusLabel }}
+          </Badge>
+        </div>
+      </NuxtLink>
+    </div>
   </PageHeader>
 </template>

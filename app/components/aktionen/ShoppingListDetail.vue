@@ -18,7 +18,7 @@ import {
   X,
 } from '@lucide/vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import MobileBackButton from '@/components/common/MobileBackButton.vue'
+import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -539,21 +539,20 @@ function handleDownloadCsv() {
         <!-- Fixer Kopf: im Essens-Block-Grün (bg-brand-mint), ohne Trennlinie -->
         <header class="flex shrink-0 flex-col gap-3 bg-brand-mint px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 text-brand-mint-foreground md:px-5 md:pt-4">
           <!-- Obere Zeile: Mobile [Zurück | Titel zentriert | Menü], Desktop [Titel links | Menü + Schließen] -->
-          <div class="grid grid-cols-[2rem_1fr_auto] items-center gap-2 md:flex md:justify-between">
-            <MobileBackButton
-              class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground"
-              aria-label="Zurück zur Übersicht"
-              @click="open = false"
-            />
-
-            <SheetTitle class="min-w-0 truncate text-center text-base font-semibold leading-6 tracking-tight text-brand-mint-foreground md:flex-1 md:text-left md:text-lg">
+          <MobileBackHeader
+            back-label="Zurück zur Übersicht"
+            back-button-class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground"
+            actions-class="gap-1"
+            @back="open = false"
+          >
+            <SheetTitle class="truncate text-base font-semibold leading-6 tracking-tight text-brand-mint-foreground md:text-lg">
               {{ props.title }}
             </SheetTitle>
             <SheetDescription class="sr-only">
               Einkaufsliste für {{ props.title }} mit {{ totalIngredientCount }} {{ totalIngredientCount === 1 ? 'Zutat' : 'Zutaten' }}.
             </SheetDescription>
 
-            <div class="flex shrink-0 items-center justify-end gap-1">
+            <template #actions>
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                   <Button
@@ -614,8 +613,8 @@ function handleDownloadCsv() {
               >
                 <X class="size-4" />
               </Button>
-            </div>
-          </div>
+            </template>
+          </MobileBackHeader>
 
           <!-- Fortschrittsbalken + Zähler -->
           <div class="flex items-center gap-3">
