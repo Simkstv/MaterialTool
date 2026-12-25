@@ -241,7 +241,8 @@ function handleSave() {
                     <Badge
                       v-if="selectedKeySet.has(entry.key) && hasCustomPortions(entry.key)"
                       variant="outline"
-                      class="text-[11px] tabular-nums"
+                      size="sm"
+                      class="tabular-nums"
                     >
                       Angepasst
                     </Badge>

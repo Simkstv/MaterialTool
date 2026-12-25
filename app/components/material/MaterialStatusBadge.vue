@@ -11,13 +11,13 @@ const props = defineProps<{
 <template>
   <Badge
     :class="cn(
-      'h-5.5 gap-1 border-transparent',
+      'border-transparent',
       statusStyles[props.status].badge,
     )"
   >
     <span
       :class="cn(
-        'size-2 shrink-0 rounded-full',
+        'size-2.5 shrink-0 rounded-full md:size-2',
         statusStyles[props.status].dot,
       )"
     />

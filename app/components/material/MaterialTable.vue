@@ -544,7 +544,7 @@ function isRowExpanded(material: Material) {
         v-model="activeTab"
         class="min-w-0"
       >
-        <div class="max-w-full overflow-x-auto">
+        <div class="max-w-full overflow-x-auto overflow-y-hidden py-1.5 md:py-0">
           <TabsList variant="nav">
 
             <TabsTrigger
@@ -697,7 +697,7 @@ function isRowExpanded(material: Material) {
 
                 <Badge
                   v-if="row.material.belongsTo"
-                  class="h-5.5 border-transparent"
+                  class="border-transparent"
                   :class="belongsToStyle(row.material.belongsTo)"
                 >
                   {{ row.material.belongsTo }}

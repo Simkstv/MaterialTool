@@ -4,7 +4,7 @@ import { cva } from "class-variance-authority"
 export { default as Badge } from "./Badge.vue"
 
 export const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden",
+  "inline-flex items-center justify-center border font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden",
   {
     variants: {
       variant: {
@@ -19,9 +19,18 @@ export const badgeVariants = cva(
         success:
           "border-transparent bg-brand-mint text-brand-mint-foreground [a&]:hover:bg-brand-mint-hover",
       },
+      size: {
+        default:
+          "h-8 gap-1.5 rounded-full px-3 text-sm leading-5 has-[>svg]:px-2.5 [&>svg]:size-4 md:h-5.5 md:gap-1 md:px-2 md:py-0.5 md:text-xs md:leading-4 md:has-[>svg]:px-2 md:[&>svg]:size-3",
+        sm:
+          "h-5 gap-1 rounded-full px-1.5 py-0 text-xs leading-4 [&>svg]:size-3",
+        chip:
+          "h-8 gap-2 rounded-full px-4 text-sm leading-5 has-[>svg]:pl-2 has-[>svg]:pr-3 [&>svg]:size-[18px]",
+      },
     },
     defaultVariants: {
       variant: "default",
+      size: "default",
     },
   },
 )

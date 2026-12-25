@@ -379,6 +379,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
               <Badge
                 v-if="activeFilterBadges.length > 2"
                 variant="secondary"
+                size="sm"
               >
                 {{ activeFilterBadges.length }} aktiv
               </Badge>
@@ -388,6 +389,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
                   v-for="item in activeFilterBadges"
                   :key="item.key"
                   variant="secondary"
+                  size="sm"
                 >
                   <span
                     v-if="item.dotClass"

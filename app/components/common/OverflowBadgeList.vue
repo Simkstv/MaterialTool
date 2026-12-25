@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 interface Props {
   items: string[]
   variant?: BadgeVariants['variant']
+  size?: BadgeVariants['size']
   gap?: number
   tooltipDelay?: number
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left'
@@ -20,6 +21,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   variant: 'secondary',
+  size: 'default',
   gap: 6,
   tooltipDelay: 200,
   tooltipSide: 'top',
@@ -120,7 +122,7 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  [containerRef, () => props.items.join('\0'), () => props.gap, () => props.variant],
+  [containerRef, () => props.items.join('\0'), () => props.gap, () => props.variant, () => props.size],
   async () => {
     measureBadgeRefs.value = []
     await nextTick()
@@ -141,6 +143,7 @@ watch(
       v-for="item in visibleItems"
       :key="item"
       :variant="props.variant"
+      :size="props.size"
     >
       {{ item }}
     </Badge>
@@ -153,6 +156,7 @@ watch(
         <TooltipTrigger as-child>
           <Badge
             :variant="props.variant"
+            :size="props.size"
             class="cursor-default"
           >
             +{{ hiddenItems.length }}
@@ -177,7 +181,10 @@ watch(
         :ref="el => { if (el) measureBadgeRefs[idx] = el as HTMLElement }"
         class="inline-flex shrink-0"
       >
-        <Badge :variant="props.variant">
+        <Badge
+          :variant="props.variant"
+          :size="props.size"
+        >
           {{ item }}
         </Badge>
       </span>
@@ -185,7 +192,10 @@ watch(
         ref="measureMoreRef"
         class="inline-flex shrink-0"
       >
-        <Badge :variant="props.variant">
+        <Badge
+          :variant="props.variant"
+          :size="props.size"
+        >
           +{{ Math.max(1, props.items.length - 1) }}
         </Badge>
       </span>

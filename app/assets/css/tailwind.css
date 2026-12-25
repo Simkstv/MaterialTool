@@ -259,9 +259,24 @@
   [role="option"]:not([data-disabled]) {
     cursor: pointer;
   }
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="option"] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
   svg.lucide * {
     vector-effect: non-scaling-stroke;
     stroke-width: 1.5px;
+  }
+  @media (max-width: 767px) {
+    svg.lucide * {
+      stroke-width: 2px;
+    }
   }
 }
 
@@ -388,6 +403,14 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-slot="sidebar-ins
 
 /* Mobile parallax push + scale for background content when a left/right sheet opens */
 @media (max-width: 767px) {
+  * {
+    scrollbar-width: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
   [data-slot="sidebar-inset"],
   [data-slot="mobile-bottom-nav"] {
     transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 220ms cubic-bezier(0.32, 0.72, 0, 1);

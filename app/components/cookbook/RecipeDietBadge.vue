@@ -25,13 +25,10 @@ const config = computed(() => {
 </script>
 
 <template>
-  <Badge
-    variant="secondary"
-    class="gap-1.5"
-  >
+  <Badge variant="secondary">
     <component
       :is="config.icon"
-      :class="['size-3 shrink-0', config.iconClass]"
+      :class="['shrink-0', config.iconClass]"
       aria-hidden="true"
     />
     <span>{{ props.dietForm }}</span>

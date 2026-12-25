@@ -40,6 +40,7 @@ import OverflowBadgeList from '@/components/common/OverflowBadgeList.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -1259,12 +1260,14 @@ function confirmDelete() {
                 >
                   <Package />
                   Material
-                  <span
+                  <Badge
                     v-if="filledMaterialsCount > 0"
-                    class="rounded-full bg-secondary px-1.5 py-0.5 text-[11px] leading-none font-medium text-muted-foreground in-data-[state=active]:bg-background/80 in-data-[state=active]:text-foreground"
+                    variant="secondary"
+                    size="sm"
+                    class="tabular-nums text-muted-foreground in-data-[state=active]:bg-background/80 in-data-[state=active]:text-foreground"
                   >
                     {{ filledMaterialsCount }}
-                  </span>
+                  </Badge>
                 </TabsTrigger>
               </TabsList>
             </div>
@@ -1395,12 +1398,12 @@ function confirmDelete() {
                           >
                             {{ catItem.name }}
                           </span>
-                          <span
+                          <Badge
                             v-if="catItem.blocked"
-                            class="shrink-0 rounded-full bg-status-defect px-2 py-0.5 text-xs font-medium text-status-defect-foreground"
+                            class="shrink-0 border-transparent bg-status-defect text-status-defect-foreground"
                           >
                             Belegt
-                          </span>
+                          </Badge>
                           <span
                             v-else
                             class="shrink-0 text-xs text-muted-foreground"

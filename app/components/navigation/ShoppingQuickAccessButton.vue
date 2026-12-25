@@ -54,6 +54,7 @@ const buttonAriaLabel = computed(() => {
         <Badge
           v-if="singleAction.openListsCount > 0"
           variant="secondary"
+          size="sm"
           class="tabular-nums"
         >
           {{ singleAction.openListsCount }}
@@ -77,6 +78,7 @@ const buttonAriaLabel = computed(() => {
       <Badge
         v-if="totalOpenListsCount > 0"
         variant="secondary"
+        size="sm"
         class="tabular-nums"
       >
         {{ totalOpenListsCount }}

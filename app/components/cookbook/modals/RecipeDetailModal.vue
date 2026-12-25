@@ -59,7 +59,8 @@ const emit = defineEmits<{
   edit: [recipe: RecipeOption]
 }>()
 
-const STICKY_CONTENT_OFFSET = 24
+const STICKY_HEADER_HEIGHT = 64
+const STICKY_CONTENT_OFFSET = 88
 const CONTENT_BOTTOM_PADDING = 28
 
 const isDesktopLayout = useMediaQuery('(min-width: 1024px)')
@@ -68,15 +69,17 @@ const portions = ref(10)
 const copiedLink = ref(false)
 const archiveModalOpen = ref(false)
 const isHeaderScrolled = ref(false)
+const isOverImage = ref(true)
 const headerTitleProgress = ref(0)
 const activeStepIndex = ref(0)
 const activeMobileTab = ref<'ingredients' | 'instructions'>('ingredients')
 const trailingSpacePx = ref(0)
 const modalBodyRef = ref<HTMLElement | null>(null)
+const heroRef = ref<HTMLElement | null>(null)
 const titleBlockRef = ref<HTMLElement | null>(null)
 
 const [DefineMobileActionsMenu, ReuseMobileActionsMenu] = createReusableTemplate<{
-  variant: 'secondary' | 'ghost'
+  overImage: boolean
 }>()
 
 let scrollViewport: HTMLElement | null = null
@@ -111,20 +114,32 @@ function updateTrailingSpace() {
 function updateStickyHeader() {
   if (!scrollViewport) {
     isHeaderScrolled.value = false
+    isOverImage.value = Boolean(displayedRecipe.value?.imageUrl)
     headerTitleProgress.value = 0
     return
   }
-  isHeaderScrolled.value = scrollViewport.scrollTop > 4
+
+  const viewportTop = scrollViewport.getBoundingClientRect().top
+
+  if (heroRef.value && displayedRecipe.value?.imageUrl) {
+    const heroBottom = heroRef.value.getBoundingClientRect().bottom - viewportTop
+    const solid = heroBottom <= STICKY_HEADER_HEIGHT + 8
+    isHeaderScrolled.value = solid
+    isOverImage.value = !solid
+  }
+  else {
+    isHeaderScrolled.value = scrollViewport.scrollTop > 4
+    isOverImage.value = false
+  }
 
   if (!titleBlockRef.value) {
     headerTitleProgress.value = 0
     return
   }
-  const viewportTop = scrollViewport.getBoundingClientRect().top
   const titleBottom = titleBlockRef.value.getBoundingClientRect().bottom - viewportTop
 
-  // Compact header title fades in smoothly as the main title scrolls out of view
-  headerTitleProgress.value = clamp01((56 - titleBottom) / 56)
+  // Compact header title fades in smoothly as the main title passes behind the header
+  headerTitleProgress.value = clamp01((STICKY_HEADER_HEIGHT + 56 - titleBottom) / 56)
 }
 
 function attachStickyHeaderListener() {
@@ -273,13 +288,17 @@ function openPrintView() {
     dialog-class="md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
     content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
   >
-    <DefineMobileActionsMenu v-slot="{ variant }">
+    <DefineMobileActionsMenu v-slot="{ overImage }">
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button
             type="button"
-            :variant="variant"
+            variant="ghost"
             size="icon-sm"
+            :class="cn(
+              'transition-colors duration-200',
+              overImage && 'text-white drop-shadow-xs hover:bg-white/15 hover:text-white active:bg-white/25 dark:hover:bg-white/15',
+            )"
             aria-label="Weitere Aktionen"
           >
             <MoreVertical class="size-4" />
@@ -323,18 +342,31 @@ function openPrintView() {
       ref="modalBodyRef"
       class="relative flex min-h-0 flex-1 flex-col bg-background"
     >
-      <!-- Solid header bar matching PageHeader: flat at top, border + shadow on scroll, no buttons on photo -->
+      <!-- Fullscreen overlay header: white icons on subtle top gradient, solid bar + title on scroll -->
       <header
         :class="cn(
-          'relative z-20 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,box-shadow] duration-150 ease-out sm:px-8 md:h-16 md:py-0 dark:bg-card md:dark:bg-background',
+          'absolute inset-x-0 top-0 z-20 flex min-h-11 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,box-shadow] duration-200 ease-out sm:px-8 md:h-16 md:py-0',
           isHeaderScrolled
             ? 'border-border shadow-xs'
             : 'border-transparent shadow-none',
         )"
       >
+        <!-- Solid background fades in smoothly once the hero photo scrolls under the header -->
+        <div
+          aria-hidden="true"
+          :class="cn(
+            'pointer-events-none absolute inset-0 bg-background transition-opacity duration-200 ease-out dark:bg-card md:dark:bg-background',
+            isHeaderScrolled ? 'opacity-100' : 'opacity-0',
+          )"
+        />
+
         <div class="relative z-10 flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <MobileBackButton
             variant="ghost"
+            :class="cn(
+              'transition-colors duration-200',
+              isOverImage && 'text-white drop-shadow-xs hover:bg-white/15 hover:text-white active:bg-white/25 dark:hover:bg-white/15',
+            )"
             aria-label="Zurück"
             @click="open = false"
           />
@@ -455,14 +487,17 @@ function openPrintView() {
           </div>
 
           <div class="flex sm:hidden">
-            <ReuseMobileActionsMenu variant="ghost" />
+            <ReuseMobileActionsMenu :over-image="isOverImage" />
           </div>
 
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            class="hidden md:inline-flex"
+            :class="cn(
+              'hidden transition-colors duration-200 md:inline-flex',
+              isOverImage && 'text-white drop-shadow-xs hover:bg-white/15 hover:text-white active:bg-white/25 dark:hover:bg-white/15',
+            )"
             aria-label="Schließen"
             @click="open = false"
           >
@@ -473,8 +508,11 @@ function openPrintView() {
 
       <ScrollArea class="min-h-0 flex-1 overflow-hidden">
         <div class="flex min-h-full flex-col bg-background">
-          <!-- Hero Image (clear & unwashed) -->
-          <div class="relative h-60 w-full shrink-0 overflow-hidden bg-secondary sm:h-72 lg:h-80">
+          <!-- Hero Image (full-bleed behind header with subtle top scrim for white icon legibility) -->
+          <div
+            ref="heroRef"
+            class="relative h-64 w-full shrink-0 overflow-hidden bg-secondary sm:h-72 lg:h-80"
+          >
             <img
               v-if="displayedRecipe.imageUrl"
               :src="displayedRecipe.imageUrl"
@@ -488,6 +526,11 @@ function openPrintView() {
             >
               <UtensilsCrossed class="size-12" />
             </div>
+            <div
+              v-if="displayedRecipe.imageUrl"
+              class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-linear-to-b from-black/50 via-black/20 to-transparent"
+              aria-hidden="true"
+            />
           </div>
 
           <!-- Title, tags & metadata directly below the photo for full clarity -->
@@ -602,7 +645,7 @@ function openPrintView() {
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section
               :class="cn(
-                'flex flex-col gap-4 lg:sticky lg:top-6',
+                'flex flex-col gap-4 lg:sticky lg:top-[88px]',
                 activeMobileTab !== 'ingredients' && 'hidden lg:flex',
               )"
             >

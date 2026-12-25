@@ -73,12 +73,13 @@ const metaItems = computed(() => {
         <UtensilsCrossed class="size-8" />
       </div>
 
-      <span
+      <Badge
         v-if="props.category"
-        class="pointer-events-none absolute top-2.5 left-2.5 rounded-full bg-background/85 px-2.5 py-0.5 text-xs font-medium text-foreground backdrop-blur-sm"
+        variant="secondary"
+        class="pointer-events-none absolute top-2.5 left-2.5 border-transparent bg-background/85 text-foreground backdrop-blur-sm"
       >
         {{ props.category }}
-      </span>
+      </Badge>
     </div>
 
     <div class="flex w-full min-w-0 flex-col items-start gap-1.5">

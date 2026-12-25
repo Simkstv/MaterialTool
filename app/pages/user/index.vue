@@ -18,6 +18,7 @@ import {
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -617,14 +618,14 @@ const accountDetails = computed(() => [
                   2FA einrichten
                 </Button>
 
-                <span
+                <Badge
                   v-else
                   role="status"
-                  class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-brand-mint px-2.5 py-1 text-xs font-medium text-brand-mint-foreground"
+                  variant="success"
                 >
-                  <ShieldCheck class="size-3.5" aria-hidden="true" />
+                  <ShieldCheck aria-hidden="true" />
                   Aktiviert
-                </span>
+                </Badge>
               </div>
             </div>
           </template>

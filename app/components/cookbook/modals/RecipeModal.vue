@@ -1043,11 +1043,12 @@ function handleSave() {
               v-for="tag in availableTags"
               :key="tag"
               type="button"
-              class="inline-flex"
+              class="relative inline-flex rounded-full before:absolute before:-inset-y-2 before:inset-x-0 before:content-[''] md:before:hidden"
               :aria-pressed="form.tags.includes(tag)"
               @click="toggleTag(tag)"
             >
               <Badge
+                size="chip"
                 :variant="form.tags.includes(tag)
                   ? 'default'
                   : 'outline'"
@@ -1063,7 +1064,7 @@ function handleSave() {
               type="text"
               placeholder="Tag …"
               aria-label="Neuer Tag"
-              class="h-[22px] w-24 rounded-full border border-ring bg-background px-2.5 text-xs outline-none ring-ring/50 ring-3"
+              class="h-8 w-28 rounded-full border border-ring bg-background px-3 text-sm outline-none ring-ring/50 ring-3"
               @keydown.enter.prevent="addTag"
               @keydown.escape.prevent="cancelAddTag"
               @blur="cancelAddTag"
@@ -1072,10 +1073,11 @@ function handleSave() {
             <button
               v-else
               type="button"
-              class="inline-flex"
+              class="relative inline-flex rounded-full before:absolute before:-inset-y-2 before:inset-x-0 before:content-[''] md:before:hidden"
               @click="startAddingTag"
             >
               <Badge
+                size="chip"
                 variant="outline"
                 class="border-dashed text-muted-foreground hover:border-foreground hover:text-foreground"
               >

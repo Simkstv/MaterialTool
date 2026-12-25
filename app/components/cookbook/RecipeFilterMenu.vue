@@ -91,6 +91,7 @@ function resetFilters() {
         <Badge
           v-if="hasFilters"
           variant="secondary"
+          size="sm"
         >
           {{ activeFilterCount }}
         </Badge>

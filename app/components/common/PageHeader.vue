@@ -4,6 +4,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component, HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 
+import { Badge } from '@/components/ui/badge'
 import {
   Tabs,
   TabsList,
@@ -118,10 +119,10 @@ onBeforeUnmount(() => {
     <div
       ref="titleRowRef"
       :class="cn(
-        'sticky -top-5 z-30 -mx-5 -mt-5 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,box-shadow] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 md:shadow-none dark:bg-card md:dark:bg-transparent',
+        'sticky -top-5 z-30 -mx-5 -mt-5 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,background-color] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 md:backdrop-blur-none md:dark:bg-transparent',
         isStickyVisible
-          ? 'border-border shadow-xs'
-          : 'border-transparent shadow-none',
+          ? 'border-border bg-background/85 backdrop-blur-md dark:bg-card/85'
+          : 'border-transparent bg-background dark:bg-card',
       )"
     >
 
@@ -144,7 +145,7 @@ onBeforeUnmount(() => {
       <!-- Primary actions -->
       <div
         v-if="$slots.actions"
-        class="flex shrink-0 items-center gap-2 max-md:[&_[data-variant=outline]]:border-transparent max-md:[&_[data-variant=outline]]:bg-transparent max-md:[&_[data-variant=outline]]:shadow-none max-md:[&_[data-variant=outline]]:hover:bg-accent max-md:[&_[data-variant=outline]]:hover:text-accent-foreground max-md:[&_[data-variant=outline]]:active:bg-accent max-md:[&_[data-variant=outline]]:active:text-accent-foreground max-md:dark:[&_[data-variant=outline]]:border-transparent max-md:dark:[&_[data-variant=outline]]:bg-transparent max-md:dark:[&_[data-variant=outline]]:hover:bg-accent/50 max-md:dark:[&_[data-variant=outline]]:active:bg-accent/60"
+        class="flex shrink-0 items-center gap-2 max-md:[&_[data-variant=outline]]:border-transparent max-md:[&_[data-variant=outline]]:bg-transparent max-md:[&_[data-variant=outline]]:shadow-none max-md:[&_[data-variant=outline]]:hover:bg-accent max-md:[&_[data-variant=outline]]:hover:text-accent-foreground max-md:[&_[data-variant=outline]]:active:bg-foreground/10 max-md:[&_[data-variant=outline]]:active:text-accent-foreground max-md:dark:[&_[data-variant=outline]]:border-transparent max-md:dark:[&_[data-variant=outline]]:bg-transparent max-md:dark:[&_[data-variant=outline]]:hover:bg-accent/50 max-md:dark:[&_[data-variant=outline]]:active:bg-foreground/15"
       >
         <slot name="actions" />
       </div>
@@ -179,7 +180,7 @@ onBeforeUnmount(() => {
         >
           <div
             ref="tabScrollRef"
-            class="min-w-0 overflow-x-auto px-5 py-1 scrollbar-hidden md:px-0 md:py-0"
+            class="min-w-0 overflow-x-auto overflow-y-hidden px-5 py-1.5 scrollbar-hidden md:px-0 md:py-0"
             @scroll="updateTabScrollFades"
           >
             <TabsList
@@ -203,15 +204,12 @@ onBeforeUnmount(() => {
                 {{ tab.label }}
 
                 <!-- Optional badge -->
-                <span
+                <Badge
                   v-if="tab.badge !== undefined"
-                  class="flex h-[22px] items-center
-                         rounded-full bg-primary px-2
-                         text-xs font-medium leading-4
-                         text-primary-foreground"
+                  size="sm"
                 >
                   {{ tab.badge }}
-                </span>
+                </Badge>
               </TabsTrigger>
             </TabsList>
           </div>

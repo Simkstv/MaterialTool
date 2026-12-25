@@ -361,7 +361,8 @@ watch(
           <Badge
             v-for="person in visiblePersonNames"
             :key="person"
-            class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
+            size="sm"
+            class="shrink-0 whitespace-nowrap border-transparent bg-background text-foreground"
           >
             {{ person }}
           </Badge>
@@ -373,7 +374,8 @@ watch(
             <Tooltip>
               <TooltipTrigger as-child>
                 <Badge
-                  class="h-5 shrink-0 whitespace-nowrap border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground"
+                  size="sm"
+                  class="shrink-0 whitespace-nowrap border-transparent bg-background text-foreground"
                 >
                   +{{ hiddenPeople.length }}
                 </Badge>
@@ -396,7 +398,10 @@ watch(
               :ref="el => { if (el) measureBadgeRefs[idx] = el as HTMLElement }"
               class="inline-flex shrink-0"
             >
-              <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
+              <Badge
+                size="sm"
+                class="border-transparent bg-background text-foreground"
+              >
                 {{ person }}
               </Badge>
             </span>
@@ -404,7 +409,10 @@ watch(
               ref="measureMoreRef"
               class="inline-flex shrink-0"
             >
-              <Badge class="h-5 border-transparent bg-background px-1.5 py-0 text-xs font-medium leading-4 text-foreground">
+              <Badge
+                size="sm"
+                class="border-transparent bg-background text-foreground"
+              >
                 +{{ Math.max(1, props.people.length - 1) }}
               </Badge>
             </span>

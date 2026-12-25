@@ -502,15 +502,18 @@ function submitWithIssue() {
 
             <div class="flex flex-col gap-2">
               <span class="text-xs font-medium text-muted-foreground">Schnell-Tags</span>
-              <div class="flex flex-wrap gap-1.5">
+              <div class="flex flex-wrap gap-2">
                 <button
                   v-for="tag in availableTags"
                   :key="tag"
                   type="button"
-                  class="cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  class="relative cursor-pointer rounded-full before:absolute before:-inset-y-2 before:inset-x-0 before:content-[''] md:before:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   @click="toggleTag(tag)"
                 >
-                  <Badge :variant="selectedTags.includes(tag) ? 'default' : 'outline'">
+                  <Badge
+                    size="chip"
+                    :variant="selectedTags.includes(tag) ? 'default' : 'outline'"
+                  >
                     {{ RETURN_ISSUE_TAG_LABELS[tag] }}
                   </Badge>
                 </button>

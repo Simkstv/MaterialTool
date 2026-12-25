@@ -14,6 +14,7 @@ import {
   Trash2,
   Upload,
 } from '@lucide/vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
@@ -381,12 +382,14 @@ function maxFileSizeLabel(): string {
         <h3 class="text-sm font-medium leading-5 text-muted-foreground">
           Anhänge
         </h3>
-        <span
+        <Badge
           v-if="props.attachments.length > 0"
-          class="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground"
+          variant="secondary"
+          size="sm"
+          class="text-muted-foreground tabular-nums"
         >
           {{ props.attachments.length }}
-        </span>
+        </Badge>
       </div>
 
       <input

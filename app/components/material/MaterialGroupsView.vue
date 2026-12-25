@@ -47,6 +47,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -733,10 +734,11 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                             <Lock class="size-3" />
                           </span>
 
-                          <span
+                          <Badge
                             v-if="computeGroupStatusSummary(group).issueCount > 0"
+                            size="sm"
                             :class="cn(
-                              'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-xs font-medium leading-4',
+                              'shrink-0',
                               computeGroupStatusSummary(group).issueSeverity === 'defect'
                                 ? 'border-status-defect-border bg-status-defect text-status-defect-foreground'
                                 : 'border-status-check-border bg-status-check text-status-check-foreground',
@@ -752,7 +754,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                               )"
                             />
                             {{ computeGroupStatusSummary(group).issueCount }}
-                          </span>
+                          </Badge>
                         </div>
                       </button>
                     </ContextMenuTrigger>
@@ -866,28 +868,29 @@ function moveItemRow(fromIndex: number, toIndex: number) {
 
             <!-- Zentrierte Status-Badges (stackbar: z. B. Gesperrt + 2 Hinweise) -->
             <div class="flex items-center justify-center gap-1.5 justify-self-center">
-              <span
+              <Badge
                 v-if="activeGroup.isLocked"
-                class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium leading-4 text-muted-foreground"
+                variant="secondary"
+                class="text-muted-foreground"
               >
-                <Lock class="size-3" />
+                <Lock />
                 Gesperrt
-              </span>
+              </Badge>
 
-              <span
+              <Badge
                 v-if="activeSummary.issueSeverity === 'defect'"
-                class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-status-defect-border bg-status-defect px-2.5 py-1 text-xs font-medium leading-4 text-status-defect-foreground"
+                class="border-status-defect-border bg-status-defect text-status-defect-foreground"
               >
-                <CircleAlert class="size-3.5" />
+                <CircleAlert />
                 {{ activeSummary.issueCount === 1 ? '1 Hinweis' : `${activeSummary.issueCount} Hinweise` }}
-              </span>
-              <span
+              </Badge>
+              <Badge
                 v-else-if="activeSummary.issueSeverity === 'warning'"
-                class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-status-check-border bg-status-check px-2.5 py-1 text-xs font-medium leading-4 text-status-check-foreground"
+                class="border-status-check-border bg-status-check text-status-check-foreground"
               >
-                <AlertTriangle class="size-3.5" />
+                <AlertTriangle />
                 {{ activeSummary.issueCount === 1 ? '1 Hinweis' : `${activeSummary.issueCount} Hinweise` }}
-              </span>
+              </Badge>
 
               <span
                 v-if="!activeGroup.isLocked && activeSummary.issueCount === 0"
