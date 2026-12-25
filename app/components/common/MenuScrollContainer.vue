@@ -11,15 +11,29 @@ const props = withDefaults(
   }>(),
   {
     availableHeightVar: undefined,
-    maxHeight: '264px',
+    maxHeight: undefined,
   },
 )
 
-const computedMaxHeight = computed(() =>
-  props.availableHeightVar
-    ? `min(${props.maxHeight}, var(${props.availableHeightVar}))`
-    : props.maxHeight,
+const useResponsiveMaxHeight = computed(
+  () => !props.maxHeight && Boolean(props.availableHeightVar),
 )
+
+const viewportStyle = computed(() => {
+  if (props.maxHeight) {
+    return {
+      maxHeight: props.availableHeightVar
+        ? `min(${props.maxHeight}, var(${props.availableHeightVar}))`
+        : props.maxHeight,
+    }
+  }
+  if (props.availableHeightVar) {
+    return {
+      '--menu-available-height': `var(${props.availableHeightVar})`,
+    }
+  }
+  return { maxHeight: '264px' }
+})
 
 const viewportRef = ref<HTMLElement | null>(null)
 const canScrollUp = ref(false)
@@ -96,9 +110,15 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative overflow-hidden">
+    <!-- Desktop hover auto-scroll indicator (top) -->
     <div
       v-show="canScrollUp"
-      class="absolute inset-x-0 top-0 z-10 flex h-8 cursor-default items-start justify-center bg-linear-to-b from-popover via-popover/85 to-transparent pt-1.5"
+      class="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-6 bg-linear-to-b from-popover to-transparent md:hidden"
+      aria-hidden="true"
+    />
+    <div
+      v-show="canScrollUp"
+      class="absolute inset-x-0 top-0 z-10 hidden h-8 cursor-default items-start justify-center bg-linear-to-b from-popover via-popover/85 to-transparent pt-1.5 md:flex"
       aria-hidden="true"
       @mouseenter="startAutoScroll(-1)"
       @mouseleave="stopAutoScroll"
@@ -108,16 +128,27 @@ onBeforeUnmount(() => {
 
     <div
       ref="viewportRef"
-      :class="cn('scroll-py-1 overflow-x-hidden overflow-y-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', props.class)"
-      :style="{ maxHeight: computedMaxHeight }"
+      :class="cn(
+        'scroll-py-1 overflow-x-hidden overflow-y-auto overscroll-contain p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        useResponsiveMaxHeight && 'max-h-[min(60dvh,var(--menu-available-height))] md:max-h-[min(264px,var(--menu-available-height))]',
+        props.class,
+      )"
+      :style="viewportStyle"
       @scroll="updateScrollState"
     >
       <slot />
     </div>
 
+    <!-- Mobile non-blocking scroll fade (bottom) -->
     <div
       v-show="canScrollDown"
-      class="absolute inset-x-0 bottom-0 z-10 flex h-8 cursor-default items-end justify-center bg-linear-to-t from-popover via-popover/85 to-transparent pb-1.5"
+      class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex h-6 bg-linear-to-t from-popover to-transparent md:hidden"
+      aria-hidden="true"
+    />
+    <!-- Desktop hover auto-scroll indicator (bottom) -->
+    <div
+      v-show="canScrollDown"
+      class="absolute inset-x-0 bottom-0 z-10 hidden h-8 cursor-default items-end justify-center bg-linear-to-t from-popover via-popover/85 to-transparent pb-1.5 md:flex"
       aria-hidden="true"
       @mouseenter="startAutoScroll(1)"
       @mouseleave="stopAutoScroll"

@@ -641,7 +641,7 @@ function openPrintView() {
           </div>
 
           <!-- Content body: 2-column desktop layout with generous gap & comfortable reading width -->
-          <div class="grid flex-1 grid-cols-1 gap-8 px-5 pt-6 pb-24 sm:px-8 sm:pt-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:py-7 lg:pr-16 xl:gap-20 xl:pr-20">
+          <div class="grid flex-1 grid-cols-1 gap-8 px-5 pt-6 pb-28 sm:px-8 sm:pt-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:py-7 lg:pr-16 xl:gap-20 xl:pr-20">
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section
               :class="cn(
@@ -708,24 +708,24 @@ function openPrintView() {
         </div>
       </ScrollArea>
 
-      <!-- Mobile / Tablet Floating Toolbar (M3 Expressive style) -->
+      <!-- Mobile / Tablet Floating Toolbar + FAB (M3 Expressive style) -->
       <nav
         aria-label="Rezeptansicht"
-        class="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:hidden"
+        class="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex items-center justify-center gap-3 px-4 lg:hidden"
       >
-        <div class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border bg-popover/95 p-1.5 shadow-lg backdrop-blur-md">
+        <div class="pointer-events-auto inline-flex h-16 items-center gap-1.5 rounded-full bg-popover/95 px-2.5 shadow-[0_10px_32px_-4px_rgb(0_0_0/0.14),0_2px_10px_-2px_rgb(0_0_0/0.07)] backdrop-blur-md dark:bg-secondary/95 dark:shadow-[0_12px_36px_-4px_rgb(0_0_0/0.45)]">
           <button
             type="button"
             :aria-pressed="activeMobileTab === 'ingredients'"
             :class="cn(
-              'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
               activeMobileTab === 'ingredients'
-                ? 'bg-secondary text-foreground'
-                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             )"
             @click="activeMobileTab = 'ingredients'"
           >
-            <Carrot class="size-4 shrink-0" />
+            <Carrot class="size-[18px] shrink-0" />
             <span>Zutaten</span>
           </button>
 
@@ -733,17 +733,28 @@ function openPrintView() {
             type="button"
             :aria-pressed="activeMobileTab === 'instructions'"
             :class="cn(
-              'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
               activeMobileTab === 'instructions'
-                ? 'bg-secondary text-foreground'
-                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             )"
             @click="activeMobileTab = 'instructions'"
           >
-            <BookOpenText class="size-4 shrink-0" />
+            <BookOpenText class="size-[18px] shrink-0" />
             <span>Anleitung</span>
           </button>
         </div>
+
+        <Button
+          v-if="props.showEdit && displayedRecipe"
+          type="button"
+          size="icon"
+          aria-label="Rezept bearbeiten"
+          class="pointer-events-auto size-14 shrink-0 rounded-2xl shadow-[0_10px_28px_-4px_rgb(0_0_0/0.22),0_2px_10px_-2px_rgb(0_0_0/0.1)] transition-all duration-200 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
+          @click="emit('edit', displayedRecipe)"
+        >
+          <Pencil class="size-5 shrink-0" />
+        </Button>
       </nav>
     </div>
   </AppModal>
