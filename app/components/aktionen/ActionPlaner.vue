@@ -463,7 +463,10 @@ function toAnchorRect(rect?: DOMRect | null): PlanerAnchorRect | null {
 
 const editDrawerOpen = ref(false)
 const editDrawerBlockId = ref<string | null>(null)
+const editDrawerCreateBlock = ref<PlanerDrawerBlock | null>(null)
+const isDrawerCreateMode = computed(() => editDrawerCreateBlock.value !== null)
 const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
+  if (editDrawerCreateBlock.value) return editDrawerCreateBlock.value
   if (!editDrawerBlockId.value) return null
   const ev = events.value.find(item => item.id === editDrawerBlockId.value)
   if (!ev) return null
@@ -487,6 +490,8 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
 watch(editDrawerOpen, (isOpen) => {
   if (!isOpen) {
     editDrawerBlockId.value = null
+    editDrawerCreateBlock.value = null
+    draftCreateBlock.value = null
     selectedIds.value = []
   }
 })
@@ -523,10 +528,53 @@ function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
   ))
 }
 
+function openCreateDrawer(dayId: string, startMinutes: number, endMinutes: number) {
+  editDrawerBlockId.value = null
+  editDrawerCreateBlock.value = {
+    id: '__create_drawer__',
+    dayId,
+    title: '',
+    startMinutes,
+    endMinutes,
+    type: 'Programm',
+    people: [],
+    notesHtml: '',
+    attachments: [],
+    materials: [],
+  }
+  editDrawerOpen.value = true
+}
+
+function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
+  commitEvents([
+    ...events.value,
+    {
+      id: `block-${Date.now()}`,
+      dayId: payload.dayId,
+      title: payload.title.trim() || 'Neuer Block',
+      startMinutes: payload.startMinutes,
+      endMinutes: payload.endMinutes,
+      type: payload.type,
+      people: [...payload.people],
+      recipeId: payload.recipeId,
+      recipeName: payload.recipeName,
+      recipeIds: payload.recipeIds ? [...payload.recipeIds] : undefined,
+      notesHtml: payload.notesHtml,
+      attachments: payload.attachments?.map(a => ({ ...a })),
+      materials: payload.materials?.map(m => ({ ...m })),
+    },
+  ])
+}
+
 function openCreateModal(event: MouseEvent) {
+  const defaultDayId = days[visibleStartIndex.value]?.id ?? days[0]!.id
+  if (isMobileViewport.value) {
+    openCreateDrawer(defaultDayId, 10 * 60, 11 * 60 + 30)
+    return
+  }
   editAnchorRect.value = toAnchorRect((event.currentTarget as HTMLElement | null)?.getBoundingClientRect())
   editModalBlock.value = {
-    dayId: days[visibleStartIndex.value]?.id ?? days[0]!.id,
+    dayId: defaultDayId,
     title: '',
     startMinutes: 10 * 60,
     endMinutes: 11 * 60 + 30,
@@ -542,6 +590,10 @@ function openCreateModalAt(
   endMinutes: number,
   anchorEl?: HTMLElement | null,
 ) {
+  if (isMobileViewport.value) {
+    openCreateDrawer(dayId, startMinutes, endMinutes)
+    return
+  }
   editAnchorRect.value = toAnchorRect(anchorEl?.getBoundingClientRect())
   editModalBlock.value = {
     dayId,
@@ -555,7 +607,7 @@ function openCreateModalAt(
 }
 
 async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
-  if (editModalOpen.value) return
+  if (editModalOpen.value || editDrawerOpen.value) return
 
   const target = event.target as HTMLElement | null
   if (target?.closest('[data-planer-block-id]')) return
@@ -1897,8 +1949,7 @@ onBeforeUnmount(() => {
   <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0 md:gap-4">
     <!-- Kopf der Wochenplanung (Desktop) -->
     <div
-      v-if="!isMobileViewport"
-      class="flex shrink-0 flex-wrap items-center justify-between gap-4"
+      class="hidden shrink-0 flex-wrap items-center justify-between gap-4 md:flex"
     >
       <div class="flex items-center gap-2">
         <Button
@@ -2007,8 +2058,7 @@ onBeforeUnmount(() => {
 
     <!-- Mobile: Einzel-Tag mit horizontalem Scroll-Snap -->
     <div
-      v-if="isMobileViewport"
-      class="-mx-5 flex min-h-0 flex-1 flex-col bg-background"
+      class="-mx-5 flex min-h-0 flex-1 flex-col bg-background md:hidden"
     >
       <!-- Gepinnter Tageskopf (kompakt direkt unter der fixierten TabNav) -->
       <div class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-background px-5">
@@ -2128,46 +2178,27 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Floating Tages-Stepper-Toolbar + FAB (M3 Expressive style) -->
+      <!-- Floating Tages-Toolbar + FAB (M3 Expressive style) -->
       <FloatingToolbar
         aria-label="Lagertag wechseln"
         position="fixed"
         visibility-class="md:hidden"
-        pill-class="gap-1 px-1.5"
         :fab-icon="Plus"
         fab-label="Block hinzufügen"
         @fab-click="openCreateModal"
       >
-        <button
+        <Button
           type="button"
-          aria-label="Vorheriger Tag"
-          :disabled="mobileDayIndex <= 0"
-          class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground transition-all duration-200 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.95] disabled:pointer-events-none disabled:opacity-35 motion-reduce:transition-none motion-reduce:active:scale-100"
-          @click="scrollToMobileDay(mobileDayIndex - 1)"
-        >
-          <ChevronLeft class="size-5 shrink-0" />
-        </button>
-
-        <button
-          type="button"
+          variant="ghost"
+          roundness="rounded"
           :aria-label="`Lagertag wählen, aktuell ${activeMobileDay.label}, ${activeMobileDay.date}`"
           :aria-expanded="mobileDayPickerOpen"
-          class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium whitespace-nowrap text-primary-foreground shadow-xs transition-all duration-200 hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100"
+          class="px-4"
           @click="mobileDayPickerOpen = true"
         >
           <span>{{ activeMobileDay.shortLabel }}, {{ activeMobileDay.date }}</span>
           <ChevronDown class="size-4 shrink-0 opacity-80" />
-        </button>
-
-        <button
-          type="button"
-          aria-label="Nächster Tag"
-          :disabled="mobileDayIndex >= days.length - 1"
-          class="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground transition-all duration-200 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.95] disabled:pointer-events-none disabled:opacity-35 motion-reduce:transition-none motion-reduce:active:scale-100"
-          @click="scrollToMobileDay(mobileDayIndex + 1)"
-        >
-          <ChevronRight class="size-5 shrink-0" />
-        </button>
+        </Button>
       </FloatingToolbar>
 
       <AppModal
@@ -2225,8 +2256,7 @@ onBeforeUnmount(() => {
 
     <!-- Desktop: Zeitachse und Lagertage -->
     <div
-      v-else
-      class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background"
+      class="hidden min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background md:flex"
     >
       <!-- Scrollable Timeline (overlay scrollbar, sticky header & time axis in one scroll container) -->
       <ScrollAreaRoot
@@ -2504,6 +2534,8 @@ onBeforeUnmount(() => {
       v-model:open="editDrawerOpen"
       :block="editDrawerBlock"
       :days="days"
+      :mode="isDrawerCreateMode ? 'create' : 'edit'"
+      @create="handleCreateDrawerBlock"
       @update="handleUpdateDrawerBlock"
       @delete="handleDeleteModalBlock"
       @duplicate="(id) => duplicateEventsByIds([id])"

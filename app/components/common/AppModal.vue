@@ -84,6 +84,7 @@ const emit = defineEmits<{
 
 const isMobile = useMediaQuery('(max-width: 767px)')
 const useSheetOnMobile = computed(() => isMobile.value && props.mobileFullscreen)
+const useDrawerOnMobile = computed(() => isMobile.value && !props.mobileFullscreen)
 const titleComponent = computed(() => {
   if (!isMobile.value) return DialogTitle
   return props.mobileFullscreen ? SheetTitle : DrawerTitle
@@ -227,11 +228,11 @@ function save() {
     <template v-if="showHeader">
       <div
         :class="cn(
-          'shrink-0 gap-2 px-6 pt-3 pb-4 md:flex md:justify-between md:p-4',
+          'relative z-10 shrink-0 gap-2 md:flex md:justify-between md:p-4',
           mobileFullscreen
             ? 'grid grid-cols-[2rem_1fr_2rem] items-center px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:p-4'
-            : (showCloseButton
-                ? 'grid grid-cols-[2.25rem_1fr_2.25rem] md:flex'
+            : (useDrawerOnMobile
+                ? 'flex flex-col items-center px-5 pt-3 pb-2'
                 : 'flex flex-col md:flex-row'),
           description ? 'md:items-start' : 'items-center',
         )"
@@ -242,23 +243,21 @@ function save() {
           :disabled="preventClose || loading"
           @click="cancel"
         />
-        <div
-          v-else-if="showCloseButton"
-          aria-hidden="true"
-          class="size-9 md:hidden"
-        />
 
-        <div :class="cn('flex min-w-0 flex-1 flex-col text-center md:text-left', description && 'gap-2')">
+        <div :class="cn('flex min-w-0 flex-1 flex-col text-center md:text-left', description && !useDrawerOnMobile && 'gap-2')">
           <component
             :is="titleComponent"
-            class="text-base leading-6 font-medium text-popover-foreground"
+            :class="cn(
+              'text-base leading-6 text-popover-foreground',
+              useDrawerOnMobile ? 'font-semibold text-foreground' : 'font-medium',
+            )"
           >
             {{ title }}
           </component>
 
           <component
             :is="descriptionComponent"
-            :class="description
+            :class="description && !useDrawerOnMobile
               ? 'text-sm leading-5 text-muted-foreground'
               : 'sr-only'"
           >
@@ -267,11 +266,11 @@ function save() {
         </div>
 
         <Button
-          v-if="showCloseButton"
+          v-if="showCloseButton && !isMobile"
           type="button"
           variant="ghost"
           size="icon"
-          :class="cn('size-9 shrink-0 rounded-lg justify-self-end', mobileFullscreen && 'hidden md:inline-flex')"
+          class="size-9 shrink-0 rounded-lg justify-self-end"
           aria-label="Schließen"
           :disabled="preventClose || loading"
           @click="cancel"
@@ -283,9 +282,15 @@ function save() {
           aria-hidden="true"
           class="size-8 md:hidden"
         />
+
+        <div
+          v-if="useDrawerOnMobile"
+          class="pointer-events-none absolute inset-x-0 top-full h-4 bg-linear-to-b from-popover to-transparent"
+          aria-hidden="true"
+        />
       </div>
 
-      <Separator />
+      <Separator v-if="!useDrawerOnMobile" />
     </template>
 
     <!-- Accessible Header -->

@@ -11,7 +11,7 @@ import {
   useForwardPropsEmits,
 } from "reka-ui"
 import SheetOverlay from "./SheetOverlay.vue"
-import { ref } from "vue"
+import { computed, ref } from "vue"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
 import { useSheetSwipeToDismiss } from "@/composables/useSheetSwipeToDismiss"
 
@@ -21,6 +21,7 @@ interface SheetContentProps extends DialogContentProps {
   variant?: "default" | "floating"
   showCloseButton?: boolean
   swipeToDismiss?: boolean
+  backGestureClose?: boolean
 }
 
 defineOptions({
@@ -32,16 +33,18 @@ const props = withDefaults(defineProps<SheetContentProps>(), {
   variant: "floating",
   showCloseButton: true,
   swipeToDismiss: true,
+  backGestureClose: true,
 })
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showCloseButton", "swipeToDismiss")
+const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showCloseButton", "swipeToDismiss", "backGestureClose")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
 const contentRef = ref<{ $el?: HTMLElement | null } | HTMLElement | null>(null)
+const backGestureActive = computed(() => props.backGestureClose)
 
-useBackGestureClose()
+useBackGestureClose(undefined, backGestureActive)
 useSheetSwipeToDismiss({
   target: contentRef,
   side: () => props.side,

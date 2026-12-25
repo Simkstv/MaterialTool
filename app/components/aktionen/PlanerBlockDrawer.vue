@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import {
   ArrowRight,
@@ -141,9 +142,10 @@ export interface MaterialAvailabilityQuery {
   excludeActionId?: string
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   block: PlanerDrawerBlock | null
   days: PlanerDayOption[]
+  mode?: 'edit' | 'create'
   subtitle?: string
   /**
    * Gesamter Zeitraum der Aktion (ISO-Daten `YYYY-MM-DD`).
@@ -155,15 +157,20 @@ const props = defineProps<{
   /** Teilnehmeranzahl der Aktion, auf die Rezepte automatisch skaliert werden. */
   // TODO(backend): Teilnehmeranzahl aus Aktionsdaten übergeben (später aus Anmeldungen berechnet)
   participantCount?: number
-}>()
+}>(), {
+  mode: 'edit',
+})
 
 const open = defineModel<boolean>('open', { default: false })
 
 const emit = defineEmits<{
   update: [payload: PlanerDrawerBlock]
+  create: [payload: PlanerDrawerBlock]
   delete: [id: string]
   duplicate: [id: string]
 }>()
+
+const isCreateMode = computed(() => props.mode === 'create')
 
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt'
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
@@ -207,6 +214,7 @@ function getMaterialCategoryIcon(label: string) {
 }
 
 const { recipes: availableRecipes, addRecipe } = usePlanerRecipes()
+const isMobileViewport = useMediaQuery('(max-width: 767px)')
 
 const activeTab = ref<'overview' | 'material' | 'recipe'>('overview')
 const dateTimePopoverOpen = ref(false)
@@ -284,7 +292,7 @@ function clearEmitUpdateTimer() {
 }
 
 function flushEmitUpdate() {
-  if (!emitUpdateTimer) return
+  if (isCreateMode.value || !emitUpdateTimer) return
   clearEmitUpdateTimer()
   emitUpdate()
 }
@@ -297,6 +305,7 @@ function clearSaveFeedbackTimer() {
 }
 
 function scheduleEmitUpdate(delayMs = 150) {
+  if (isCreateMode.value) return
   clearEmitUpdateTimer()
   clearSaveFeedbackTimer()
   saveState.value = 'saving'
@@ -466,7 +475,7 @@ watch(
 
 function emitUpdate() {
   clearEmitUpdateTimer()
-  if (!draft.value) return
+  if (isCreateMode.value || !draft.value) return
   emit('update', {
     ...draft.value,
     people: [...draft.value.people],
@@ -479,6 +488,20 @@ function emitUpdate() {
     saveFeedbackTimer = null
     saveState.value = 'idle'
   }, 1800)
+}
+
+function handleCreate() {
+  if (!draft.value) return
+  clearEmitUpdateTimer()
+  clearSaveFeedbackTimer()
+  emit('create', {
+    ...draft.value,
+    title: draft.value.title.trim() || 'Neuer Block',
+    people: [...draft.value.people],
+    attachments: [...(draft.value.attachments ?? [])],
+    materials: (draft.value.materials ?? []).map(m => ({ ...m })),
+  })
+  open.value = false
 }
 
 const currentTypeMeta = computed(() => PLANER_BLOCK_TYPES[draft.value?.type ?? 'Programm'])
@@ -543,6 +566,12 @@ function removePerson(label: string) {
   if (!draft.value) return
   draft.value.people = draft.value.people.filter(e => e !== label)
   emitUpdate()
+}
+
+function handlePersonSearchKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+    event.target.blur()
+  }
 }
 
 // ── Attachments helpers ─────────────────────────────────
@@ -952,40 +981,39 @@ function confirmDelete() {
           Bearbeite Blocktitel, Verantwortliche, Zeitraum, Notizen, Anhänge und Material.
         </SheetDescription>
 
-        <!-- Top Action Bar (Asana-style: Type Left | Title Center (on scroll) | More | Close Right, tinted by block type) -->
+        <!-- Top Action Bar (Mobile: Back Left | Type Center | More Right; Desktop: Type Left | Title Center (on scroll) | More | Close Right) -->
         <div
           :class="cn(
-            'relative flex shrink-0 items-center justify-between gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 transition-colors md:px-6 md:py-3',
+            'relative grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 transition-colors md:flex md:justify-between md:px-6 md:py-3',
             currentTypeMeta.headerClass,
           )"
         >
-          <div class="flex shrink-0 items-center gap-1">
-            <MobileBackButton
-              aria-label="Zurück zum Planer"
-              :class="currentTypeMeta.actionButtonClass"
-              @click="open = false"
-            />
+          <MobileBackButton
+            aria-label="Zurück zum Planer"
+            :class="cn('justify-self-start', currentTypeMeta.actionButtonClass)"
+            @click="open = false"
+          />
 
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <button
-                  type="button"
-                  aria-label="Blocktyp ändern"
-                  :class="cn(
-                    'inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:-ml-2.5 md:gap-1.5 md:px-2.5',
-                    currentTypeMeta.actionButtonClass,
-                  )"
-                >
-                  <component
-                    :is="currentTypeMeta.icon"
-                    class="size-4 shrink-0 sm:size-3.5"
-                  />
-                  <span class="hidden sm:inline">{{ currentTypeMeta.label }}</span>
-                  <ChevronDown class="size-3.5 opacity-70" />
-                </button>
-              </DropdownMenuTrigger>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <button
+                type="button"
+                aria-label="Blocktyp ändern"
+                :class="cn(
+                  'inline-flex h-8 shrink-0 items-center justify-self-center gap-1.5 rounded-md px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:-ml-2.5 md:justify-self-auto',
+                  currentTypeMeta.actionButtonClass,
+                )"
+              >
+                <component
+                  :is="currentTypeMeta.icon"
+                  class="size-3.5 shrink-0"
+                />
+                <span>{{ currentTypeMeta.label }}</span>
+                <ChevronDown class="size-3.5 opacity-70" />
+              </button>
+            </DropdownMenuTrigger>
             <DropdownMenuContent
-              align="start"
+              :align="isMobileViewport ? 'center' : 'start'"
               class="w-44"
             >
               <DropdownMenuItem
@@ -1023,15 +1051,14 @@ function confirmDelete() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          </div>
 
           <span
             :aria-hidden="!isTitleHidden"
             :class="cn(
-              'pointer-events-none absolute left-1/2 -translate-x-1/2 truncate text-center text-sm font-semibold transition-all duration-200',
+              'pointer-events-none absolute left-1/2 hidden -translate-x-1/2 truncate text-center text-sm font-semibold transition-all duration-200 md:block',
               saveState !== 'idle'
-                ? 'max-w-[calc(100%-12rem)] sm:max-w-[calc(100%-22rem)]'
-                : 'max-w-[calc(100%-10rem)] sm:max-w-[calc(100%-17rem)]',
+                ? 'max-w-[calc(100%-22rem)]'
+                : 'max-w-[calc(100%-17rem)]',
               isTitleHidden
                 ? 'translate-y-0 opacity-100'
                 : 'translate-y-1 opacity-0',
@@ -1040,61 +1067,73 @@ function confirmDelete() {
             {{ draft.title || 'Neuer Block' }}
           </span>
 
-          <div class="flex shrink-0 items-center gap-1.5">
-            <span
-              v-if="saveState !== 'idle'"
-              role="status"
-              aria-live="polite"
-              :title="saveState === 'saving' ? 'Speichert …' : 'Gespeichert'"
-              class="mr-0.5 inline-flex items-center gap-1.5 text-xs font-medium opacity-75 sm:mr-1"
-            >
-              <LoaderCircle
-                v-if="saveState === 'saving'"
-                class="size-4 animate-spin sm:size-3.5"
-                aria-hidden="true"
-              />
-              <Check
-                v-else
-                class="size-4 sm:size-3.5"
-                aria-hidden="true"
-              />
-              <span class="sr-only sm:not-sr-only">{{ saveState === 'saving' ? 'Speichert …' : 'Gespeichert' }}</span>
-            </span>
-
-            <DropdownMenu v-model:open="moreMenuOpen">
-              <DropdownMenuTrigger as-child>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Weitere Aktionen"
-                  :class="currentTypeMeta.actionButtonClass"
-                >
-                  <Ellipsis class="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                class="w-48"
+          <div class="flex shrink-0 items-center justify-end gap-1.5">
+            <template v-if="isCreateMode">
+              <Button
+                type="button"
+                size="sm"
+                class="hidden md:inline-flex"
+                @click="handleCreate"
               >
-                <DropdownMenuItem @select="handleDuplicate">
-                  <Copy class="size-4" />
-                  Block duplizieren
-                </DropdownMenuItem>
-                <DropdownMenuItem @select="handleCopyLink">
-                  <Link2 class="size-4" />
-                  {{ copyFeedback ? 'Link kopiert' : 'Link kopieren' }}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  @select="deleteDialogOpen = true"
+                Erstellen
+              </Button>
+            </template>
+            <template v-else>
+              <span
+                v-if="saveState !== 'idle'"
+                role="status"
+                aria-live="polite"
+                :title="saveState === 'saving' ? 'Speichert …' : 'Gespeichert'"
+                class="mr-0.5 inline-flex items-center gap-1.5 text-xs font-medium opacity-75 sm:mr-1"
+              >
+                <LoaderCircle
+                  v-if="saveState === 'saving'"
+                  class="size-4 animate-spin sm:size-3.5"
+                  aria-hidden="true"
+                />
+                <Check
+                  v-else
+                  class="size-4 sm:size-3.5"
+                  aria-hidden="true"
+                />
+                <span class="sr-only sm:not-sr-only">{{ saveState === 'saving' ? 'Speichert …' : 'Gespeichert' }}</span>
+              </span>
+
+              <DropdownMenu v-model:open="moreMenuOpen">
+                <DropdownMenuTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Weitere Aktionen"
+                    :class="currentTypeMeta.actionButtonClass"
+                  >
+                    <Ellipsis class="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  class="w-48"
                 >
-                  <Trash2 class="size-4" />
-                  Block löschen
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <DropdownMenuItem @select="handleDuplicate">
+                    <Copy class="size-4" />
+                    Block duplizieren
+                  </DropdownMenuItem>
+                  <DropdownMenuItem @select="handleCopyLink">
+                    <Link2 class="size-4" />
+                    {{ copyFeedback ? 'Link kopiert' : 'Link kopieren' }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    @select="deleteDialogOpen = true"
+                  >
+                    <Trash2 class="size-4" />
+                    Block löschen
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </template>
 
             <span
               aria-hidden="true"
@@ -1190,9 +1229,11 @@ function confirmDelete() {
               <ResponsivePopover
                 v-model:open="peopleOpen"
                 title="Verantwortliche hinzufügen"
+                description="Suche und wähle eine oder mehrere verantwortliche Personen aus."
                 align="start"
                 :side-offset="6"
                 content-class="w-76 overflow-hidden p-0"
+                drawer-content-class="h-[75dvh]"
               >
                 <template #trigger>
                   <Button
@@ -1206,22 +1247,46 @@ function confirmDelete() {
                   </Button>
                 </template>
 
-                <div class="flex flex-col">
-                  <div class="border-b border-border pb-2 md:p-1.5">
-                    <SearchInput
-                      v-model="personQuery"
-                      variant="subtle"
-                      placeholder="Person suchen …"
-                      aria-label="Person suchen"
-                    />
-                  </div>
+                <template #drawer-subheader>
+                  <SearchInput
+                    v-model="personQuery"
+                    type="search"
+                    enterkeyhint="search"
+                    clearable
+                    placeholder="Person suchen …"
+                    aria-label="Person suchen"
+                    @keydown="handlePersonSearchKeydown"
+                  />
+                </template>
+
+                <template #default="{ isMobile }">
                   <PlanerPeopleList
+                    v-if="isMobile"
+                    variant="sheet"
                     :people="filteredPeople"
                     :selected="draft.people"
-                    max-height="220px"
                     @toggle="togglePerson"
                   />
-                </div>
+                  <div
+                    v-else
+                    class="flex flex-col"
+                  >
+                    <div class="border-b border-border p-1.5">
+                      <SearchInput
+                        v-model="personQuery"
+                        variant="subtle"
+                        placeholder="Person suchen …"
+                        aria-label="Person suchen"
+                      />
+                    </div>
+                    <PlanerPeopleList
+                      :people="filteredPeople"
+                      :selected="draft.people"
+                      max-height="220px"
+                      @toggle="togglePerson"
+                    />
+                  </div>
+                </template>
               </ResponsivePopover>
             </div>
           </div>
@@ -1229,7 +1294,7 @@ function confirmDelete() {
           <!-- Tabs (website variant="nav", sticky while scrolling) -->
           <Tabs
             v-model="activeTab"
-            class="flex flex-col gap-0"
+            :class="cn('flex flex-col gap-0', isCreateMode && 'pb-24 md:pb-0')"
           >
             <div
               ref="tabNavRef"
@@ -1695,6 +1760,21 @@ function confirmDelete() {
             </div>
           </Tabs>
         </ScrollArea>
+
+        <!-- Mobile Create FAB -->
+        <div
+          v-if="isCreateMode"
+          class="pointer-events-none absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 md:hidden"
+        >
+          <Button
+            type="button"
+            class="pointer-events-auto h-14 gap-2 rounded-2xl px-5 shadow-[0_10px_28px_-4px_rgb(0_0_0/0.22),0_2px_10px_-2px_rgb(0_0_0/0.1)] transition-all duration-200 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
+            @click="handleCreate"
+          >
+            <Check class="size-5 shrink-0" />
+            <span>Erstellen</span>
+          </Button>
+        </div>
 
         <!-- Delete Confirmation Dialog (lazy mounted to keep drawer open silky smooth) -->
         <ConfirmDialog

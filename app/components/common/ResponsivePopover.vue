@@ -124,20 +124,35 @@ const drawerStyle = computed(() => {
         'max-h-[85dvh] pb-[max(1rem,env(safe-area-inset-bottom))]',
         props.drawerContentClass,
       )"
+      @open-auto-focus="(e) => { if ($slots['drawer-subheader']) e.preventDefault() }"
     >
-      <DrawerHeader class="shrink-0 px-5 pt-3 pb-2 text-center">
+      <DrawerHeader class="relative z-10 shrink-0 px-5 pt-3 pb-2 text-center">
         <DrawerTitle class="text-base font-semibold leading-6 text-foreground">
           {{ props.title }}
         </DrawerTitle>
-        <DrawerDescription
-          :class="props.description ? 'text-sm text-muted-foreground' : 'sr-only'"
-        >
+        <DrawerDescription class="sr-only">
           {{ props.description || props.title }}
         </DrawerDescription>
+        <div
+          v-if="!$slots['drawer-subheader']"
+          class="pointer-events-none absolute inset-x-0 top-full h-4 bg-linear-to-b from-popover to-transparent"
+          aria-hidden="true"
+        />
       </DrawerHeader>
 
-      <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-4">
-        <slot />
+      <div
+        v-if="$slots['drawer-subheader']"
+        class="relative z-10 shrink-0 px-5 pt-1 pb-3"
+      >
+        <slot name="drawer-subheader" />
+        <div
+          class="pointer-events-none absolute inset-x-0 top-full h-4 bg-linear-to-b from-popover to-transparent"
+          aria-hidden="true"
+        />
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-2 pb-4">
+        <slot :is-mobile="true" />
       </div>
     </DrawerContent>
   </Drawer>
@@ -156,7 +171,7 @@ const drawerStyle = computed(() => {
       :side-offset="props.sideOffset"
       :class="props.contentClass"
     >
-      <slot />
+      <slot :is-mobile="false" />
     </PopoverContent>
   </Popover>
 </template>

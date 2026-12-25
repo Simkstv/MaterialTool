@@ -4,6 +4,7 @@ import { toast } from 'vue-sonner'
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Copy,
   Download,
@@ -532,6 +533,7 @@ function handleDownloadCsv() {
     <SheetContent
       side="right"
       :show-close-button="false"
+      :back-gesture-close="false"
       class="flex h-dvh w-screen flex-col gap-0 overflow-hidden p-0 md:h-[calc(100dvh-1.5rem)] md:max-w-[520px]"
       @interact-outside="handleInteractOutside"
     >

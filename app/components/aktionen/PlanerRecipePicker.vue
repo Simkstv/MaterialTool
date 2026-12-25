@@ -103,7 +103,7 @@ function handleSelect(recipe: RecipeOption) {
     </DrawerTrigger>
 
     <DrawerContent class="max-h-[85dvh] rounded-t-2xl border-t border-border bg-background pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
-      <DrawerHeader class="shrink-0 px-5 pt-3 pb-2 text-left">
+      <DrawerHeader class="relative z-10 shrink-0 px-5 pt-3 pb-2 text-center">
         <DrawerTitle class="text-base font-semibold leading-6 text-foreground">
           {{ props.ariaLabel }}
         </DrawerTitle>
@@ -112,11 +112,15 @@ function handleSelect(recipe: RecipeOption) {
         </DrawerDescription>
       </DrawerHeader>
 
-      <div class="shrink-0 px-5 pb-3">
+      <div class="relative z-10 shrink-0 px-5 pb-3">
         <SearchInput
           v-model="query"
           :placeholder="props.placeholder"
           :aria-label="props.ariaLabel"
+        />
+        <div
+          class="pointer-events-none absolute inset-x-0 top-full h-4 bg-linear-to-b from-background to-transparent"
+          aria-hidden="true"
         />
       </div>
 
