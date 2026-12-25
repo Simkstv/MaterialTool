@@ -23,6 +23,6 @@ const modelValue = useVModel(props, "modelValue", emits, {
   <textarea
     v-model="modelValue"
     data-slot="textarea"
-    :class="cn('border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 flex field-sizing-content min-h-16 w-full rounded-xl border bg-transparent px-3.5 py-2.5 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50 md:rounded-md md:px-3 md:py-2 md:text-sm', props.class)"
+    :class="cn('border-input placeholder:text-muted-foreground focus-visible:border-foreground/40 md:focus-visible:border-ring md:focus-visible:ring-ring/50 md:focus-visible:ring-2 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 flex field-sizing-content min-h-16 w-full rounded-xl border bg-transparent px-3.5 py-2.5 text-base shadow-xs transition-[color,border-color,box-shadow] duration-150 ease-out outline-none disabled:cursor-not-allowed disabled:opacity-50 md:rounded-md md:px-3 md:py-2 md:text-sm', props.class)"
   />
 </template>

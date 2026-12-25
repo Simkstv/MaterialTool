@@ -1,32 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
-  Check,
-  ChevronDown,
   LayoutGrid,
-  ListFilter,
   Plus,
 } from '@lucide/vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import ExpandableSearch from '@/components/common/ExpandableSearch.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import RecipeCard from '@/components/cookbook/RecipeCard.vue'
+import RecipeFilterMenu from '@/components/cookbook/RecipeFilterMenu.vue'
 import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import {
   RECIPE_CATEGORIES,
-  RECIPE_DIET_FORMS,
   createRecipeFromModalData,
   useRecipes,
   type RecipeDietForm,
@@ -48,16 +37,44 @@ const tabs = [
 
 const activeTab = ref<string>('alle')
 const search = ref('')
+const mobileSearchOpen = ref(false)
+const showMobileFab = ref(true)
 const selectedDietForms = ref<RecipeDietForm[]>([])
 const selectedTags = ref<string[]>([])
 const recipeModalOpen = ref(false)
 const editingRecipe = ref<RecipeOption | null>(null)
 
+let fabRevealTimer: ReturnType<typeof setTimeout> | null = null
+
+onBeforeUnmount(() => {
+  if (fabRevealTimer) {
+    clearTimeout(fabRevealTimer)
+    fabRevealTimer = null
+  }
+})
+
 const activeFilterCount = computed(() => selectedDietForms.value.length + selectedTags.value.length)
 const hasFilters = computed(() => activeFilterCount.value > 0)
+const hasSearch = computed(() => search.value.trim().length > 0)
 const hasActiveQuery = computed(() =>
-  activeTab.value !== 'alle' || hasFilters.value || search.value.trim().length > 0,
+  activeTab.value !== 'alle' || hasFilters.value || hasSearch.value,
 )
+
+watch(mobileSearchOpen, (isOpen) => {
+  if (fabRevealTimer) {
+    clearTimeout(fabRevealTimer)
+    fabRevealTimer = null
+  }
+  if (isOpen) {
+    showMobileFab.value = false
+  }
+  else {
+    fabRevealTimer = setTimeout(() => {
+      showMobileFab.value = true
+      fabRevealTimer = null
+    }, 260)
+  }
+})
 
 const filteredRecipes = computed(() => {
   const q = search.value.trim().toLowerCase()
@@ -88,32 +105,10 @@ const filteredRecipes = computed(() => {
   })
 })
 
-function toggleDietForm(dietForm: RecipeDietForm) {
-  if (selectedDietForms.value.includes(dietForm)) {
-    selectedDietForms.value = selectedDietForms.value.filter(item => item !== dietForm)
-  }
-  else {
-    selectedDietForms.value = [...selectedDietForms.value, dietForm]
-  }
-}
-
-function toggleTag(tag: string) {
-  if (selectedTags.value.includes(tag)) {
-    selectedTags.value = selectedTags.value.filter(item => item !== tag)
-  }
-  else {
-    selectedTags.value = [...selectedTags.value, tag]
-  }
-}
-
-function resetFilters() {
-  selectedDietForms.value = []
-  selectedTags.value = []
-}
-
 function resetAllQueries() {
   activeTab.value = 'alle'
   search.value = ''
+  mobileSearchOpen.value = false
   selectedDietForms.value = []
   selectedTags.value = []
 }
@@ -206,17 +201,29 @@ function handleRecipeClick(recipe: RecipeOption) {
     title="Kochbuch"
     :meta="headerMeta"
     :tabs="tabs"
+    hide-tab-actions-on-mobile
+    class="gap-2 pb-2.5 md:gap-4 md:pb-3"
+    @sticky-change="mobileHeaderScrolled = $event"
   >
     <template #actions>
-      <Button
-        size="icon-sm"
-        class="md:hidden"
-        aria-label="Rezept hinzufügen"
-        @click="handleCreateClick"
-      >
-        <Plus class="size-4" />
-      </Button>
+      <!-- Mobile: Filter & inline ExpandableSearch im selben Sticky-Header (kein Versatz beim Scrollen) -->
+      <div class="flex items-center gap-0.5 md:hidden">
+        <RecipeFilterMenu
+          v-model:selected-diet-forms="selectedDietForms"
+          v-model:selected-tags="selectedTags"
+          :available-tags="availableTags"
+          variant="icon"
+        />
 
+        <ExpandableSearch
+          v-model="search"
+          v-model:open="mobileSearchOpen"
+          placeholder="Rezepte durchsuchen…"
+          aria-label="Rezepte durchsuchen"
+        />
+      </div>
+
+      <!-- Desktop: Rezept hinzufügen -->
       <Button
         size="sm"
         class="hidden md:inline-flex"
@@ -228,80 +235,24 @@ function handleRecipeClick(recipe: RecipeOption) {
     </template>
 
     <template #tab-actions>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <Button
-            variant="outline"
-            size="sm"
-            class="shrink-0"
-          >
-            <ListFilter class="size-4" />
-            <span>Filter</span>
-            <Badge
-              v-if="hasFilters"
-              variant="secondary"
-            >
-              {{ activeFilterCount }}
-            </Badge>
-            <ChevronDown class="size-4 text-muted-foreground" />
-          </Button>
-        </DropdownMenuTrigger>
-
-        <DropdownMenuContent
-          align="end"
-          class="w-60"
-        >
-          <DropdownMenuLabel>Ernährungsform</DropdownMenuLabel>
-          <DropdownMenuItem
-            v-for="dietForm in RECIPE_DIET_FORMS"
-            :key="dietForm"
-            class="flex items-center justify-between gap-2"
-            @select.prevent="toggleDietForm(dietForm)"
-          >
-            <span>{{ dietForm }}</span>
-            <Check
-              v-if="selectedDietForms.includes(dietForm)"
-              class="size-4 text-foreground"
-            />
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Unverträglichkeiten &amp; Tags</DropdownMenuLabel>
-          <DropdownMenuItem
-            v-for="tag in availableTags"
-            :key="tag"
-            class="flex items-center justify-between gap-2"
-            @select.prevent="toggleTag(tag)"
-          >
-            <span>{{ tag }}</span>
-            <Check
-              v-if="selectedTags.includes(tag)"
-              class="size-4 text-foreground"
-            />
-          </DropdownMenuItem>
-          <template v-if="hasFilters">
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              class="text-muted-foreground"
-              @select="resetFilters"
-            >
-              Filter zurücksetzen
-            </DropdownMenuItem>
-          </template>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <RecipeFilterMenu
+        v-model:selected-diet-forms="selectedDietForms"
+        v-model:selected-tags="selectedTags"
+        :available-tags="availableTags"
+      />
 
       <SearchInput
         v-model="search"
         placeholder="Suche nach Rezepten"
         aria-label="Rezepte suchen"
-        wrapper-class="min-w-0 flex-1 md:w-60 md:flex-none"
-        input-class="md:h-8 md:rounded-lg"
+        wrapper-class="w-60 shrink-0"
+        input-class="h-8 rounded-lg"
       />
     </template>
 
     <div
       v-if="filteredRecipes.length > 0"
-      class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-9 pt-5 md:gap-y-8 md:pt-4"
+      class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-4 gap-y-9 pt-5 pb-20 md:gap-y-8 md:pt-4 md:pb-0"
     >
       <RecipeCard
         v-for="recipe in filteredRecipes"
@@ -332,6 +283,27 @@ function handleRecipeClick(recipe: RecipeOption) {
       />
     </div>
   </PageHeader>
+
+  <!-- Mobile: Floating Action Button wie in der Einkaufsliste -->
+  <Transition
+    enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+    enter-from-class="scale-90 opacity-0"
+    enter-to-class="scale-100 opacity-100"
+    leave-active-class="transition-[opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+    leave-from-class="scale-100 opacity-100"
+    leave-to-class="scale-90 opacity-0"
+  >
+    <Button
+      v-if="!isAnyRecipeModalOpen && !mobileSearchOpen && showMobileFab"
+      type="button"
+      size="icon-lg"
+      class="fixed right-5 bottom-[calc(max(1.25rem,env(safe-area-inset-bottom))+4.5rem)] z-30 size-14 shadow-lg md:hidden"
+      aria-label="Rezept hinzufügen"
+      @click="handleCreateClick"
+    >
+      <Plus class="size-6" />
+    </Button>
+  </Transition>
 
   <Teleport to="body">
     <Transition

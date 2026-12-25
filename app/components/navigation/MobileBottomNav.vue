@@ -45,6 +45,7 @@ function isActive(url: string): boolean {
 
 <template>
   <nav
+    data-slot="mobile-bottom-nav"
     aria-label="Hauptnavigation"
     class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] dark:bg-card"
   >

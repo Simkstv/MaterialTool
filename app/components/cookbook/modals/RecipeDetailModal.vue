@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import {
+  BookOpenText,
+  Carrot,
   Check,
   History,
   Link2,
@@ -69,6 +71,7 @@ const archiveModalOpen = ref(false)
 const headerBgProgress = ref(0)
 const headerTitleProgress = ref(0)
 const activeStepIndex = ref(0)
+const activeMobileTab = ref<'ingredients' | 'instructions'>('ingredients')
 const trailingSpacePx = ref(0)
 const modalBodyRef = ref<HTMLElement | null>(null)
 const titleBlockRef = ref<HTMLElement | null>(null)
@@ -184,6 +187,7 @@ watch(
       copiedLink.value = false
       archiveModalOpen.value = false
       activeStepIndex.value = 0
+      activeMobileTab.value = 'ingredients'
     }
     else if (!isOpen) {
       archiveModalOpen.value = false
@@ -610,9 +614,14 @@ function openPrintView() {
           </div>
 
           <!-- Content body: 2-column desktop layout with generous gap & comfortable reading width -->
-          <div class="grid flex-1 grid-cols-1 gap-8 px-5 py-6 sm:px-8 sm:py-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:pr-16 xl:gap-20 xl:pr-20">
+          <div class="grid flex-1 grid-cols-1 gap-8 px-5 pt-6 pb-24 sm:px-8 sm:pt-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:py-7 lg:pr-16 xl:gap-20 xl:pr-20">
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
-            <section class="flex flex-col gap-4 lg:sticky lg:top-[88px]">
+            <section
+              :class="cn(
+                'flex flex-col gap-4 lg:sticky lg:top-[88px]',
+                activeMobileTab !== 'ingredients' && 'hidden lg:flex',
+              )"
+            >
               <div class="flex h-8 items-center justify-between gap-3">
                 <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                   Zutaten
@@ -641,7 +650,10 @@ function openPrintView() {
 
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
             <section
-              class="flex min-w-0 flex-col gap-4"
+              :class="cn(
+                'flex min-w-0 flex-col gap-4',
+                activeMobileTab !== 'instructions' && 'hidden lg:flex',
+              )"
               :style="isDesktopLayout && displayedRecipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
             >
               <div class="flex h-8 items-center">
@@ -668,6 +680,44 @@ function openPrintView() {
           </div>
         </div>
       </ScrollArea>
+
+      <!-- Mobile / Tablet Floating Toolbar (M3 Expressive style) -->
+      <nav
+        aria-label="Rezeptansicht"
+        class="pointer-events-none absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-4 lg:hidden"
+      >
+        <div class="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border bg-popover/95 p-1.5 shadow-lg backdrop-blur-md">
+          <button
+            type="button"
+            :aria-pressed="activeMobileTab === 'ingredients'"
+            :class="cn(
+              'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              activeMobileTab === 'ingredients'
+                ? 'bg-secondary text-foreground'
+                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+            )"
+            @click="activeMobileTab = 'ingredients'"
+          >
+            <Carrot class="size-4 shrink-0" />
+            <span>Zutaten</span>
+          </button>
+
+          <button
+            type="button"
+            :aria-pressed="activeMobileTab === 'instructions'"
+            :class="cn(
+              'inline-flex h-10 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              activeMobileTab === 'instructions'
+                ? 'bg-secondary text-foreground'
+                : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+            )"
+            @click="activeMobileTab = 'instructions'"
+          >
+            <BookOpenText class="size-4 shrink-0" />
+            <span>Anleitung</span>
+          </button>
+        </div>
+      </nav>
     </div>
   </AppModal>
 

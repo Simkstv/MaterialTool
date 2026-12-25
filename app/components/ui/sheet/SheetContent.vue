@@ -11,13 +11,16 @@ import {
   useForwardPropsEmits,
 } from "reka-ui"
 import SheetOverlay from "./SheetOverlay.vue"
+import { ref } from "vue"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
+import { useSheetSwipeToDismiss } from "@/composables/useSheetSwipeToDismiss"
 
 interface SheetContentProps extends DialogContentProps {
   class?: HTMLAttributes["class"]
   side?: "top" | "right" | "bottom" | "left"
   variant?: "default" | "floating"
   showCloseButton?: boolean
+  swipeToDismiss?: boolean
 }
 
 defineOptions({
@@ -28,37 +31,47 @@ const props = withDefaults(defineProps<SheetContentProps>(), {
   side: "right",
   variant: "floating",
   showCloseButton: true,
+  swipeToDismiss: true,
 })
 const emits = defineEmits<DialogContentEmits>()
 
-const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showCloseButton")
+const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showCloseButton", "swipeToDismiss")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
+const contentRef = ref<{ $el?: HTMLElement | null } | HTMLElement | null>(null)
+
 useBackGestureClose()
+useSheetSwipeToDismiss({
+  target: contentRef,
+  side: () => props.side,
+  enabled: () => props.swipeToDismiss,
+})
 </script>
 
 <template>
   <DialogPortal>
     <SheetOverlay />
     <DialogContent
+      ref="contentRef"
       data-slot="sheet-content"
+      :data-side="side"
       :class="cn(
-        'bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fill-mode-forwards fixed z-50 flex flex-col gap-4 shadow-lg will-change-transform backface-hidden [contain:layout_style] data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=open]:ease-[cubic-bezier(0.32,0.72,0,1)] data-[state=closed]:ease-in',
+        'bg-background fixed z-50 flex flex-col gap-4 shadow-lg transition-none will-change-transform backface-hidden [contain:layout_style] data-[state=closed]:pointer-events-none',
         side === 'right' && (
           variant === 'floating'
-            ? 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right md:data-[state=closed]:slide-out-to-right-[calc(100%+1.5rem)] md:data-[state=open]:slide-in-from-right-[calc(100%+1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:right-3 md:left-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'
-            : 'data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right inset-0 h-dvh w-screen border-0 md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-3/4 md:max-w-sm md:border-l'
+            ? '[--sheet-offset-x:100%] md:[--sheet-offset-x:calc(100%+1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:right-3 md:left-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'
+            : '[--sheet-offset-x:100%] inset-0 h-dvh w-screen border-0 md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-3/4 md:max-w-sm md:border-l'
         ),
         side === 'left' && (
           variant === 'floating'
-            ? 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left md:data-[state=closed]:slide-out-to-left-[calc(100%+1.5rem)] md:data-[state=open]:slide-in-from-left-[calc(100%+1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:left-3 md:right-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'
-            : 'data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left inset-0 h-dvh w-screen border-0 md:inset-y-0 md:left-0 md:right-auto md:h-full md:w-3/4 md:max-w-sm md:border-r'
+            ? '[--sheet-offset-x:-100%] md:[--sheet-offset-x:calc(-100%-1.5rem)] inset-0 h-dvh w-screen rounded-none border-0 md:inset-y-3 md:left-3 md:right-auto md:h-[calc(100dvh-1.5rem)] md:w-[calc(100vw-1.5rem)] md:max-w-sm md:rounded-xl md:border md:border-border'
+            : '[--sheet-offset-x:-100%] inset-0 h-dvh w-screen border-0 md:inset-y-0 md:left-0 md:right-auto md:h-full md:w-3/4 md:max-w-sm md:border-r'
         ),
         side === 'top'
-          && 'data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 h-auto border-b',
+          && '[--sheet-offset-y:-100%] inset-x-0 top-0 h-auto border-b',
         side === 'bottom'
-          && 'data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto border-t',
+          && '[--sheet-offset-y:100%] inset-x-0 bottom-0 h-auto border-t',
         props.class)"
       v-bind="{ ...$attrs, ...forwarded }"
     >
