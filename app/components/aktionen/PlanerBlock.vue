@@ -143,7 +143,7 @@ let cardResizeObserver: ResizeObserver | null = null
 
 function syncCardObserver() {
   cardResizeObserver?.disconnect()
-  if (!cardRef.value || typeof ResizeObserver === 'undefined') {
+  if (props.isFloating || props.isPlaceholder || !cardRef.value || typeof ResizeObserver === 'undefined') {
     cardHeightPx.value = null
     return
   }

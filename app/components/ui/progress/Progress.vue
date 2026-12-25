@@ -32,7 +32,7 @@ const delegatedProps = reactiveOmit(props, "class", "variant", "size")
       cn(
         'relative w-full overflow-hidden rounded-full',
         props.size === 'sm' ? 'h-1.5' : 'h-2',
-        props.variant === 'success' ? 'bg-muted' : 'bg-primary/20',
+        props.variant === 'success' ? 'bg-foreground/10' : 'bg-primary/20',
         props.class,
       )
     "

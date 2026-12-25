@@ -72,7 +72,7 @@ async function handleLogin() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card class="rounded-xl shadow-xl">
+    <Card variant="tonal">
 
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">

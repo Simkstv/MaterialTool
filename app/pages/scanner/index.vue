@@ -171,7 +171,7 @@ watch(
     </PageHeader>
 
     <!-- Scanner-Kopf (Live-Kamera + Simulation) -->
-    <Card>
+    <Card variant="tonal">
       <CardContent class="flex flex-col gap-4 pt-5">
         <QrCameraScanner
           :paused="drawerOpen"
@@ -219,7 +219,7 @@ watch(
           v-for="item in materials"
           :key="item.id"
           type="button"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="flex cursor-pointer items-center gap-3 rounded-lg border border-border/10 bg-muted/60 p-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           @click="openMaterialDrawer(item)"
         >
           <MaterialIconWrapper :icon="resolveMaterialIcon(item)" class="size-10" />
@@ -244,7 +244,7 @@ watch(
 
     <!-- Modus: Aktions-Rückgabe -->
     <section v-else class="flex flex-col gap-3">
-      <Card>
+      <Card variant="tonal">
         <CardHeader class="pb-3">
           <div class="flex items-start justify-between gap-3">
             <div>
@@ -276,7 +276,7 @@ watch(
           v-for="item in actionItems"
           :key="item.id"
           type="button"
-          class="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="flex cursor-pointer items-center gap-3 rounded-lg border border-border/10 bg-muted/60 p-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           @click="openMaterialDrawer(item)"
         >
           <CheckCircle2
@@ -327,7 +327,7 @@ watch(
         <div
           v-for="entry in records"
           :key="entry.id"
-          class="flex items-start gap-3 rounded-lg border border-border bg-card p-3"
+          class="flex items-start gap-3 rounded-lg border border-border/10 bg-muted/60 p-3"
         >
           <button
             v-if="entry.photoPreviewUrl"

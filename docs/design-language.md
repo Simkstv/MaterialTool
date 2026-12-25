@@ -49,7 +49,7 @@ Diese Dokumentation fasst die **aktuelle visuelle und funktionale Stilrichtung**
 - **Status-Punkte & Zähler-Badges:** `rounded-full`
 
 ### Rahmen & Elevation
-- **In der App:** Flache Karten (`shadow-none`) und Container mit `border border-border`.
+- **In der App:** Ruhige **Tonal-Surface-Karten** (`<Card variant="tonal">`, d. h. `bg-muted/60 border border-border/10 shadow-none`) für Karten auf weißem Hintergrund (`bg-background`), mit nur hauchdünner Outline (analog Figma-Node `951:171683`). Container wie `DataTable` nutzen weiterhin `border border-border`.
 - **Überlagernde Flächen:** `shadow-lg` für Modals (`AppModal`), `shadow-xl` nur für freistehende Auth-Cards (`LoginForm`).
 - **Trennlinien:** `Separator` oder `border-b` / `border-t border-border`. In verschachtelten Tabellen (`DataTable`) eingerückte Trennlinien für Baum-Hierarchien.
 
@@ -139,7 +139,7 @@ Ergänzend zu den App-Farben nutzt [materialConfig.ts](file:///Users/benni/Docum
 | `PageHeader`, `AppModal`, `DataTable`, `EmptyState` wiederverwenden | Eigene Header-, Modal- oder Tabellen-Wrapper von Grund auf neu bauen |
 | Für Akzente, Kategorien oder Highlights die drei App-Farben (Indigo, Mint/Grün, Amber/Pfirsich) aufgreifen | Neue, unpassende Fremdfarben einführen, wenn eine App-Farbe passt |
 | Normalzustände ruhig halten (z. B. `Im Lager` ohne bunte Badge-Fläche) | Jedes Label und jeden Status knallig einfärben |
-| Flache Karten (`border border-border shadow-none`) innerhalb der App nutzen | Schwere `shadow-lg`/`shadow-xl` auf normalen In-App-Karten |
+| Rahmenlose Tonal-Karten (`<Card variant="tonal">`) innerhalb der App nutzen | Schwere `shadow-lg`/`shadow-xl` oder unnötige Outlines auf normalen In-App-Karten |
 | `TabsList`/`TabsTrigger` mit `variant="nav"` für Seiten-Navigation nutzen | Manuell umgestylte Tab-Leisten per `class="..."` |
 | Pastellfarben im Light Mode mit dunkler Schrift, im Dark Mode transparent (`/15`–`/30`) | Helle Schrift auf Pastell oder nicht angepasste Light-Hex-Farben im Dark Mode |
 | Aktionen wie Löschen mit `AlertDialog` und `variant="destructive"` absichern | Destruktive Aktionen ohne Kontrast oder Rückfrage |

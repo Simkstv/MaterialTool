@@ -61,7 +61,7 @@ const selectedTab = computed({
 const titleRowRef = ref<HTMLElement | null>(null)
 const tabScrollRef = ref<HTMLElement | null>(null)
 const isStickyVisible = ref(false)
-const stickyOffsetPx = ref(61)
+const stickyOffsetPx = ref(49)
 const canScrollTabsLeft = ref(false)
 const canScrollTabsRight = ref(false)
 let scrollContainer: HTMLElement | null = null
@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
       :class="cn(
         'flex shrink-0 flex-col bg-background md:gap-4 md:pt-4',
         props.stickyTabNav
-          ? 'sticky top-[var(--page-header-sticky-offset,3.25rem)] z-20 gap-2 pt-0.5'
+          ? 'sticky top-[var(--page-header-sticky-offset,3.0625rem)] z-20 gap-2 pt-0.5 md:static md:top-auto'
           : 'gap-5 pt-2',
         props.showBorder
           ? cn(

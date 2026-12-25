@@ -105,7 +105,7 @@ const buttonAriaLabel = computed(() => {
             v-for="action in activeShoppingActions"
             :key="action.id"
             :to="action.url"
-            class="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-colors hover:bg-accent/50 active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="flex items-center justify-between gap-3 rounded-xl border border-border/10 bg-muted/60 p-3.5 text-left transition-colors hover:bg-muted active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             @click="pickerOpen = false"
           >
             <div class="min-w-0 flex-1">

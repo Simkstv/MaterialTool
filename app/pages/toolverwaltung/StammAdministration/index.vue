@@ -50,7 +50,7 @@ const groups = computed(() => {
     meta="Verwalte Organisationen und deren verfügbare Module."
   >
     <!-- Modulverwaltung -->
-    <Card class="shadow-none">
+    <Card variant="tonal">
       <CardHeader>
         <div class="flex items-start justify-between gap-4">
 

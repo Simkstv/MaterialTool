@@ -24,7 +24,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-start">
+  <div class="flex flex-col gap-3 rounded-xl border border-border/10 bg-muted/60 p-4 sm:flex-row sm:items-start">
     <div class="flex min-w-0 flex-1 items-start gap-3">
       <button
         v-if="props.latestRecord?.photoPreviewUrl"
@@ -63,7 +63,7 @@ const emit = defineEmits<{
 
         <p
           v-if="props.material.lastReturnNote || props.latestRecord?.note"
-          class="mt-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-sm text-foreground"
+          class="mt-2 rounded-md bg-background/70 px-2.5 py-1.5 text-sm text-foreground"
         >
           {{ props.material.lastReturnNote || props.latestRecord?.note }}
         </p>

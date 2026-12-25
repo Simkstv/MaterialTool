@@ -40,7 +40,7 @@ useSeoMeta({
         </span>
       </NuxtLink>
 
-      <Card class="rounded-xl shadow-sm">
+      <Card variant="tonal">
 
         <CardHeader>
           <NuxtLink

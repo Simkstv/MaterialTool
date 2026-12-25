@@ -49,7 +49,7 @@ const actions: ActionListItem[] = [
         v-for="action in actions"
         :key="action.id"
         :to="`/actions/${action.id}`"
-        class="group flex flex-col gap-4 rounded-xl border border-border bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="group flex flex-col gap-4 rounded-xl border border-border/10 bg-muted/60 p-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <div class="flex items-start justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">

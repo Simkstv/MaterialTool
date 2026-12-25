@@ -50,11 +50,11 @@ function getEntryPortions(entryKey: string): number {
 <template>
   <button
     type="button"
-    class="flex flex-col overflow-hidden rounded-xl border border-border bg-card text-left transition-colors hover:border-foreground/25 hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    class="flex flex-col overflow-hidden rounded-xl border border-border/10 bg-muted/60 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     @click="emit('click')"
   >
     <!-- Card-Kopf -->
-    <div class="flex items-start justify-between gap-3 border-b border-dashed border-border p-4">
+    <div class="flex items-start justify-between gap-3 border-b border-dashed border-border/60 p-4">
       <div class="min-w-0 flex-1">
         <h3 class="truncate text-base font-semibold text-foreground">
           {{ props.title }}

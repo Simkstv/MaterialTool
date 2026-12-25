@@ -3,12 +3,17 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
 import { ScrollBar } from '@/components/ui/scroll-area'
 import { useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { formatMinutes } from '@/lib/format'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import {
   Tooltip,
   TooltipContent,
@@ -187,66 +192,27 @@ let wasTimelineVisible = false
 const hasOverflowDays = computed(() => days.length > VISIBLE_DAYS)
 const maxStartIndex = computed(() => Math.max(0, days.length - VISIBLE_DAYS))
 
-interface DayJumpBlock {
-  startIndex: number
-  endIndex: number
-  label: string
-  dateRange: string
-  weekLabel: string
+const dayJumpPopoverOpen = ref(false)
+
+function isDayVisible(index: number) {
+  return index >= visibleStartIndex.value && index < visibleStartIndex.value + VISIBLE_DAYS
 }
 
-const dayJumpBlocks = computed<DayJumpBlock[]>(() => {
-  if (!hasOverflowDays.value) return []
-  const blocks: DayJumpBlock[] = []
-  const seenStarts = new Set<number>()
+const visibleRangeLabel = computed(() => {
+  if (!days.length) return ''
+  const first = days[visibleStartIndex.value] ?? days[0]!
+  const endIndex = Math.min(days.length - 1, visibleStartIndex.value + VISIBLE_DAYS - 1)
+  const last = days[endIndex] ?? first
 
-  for (let i = 0; i < days.length; i += VISIBLE_DAYS) {
-    const startIndex = Math.min(i, maxStartIndex.value)
-    if (seenStarts.has(startIndex)) continue
-    seenStarts.add(startIndex)
-
-    const chunkEndIndex = Math.min(days.length - 1, i + VISIBLE_DAYS - 1)
-    const chunkFirst = days[i]!
-    const chunkLast = days[chunkEndIndex]!
-
-    const endIndex = Math.min(days.length - 1, startIndex + VISIBLE_DAYS - 1)
-    const first = days[startIndex]!
-    const last = days[endIndex]!
-    const firstDayNum = first.date.split('.')[0]
-    const visibleRange = `${first.shortLabel}, ${firstDayNum}.–${last.shortLabel}, ${last.date}`
-    const isClamped = startIndex !== i
-    blocks.push({
-      startIndex,
-      endIndex,
-      label: chunkFirst.dayNumber === chunkLast.dayNumber
-        ? `Tag ${chunkFirst.dayNumber}`
-        : `Tag ${chunkFirst.dayNumber}–${chunkLast.dayNumber}`,
-      dateRange: isClamped
-        ? `Zeigt Tag ${first.dayNumber}–${last.dayNumber} (${visibleRange})`
-        : visibleRange,
-      weekLabel: `Woche ${Math.floor(i / 7) + 1}`,
-    })
-  }
-  return blocks
+  return first.dayNumber === last.dayNumber
+    ? `Tag ${first.dayNumber}`
+    : `Tag ${first.dayNumber}–${last.dayNumber}`
 })
 
-const activeJumpBlockStart = computed<number | null>(() => {
-  if (!dayJumpBlocks.value.length) return null
-  const exact = dayJumpBlocks.value.find(b => b.startIndex === visibleStartIndex.value)
-  if (exact) return exact.startIndex
-
-  // When scrolled manually between blocks, highlight the closest block
-  let closest = dayJumpBlocks.value[0]!
-  let minDist = Math.abs(visibleStartIndex.value - closest.startIndex)
-  for (const block of dayJumpBlocks.value) {
-    const dist = Math.abs(visibleStartIndex.value - block.startIndex)
-    if (dist < minDist) {
-      closest = block
-      minDist = dist
-    }
-  }
-  return closest.startIndex
-})
+function selectDayFromPopover(index: number) {
+  scrollToDayIndex(index)
+  dayJumpPopoverOpen.value = false
+}
 
 const dayColumnStyle = computed<Record<string, string> | undefined>(() => {
   if (!hasOverflowDays.value || !dayColumnWidthPx.value) return undefined
@@ -377,18 +343,77 @@ function handleBodyScroll() {
   const drag = activeDrag.value
   if (drag && drag.mode === 'move' && drag.hasMoved) {
     refreshCachedDayRects()
-    updateMovePreview(dragWiggle.pointerX.value, dragWiggle.pointerY.value)
+    const { x, y } = dragWiggle.getPointer()
+    updateMovePreview(x, y)
   }
 }
 
 const dayColumnRefs = new Map<string, HTMLElement>()
 const activeDrag = ref<DragState | null>(null)
-const floatingX = ref(0)
-const floatingY = ref(0)
+let floatingX = 0
+let floatingY = 0
+const floatingContainerRef = ref<HTMLElement | null>(null)
+const floatingWiggleRef = ref<HTMLElement | null>(null)
+const floatingItemEls = new Map<string, HTMLElement>()
 const cachedDayRects = new Map<string, { left: number; right: number; top: number }>()
 let cachedBodyRect: { left: number; right: number; top: number; bottom: number } | null = null
 let cachedMarqueeRects: Array<{ id: string; left: number; right: number; top: number; bottom: number }> = []
-const dragWiggle = useDragWiggle()
+let moveRafId: number | null = null
+let pendingPointerX = 0
+let pendingPointerY = 0
+let pendingAltKey = false
+
+function setFloatingItemRef(id: string, el: HTMLElement | null) {
+  if (el) {
+    floatingItemEls.set(id, el)
+  }
+  else {
+    floatingItemEls.delete(id)
+  }
+}
+
+function applyFloatingWiggleStyle() {
+  const wiggleEl = floatingWiggleRef.value
+  const bounds = activeFloatingBounds.value
+  if (!wiggleEl || !bounds) return
+  const style = dragWiggle.getWiggleStyle(
+    floatingX + bounds.minRelLeft,
+    floatingY + bounds.minRelTop,
+    bounds.height,
+    bounds.width,
+  )
+  wiggleEl.style.transformOrigin = style.transformOrigin ?? ''
+  wiggleEl.style.transform = style.transform ?? ''
+}
+
+function applyFloatingStyles() {
+  const container = floatingContainerRef.value
+  const bounds = activeFloatingBounds.value
+  if (!container || !bounds) return
+
+  const left = floatingX + bounds.minRelLeft
+  const top = floatingY + bounds.minRelTop
+  container.style.transform = `translate3d(${left}px, ${top}px, 0)`
+  applyFloatingWiggleStyle()
+
+  const px = dragWiggle.getPointer().x
+  for (const item of activeFloatingLayout.value) {
+    const el = floatingItemEls.get(item.id)
+    if (!el) continue
+    const baseLeft = floatingX + item.relLeft
+    const widthDiff = item.baseWidth - item.width
+    const grabRatioX = item.baseWidth > 0
+      ? Math.max(0, Math.min(1, (px - baseLeft) / item.baseWidth))
+      : 0.5
+    const offsetLeft = widthDiff * grabRatioX
+    el.style.left = `${baseLeft - left + offsetLeft}px`
+  }
+}
+
+const dragWiggle = useDragWiggle({
+  reactive: false,
+  onUpdate: applyFloatingWiggleStyle,
+})
 
 function refreshCachedDayRects() {
   const body = bodyScrollRef.value
@@ -1053,43 +1078,24 @@ const activeFloatingLayout = computed(() => {
     .filter((item): item is NonNullable<typeof item> => item !== null)
 })
 
-const activeFloatingEvents = computed(() => {
-  const layout = activeFloatingLayout.value
-  if (layout.length === 0) return []
-  const fx = floatingX.value
-  const fy = floatingY.value
-  const px = dragWiggle.pointerX.value
-
-  return layout.map((item) => {
-    const baseLeft = fx + item.relLeft
-    const widthDiff = item.baseWidth - item.width
-    // Scale toward the mouse pointer so the grabbed point stays under the cursor.
-    const grabRatioX = item.baseWidth > 0
-      ? Math.max(0, Math.min(1, (px - baseLeft) / item.baseWidth))
-      : 0.5
-    const offsetLeft = widthDiff * grabRatioX
-
-    return {
-      ...item,
-      baseLeft,
-      offsetLeft,
-      top: fy + item.relTop,
-    }
-  })
+const activeFloatingBounds = computed(() => {
+  const items = activeFloatingLayout.value
+  if (items.length === 0) return null
+  const minRelLeft = Math.min(...items.map(i => i.relLeft))
+  const minRelTop = Math.min(...items.map(i => i.relTop))
+  const maxRelRight = Math.max(...items.map(i => i.relLeft + i.baseWidth))
+  const maxRelBottom = Math.max(...items.map(i => i.relTop + i.height))
+  return {
+    minRelLeft,
+    minRelTop,
+    width: maxRelRight - minRelLeft,
+    height: maxRelBottom - minRelTop,
+  }
 })
 
-const activeFloatingBounds = computed(() => {
-  const items = activeFloatingEvents.value
-  if (items.length === 0) return null
-  const left = Math.min(...items.map(i => i.baseLeft))
-  const top = Math.min(...items.map(i => i.top))
-  const right = Math.max(...items.map(i => i.baseLeft + i.baseWidth))
-  const bottom = Math.max(...items.map(i => i.top + i.height))
-  return {
-    left,
-    top,
-    width: right - left,
-    height: bottom - top,
+watch(floatingContainerRef, (el) => {
+  if (el) {
+    applyFloatingStyles()
   }
 })
 
@@ -1186,6 +1192,13 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
       (orderById.get(a.id) ?? 0) - (orderById.get(b.id) ?? 0),
     )
 
+  const startMinutesSet = new Set<number>()
+  const endMinutesSet = new Set<number>()
+  for (const ev of dayEvents) {
+    startMinutesSet.add(ev.startMinutes)
+    endMinutesSet.add(ev.endMinutes)
+  }
+
   // Group into overlap clusters
   const clusters: PlanerEvent[][] = []
   let currentCluster: PlanerEvent[] = []
@@ -1226,8 +1239,8 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
         compact: false,
         size: resolveBlockSize(heightPx),
         timeLabel: formatTimeRange(ev.startMinutes, ev.endMinutes),
-        canRollTop: dayEvents.some(other => other.id !== ev.id && other.endMinutes === ev.startMinutes),
-        canRollBottom: dayEvents.some(other => other.id !== ev.id && other.startMinutes === ev.endMinutes),
+        canRollTop: endMinutesSet.has(ev.startMinutes),
+        canRollBottom: startMinutesSet.has(ev.endMinutes),
         seamTop: false,
         seamBottom: false,
         isPlaceholder: isMovingPlaceholder,
@@ -1291,8 +1304,8 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
         compact: colCount > 1,
         size: resolveBlockSize(heightPx),
         timeLabel: formatTimeRange(ev.startMinutes, ev.endMinutes),
-        canRollTop: dayEvents.some(other => other.id !== ev.id && other.endMinutes === ev.startMinutes),
-        canRollBottom: dayEvents.some(other => other.id !== ev.id && other.startMinutes === ev.endMinutes),
+        canRollTop: endMinutesSet.has(ev.startMinutes),
+        canRollBottom: startMinutesSet.has(ev.endMinutes),
         seamTop: false,
         seamBottom: false,
         isPlaceholder: isMovingPlaceholder,
@@ -1316,11 +1329,72 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
   return positioned
 }
 
+let prevPositionedByDay: Record<string, PositionedEvent[]> | null = null
+let prevLayoutEventsRef: PlanerEvent[] | null = null
+let prevLayoutDraftRef: PlanerEvent | null = null
+let prevLayoutDayStart: number | null = null
+let prevDragDirtyDayIds = new Set<string>()
+let prevDragMode: DragState['mode'] | null = null
+let prevDragHasMoved = false
+let prevDragDuplicate = false
+
 const positionedByDay = computed<Record<string, PositionedEvent[]>>(() => {
+  const drag = activeDrag.value
+  const currentEvents = events.value
+  const currentDraft = draftCreateBlock.value
+  const currentDayStart = effectiveDayStartMinutes.value
+  const dragMode = drag?.mode ?? null
+  const dragHasMoved = Boolean(drag?.hasMoved)
+  const dragDuplicate = Boolean(drag?.duplicateOnDrop)
+
+  const affectedDayIds = new Set<string>()
+  if (drag && dragHasMoved) {
+    if (drag.mode === 'move') {
+      for (const origin of drag.multiOrigins) {
+        if (!drag.duplicateOnDrop) {
+          affectedDayIds.add(origin.dayId)
+        }
+        const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+        if (nextDay) {
+          affectedDayIds.add(nextDay.id)
+        }
+      }
+    }
+    else {
+      affectedDayIds.add(drag.originDayId)
+    }
+  }
+
+  const canReuseCache =
+    prevPositionedByDay !== null
+    && prevLayoutEventsRef === currentEvents
+    && prevLayoutDraftRef === currentDraft
+    && prevLayoutDayStart === currentDayStart
+    && prevDragMode === dragMode
+    && prevDragHasMoved === dragHasMoved
+    && prevDragDuplicate === dragDuplicate
+
   const result: Record<string, PositionedEvent[]> = {}
   for (const day of days) {
-    result[day.id] = layoutDayEvents(day.id)
+    const shouldRecompute =
+      !canReuseCache
+      || affectedDayIds.has(day.id)
+      || prevDragDirtyDayIds.has(day.id)
+
+    result[day.id] = shouldRecompute
+      ? layoutDayEvents(day.id)
+      : (prevPositionedByDay?.[day.id] ?? layoutDayEvents(day.id))
   }
+
+  prevPositionedByDay = result
+  prevLayoutEventsRef = currentEvents
+  prevLayoutDraftRef = currentDraft
+  prevLayoutDayStart = currentDayStart
+  prevDragDirtyDayIds = affectedDayIds
+  prevDragMode = dragMode
+  prevDragHasMoved = dragHasMoved
+  prevDragDuplicate = dragDuplicate
+
   return result
 })
 
@@ -1427,8 +1501,8 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
 
   refreshCachedDayRects()
 
-  floatingX.value = rect.left
-  floatingY.value = rect.top
+  floatingX = rect.left
+  floatingY = rect.top
 
   activeDrag.value = {
     mode: 'move',
@@ -1505,8 +1579,8 @@ function startResize(ev: PositionedEvent, edge: 'top' | 'bottom', pointerEvent: 
   const lowerBlocks = sameDayEvents.filter(item => item.startMinutes === boundary)
   const canRoll = activeIds.length === 1 && upperBlocks.length > 0 && lowerBlocks.length > 0
 
-  floatingX.value = rect?.left ?? 0
-  floatingY.value = rect?.top ?? 0
+  floatingX = rect?.left ?? 0
+  floatingY = rect?.top ?? 0
 
   activeDrag.value = {
     mode: edge === 'top' ? 'resize-top' : 'resize-bottom',
@@ -1563,9 +1637,9 @@ function getEdgeScrollDelta(): { dx: number, dy: number } {
   const body = bodyScrollRef.value
   if (!drag || drag.mode !== 'move' || !drag.hasMoved || !body) return { dx: 0, dy: 0 }
 
-  const rect = body.getBoundingClientRect()
-  const px = dragWiggle.pointerX.value
-  const py = dragWiggle.pointerY.value
+  const rect = cachedBodyRect
+  if (!rect) return { dx: 0, dy: 0 }
+  const { x: px, y: py } = dragWiggle.getPointer()
   let dx = 0
   let dy = 0
 
@@ -1653,7 +1727,7 @@ function updateMovePreview(clientX: number, clientY: number) {
   const dayRect = cachedDayRects.get(targetDayId)
   if (!dayRect) return
 
-  const blockTopInTimeline = floatingY.value - dayRect.top - TIMELINE_PADDING_Y
+  const blockTopInTimeline = floatingY - dayRect.top - TIMELINE_PADDING_Y
   const rawStart = effectiveDayStartMinutes.value + (blockTopInTimeline / PIXELS_PER_HOUR) * 60
   const rawDeltaMinutes = snapMinutes(rawStart - drag.originStart)
   const rawDeltaDay = getDayIndex(targetDayId) - drag.originDayIndex
@@ -1669,6 +1743,23 @@ function updateMovePreview(clientX: number, clientY: number) {
   drag.previewDayId = days[drag.originDayIndex + drag.previewDeltaDay]?.id ?? targetDayId
   drag.previewStart = drag.originStart + drag.previewDeltaMinutes
   drag.previewEnd = drag.originEnd + drag.previewDeltaMinutes
+}
+
+function flushMoveFrame() {
+  moveRafId = null
+  const drag = activeDrag.value
+  if (!drag || drag.mode !== 'move') return
+
+  dragWiggle.updateSync(pendingPointerX, pendingPointerY)
+  if (drag.duplicateOnDrop !== pendingAltKey) {
+    drag.duplicateOnDrop = pendingAltKey
+    document.body.style.cursor = drag.duplicateOnDrop ? 'copy' : 'grabbing'
+  }
+  floatingX = pendingPointerX - drag.pointerOffsetX
+  floatingY = pendingPointerY - drag.pointerOffsetY
+  updateMovePreview(pendingPointerX, pendingPointerY)
+  applyFloatingStyles()
+  updateEdgeAutoScroll()
 }
 
 function handlePointerMove(pointerEvent: PointerEvent) {
@@ -1689,15 +1780,12 @@ function handlePointerMove(pointerEvent: PointerEvent) {
   }
 
   if (drag.mode === 'move') {
-    dragWiggle.update(pointerEvent.clientX, pointerEvent.clientY)
-    if (drag.duplicateOnDrop !== pointerEvent.altKey) {
-      drag.duplicateOnDrop = pointerEvent.altKey
-      document.body.style.cursor = drag.duplicateOnDrop ? 'copy' : 'grabbing'
+    pendingPointerX = pointerEvent.clientX
+    pendingPointerY = pointerEvent.clientY
+    pendingAltKey = pointerEvent.altKey
+    if (moveRafId === null) {
+      moveRafId = requestAnimationFrame(flushMoveFrame)
     }
-    floatingX.value = pointerEvent.clientX - drag.pointerOffsetX
-    floatingY.value = pointerEvent.clientY - drag.pointerOffsetY
-    updateMovePreview(pointerEvent.clientX, pointerEvent.clientY)
-    updateEdgeAutoScroll()
     return
   }
 
@@ -1730,6 +1818,10 @@ function handlePointerMove(pointerEvent: PointerEvent) {
 }
 
 function handlePointerUp(pointerEvent: PointerEvent) {
+  if (moveRafId !== null) {
+    cancelAnimationFrame(moveRafId)
+    flushMoveFrame()
+  }
   const drag = activeDrag.value
   cleanupDragListeners()
 
@@ -1931,9 +2023,14 @@ function cleanupDragListeners() {
   window.removeEventListener('pointermove', handlePointerMove)
   window.removeEventListener('pointerup', handlePointerUp)
   window.removeEventListener('pointercancel', handlePointerUp)
+  if (moveRafId !== null) {
+    cancelAnimationFrame(moveRafId)
+    moveRafId = null
+  }
   stopAutoScroll()
   clearDragTabHoverTimer()
   dragWiggle.reset()
+  floatingItemEls.clear()
   document.body.style.userSelect = ''
   document.body.style.cursor = ''
 }
@@ -2006,63 +2103,90 @@ onBeforeUnmount(() => {
         </TooltipProvider>
       </div>
 
-      <!-- Kompakte Tages-Pagination mit Standard-Tabs (nur bei mehr als 4 Tagen) -->
+      <!-- Kompakte ButtonGroup für Zeitraum-Switch mit Popover-Übersicht (nur bei mehr als 4 Tagen) -->
       <nav
         v-if="hasOverflowDays"
-        aria-label="Lagertage-Seiten"
-        class="flex items-center gap-1"
+        aria-label="Lagertage-Navigation"
       >
-        <TooltipProvider :delay-duration="300">
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Vorherige 4 Tage"
-                :disabled="visibleStartIndex <= 0"
-                @click="stepDays(-VISIBLE_DAYS)"
-              >
-                <ChevronLeft class="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Vorherige 4 Tage</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <ButtonGroup>
+          <TooltipProvider :delay-duration="300">
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  class="shrink-0"
+                  aria-label="Vorherige 4 Tage"
+                  :disabled="visibleStartIndex <= 0"
+                  @click="stepDays(-VISIBLE_DAYS)"
+                  @pointerenter="handlePaginationDragEnter(Math.max(0, visibleStartIndex - VISIBLE_DAYS))"
+                  @pointerleave="clearDragTabHoverTimer"
+                >
+                  <ChevronLeft class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Vorherige 4 Tage</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
 
-        <Tabs
-          :model-value="String(activeJumpBlockStart ?? '')"
-          @update:model-value="(val) => scrollToDayIndex(Number(val))"
-        >
-          <TabsList>
-            <TabsTrigger
-              v-for="block in dayJumpBlocks"
-              :key="block.startIndex"
-              :value="String(block.startIndex)"
-              :title="`${block.label} (${block.dateRange})`"
-              @pointerenter="handlePaginationDragEnter(block.startIndex)"
-              @pointerleave="clearDragTabHoverTimer"
-            >
-              {{ block.startIndex === activeJumpBlockStart ? block.label.replace('–', ' – ') : block.label.replace('Tag ', '').replace('–', ' – ') }}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        <TooltipProvider :delay-duration="300">
-          <Tooltip>
-            <TooltipTrigger as-child>
+          <Popover v-model:open="dayJumpPopoverOpen">
+            <PopoverTrigger as-child>
               <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Nächste 4 Tage"
-                :disabled="visibleStartIndex >= maxStartIndex"
-                @click="stepDays(VISIBLE_DAYS)"
+                variant="outline"
+                size="sm"
+                class="w-28 justify-between font-medium tabular-nums text-foreground"
+                aria-label="Tag auswählen"
               >
-                <ChevronRight class="size-4" />
+                <span class="truncate">{{ visibleRangeLabel }}</span>
+                <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>Nächste 4 Tage</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+            </PopoverTrigger>
+            <PopoverContent align="end" class="w-auto p-2">
+              <div class="grid grid-cols-7 gap-1">
+                <button
+                  v-for="(day, index) in days"
+                  :key="day.id"
+                  type="button"
+                  class="flex h-10 w-10 flex-col items-center justify-center gap-0.5 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  :class="isDayVisible(index)
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'"
+                  :title="`Tag ${day.dayNumber} · ${day.label}, ${day.date}`"
+                  :aria-label="`Zu Tag ${day.dayNumber} springen (${day.label}, ${day.date})`"
+                  :aria-current="isDayVisible(index) ? 'true' : undefined"
+                  @click="selectDayFromPopover(index)"
+                >
+                  <span class="text-[10px] font-medium leading-none">
+                    {{ day.shortLabel }}
+                  </span>
+                  <span class="text-xs font-medium leading-none tabular-nums">
+                    {{ day.date.split('.')[0] }}
+                  </span>
+                </button>
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          <TooltipProvider :delay-duration="300">
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  class="shrink-0"
+                  aria-label="Nächste 4 Tage"
+                  :disabled="visibleStartIndex >= maxStartIndex"
+                  @click="stepDays(VISIBLE_DAYS)"
+                  @pointerenter="handlePaginationDragEnter(Math.min(maxStartIndex, visibleStartIndex + VISIBLE_DAYS))"
+                  @pointerleave="clearDragTabHoverTimer"
+                >
+                  <ChevronRight class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Nächste 4 Tage</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </ButtonGroup>
       </nav>
     </div>
 
@@ -2487,27 +2611,28 @@ onBeforeUnmount(() => {
           : 'pointer-events-auto cursor-ns-resize'"
       />
       <div
-        v-if="activeFloatingBounds && activeFloatingEvents.length"
+        v-if="activeFloatingBounds && activeFloatingLayout.length"
+        ref="floatingContainerRef"
         aria-hidden="true"
         class="pointer-events-none fixed left-0 top-0 z-[100] will-change-transform"
         :style="{
-          transform: `translate3d(${activeFloatingBounds.left}px, ${activeFloatingBounds.top}px, 0)`,
           width: `${activeFloatingBounds.width}px`,
           height: `${activeFloatingBounds.height}px`,
         }"
       >
         <div
+          ref="floatingWiggleRef"
           class="relative size-full"
           :class="dragWiggle.transitionClass.value"
-          :style="dragWiggle.getWiggleStyle(activeFloatingBounds.left, activeFloatingBounds.top, activeFloatingBounds.height, activeFloatingBounds.width)"
         >
           <div
-            v-for="floatingItem in activeFloatingEvents"
+            v-for="floatingItem in activeFloatingLayout"
             :key="floatingItem.id"
+            :ref="el => setFloatingItemRef(floatingItem.id, el as HTMLElement | null)"
             class="absolute"
             :style="{
-              top: `${floatingItem.top - activeFloatingBounds.top}px`,
-              left: `${floatingItem.baseLeft - activeFloatingBounds.left + floatingItem.offsetLeft}px`,
+              top: `${floatingItem.relTop - activeFloatingBounds.minRelTop}px`,
+              left: `${floatingItem.relLeft - activeFloatingBounds.minRelLeft}px`,
               width: `${floatingItem.width}px`,
               height: `${floatingItem.height}px`,
               transition: dragWiggle.isReducedMotion.value ? 'none' : FLOATING_ITEM_TRANSITION,
