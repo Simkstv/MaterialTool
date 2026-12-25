@@ -443,7 +443,7 @@ function submitWithIssue() {
                 :key="option.status"
                 type="button"
                 variant="outline"
-                class="h-11 justify-start gap-2"
+                class="h-12 justify-start gap-2"
                 @click="selectProblem(option.status, option.defaultTag)"
               >
                 <component :is="option.icon" class="size-4 shrink-0 text-muted-foreground" />

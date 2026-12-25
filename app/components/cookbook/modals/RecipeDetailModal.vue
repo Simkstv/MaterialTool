@@ -59,8 +59,7 @@ const emit = defineEmits<{
   edit: [recipe: RecipeOption]
 }>()
 
-const STICKY_HEADER_HEIGHT = 64
-const STICKY_CONTENT_OFFSET = 88
+const STICKY_CONTENT_OFFSET = 24
 const CONTENT_BOTTOM_PADDING = 28
 
 const isDesktopLayout = useMediaQuery('(min-width: 1024px)')
@@ -68,7 +67,7 @@ const displayedRecipe = ref<RecipeOption | null>(props.recipe)
 const portions = ref(10)
 const copiedLink = ref(false)
 const archiveModalOpen = ref(false)
-const headerBgProgress = ref(0)
+const isHeaderScrolled = ref(false)
 const headerTitleProgress = ref(0)
 const activeStepIndex = ref(0)
 const activeMobileTab = ref<'ingredients' | 'instructions'>('ingredients')
@@ -110,21 +109,22 @@ function updateTrailingSpace() {
 }
 
 function updateStickyHeader() {
-  if (!scrollViewport || !titleBlockRef.value) {
-    headerBgProgress.value = 0
+  if (!scrollViewport) {
+    isHeaderScrolled.value = false
+    headerTitleProgress.value = 0
+    return
+  }
+  isHeaderScrolled.value = scrollViewport.scrollTop > 4
+
+  if (!titleBlockRef.value) {
     headerTitleProgress.value = 0
     return
   }
   const viewportTop = scrollViewport.getBoundingClientRect().top
-  const titleRect = titleBlockRef.value.getBoundingClientRect()
-  const titleTop = titleRect.top - viewportTop
-  const titleBottom = titleRect.bottom - viewportTop
+  const titleBottom = titleBlockRef.value.getBoundingClientRect().bottom - viewportTop
 
-  // Background slides in smoothly as the title approaches the header and hits 100% opaque right at the edge
-  headerBgProgress.value = clamp01((STICKY_HEADER_HEIGHT + 110 - titleTop) / 110)
-
-  // Compact header title fades in smoothly as the main title passes behind the header
-  headerTitleProgress.value = clamp01((STICKY_HEADER_HEIGHT + 56 - titleBottom) / 56)
+  // Compact header title fades in smoothly as the main title scrolls out of view
+  headerTitleProgress.value = clamp01((56 - titleBottom) / 56)
 }
 
 function attachStickyHeaderListener() {
@@ -243,10 +243,6 @@ const stepsCountLabel = computed(() => {
 
 const usageHistory = computed(() => displayedRecipe.value?.usageHistory ?? [])
 
-const headerButtonVariant = computed<'secondary' | 'ghost'>(() =>
-  headerBgProgress.value >= 0.5 ? 'ghost' : 'secondary',
-)
-
 function copyRecipeLink() {
   if (!import.meta.client) return
   navigator.clipboard?.writeText(window.location.href).catch(() => {})
@@ -327,30 +323,18 @@ function openPrintView() {
       ref="modalBodyRef"
       class="relative flex min-h-0 flex-1 flex-col bg-background"
     >
-      <!-- Safe-area top bar: smooth scroll-linked opaque background & title reveal -->
+      <!-- Solid header bar matching PageHeader: flat at top, border + shadow on scroll, no buttons on photo -->
       <header
         :class="cn(
-          'absolute inset-x-0 top-0 z-20 flex min-h-16 items-center justify-between gap-3 overflow-hidden px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-8 md:h-16 md:py-0',
-          headerBgProgress < 0.01 && 'pointer-events-none',
+          'relative z-20 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,box-shadow] duration-150 ease-out sm:px-8 md:h-16 md:py-0 dark:bg-card md:dark:bg-background',
+          isHeaderScrolled
+            ? 'border-border shadow-xs'
+            : 'border-transparent shadow-none',
         )"
       >
-        <div
-          class="pointer-events-none absolute -top-px inset-x-0 bottom-0 bg-background"
-          :style="{
-            transform: `translateY(${(headerBgProgress - 1) * 100}%)`,
-          }"
-          aria-hidden="true"
-        >
-          <div
-            class="absolute inset-x-0 bottom-0 h-px bg-border"
-            aria-hidden="true"
-          />
-        </div>
-
         <div class="relative z-10 flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <MobileBackButton
-            :variant="headerButtonVariant"
-            class="pointer-events-auto"
+            variant="ghost"
             aria-label="Zurück"
             @click="open = false"
           />
@@ -470,15 +454,15 @@ function openPrintView() {
             />
           </div>
 
-          <div class="pointer-events-auto flex sm:hidden">
-            <ReuseMobileActionsMenu :variant="headerButtonVariant" />
+          <div class="flex sm:hidden">
+            <ReuseMobileActionsMenu variant="ghost" />
           </div>
 
           <Button
             type="button"
-            :variant="headerButtonVariant"
+            variant="ghost"
             size="icon-sm"
-            class="pointer-events-auto hidden md:inline-flex"
+            class="hidden md:inline-flex"
             aria-label="Schließen"
             @click="open = false"
           >
@@ -618,7 +602,7 @@ function openPrintView() {
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section
               :class="cn(
-                'flex flex-col gap-4 lg:sticky lg:top-[88px]',
+                'flex flex-col gap-4 lg:sticky lg:top-6',
                 activeMobileTab !== 'ingredients' && 'hidden lg:flex',
               )"
             >

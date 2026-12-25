@@ -94,7 +94,7 @@ defineExpose({
       <button
         v-if="props.clearable && modelValue.length > 0 && !props.disabled"
         type="button"
-        class="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        class="relative inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors before:absolute before:-inset-3.5 before:content-[''] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:before:hidden"
         aria-label="Suche leeren"
         @click="handleClear"
       >
@@ -135,7 +135,7 @@ defineExpose({
       <button
         v-if="props.clearable && modelValue.length > 0 && !props.disabled"
         type="button"
-        class="absolute top-1/2 right-1.5 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        class="absolute top-1/2 right-1.5 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 md:before:hidden"
         aria-label="Suche leeren"
         @click="handleClear"
       >

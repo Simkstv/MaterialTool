@@ -122,7 +122,7 @@ watch(activeTab, (tab) => {
 
     <template #actions>
       <Button
-        variant="outline"
+        variant="ghost"
         size="icon-sm"
         class="md:hidden"
         aria-label="Einstellungen"

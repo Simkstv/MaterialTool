@@ -203,7 +203,6 @@ function handleRecipeClick(recipe: RecipeOption) {
     :tabs="tabs"
     hide-tab-actions-on-mobile
     class="gap-2 pb-2.5 md:gap-4 md:pb-3"
-    @sticky-change="mobileHeaderScrolled = $event"
   >
     <template #actions>
       <!-- Mobile: Filter & inline ExpandableSearch im selben Sticky-Header (kein Versatz beim Scrollen) -->

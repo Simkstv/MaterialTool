@@ -862,7 +862,7 @@ function handleDownloadCsv() {
             type="text"
             placeholder="z. B. 2 Spüli, Klopapier …"
             aria-label="Artikel hinzufügen"
-            class="h-11 flex-1 bg-background shadow-lg md:h-10"
+            class="h-12 flex-1 bg-background shadow-lg md:h-10"
             @blur="handleQuickInputBlur"
             @focus="clearBlurCloseTimer"
             @keydown.esc.prevent="closeQuickAdd"

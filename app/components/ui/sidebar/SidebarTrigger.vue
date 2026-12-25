@@ -22,7 +22,7 @@ const label = computed(() => (isExpanded.value ? "Seitenleiste schließen" : "Se
     variant="ghost"
     size="icon"
     :aria-expanded="isExpanded"
-    :class="cn('size-11 md:h-7 md:w-7', props.class)"
+    :class="cn('size-12 md:h-7 md:w-7', props.class)"
     @click="toggleSidebar"
   >
     <slot>

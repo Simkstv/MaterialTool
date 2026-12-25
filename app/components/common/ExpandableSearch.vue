@@ -59,7 +59,7 @@ watch(open, async (next, prev) => {
     - Expands across the sticky titleRow (absolute inset-0) — zero scroll drift!
     - Always mounted with ONE <Search> icon (GPU transform + clip-path + opacity, zero flicker).
   -->
-  <div class="size-11 shrink-0 md:hidden">
+  <div class="size-12 shrink-0 md:hidden">
     <div
       role="search"
       :class="cn(
@@ -96,7 +96,7 @@ watch(open, async (next, prev) => {
       </Button>
 
       <!-- Container-queried track: pill clips open from right, single Search icon glides via transform -->
-      <div class="@container relative z-10 flex h-11 min-w-0 flex-1 items-center">
+      <div class="@container relative z-10 flex h-12 min-w-0 flex-1 items-center">
         <!-- Expanding bordered pill (GPU clip-path + opacity, zero layout shift) -->
         <div
           aria-hidden="true"
@@ -104,7 +104,7 @@ watch(open, async (next, prev) => {
             'pointer-events-none absolute inset-0 rounded-xl border border-foreground/40 bg-background transition-[clip-path,opacity] duration-280 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-input/30',
             open
               ? '[clip-path:inset(0_0_0_0_round_0.75rem)] opacity-100'
-              : '[clip-path:inset(0_0_0_calc(100%-2.75rem)_round_0.75rem)] opacity-0',
+              : '[clip-path:inset(0_0_0_calc(100%-3rem)_round_0.75rem)] opacity-0',
           )"
         />
 
@@ -112,10 +112,10 @@ watch(open, async (next, prev) => {
         <span
           aria-hidden="true"
           :class="cn(
-            'pointer-events-none absolute top-0 left-0 z-20 flex size-11 items-center justify-center text-foreground transition-transform duration-280 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+            'pointer-events-none absolute top-0 left-0 z-20 flex size-12 items-center justify-center text-foreground transition-transform duration-280 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             open
               ? 'translate-x-0'
-              : 'translate-x-[calc(100cqw-2.75rem)]',
+              : 'translate-x-[calc(100cqw-3rem)]',
           )"
         >
           <Search class="size-4" />
@@ -125,7 +125,7 @@ watch(open, async (next, prev) => {
         <button
           v-if="!open"
           type="button"
-          class="pointer-events-auto absolute top-0 right-0 z-30 flex size-11 items-center justify-center rounded-xl transition-colors active:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          class="pointer-events-auto absolute top-0 right-0 z-30 flex size-12 items-center justify-center rounded-xl transition-colors active:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           :aria-label="hasValue() ? `${props.openAriaLabel} (aktiv)` : props.openAriaLabel"
           @click="openSearch"
         >
@@ -159,7 +159,7 @@ watch(open, async (next, prev) => {
           type="button"
           :tabindex="open && modelValue.length > 0 ? 0 : -1"
           :class="cn(
-            'absolute right-1.5 z-20 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[opacity,transform,color,background-color] duration-150 ease-out hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none',
+            'absolute right-1.5 z-20 inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[opacity,transform,color,background-color] duration-150 ease-out before:absolute before:-inset-2 before:content-[\'\'] hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 motion-reduce:transition-none',
             open && modelValue.length > 0
               ? 'pointer-events-auto scale-100 opacity-100'
               : 'pointer-events-none scale-75 opacity-0',

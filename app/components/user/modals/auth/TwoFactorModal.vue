@@ -218,7 +218,7 @@ function downloadRecoveryCodes() {
           <div class="relative">
             <Input id="two-factor-secret" :model-value="setup.secret" readonly class="pr-12 font-mono text-xs md:h-9 md:rounded-[10px] md:pr-10" />
             <Button type="button" variant="ghost" size="icon"
-              class="absolute inset-y-0 right-0 size-11 md:size-9" aria-label="Einrichtungsschlüssel kopieren"
+              class="absolute inset-y-0 right-0 size-12 md:size-9" aria-label="Einrichtungsschlüssel kopieren"
               @click="copyText('secret')">
               <Check v-if="copied === 'secret'" class="size-4 text-status-in-stock-foreground" />
               <Copy v-else class="size-4" />

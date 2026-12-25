@@ -38,21 +38,21 @@ withDefaults(defineProps<{
     :max="max"
     :focus-on-change="false"
     :aria-label="ariaLabel"
-    :class="fullWidth ? 'w-full' : 'w-[134px] md:w-[78px]'"
+    :class="fullWidth ? 'w-full' : 'w-[142px] md:w-[78px]'"
   >
     <NumberFieldContent
       :class="cn(
         'flex overflow-hidden border border-input bg-background shadow-xs',
         fullWidth
           ? 'h-9 rounded-md'
-          : 'h-11 rounded-xl md:h-8 md:rounded-md',
+          : 'h-12 rounded-xl md:h-8 md:rounded-md',
       )"
     >
       <NumberFieldDecrement
         :aria-label="decrementLabel"
         :class="cn(
           'static flex shrink-0 translate-y-0 cursor-pointer items-center justify-center border-r p-0 hover:bg-muted',
-          fullWidth ? 'hidden' : 'w-11 md:hidden',
+          fullWidth ? 'hidden' : 'w-12 md:hidden',
         )"
       >
         <Minus class="size-4" />
@@ -69,7 +69,7 @@ withDefaults(defineProps<{
         :aria-label="incrementLabel"
         :class="cn(
           'static flex shrink-0 translate-y-0 cursor-pointer items-center justify-center border-l p-0 hover:bg-muted',
-          fullWidth ? 'hidden' : 'w-11 md:hidden',
+          fullWidth ? 'hidden' : 'w-12 md:hidden',
         )"
       >
         <Plus class="size-4" />
