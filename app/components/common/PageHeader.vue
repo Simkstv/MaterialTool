@@ -119,10 +119,10 @@ onBeforeUnmount(() => {
     <div
       ref="titleRowRef"
       :class="cn(
-        'sticky -top-5 z-30 -mx-5 -mt-5 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,background-color] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 md:backdrop-blur-none md:dark:bg-transparent',
+        'sticky -top-5 z-30 -mx-5 -mt-5 flex min-h-12 shrink-0 items-center justify-between gap-3 border-b bg-background px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 dark:bg-card md:dark:bg-transparent',
         isStickyVisible
-          ? 'border-border bg-background/85 backdrop-blur-md dark:bg-card/85'
-          : 'border-transparent bg-background dark:bg-card',
+          ? 'border-border'
+          : 'border-transparent',
       )"
     >
 

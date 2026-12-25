@@ -1,4 +1,5 @@
-import { onBeforeUnmount, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, watch } from 'vue'
+import type { Ref } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 
 interface OverlayStackEntry {
@@ -132,12 +133,15 @@ function dispatchEscapeKey() {
  * the hardware Back button or system swipe-back gesture closes the topmost
  * overlay instead of navigating away from the current page.
  */
-export function useBackGestureClose(onBack: () => void = dispatchEscapeKey) {
+export function useBackGestureClose(
+  onBack: () => void = dispatchEscapeKey,
+  active?: Ref<boolean>,
+) {
   const isMobile = useMediaQuery('(max-width: 767px)')
   let entryId: string | null = null
 
-  onMounted(() => {
-    if (!import.meta.client || !isMobile.value) return
+  function register() {
+    if (!import.meta.client || !isMobile.value || entryId) return
     ensureListener()
     entryId = createOverlayId()
     const entry: OverlayStackEntry = {
@@ -147,11 +151,28 @@ export function useBackGestureClose(onBack: () => void = dispatchEscapeKey) {
     }
     stack.push(entry)
     pushOverlayState(entryId)
-  })
+  }
 
-  onBeforeUnmount(() => {
+  function unregister() {
     if (!entryId) return
     removeEntry(entryId)
     entryId = null
+  }
+
+  onMounted(() => {
+    if (active) {
+      if (active.value) register()
+      return
+    }
+    register()
   })
+
+  if (active) {
+    watch(active, (isOpen) => {
+      if (isOpen) register()
+      else unregister()
+    })
+  }
+
+  onBeforeUnmount(unregister)
 }

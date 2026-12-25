@@ -86,15 +86,15 @@ const metaItems = computed(() => {
       <h2 class="line-clamp-2 w-full text-base font-semibold leading-snug text-foreground">
         {{ props.name }}
       </h2>
-      <div class="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal leading-4 text-muted-foreground tabular-nums">
+      <div class="flex w-full flex-wrap items-center gap-x-3.5 gap-y-1.5 text-sm font-normal leading-5 text-muted-foreground tabular-nums md:gap-x-3 md:gap-y-1 md:text-xs md:leading-4">
         <span
           v-for="item in metaItems"
           :key="item.key"
-          class="inline-flex items-center gap-1"
+          class="inline-flex items-center gap-1.5 md:gap-1"
         >
           <component
             :is="item.icon"
-            class="size-3.5 shrink-0"
+            class="size-4 shrink-0 md:size-3.5"
             aria-hidden="true"
           />
           <span>{{ item.label }}</span>

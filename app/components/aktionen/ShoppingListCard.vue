@@ -59,7 +59,7 @@ function getEntryPortions(entryKey: string): number {
         <h3 class="truncate text-base font-semibold text-foreground">
           {{ props.title }}
         </h3>
-        <p class="mt-0.5 text-xs text-muted-foreground tabular-nums">
+        <p class="mt-0.5 text-sm text-muted-foreground tabular-nums md:text-xs">
           {{ props.entries.length }} {{ props.entries.length === 1 ? 'Rezept' : 'Rezepte' }}
           · {{ props.totalIngredients }} Zutaten
         </p>
