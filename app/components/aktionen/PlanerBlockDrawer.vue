@@ -88,9 +88,9 @@ import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vu
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
+import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   PLANER_BLOCK_TYPES,
-  PLANER_PEOPLE,
   resolvePlanerPerson,
   usePlanerRecipes,
   type PersonOption,
@@ -220,7 +220,20 @@ const activeTab = ref<'overview' | 'material' | 'recipe'>('overview')
 const dateTimePopoverOpen = ref(false)
 const dayPickerOpen = ref(false)
 const peopleOpen = ref(false)
-const personQuery = ref('')
+const peopleRowRef = ref<HTMLElement | null>(null)
+const peopleLabelLocked = ref<boolean | null>(null)
+const showAddPersonLabel = computed(() =>
+  peopleLabelLocked.value ?? ((draft.value?.people.length ?? 0) === 0),
+)
+
+watch(peopleOpen, (isOpen) => {
+  if (isOpen) {
+    peopleLabelLocked.value = (draft.value?.people.length ?? 0) === 0
+  }
+  else {
+    peopleLabelLocked.value = null
+  }
+})
 const deleteDialogOpen = ref(false)
 const moreMenuOpen = ref(false)
 const copyFeedback = ref(false)
@@ -447,7 +460,7 @@ watch(
       notesHtml: props.block.notesHtml ?? '',
     }
     activeTab.value = draft.value.type === 'Essen' ? 'recipe' : 'overview'
-    personQuery.value = ''
+    resetPeoplePicker()
     recipeOpen.value = false
     recipeQuery.value = ''
     detailRecipe.value = null
@@ -538,14 +551,6 @@ function handleTitleInput(event: Event) {
 }
 
 // ── People helpers ──────────────────────────────────────
-const filteredPeople = computed(() => {
-  const q = personQuery.value.trim().toLowerCase()
-  if (!q) return PLANER_PEOPLE
-  return PLANER_PEOPLE.filter(p =>
-    p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q),
-  )
-})
-
 function isPersonSelected(person: PersonOption): boolean {
   if (!draft.value) return false
   return draft.value.people.includes(person.shortName) || draft.value.people.includes(person.name)
@@ -568,11 +573,19 @@ function removePerson(label: string) {
   emitUpdate()
 }
 
-function handlePersonSearchKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-    event.target.blur()
-  }
-}
+const {
+  query: personQuery,
+  highlightedIndex: highlightedPersonIndex,
+  filteredPeople,
+  completionSuffix: personCompletionSuffix,
+  handleKeydown: handlePersonSearchKeydown,
+  reset: resetPeoplePicker,
+} = usePlanerPeoplePicker({
+  open: peopleOpen,
+  isSelected: isPersonSelected,
+  onToggle: togglePerson,
+  blurOnEmptyEnter: true,
+})
 
 // ── Attachments helpers ─────────────────────────────────
 function addFiles(files: File[]) {
@@ -783,11 +796,6 @@ function removeMaterial(id: string) {
 function updateMaterialAmount(item: PlanerBlockMaterial, raw: string | number) {
   const num = Math.max(1, Number.parseInt(String(raw), 10) || 1)
   item.amount = item.maxAvailable !== undefined ? Math.min(num, item.maxAvailable) : num
-  emitUpdate()
-}
-
-function setMaterialCategory(item: PlanerBlockMaterial, category: string) {
-  item.category = category
   emitUpdate()
 }
 
@@ -1213,81 +1221,94 @@ function confirmDelete() {
             </div>
 
             <!-- Meta (Verantwortliche) -->
-            <div class="flex flex-wrap items-center gap-2 px-5 pb-2 md:px-6">
-              <PersonTag
-                v-for="label in draft.people"
-                :key="label"
-                :name="label"
-                :avatar="resolvePlanerPerson(label)?.avatar"
-                :initials="resolvePlanerPerson(label)?.initials"
-                :avatar-class="resolvePlanerPerson(label)?.avatarClass"
-                variant="outline"
-                removable
-                @remove="removePerson(label)"
-              />
-
-              <ResponsivePopover
-                v-model:open="peopleOpen"
-                title="Verantwortliche hinzufügen"
-                description="Suche und wähle eine oder mehrere verantwortliche Personen aus."
-                align="start"
-                :side-offset="6"
-                content-class="w-76 overflow-hidden p-0"
-                drawer-content-class="h-[75dvh]"
+            <div class="px-5 pb-2 md:px-6">
+              <div
+                ref="peopleRowRef"
+                class="flex flex-wrap items-center gap-2"
               >
-                <template #trigger>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    roundness="rounded"
-                    aria-label="Verantwortliche hinzufügen"
-                  >
-                    <Plus class="size-4" />
-                  </Button>
-                </template>
+                <PersonTag
+                  v-for="label in draft.people"
+                  :key="label"
+                  :name="label"
+                  :avatar="resolvePlanerPerson(label)?.avatar"
+                  :initials="resolvePlanerPerson(label)?.initials"
+                  :avatar-class="resolvePlanerPerson(label)?.avatarClass"
+                  variant="outline"
+                  removable
+                  @remove="removePerson(label)"
+                />
 
-                <template #drawer-subheader>
-                  <SearchInput
-                    v-model="personQuery"
-                    type="search"
-                    enterkeyhint="search"
-                    clearable
-                    placeholder="Person suchen …"
-                    aria-label="Person suchen"
-                    @keydown="handlePersonSearchKeydown"
-                  />
-                </template>
+                <ResponsivePopover
+                  v-model:open="peopleOpen"
+                  title="Verantwortliche hinzufügen"
+                  description="Suche und wähle eine oder mehrere verantwortliche Personen aus."
+                  align="start"
+                  :anchor="peopleRowRef"
+                  :side-offset="6"
+                  content-class="w-76 overflow-hidden p-0"
+                  drawer-content-class="h-[75dvh]"
+                >
+                  <template #trigger>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      :size="showAddPersonLabel ? 'sm' : 'icon-sm'"
+                      roundness="rounded"
+                      :aria-label="!showAddPersonLabel ? 'Verantwortliche hinzufügen' : undefined"
+                      :class="showAddPersonLabel ? '-ml-2.5 text-muted-foreground hover:text-foreground' : '-ml-1'"
+                    >
+                      <Plus class="size-4" />
+                      <span v-if="showAddPersonLabel">Verantwortliche hinzufügen</span>
+                    </Button>
+                  </template>
 
-                <template #default="{ isMobile }">
-                  <PlanerPeopleList
-                    v-if="isMobile"
-                    variant="sheet"
-                    :people="filteredPeople"
-                    :selected="draft.people"
-                    @toggle="togglePerson"
-                  />
-                  <div
-                    v-else
-                    class="flex flex-col"
-                  >
-                    <div class="border-b border-border p-1.5">
-                      <SearchInput
-                        v-model="personQuery"
-                        variant="subtle"
-                        placeholder="Person suchen …"
-                        aria-label="Person suchen"
-                      />
-                    </div>
+                  <template #drawer-subheader>
+                    <SearchInput
+                      v-model="personQuery"
+                      type="search"
+                      enterkeyhint="search"
+                      clearable
+                      placeholder="Person suchen …"
+                      aria-label="Person suchen"
+                      @keydown="handlePersonSearchKeydown"
+                    />
+                  </template>
+
+                  <template #default="{ isMobile }">
                     <PlanerPeopleList
+                      v-if="isMobile"
+                      variant="sheet"
                       :people="filteredPeople"
                       :selected="draft.people"
-                      max-height="220px"
                       @toggle="togglePerson"
                     />
-                  </div>
-                </template>
-              </ResponsivePopover>
+                    <div
+                      v-else
+                      class="flex flex-col"
+                    >
+                      <div class="border-b border-border p-1.5">
+                        <SearchInput
+                          v-model="personQuery"
+                          variant="subtle"
+                          :completion-suffix="personCompletionSuffix"
+                          :show-enter-hint="Boolean(personCompletionSuffix) || highlightedPersonIndex >= 0"
+                          placeholder="Person suchen …"
+                          aria-label="Person suchen"
+                          @keydown="handlePersonSearchKeydown"
+                        />
+                      </div>
+                      <PlanerPeopleList
+                        :people="filteredPeople"
+                        :selected="draft.people"
+                        :highlighted-index="highlightedPersonIndex"
+                        max-height="220px"
+                        @highlight="highlightedPersonIndex = $event"
+                        @toggle="togglePerson"
+                      />
+                    </div>
+                  </template>
+                </ResponsivePopover>
+              </div>
             </div>
           </div>
 
@@ -1377,17 +1398,16 @@ function confirmDelete() {
               class="m-0 flex flex-col gap-2 md:pr-2"
             >
               <!-- Column headers -->
-              <div class="grid grid-cols-[minmax(0,1fr)_80px_76px] items-center gap-2.5 text-sm font-medium text-muted-foreground">
+              <div class="grid grid-cols-[minmax(0,1fr)_80px] items-center gap-2.5 text-sm font-medium text-muted-foreground">
                 <span>Material</span>
                 <span>Menge</span>
-                <span>Kategorie</span>
               </div>
 
               <!-- Draggable Material Rows (shared DraggableRowList component) -->
               <DraggableRowList
                 ref="materialListRef"
                 :items="draft.materials ?? []"
-                grid-class="grid grid-cols-[minmax(0,1fr)_80px_76px] items-center gap-2.5"
+                grid-class="grid grid-cols-[minmax(0,1fr)_80px] items-center gap-2.5"
                 row-label="Material verschieben"
                 @move="moveMaterial"
                 @drag-start="() => { isDraggingMaterial = true; closeMaterialSuggestions() }"
@@ -1483,68 +1503,16 @@ function confirmDelete() {
                   <!-- Menge (no unit dropdown, Enter -> next row) -->
                   <Input
                     :ref="(el) => setMaterialAmountRef(item.id, el)"
-                    :model-value="item.amount"
+                    :model-value="!item.name.trim() && item.amount === 1 ? '' : item.amount"
                     type="number"
                     min="1"
                     :max="item.maxAvailable"
+                    placeholder="1"
                     aria-label="Menge"
                     class="text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     @update:model-value="(val) => updateMaterialAmount(item, val)"
                     @keydown.enter.prevent="handleMaterialAmountEnter(index)"
                   />
-
-                  <!-- Real Kategorie DropdownMenu (monochrome pill style) -->
-                  <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
-                      <button
-                        type="button"
-                        aria-label="Kategorie wählen"
-                        :class="cn(
-                          'flex h-11 w-full items-center justify-between rounded-xl border border-input bg-transparent text-sm shadow-xs transition-colors outline-none hover:bg-accent/50 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-9 md:rounded-md dark:bg-input/30 dark:hover:bg-input/50',
-                          item.category ? 'p-1' : 'px-2.5 text-muted-foreground',
-                        )"
-                      >
-                        <template v-if="item.category">
-                          <span class="flex h-full w-full items-center justify-between rounded-md bg-secondary px-2 text-foreground">
-                            <component
-                              :is="getMaterialCategoryIcon(item.category)"
-                              class="size-3.5 shrink-0"
-                            />
-                            <ChevronDown class="size-3 text-muted-foreground" />
-                          </span>
-                        </template>
-                        <template v-else>
-                          <Tag class="size-3.5 shrink-0" />
-                          <ChevronDown class="size-3 shrink-0 opacity-60" />
-                        </template>
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      class="w-48"
-                    >
-                      <DropdownMenuItem
-                        v-for="cat in materialCategories"
-                        :key="cat.label"
-                        class="gap-2.5 px-2 py-1.5"
-                        @select="setMaterialCategory(item, cat.label)"
-                      >
-                        <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
-                          <component
-                            :is="cat.icon"
-                            class="size-3.5"
-                          />
-                        </span>
-                        <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                          {{ cat.label }}
-                        </span>
-                        <Check
-                          v-if="item.category === cat.label"
-                          class="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
 
                   <!-- Remove button (absolutely positioned in right margin with 4px gap on each side) -->
                   <RowRemoveButton
@@ -1563,33 +1531,13 @@ function confirmDelete() {
                     tabindex="-1"
                   />
                   <Input
-                    :model-value="item.amount"
+                    :model-value="!item.name.trim() && item.amount === 1 ? '' : item.amount"
                     type="number"
                     placeholder="1"
                     readonly
                     tabindex="-1"
                     class="text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
-                  <div
-                    :class="cn(
-                      'flex h-11 w-full items-center justify-between rounded-xl border border-input bg-transparent text-sm shadow-xs md:h-9 md:rounded-md dark:bg-input/30',
-                      item.category ? 'p-1' : 'px-2.5 text-muted-foreground',
-                    )"
-                  >
-                    <template v-if="item.category">
-                      <span class="flex h-full w-full items-center justify-between rounded-md bg-secondary px-2 text-foreground">
-                        <component
-                          :is="getMaterialCategoryIcon(item.category)"
-                          class="size-3.5 shrink-0"
-                        />
-                        <ChevronDown class="size-3 text-muted-foreground" />
-                      </span>
-                    </template>
-                    <template v-else>
-                      <Tag class="size-3.5 shrink-0" />
-                      <ChevronDown class="size-3 shrink-0 opacity-60" />
-                    </template>
-                  </div>
                 </template>
 
                 <template #footer>

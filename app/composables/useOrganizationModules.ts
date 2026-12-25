@@ -16,6 +16,7 @@ export function useOrganizationModules() {
       material: true,
       materialGroups: true,
       scanner: true,
+      damages: true,
     }),
   )
 

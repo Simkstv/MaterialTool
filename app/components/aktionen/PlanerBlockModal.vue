@@ -32,8 +32,8 @@ import { type PlanerBlockType } from './PlanerBlock.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
+import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
-  PLANER_PEOPLE,
   resolvePlanerPerson,
   usePlanerRecipes,
   type PersonOption,
@@ -93,42 +93,9 @@ const dayPickerOpen = ref(false)
 const peopleOpen = ref(false)
 const peopleAnchorRef = ref<HTMLElement | null>(null)
 const peopleInputRef = ref<HTMLInputElement | null>(null)
-const peopleItemRefs = ref<HTMLElement[]>([])
-const highlightedPersonIndex = ref(-1)
-const personQuery = ref('')
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
-
-watch(
-  () => [open.value, props.block] as const,
-  ([isOpen, block]) => {
-    if (!isOpen || !block) return
-    form.id = block.id
-    form.title = block.title
-    form.type = block.type
-    form.dayId = block.dayId
-    form.startMinutes = block.startMinutes
-    form.endMinutes = block.endMinutes
-    form.people = [...block.people]
-    form.recipeId = block.recipeId
-    personQuery.value = ''
-    highlightedPersonIndex.value = -1
-    recipeQuery.value = ''
-    dayPickerOpen.value = false
-    peopleOpen.value = false
-    recipeOpen.value = false
-  },
-  { immediate: true },
-)
-
-const filteredPeople = computed(() => {
-  const q = personQuery.value.trim().toLowerCase()
-  if (!q) return PLANER_PEOPLE
-  return PLANER_PEOPLE.filter(p =>
-    p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q),
-  )
-})
 
 function isPersonSelected(person: PersonOption): boolean {
   return form.people.includes(person.shortName) || form.people.includes(person.name)
@@ -149,86 +116,50 @@ function removePerson(label: string) {
   form.people = form.people.filter(entry => entry !== label)
 }
 
-function addPersonFromInput() {
-  const firstMatch = filteredPeople.value[0]
-  if (firstMatch && !isPersonSelected(firstMatch)) {
-    togglePerson(firstMatch)
-    personQuery.value = ''
-  }
-}
+const {
+  query: personQuery,
+  highlightedIndex: highlightedPersonIndex,
+  filteredPeople,
+  completionSuffix: personCompletionSuffix,
+  handleKeydown: handlePeopleKeydown,
+  reset: resetPeoplePicker,
+} = usePlanerPeoplePicker({
+  open: peopleOpen,
+  isSelected: isPersonSelected,
+  onToggle: togglePerson,
+  onBackspaceEmpty: () => {
+    if (form.people.length > 0) {
+      form.people = form.people.slice(0, -1)
+    }
+  },
+})
+
+watch(
+  () => [open.value, props.block] as const,
+  ([isOpen, block]) => {
+    if (!isOpen || !block) return
+    form.id = block.id
+    form.title = block.title
+    form.type = block.type
+    form.dayId = block.dayId
+    form.startMinutes = block.startMinutes
+    form.endMinutes = block.endMinutes
+    form.people = [...block.people]
+    form.recipeId = block.recipeId
+    resetPeoplePicker()
+    recipeQuery.value = ''
+    dayPickerOpen.value = false
+    peopleOpen.value = false
+    recipeOpen.value = false
+  },
+  { immediate: true },
+)
 
 function focusPeopleInput() {
   peopleOpen.value = true
   nextTick(() => {
     peopleInputRef.value?.focus()
   })
-}
-
-watch(personQuery, () => {
-  highlightedPersonIndex.value = -1
-})
-
-watch(peopleOpen, (isOpen) => {
-  if (!isOpen) {
-    highlightedPersonIndex.value = -1
-  }
-})
-
-function handlePeopleKeydown(event: KeyboardEvent) {
-  const list = filteredPeople.value
-
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    if (!peopleOpen.value) {
-      peopleOpen.value = true
-    }
-    if (list.length === 0) return
-    const nextIdx = highlightedPersonIndex.value < list.length - 1
-      ? highlightedPersonIndex.value + 1
-      : 0
-    highlightedPersonIndex.value = nextIdx
-    nextTick(() => {
-      peopleItemRefs.value[nextIdx]?.scrollIntoView({ block: 'nearest' })
-    })
-    return
-  }
-
-  if (event.key === 'ArrowUp') {
-    if (!peopleOpen.value || list.length === 0) return
-    event.preventDefault()
-    const nextIdx = highlightedPersonIndex.value > 0
-      ? highlightedPersonIndex.value - 1
-      : -1
-    highlightedPersonIndex.value = nextIdx
-    if (nextIdx >= 0) {
-      nextTick(() => {
-        peopleItemRefs.value[nextIdx]?.scrollIntoView({ block: 'nearest' })
-      })
-    }
-    return
-  }
-
-  if (event.key === 'Escape' && peopleOpen.value) {
-    event.preventDefault()
-    event.stopPropagation()
-    peopleOpen.value = false
-    return
-  }
-
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    if (peopleOpen.value && highlightedPersonIndex.value >= 0 && list[highlightedPersonIndex.value]) {
-      togglePerson(list[highlightedPersonIndex.value]!)
-      return
-    }
-    addPersonFromInput()
-  }
-}
-
-function handlePersonBackspace() {
-  if (personQuery.value === '' && form.people.length > 0) {
-    form.people = form.people.slice(0, -1)
-  }
 }
 
 const selectedRecipe = computed(() => findRecipe(form.recipeId))
@@ -390,16 +321,25 @@ function removeBlock() {
                   @remove="removePerson(person)"
                 />
 
-                <input
-                  ref="peopleInputRef"
-                  v-model="personQuery"
-                  type="text"
-                  :placeholder="form.people.length ? 'Weitere …' : 'Verantwortliche hinzufügen'"
-                  class="min-w-[100px] flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                  @focus="peopleOpen = true"
-                  @keydown="handlePeopleKeydown"
-                  @keydown.backspace="handlePersonBackspace"
-                >
+                <div class="relative min-w-[100px] flex-1">
+                  <div
+                    v-if="personCompletionSuffix"
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-0 flex items-center overflow-hidden text-sm whitespace-pre"
+                  >
+                    <span class="invisible">{{ personQuery }}</span>
+                    <span class="text-muted-foreground">{{ personCompletionSuffix }}</span>
+                  </div>
+                  <input
+                    ref="peopleInputRef"
+                    v-model="personQuery"
+                    type="text"
+                    :placeholder="form.people.length ? 'Weitere …' : 'Verantwortliche hinzufügen'"
+                    class="relative w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                    @focus="peopleOpen = true"
+                    @keydown="handlePeopleKeydown"
+                  >
+                </div>
               </div>
 
               <CornerDownLeft class="size-3.5 shrink-0 text-muted-foreground" />

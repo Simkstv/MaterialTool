@@ -8,14 +8,26 @@ import {
   SidebarInset,
   SidebarProvider,
 } from '@/components/ui/sidebar'
+import {
+  SIDEBAR_COOKIE_MAX_AGE,
+  SIDEBAR_COOKIE_NAME,
+} from '@/components/ui/sidebar/utils'
 
 const route = useRoute()
 const showMobileBottomNav = computed(() => !route.meta.hideMobileBottomNav)
 const isFixedMobileLayout = computed(() => Boolean(route.meta.fixedMobileLayout))
+const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
+  default: () => true,
+  maxAge: SIDEBAR_COOKIE_MAX_AGE,
+  path: '/',
+})
 </script>
 
 <template>
-  <SidebarProvider class="h-svh overflow-hidden">
+  <SidebarProvider
+    v-model:open="sidebarOpen"
+    class="h-svh overflow-hidden"
+  >
     <AppSidebar />
 
     <SidebarInset class="min-h-0 min-w-0 overflow-hidden">

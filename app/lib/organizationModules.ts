@@ -51,6 +51,14 @@ export const organizationModules = [
     url: '/scanner',
     icon: ScanLine,
   },
+  {
+    key: 'damages',
+    title: 'Schäden',
+    description: 'Schäden und offene Probleme verwalten',
+    group: 'Material & Lager',
+    url: '/damages',
+    icon: TriangleAlert,
+  },
 ] as const
 
 export type OrganizationModuleKey =

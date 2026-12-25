@@ -9,15 +9,19 @@ const props = withDefaults(defineProps<{
   id?: string
   placeholder?: string
   autocomplete?: string
+  minlength?: number
   required?: boolean
   disabled?: boolean
+  ariaInvalid?: boolean
   inputClass?: string
 }>(), {
   id: undefined,
   placeholder: 'Passwort',
   autocomplete: 'current-password',
+  minlength: undefined,
   required: false,
   disabled: false,
+  ariaInvalid: undefined,
   inputClass: '',
 })
 
@@ -33,8 +37,10 @@ const showPassword = ref(false)
       :type="showPassword ? 'text' : 'password'"
       :placeholder="props.placeholder"
       :autocomplete="props.autocomplete"
+      :minlength="props.minlength"
       :required="props.required"
       :disabled="props.disabled"
+      :aria-invalid="props.ariaInvalid"
       :class="cn('pr-10', props.inputClass)"
     />
     <Button

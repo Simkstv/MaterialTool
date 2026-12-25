@@ -16,8 +16,8 @@ definePageMeta({
 })
 
 useSeoMeta({
-  title: 'Datenschutz | {{ programData.programName }}',
-  description: 'Datenschutzerklärung von {{ programData.programName }}',
+  title: `Datenschutz | ${programData.programName}`,
+  description: `Datenschutzerklärung von ${programData.programName}`,
 })
 </script>
 

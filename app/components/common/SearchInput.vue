@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { Search, X } from '@lucide/vue'
+import { CornerDownLeft, Search, X } from '@lucide/vue'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -11,6 +11,8 @@ const props = withDefaults(defineProps<{
   type?: 'text' | 'search'
   enterkeyhint?: 'search' | 'enter' | 'done' | 'go' | 'next' | 'previous' | 'send'
   clearable?: boolean
+  completionSuffix?: string
+  showEnterHint?: boolean
   wrapperClass?: string
   inputClass?: string
   disabled?: boolean
@@ -21,6 +23,8 @@ const props = withDefaults(defineProps<{
   type: 'text',
   enterkeyhint: undefined,
   clearable: false,
+  completionSuffix: '',
+  showEnterHint: false,
   wrapperClass: '',
   inputClass: '',
   disabled: false,
@@ -64,25 +68,40 @@ defineExpose({
   <div
     v-if="props.variant === 'subtle'"
     ref="rootRef"
-    :class="cn('flex items-center gap-2 rounded-sm bg-muted/60 px-2 py-1.5', props.wrapperClass)"
+    :class="cn('flex items-center gap-2 px-2 py-1.5', props.wrapperClass)"
   >
     <Search class="size-3.5 shrink-0 text-muted-foreground" />
-    <input
-      v-model="modelValue"
-      :type="props.type"
-      :enterkeyhint="props.enterkeyhint"
-      :placeholder="props.placeholder"
-      :aria-label="props.ariaLabel"
-      :disabled="props.disabled"
-      :class="cn(
-        'w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
-        props.clearable && '[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden',
-        props.inputClass,
-      )"
-      @keydown="emit('keydown', $event)"
-      @focus="emit('focus', $event)"
-      @blur="emit('blur', $event)"
-    >
+    <div class="relative min-w-0 flex-1">
+      <div
+        v-if="props.completionSuffix"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 flex items-center overflow-hidden text-sm whitespace-pre"
+      >
+        <span class="invisible">{{ modelValue }}</span>
+        <span class="text-muted-foreground">{{ props.completionSuffix }}</span>
+      </div>
+      <input
+        v-model="modelValue"
+        :type="props.type"
+        :enterkeyhint="props.enterkeyhint"
+        :placeholder="props.placeholder"
+        :aria-label="props.ariaLabel"
+        :disabled="props.disabled"
+        :class="cn(
+          'relative w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50',
+          props.clearable && '[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden',
+          props.inputClass,
+        )"
+        @keydown="emit('keydown', $event)"
+        @focus="emit('focus', $event)"
+        @blur="emit('blur', $event)"
+      >
+    </div>
+    <CornerDownLeft
+      v-if="props.showEnterHint"
+      aria-hidden="true"
+      class="size-3.5 shrink-0 text-muted-foreground"
+    />
     <Transition
       enter-active-class="transition-[opacity,transform] duration-150 ease-out"
       enter-from-class="scale-75 opacity-0"

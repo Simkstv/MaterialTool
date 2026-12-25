@@ -3,6 +3,7 @@ import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { Info, LoaderCircle } from '@lucide/vue'
 import AuthFooter from '@/components/auth/AuthFooter.vue'
+import PasswordInput from '@/components/auth/PasswordInput.vue'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -24,13 +25,12 @@ import {
 } from '@/components/ui/field'
 
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 import {
   Tooltip,
@@ -64,12 +64,6 @@ const groups = [
     name: 'Stamm Don Bosco',
   }
 ]
-
-// Selected group
-const selectedGroup = computed(() => {
-  return groups.find(item => item.id === group.value)?.name
-    ?? 'Gruppe auswählen'
-})
 
 // Validation
 const passwordsMatch = computed(() => {
@@ -135,12 +129,12 @@ async function handleSignup() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card class="rounded-xl shadow-sm">
+    <Card class="rounded-xl shadow-xl">
 
       <!-- Header -->
-      <CardHeader class="gap-1 text-center">
-        <CardTitle class="text-xl font-medium">
-          Account Erstellen
+      <CardHeader class="space-y-2 text-center">
+        <CardTitle class="text-2xl font-semibold">
+          Account erstellen
         </CardTitle>
 
         <CardDescription>
@@ -150,7 +144,7 @@ async function handleSignup() {
 
       <CardContent>
         <form @submit.prevent="handleSignup">
-          <FieldGroup class="gap-7">
+          <FieldGroup class="gap-5">
 
             <!-- E-Mail -->
             <Field class="gap-2">
@@ -163,32 +157,20 @@ async function handleSignup() {
                 id="email"
                 v-model="email"
                 type="email"
-                placeholder="m@example.com"
+                placeholder="name@beispiel.de"
                 autocomplete="email"
-                :disabled="loading"
+                :disabled="loading || !!successMessage"
                 required
               />
             </Field>
 
             <!-- Password -->
             <Field class="gap-2">
-              <FieldLabel for="password">
-                Passwort
-                <span class="text-destructive">*</span>
-              </FieldLabel>
-
-              <div class="relative">
-                <Input
-                  id="password"
-                  v-model="password"
-                  type="password"
-                  placeholder="Passwort eingeben"
-                  autocomplete="new-password"
-                  :minlength="minPasswordLength"
-                  :disabled="loading"
-                  class="pr-10"
-                  required
-                />
+              <div class="flex items-center gap-1.5">
+                <FieldLabel for="password">
+                  Passwort
+                  <span class="text-destructive">*</span>
+                </FieldLabel>
 
                 <TooltipProvider>
                   <Tooltip>
@@ -196,11 +178,9 @@ async function handleSignup() {
                       <button
                         type="button"
                         aria-label="Passwortanforderungen"
-                        class="absolute inset-y-0 right-0
-                               flex items-center px-3
-                               text-muted-foreground"
+                        class="inline-flex items-center text-muted-foreground hover:text-foreground"
                       >
-                        <Info class="size-4" />
+                        <Info class="size-3.5" />
                       </button>
                     </TooltipTrigger>
 
@@ -211,6 +191,17 @@ async function handleSignup() {
                   </Tooltip>
                 </TooltipProvider>
               </div>
+
+              <PasswordInput
+                id="password"
+                v-model="password"
+                placeholder="Passwort eingeben"
+                autocomplete="new-password"
+                :minlength="minPasswordLength"
+                :disabled="loading || !!successMessage"
+                :aria-invalid="password !== '' && !passwordValid"
+                required
+              />
 
               <p
                 v-if="password && !passwordValid"
@@ -227,15 +218,13 @@ async function handleSignup() {
                 <span class="text-destructive">*</span>
               </FieldLabel>
 
-              <Input
+              <PasswordInput
                 id="confirm-password"
                 v-model="confirmPassword"
-                type="password"
+                placeholder="Passwort wiederholen"
                 autocomplete="new-password"
-                :disabled="loading"
-                :aria-invalid="
-                  confirmPassword !== '' && !passwordsMatch
-                "
+                :disabled="loading || !!successMessage"
+                :aria-invalid="confirmPassword !== '' && !passwordsMatch"
                 required
               />
 
@@ -250,49 +239,31 @@ async function handleSignup() {
 
             <!-- Group Selection -->
             <Field class="gap-2">
-              <FieldLabel id="group-label">
+              <FieldLabel for="signup-group">
                 Gruppe
                 <span class="text-destructive">*</span>
               </FieldLabel>
 
-              <DropdownMenu>
-                <DropdownMenuTrigger as-child>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    class="w-full justify-center"
-                    aria-labelledby="group-label selected-group"
-                    :disabled="loading"
-                  >
-                    <span id="selected-group">
-                      {{ selectedGroup }}
-                    </span>
-                  </Button>
-                </DropdownMenuTrigger>
-
-                <DropdownMenuContent
-                  align="start"
-                  :side-offset="4"
-                  class="w-[var(--reka-dropdown-menu-trigger-width)]"
+              <Select
+                v-model="group"
+                :disabled="loading || !!successMessage"
+              >
+                <SelectTrigger
+                  id="signup-group"
+                  class="w-full"
                 >
-                  <DropdownMenuLabel>
-                    Gruppe
-                  </DropdownMenuLabel>
-
-                  <DropdownMenuRadioGroup v-model="group">
-                    <DropdownMenuRadioItem
-                      v-for="item in groups"
-                      :key="item.id"
-                      :value="item.id"
-                      class="cursor-pointer"
-                    >
-                      {{ item.name }}
-                    </DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-
-                </DropdownMenuContent>
-              </DropdownMenu>
+                  <SelectValue placeholder="Gruppe auswählen" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="item in groups"
+                    :key="item.id"
+                    :value="item.id"
+                  >
+                    {{ item.name }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </Field>
 
             <!-- Error Message -->
@@ -316,6 +287,7 @@ async function handleSignup() {
             <Field>
               <Button
                 type="submit"
+                size="lg"
                 class="w-full"
                 :disabled="loading || !formValid || !!successMessage"
               >
@@ -327,7 +299,7 @@ async function handleSignup() {
                 {{
                   loading
                     ? 'Anfrage wird gesendet...'
-                    : 'Account Anfragen'
+                    : 'Account anfragen'
                 }}
               </Button>
             </Field>

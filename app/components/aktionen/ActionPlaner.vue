@@ -205,16 +205,26 @@ const dayJumpBlocks = computed<DayJumpBlock[]>(() => {
     if (seenStarts.has(startIndex)) continue
     seenStarts.add(startIndex)
 
+    const chunkEndIndex = Math.min(days.length - 1, i + VISIBLE_DAYS - 1)
+    const chunkFirst = days[i]!
+    const chunkLast = days[chunkEndIndex]!
+
     const endIndex = Math.min(days.length - 1, startIndex + VISIBLE_DAYS - 1)
     const first = days[startIndex]!
     const last = days[endIndex]!
     const firstDayNum = first.date.split('.')[0]
+    const visibleRange = `${first.shortLabel}, ${firstDayNum}.–${last.shortLabel}, ${last.date}`
+    const isClamped = startIndex !== i
     blocks.push({
       startIndex,
       endIndex,
-      label: `Tag ${first.dayNumber}–${last.dayNumber}`,
-      dateRange: `${first.shortLabel}, ${firstDayNum}.–${last.shortLabel}, ${last.date}`,
-      weekLabel: `Woche ${Math.floor(startIndex / 7) + 1}`,
+      label: chunkFirst.dayNumber === chunkLast.dayNumber
+        ? `Tag ${chunkFirst.dayNumber}`
+        : `Tag ${chunkFirst.dayNumber}–${chunkLast.dayNumber}`,
+      dateRange: isClamped
+        ? `Zeigt Tag ${first.dayNumber}–${last.dayNumber} (${visibleRange})`
+        : visibleRange,
+      weekLabel: `Woche ${Math.floor(i / 7) + 1}`,
     })
   }
   return blocks

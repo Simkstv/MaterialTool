@@ -2,6 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
+import { programData } from '@/lib/commonVariables'
 
 import AuthFooter from '@/components/auth/AuthFooter.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
@@ -81,7 +82,7 @@ async function handleLogin() {
 
         <CardDescription>
           Melde dich mit deiner E-Mail-Adresse und
-          deinem Passwort bei VatiPlani an.
+          deinem Passwort bei {{ programData.programName }} an.
         </CardDescription>
       </CardHeader>
 

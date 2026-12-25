@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onBeforeUnmount } from 'vue'
+import { toast } from 'vue-sonner'
 import { useColorMode } from '@vueuse/core'
 import {
   User,
@@ -200,9 +201,7 @@ const twoFactorModalOpen = ref(false)
 function savePassword(_data: PasswordData) {
   // TODO: Passwortänderung über das Backend durchführen
   // Modal erst nach erfolgreicher Speicherung schließen
-  window.alert(
-    'Die Passwortänderung ist noch nicht mit dem Backend verbunden.',
-  )
+  toast.info('Die Passwortänderung ist noch nicht mit dem Backend verbunden.')
 }
 
 function onTwoFactorEnabled() {

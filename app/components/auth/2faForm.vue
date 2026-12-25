@@ -94,7 +94,7 @@ async function handleVerification() {
 
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">
-        <CardTitle class="text-xl font-semibold">
+        <CardTitle class="text-2xl font-semibold">
           Zwei-Faktor-Authentifizierung
         </CardTitle>
 

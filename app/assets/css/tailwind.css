@@ -3,10 +3,28 @@
 @import "tw-animate-css";
 @import "shadcn-vue/tailwind.css";
 
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter Variable Fallback';
+  src: local('Arial');
+  ascent-override: 90.49%;
+  descent-override: 22.56%;
+  line-gap-override: 0%;
+  size-adjust: 107.06%;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: 'Inter Variable', sans-serif;
+  --font-sans: 'Inter Variable', 'Inter Variable Fallback', sans-serif;
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -422,19 +440,7 @@
   animation: none !important;
 }
 
-/* Background scale for native app feel when a sheet is open */
-[data-slot="sidebar-inset"] {
-  transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 220ms cubic-bezier(0.32, 0.72, 0, 1);
-  transform-origin: center center;
-}
-
-body:has([data-slot="sheet-content"][data-state="open"]) [data-slot="sidebar-inset"] {
-  transform: scale(0.97);
-  filter: brightness(0.97);
-  transition-duration: 300ms;
-}
-
-/* Mobile parallax push + scale for background content when a left/right sheet opens */
+/* Mobile parallax push + scale for background content when a sheet opens */
 @media (max-width: 767px) {
   * {
     scrollbar-width: none;
@@ -447,6 +453,13 @@ body:has([data-slot="sheet-content"][data-state="open"]) [data-slot="sidebar-ins
   [data-slot="sidebar-inset"],
   [data-slot="mobile-bottom-nav"] {
     transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 220ms cubic-bezier(0.32, 0.72, 0, 1);
+    transform-origin: center center;
+  }
+
+  body:has([data-slot="sheet-content"][data-state="open"]) [data-slot="sidebar-inset"] {
+    transform: scale(0.97);
+    filter: brightness(0.97);
+    transition-duration: 300ms;
   }
 
   body:has([data-slot="sheet-content"][data-side="right"][data-state="open"]) [data-slot="sidebar-inset"],

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick, ref, watch } from 'vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -24,6 +25,22 @@ const emit = defineEmits<{
   highlight: [index: number]
 }>()
 
+const itemRefs = ref<Array<HTMLElement | null>>([])
+
+function setItemRef(index: number, el: unknown) {
+  itemRefs.value[index] = el instanceof HTMLElement ? el : null
+}
+
+watch(
+  () => props.highlightedIndex,
+  (index) => {
+    if (index < 0) return
+    nextTick(() => {
+      itemRefs.value[index]?.scrollIntoView({ block: 'nearest' })
+    })
+  },
+)
+
 function isSelected(person: PersonOption): boolean {
   return props.selected.includes(person.shortName) || props.selected.includes(person.name)
 }
@@ -37,6 +54,7 @@ function isSelected(person: PersonOption): boolean {
     <button
       v-for="(person, index) in props.people"
       :key="person.id"
+      :ref="(el) => setItemRef(index, el)"
       type="button"
       :aria-pressed="isSelected(person)"
       :class="cn(
@@ -83,6 +101,7 @@ function isSelected(person: PersonOption): boolean {
     <button
       v-for="(person, index) in props.people"
       :key="person.id"
+      :ref="(el) => setItemRef(index, el)"
       type="button"
       :class="cn(
         'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-accent',

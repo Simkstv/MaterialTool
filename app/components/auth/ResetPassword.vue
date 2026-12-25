@@ -52,7 +52,7 @@ async function handleResetPassword() {
       },
     })
 
-    if (response.status !== 202) {
+    if (response.status < 200 || response.status >= 300) {
       throw new Error('Unexpected API response')
     }
 
@@ -70,11 +70,11 @@ async function handleResetPassword() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card class="rounded-xl shadow-sm">
+    <Card class="rounded-xl shadow-xl">
 
       <!-- Header -->
-      <CardHeader class="gap-1 text-center">
-        <CardTitle class="text-xl font-medium">
+      <CardHeader class="space-y-2 text-center">
+        <CardTitle class="text-2xl font-semibold">
           Passwort vergessen?
         </CardTitle>
 
@@ -98,7 +98,7 @@ async function handleResetPassword() {
                 id="email"
                 v-model="email"
                 type="email"
-                placeholder="m@example.com"
+                placeholder="name@beispiel.de"
                 autocomplete="email"
                 :disabled="loading || !!successMessage"
                 :aria-invalid="!!errorMessage"
@@ -129,6 +129,7 @@ async function handleResetPassword() {
             <Field>
               <Button
                 type="submit"
+                size="lg"
                 class="w-full rounded-lg"
                 :disabled="loading || !!successMessage"
               >

@@ -143,8 +143,15 @@ function updateKeyboardInset() {
     keyboardInset.value = 0
     return
   }
-  const rawInset = Math.round(window.innerHeight - (vv.height + vv.offsetTop))
-  keyboardInset.value = rawInset > 40 ? rawInset : 0
+  const containerEl = quickFormRef.value?.offsetParent ?? listScrollRef.value?.offsetParent
+  const containerBottom = containerEl instanceof HTMLElement
+    ? containerEl.getBoundingClientRect().bottom
+    : document.documentElement.clientHeight
+  const rawInset = Math.round(containerBottom - (vv.height + vv.offsetTop))
+  // Nur echte Tastatur-Offsets (> 100 px) berücksichtigen, damit eine Browser-Leiste
+  // unten (z. B. Android Chrome Adressleiste bei interactive-widget=resizes-content)
+  // das Eingabefeld nicht zusätzlich nach oben schiebt.
+  keyboardInset.value = rawInset > 100 ? rawInset : 0
 }
 
 function attachViewportListeners() {
@@ -152,12 +159,14 @@ function attachViewportListeners() {
   updateKeyboardInset()
   window.visualViewport?.addEventListener('resize', updateKeyboardInset)
   window.visualViewport?.addEventListener('scroll', updateKeyboardInset)
+  window.addEventListener('resize', updateKeyboardInset)
 }
 
 function detachViewportListeners() {
   if (typeof window !== 'undefined') {
     window.visualViewport?.removeEventListener('resize', updateKeyboardInset)
     window.visualViewport?.removeEventListener('scroll', updateKeyboardInset)
+    window.removeEventListener('resize', updateKeyboardInset)
   }
   keyboardInset.value = 0
 }

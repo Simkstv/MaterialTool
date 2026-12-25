@@ -6,7 +6,7 @@ const frontendOnly =
   process.env.NUXT_PUBLIC_FRONTEND_ONLY === 'true'
 
 export default defineNuxtConfig({
-  css: ['@fontsource-variable/inter', '~/assets/css/tailwind.css'],
+  css: ['~/assets/css/tailwind.css'],
 
   app: {
     head: {
@@ -14,6 +14,15 @@ export default defineNuxtConfig({
         lang: 'de',
       },
       title: 'VatiPlani',
+      link: [
+        {
+          rel: 'preload',
+          as: 'font',
+          type: 'font/woff2',
+          href: '/fonts/inter-latin-wght-normal.woff2',
+          crossorigin: 'anonymous',
+        },
+      ],
       meta: [
         {
           name: 'viewport',

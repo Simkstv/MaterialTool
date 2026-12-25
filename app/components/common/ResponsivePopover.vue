@@ -3,9 +3,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import type { PopoverAnchorProps } from 'reka-ui'
 import {
   Drawer,
   DrawerContent,
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<{
   align?: 'start' | 'center' | 'end'
   side?: 'top' | 'right' | 'bottom' | 'left'
   sideOffset?: number
+  anchor?: PopoverAnchorProps['reference']
   contentClass?: string
   drawerContentClass?: string
 }>(), {
@@ -161,6 +164,11 @@ const drawerStyle = computed(() => {
     v-else
     v-model:open="open"
   >
+    <PopoverAnchor
+      v-if="props.anchor"
+      :reference="props.anchor"
+    />
+
     <PopoverTrigger as-child>
       <slot name="trigger" />
     </PopoverTrigger>
