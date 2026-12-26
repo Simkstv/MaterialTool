@@ -33,7 +33,7 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
     <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
       <div
         :class="cn(
-          'min-h-0 min-w-0 flex-1 overflow-x-hidden px-5 pt-5 md:flex md:flex-col md:gap-4 md:overflow-y-auto md:p-4',
+          'min-h-0 min-w-0 flex-1 overflow-x-hidden scrollbar-subtle px-5 pt-5 md:flex md:flex-col md:gap-4 md:overflow-y-auto md:p-4',
           isFixedMobileLayout
             ? 'flex flex-col overflow-y-hidden pb-0 md:pb-[env(safe-area-inset-bottom)]'
             : 'block overflow-y-auto',

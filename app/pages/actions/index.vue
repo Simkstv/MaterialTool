@@ -1,102 +1,355 @@
 <script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { useLocalStorage } from '@vueuse/core'
 import {
   CalendarDays,
-  CalendarRange,
-  ChevronRight,
+  ChevronDown,
+  Copy,
+  LayoutGrid,
+  ListFilter,
   Plus,
 } from '@lucide/vue'
 
-import PageHeader from '@/components/common/PageHeader.vue'
+import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
+import ActionCard from '@/components/aktionen/ActionCard.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
+import SearchInput from '@/components/common/SearchInput.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  getActionColorConfig,
-  getActionIconComponent,
-  type ActionColorKey,
-  type ActionIconKey,
-} from '@/lib/actionAppearance'
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  ACTION_SCOPES,
+  getActionYear,
+  isActionInPlanning,
+  MOCK_ACTIONS,
+  type ActionScope,
+} from '@/lib/actionsData'
+import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { cn } from '@/lib/utils'
 
-interface ActionListItem {
-  id: string
-  title: string
-  dateRange: string
-  durationLabel: string
-  statusLabel: string
-  icon: ActionIconKey
-  color: ActionColorKey
+type ViewMode = 'cards' | 'agenda'
+
+const availableYears = [2026, 2027, 2028]
+const selectedYear = ref(2027)
+const viewMode = useLocalStorage<ViewMode>('actions-view-mode', 'cards', {
+  initOnMounted: true,
+})
+const searchQuery = ref('')
+const selectedScopes = ref<ActionScope[]>([])
+const onlyInPlanning = ref(false)
+const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
+
+const activeFilterCount = computed(() =>
+  selectedScopes.value.length + (onlyInPlanning.value ? 1 : 0),
+)
+
+const filteredAllActions = computed(() => {
+  return MOCK_ACTIONS
+    .filter((action) => {
+      if (selectedScopes.value.length > 0 && !selectedScopes.value.includes(action.scope)) {
+        return false
+      }
+      if (onlyInPlanning.value && !isActionInPlanning(action)) {
+        return false
+      }
+      if (searchQuery.value.trim()) {
+        return matchesFuzzyQuery(searchQuery.value, [
+          action.title,
+          action.location,
+          action.scope,
+          action.participantsLabel,
+        ])
+      }
+      return true
+    })
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+})
+
+const yearActions = computed(() =>
+  filteredAllActions.value.filter(action => getActionYear(action) === selectedYear.value),
+)
+
+const planningActions = computed(() =>
+  yearActions.value.filter(action => isActionInPlanning(action)),
+)
+
+const otherActions = computed(() =>
+  yearActions.value.filter(action => !isActionInPlanning(action)),
+)
+
+function selectYear(year: number) {
+  selectedYear.value = year
+  if (viewMode.value === 'agenda') {
+    nextTick(() => {
+      agendaRef.value?.scrollToYear(year)
+    })
+  }
 }
 
-// TODO(backend): Echte Aktionsliste aus der API laden
-const actions: ActionListItem[] = [
-  {
-    id: 'sommerlager-2027',
-    title: 'Sommerlager',
-    dateRange: '14.–27. Mai 2027',
-    durationLabel: '14 Tage',
-    statusLabel: 'In Planung',
-    icon: 'tent',
-    color: 'indigo',
-  },
-]
+function handleActiveYearChange(year: number) {
+  if (viewMode.value === 'agenda' && availableYears.includes(year)) {
+    selectedYear.value = year
+  }
+}
+
+function toggleScope(scope: ActionScope, checked: boolean) {
+  if (checked) {
+    if (!selectedScopes.value.includes(scope)) {
+      selectedScopes.value = [...selectedScopes.value, scope]
+    }
+  }
+  else {
+    selectedScopes.value = selectedScopes.value.filter(s => s !== scope)
+  }
+}
+
+function resetFilters() {
+  searchQuery.value = ''
+  selectedScopes.value = []
+  onlyInPlanning.value = false
+}
+
+function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
+  // TODO(modal): Anlegen-Dialog mit vorausgefülltem Monat öffnen
+}
 </script>
 
 <template>
-  <PageHeader title="Aktionen">
-    <template #actions>
-      <Button
-        size="sm"
-        class="hidden md:inline-flex"
-        disabled
-      >
-        <Plus class="size-4" />
-        Aktion anlegen
-      </Button>
-    </template>
+  <div class="flex w-full min-w-0 flex-col">
+    <!-- Sticky Header + Toolbar (Separator respects horizontal padding) -->
+    <div class="sticky -top-5 z-20 -mx-5 -mt-5 shrink-0 bg-background px-5 pt-5 md:-top-4 md:-mx-4 md:-mt-4 md:px-4 md:pt-4">
+      <div class="flex flex-col gap-3 border-b border-border pb-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-x-2">
+          <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+            Aktionen/Lager
+          </h1>
 
-    <div class="grid grid-cols-1 gap-3 pt-4 sm:grid-cols-2 lg:grid-cols-3">
-      <NuxtLink
-        v-for="action in actions"
-        :key="action.id"
-        :to="`/actions/${action.id}`"
-        class="group flex flex-col gap-4 rounded-xl border border-border/10 bg-muted/60 p-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <div class="flex min-w-0 items-center gap-3">
-            <div
+          <!-- Heading-sized Ghost Year Dropdown -->
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-0.5 text-xl font-semibold leading-7 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-2xl md:leading-8"
+                :aria-label="`Jahr wechseln, aktuell ${selectedYear}`"
+              >
+                {{ selectedYear }}
+                <ChevronDown class="size-[18px]" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuLabel>Jahr wählen</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                v-for="year in availableYears"
+                :key="year"
+                :class="cn(year === selectedYear && 'bg-accent font-semibold')"
+                @click="selectYear(year)"
+              >
+                {{ year }}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            class="hidden md:inline-flex"
+            disabled
+          >
+            <Copy class="size-4" />
+            Vorlagen
+          </Button>
+          <Button
+            size="sm"
+            class="hidden md:inline-flex"
+            disabled
+          >
+            <Plus class="size-4" />
+            Aktion anlegen
+          </Button>
+        </div>
+      </div>
+
+      <!-- Toolbar: View Switch LEFT, Filter + Search RIGHT -->
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex items-center gap-2">
+          <div
+            class="inline-flex items-center gap-0.5 rounded-[9px] bg-muted p-[3px]"
+            role="group"
+            aria-label="Ansicht wechseln"
+          >
+            <button
+              type="button"
               :class="cn(
-                'flex size-10 shrink-0 items-center justify-center rounded-lg',
-                getActionColorConfig(action.color).badgeClass,
+                'inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                viewMode === 'cards'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
               )"
+              :aria-pressed="viewMode === 'cards'"
+              @click="viewMode = 'cards'"
             >
-              <component :is="getActionIconComponent(action.icon)" class="size-5 shrink-0" />
-            </div>
-
-            <div class="min-w-0">
-              <h2 class="truncate text-base font-semibold leading-6 text-foreground">
-                {{ action.title }}
-              </h2>
-              <p class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <CalendarRange class="size-3.5 shrink-0" />
-                <span>{{ action.dateRange }}</span>
-              </p>
-            </div>
+              <LayoutGrid class="size-3.5" />
+              Cards
+            </button>
+            <button
+              type="button"
+              :class="cn(
+                'inline-flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                viewMode === 'agenda'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )"
+              :aria-pressed="viewMode === 'agenda'"
+              @click="viewMode = 'agenda'"
+            >
+              <CalendarDays class="size-3.5" />
+              Jahresplan
+            </button>
           </div>
-
-          <ChevronRight class="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
         </div>
 
-        <div class="flex items-center justify-between gap-2 pt-1">
-          <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <CalendarDays class="size-3.5 shrink-0" />
-            <span>{{ action.durationLabel }}</span>
-          </div>
+        <div class="flex items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="outline"
+                size="sm"
+                class="shrink-0 px-2.5"
+                :class="{ 'border-dashed': activeFilterCount > 0 }"
+              >
+                <ListFilter class="size-4" />
+                Filter
+                <Badge
+                  v-if="activeFilterCount > 0"
+                  variant="secondary"
+                  size="sm"
+                >
+                  {{ activeFilterCount }}
+                </Badge>
+                <ChevronDown class="size-4 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" class="w-48">
+              <DropdownMenuLabel>Status</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                :model-value="onlyInPlanning"
+                @update:model-value="onlyInPlanning = Boolean($event)"
+              >
+                Nur „In Planung“
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Ebene / Stufe</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                v-for="scope in ACTION_SCOPES"
+                :key="scope"
+                :model-value="selectedScopes.includes(scope)"
+                @update:model-value="toggleScope(scope, Boolean($event))"
+              >
+                {{ scope }}
+              </DropdownMenuCheckboxItem>
+              <template v-if="activeFilterCount > 0">
+                <DropdownMenuSeparator />
+                <DropdownMenuItem @click="resetFilters">
+                  Filter zurücksetzen
+                </DropdownMenuItem>
+              </template>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-          <Badge variant="secondary">
-            {{ action.statusLabel }}
-          </Badge>
+          <SearchInput
+            v-model="searchQuery"
+            placeholder="Aktion suchen …"
+            aria-label="Aktionen durchsuchen"
+            clearable
+            wrapper-class="w-full sm:w-60"
+            input-class="h-12 rounded-xl md:h-8 md:rounded-md md:text-xs"
+          />
         </div>
-      </NuxtLink>
+      </div>
+      </div>
     </div>
-  </PageHeader>
+
+    <!-- Content: Cards View (Prototyp C8) -->
+    <div v-if="viewMode === 'cards'" class="flex flex-col gap-8 pt-6 pb-10">
+      <EmptyState
+        v-if="yearActions.length === 0"
+        title="Keine Aktionen gefunden"
+        :description="activeFilterCount > 0 || searchQuery ? 'Passe Suche oder Filter an, um Aktionen zu sehen.' : `Für ${selectedYear} sind noch keine Aktionen angelegt.`"
+        :action-label="activeFilterCount > 0 || searchQuery ? 'Filter zurücksetzen' : undefined"
+        @action="resetFilters"
+      />
+
+      <template v-else>
+        <section v-if="planningActions.length > 0" class="flex flex-col gap-3">
+          <div class="flex items-center gap-2">
+            <h2 class="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground/75">
+              In Planung
+            </h2>
+            <span class="text-[11px] font-medium leading-4 text-muted-foreground/60">
+              {{ planningActions.length }}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
+            <ActionCard
+              v-for="action in planningActions"
+              :key="action.id"
+              :action="action"
+            />
+          </div>
+        </section>
+
+        <section v-if="otherActions.length > 0" class="flex flex-col gap-3">
+          <div class="flex items-center gap-2">
+            <h2 class="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground/75">
+              Weitere Termine {{ selectedYear }}
+            </h2>
+            <span class="text-[11px] font-medium leading-4 text-muted-foreground/60">
+              {{ otherActions.length }}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
+            <ActionCard
+              v-for="action in otherActions"
+              :key="action.id"
+              :action="action"
+            />
+          </div>
+        </section>
+      </template>
+    </div>
+
+    <!-- Content: Continuous Multi-Year Agenda View (Prototyp D14) -->
+    <div v-else class="pt-3">
+      <EmptyState
+        v-if="filteredAllActions.length === 0"
+        title="Keine Aktionen gefunden"
+        description="Passe Suche oder Filter an, um Aktionen im Jahresplan zu sehen."
+        action-label="Filter zurücksetzen"
+        @action="resetFilters"
+      />
+      <ActionAgendaView
+        v-else
+        ref="agendaRef"
+        :actions="filteredAllActions"
+        :years="availableYears"
+        :initial-year="selectedYear"
+        @active-year-change="handleActiveYearChange"
+        @add-in-month="handleAddInMonth"
+      />
+    </div>
+  </div>
 </template>

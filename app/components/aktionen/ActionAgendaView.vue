@@ -1,0 +1,237 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Plus, Users } from '@lucide/vue'
+
+import {
+  formatAgendaDayRange,
+  formatAgendaSummary,
+  formatAgendaWeekdayRange,
+  GERMAN_MONTHS,
+  getActionMonthIndex,
+  getActionYear,
+  getAgendaBarClass,
+  isActionInPlanning,
+  type ActionItem,
+} from '@/lib/actionsData'
+import { getActionIconComponent } from '@/lib/actionAppearance'
+import { cn } from '@/lib/utils'
+
+interface MonthBlock {
+  key: string
+  year: number
+  monthIndex: number
+  label: string
+  items: ActionItem[]
+}
+
+const props = defineProps<{
+  actions: ActionItem[]
+  years: number[]
+  initialYear?: number
+}>()
+
+const emit = defineEmits<{
+  'active-year-change': [year: number]
+  'add-in-month': [payload: { year: number, monthIndex: number }]
+}>()
+
+const monthBlocks = computed<MonthBlock[]>(() => {
+  const byKey = new Map<string, ActionItem[]>()
+  for (const action of props.actions) {
+    const key = `${getActionYear(action)}-${getActionMonthIndex(action)}`
+    const list = byKey.get(key) ?? []
+    list.push(action)
+    byKey.set(key, list)
+  }
+
+  const blocks: MonthBlock[] = []
+  for (const year of props.years) {
+    for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
+      const key = `${year}-${monthIndex}`
+      const items = (byKey.get(key) ?? []).slice().sort((a, b) => a.startDate.localeCompare(b.startDate))
+      blocks.push({
+        key,
+        year,
+        monthIndex,
+        label: GERMAN_MONTHS[monthIndex]!.toUpperCase(),
+        items,
+      })
+    }
+  }
+  return blocks
+})
+
+const monthRefs = ref<Map<string, HTMLElement>>(new Map())
+let observer: IntersectionObserver | null = null
+
+function setMonthRef(key: string, el: unknown) {
+  if (el instanceof HTMLElement) {
+    monthRefs.value.set(key, el)
+  }
+  else {
+    monthRefs.value.delete(key)
+  }
+}
+
+function setupObserver() {
+  observer?.disconnect()
+  if (typeof IntersectionObserver === 'undefined') return
+
+  const visibleYears = new Map<string, { year: number, top: number }>()
+  observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const el = entry.target as HTMLElement
+        const key = el.dataset.monthKey
+        const year = Number(el.dataset.year)
+        if (!key || Number.isNaN(year)) continue
+        if (entry.isIntersecting) {
+          visibleYears.set(key, { year, top: entry.boundingClientRect.top })
+        }
+        else {
+          visibleYears.delete(key)
+        }
+      }
+      if (visibleYears.size === 0) return
+      const topmost = [...visibleYears.values()].sort((a, b) => a.top - b.top)[0]
+      if (topmost) {
+        emit('active-year-change', topmost.year)
+      }
+    },
+    {
+      rootMargin: '-12% 0px -65% 0px',
+      threshold: 0,
+    },
+  )
+
+  for (const el of monthRefs.value.values()) {
+    observer.observe(el)
+  }
+}
+
+function scrollToYear(year: number, behavior: ScrollBehavior = 'smooth') {
+  const target = monthRefs.value.get(`${year}-0`)
+  if (target) {
+    target.scrollIntoView({ behavior, block: 'start' })
+  }
+}
+
+defineExpose({ scrollToYear })
+
+onMounted(() => {
+  nextTick(() => {
+    if (props.initialYear !== undefined) {
+      scrollToYear(props.initialYear, 'instant')
+    }
+    setupObserver()
+  })
+})
+
+watch(() => props.years, () => {
+  nextTick(setupObserver)
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
+})
+</script>
+
+<template>
+  <div class="flex flex-col gap-2 pb-12">
+    <section
+      v-for="block in monthBlocks"
+      :key="block.key"
+      :ref="(el) => setMonthRef(block.key, el)"
+      :data-month-key="block.key"
+      :data-year="block.year"
+      class="group/month flex flex-col gap-2.5 pt-2.5 scroll-mt-32"
+    >
+      <!-- Large Year Divider when a new year begins -->
+      <h2
+        v-if="block.monthIndex === 0"
+        :class="cn('pb-1 text-xl font-semibold tracking-tight text-foreground/85 tabular-nums md:text-2xl', block.year === props.years[0] ? 'pt-2' : 'pt-8')"
+      >
+        {{ block.year }}
+      </h2>
+
+      <!-- Uniform uppercase month row with centered inline hairline; + Termin appears only on hover -->
+      <div class="flex min-h-6 items-center gap-3">
+        <span class="shrink-0 text-[11px] font-semibold leading-4 tracking-[0.06em] text-muted-foreground/75">
+          {{ block.label }}
+        </span>
+        <div class="h-px flex-1 bg-border/80" aria-hidden="true" />
+        <button
+          type="button"
+          class="hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/month:inline-flex"
+          :aria-label="`Termin in ${block.label} ${block.year} vormerken`"
+          @click="emit('add-in-month', { year: block.year, monthIndex: block.monthIndex })"
+        >
+          <Plus class="size-3" />
+          Termin
+        </button>
+      </div>
+
+      <!-- Event rows -->
+      <div
+        v-for="(action, idx) in block.items"
+        :key="action.id"
+        class="flex items-center gap-3 md:gap-4"
+      >
+        <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
+        <div class="flex w-[68px] shrink-0 flex-col justify-center">
+          <template v-if="idx === 0 || block.items[idx - 1]?.startDate !== action.startDate || block.items[idx - 1]?.endDate !== action.endDate">
+            <span class="text-[10px] font-medium leading-[13px] text-muted-foreground/75">
+              {{ formatAgendaWeekdayRange(action) }}
+            </span>
+            <span class="text-[13px] font-semibold leading-[17px] text-foreground/80">
+              {{ formatAgendaDayRange(action) }}
+            </span>
+          </template>
+        </div>
+
+        <!-- Borderless pastel event bar -->
+        <NuxtLink
+          :to="`/actions/${action.id}`"
+          :class="cn(
+            'flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            getAgendaBarClass(action.color),
+          )"
+        >
+          <div class="flex min-w-0 items-center gap-3">
+            <component
+              :is="getActionIconComponent(action.icon)"
+              class="size-5 shrink-0"
+            />
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold leading-5">
+                {{ action.title }}
+              </div>
+              <div class="truncate text-xs font-medium leading-4 opacity-80">
+                {{ formatAgendaSummary(action) }} · {{ action.location }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Status chip sits LEFT of scope/TN so the right edge never jumps -->
+          <div class="hidden shrink-0 items-center gap-3.5 sm:flex">
+            <span
+              v-if="isActionInPlanning(action)"
+              class="inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
+            >
+              <span class="size-1.5 rounded-full bg-status-out-dot" aria-hidden="true" />
+              In Planung
+            </span>
+            <span class="text-xs font-medium opacity-80">
+              {{ action.scope }}
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium">
+              <Users class="size-3.5 shrink-0" />
+              {{ action.participantsLabel }}
+            </span>
+          </div>
+        </NuxtLink>
+      </div>
+    </section>
+  </div>
+</template>
