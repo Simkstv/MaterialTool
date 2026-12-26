@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { Plus, Users } from '@lucide/vue'
 
 import {
@@ -61,15 +61,30 @@ const monthBlocks = computed<MonthBlock[]>(() => {
   return blocks
 })
 
-const monthRefs = ref<Map<string, HTMLElement>>(new Map())
+const monthRefs = new Map<string, HTMLElement>()
+const actionRefs = new Map<string, HTMLElement>()
 let observer: IntersectionObserver | null = null
+let lastEmittedYear: number | null = null
 
 function setMonthRef(key: string, el: unknown) {
   if (el instanceof HTMLElement) {
-    monthRefs.value.set(key, el)
+    if (monthRefs.get(key) !== el) {
+      monthRefs.set(key, el)
+    }
   }
   else {
-    monthRefs.value.delete(key)
+    monthRefs.delete(key)
+  }
+}
+
+function setActionRef(id: string, el: unknown) {
+  if (el instanceof HTMLElement) {
+    if (actionRefs.get(id) !== el) {
+      actionRefs.set(id, el)
+    }
+  }
+  else {
+    actionRefs.delete(id)
   }
 }
 
@@ -94,7 +109,8 @@ function setupObserver() {
       }
       if (visibleYears.size === 0) return
       const topmost = [...visibleYears.values()].sort((a, b) => a.top - b.top)[0]
-      if (topmost) {
+      if (topmost && topmost.year !== lastEmittedYear) {
+        lastEmittedYear = topmost.year
         emit('active-year-change', topmost.year)
       }
     },
@@ -104,19 +120,27 @@ function setupObserver() {
     },
   )
 
-  for (const el of monthRefs.value.values()) {
+  for (const el of monthRefs.values()) {
     observer.observe(el)
   }
 }
 
 function scrollToYear(year: number, behavior: ScrollBehavior = 'smooth') {
-  const target = monthRefs.value.get(`${year}-0`)
+  const target = monthRefs.get(`${year}-0`)
   if (target) {
+    lastEmittedYear = year
     target.scrollIntoView({ behavior, block: 'start' })
   }
 }
 
-defineExpose({ scrollToYear })
+function scrollToAction(actionId: string, behavior: ScrollBehavior = 'smooth') {
+  const target = actionRefs.get(actionId)
+  if (target) {
+    target.scrollIntoView({ behavior, block: 'center' })
+  }
+}
+
+defineExpose({ scrollToYear, scrollToAction })
 
 onMounted(() => {
   nextTick(() => {
@@ -176,7 +200,8 @@ onBeforeUnmount(() => {
       <div
         v-for="(action, idx) in block.items"
         :key="action.id"
-        class="flex items-center gap-3 md:gap-4"
+        :ref="(el) => setActionRef(action.id, el)"
+        class="flex scroll-mt-32 items-center gap-3 md:gap-4"
       >
         <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
         <div class="flex w-[68px] shrink-0 flex-col justify-center">

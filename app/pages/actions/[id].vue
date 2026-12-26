@@ -134,6 +134,8 @@ watch(activeTab, (tab) => {
       show-back
       sticky-tab-nav
       back-label="Zurück zu allen Aktionen"
+      parent-label="Aktionen"
+      parent-to="/actions"
       @back="router.push('/actions')"
     >
       <template #title-prefix>

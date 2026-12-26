@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import {
   CalendarDays,
@@ -117,6 +117,46 @@ function resetFilters() {
   onlyInPlanning.value = false
 }
 
+let searchScrollTimer: ReturnType<typeof setTimeout> | null = null
+let lastAutoScrolledActionId: string | null = null
+
+function scrollToFirstAgendaMatch() {
+  if (viewMode.value !== 'agenda') return
+  const query = searchQuery.value.trim()
+  if (!query && activeFilterCount.value === 0) {
+    lastAutoScrolledActionId = null
+    return
+  }
+
+  const preferredMatch = filteredAllActions.value.find(a => getActionYear(a) === selectedYear.value)
+    ?? filteredAllActions.value[0]
+  if (!preferredMatch || preferredMatch.id === lastAutoScrolledActionId) return
+
+  lastAutoScrolledActionId = preferredMatch.id
+  nextTick(() => {
+    agendaRef.value?.scrollToAction(preferredMatch.id, 'instant')
+  })
+}
+
+watch(
+  [searchQuery, selectedScopes, onlyInPlanning],
+  () => {
+    if (searchScrollTimer) {
+      clearTimeout(searchScrollTimer)
+    }
+    searchScrollTimer = setTimeout(() => {
+      scrollToFirstAgendaMatch()
+    }, 200)
+  },
+)
+
+onBeforeUnmount(() => {
+  if (searchScrollTimer) {
+    clearTimeout(searchScrollTimer)
+    searchScrollTimer = null
+  }
+})
+
 function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
   // TODO(modal): Anlegen-Dialog mit vorausgefülltem Monat öffnen
 }
@@ -215,7 +255,7 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
               @click="viewMode = 'agenda'"
             >
               <CalendarDays class="size-3.5" />
-              Jahresplan
+              Terminübersicht
             </button>
           </div>
         </div>
@@ -337,7 +377,7 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
       <EmptyState
         v-if="filteredAllActions.length === 0"
         title="Keine Aktionen gefunden"
-        description="Passe Suche oder Filter an, um Aktionen im Jahresplan zu sehen."
+        description="Passe Suche oder Filter an, um Aktionen in der Terminübersicht zu sehen."
         action-label="Filter zurücksetzen"
         @action="resetFilters"
       />

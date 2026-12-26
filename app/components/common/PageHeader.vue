@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component, HTMLAttributes } from 'vue'
+import { ChevronRight } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 
 import { Badge } from '@/components/ui/badge'
@@ -30,6 +31,8 @@ const props = withDefaults(defineProps<{
   hideTabActionsOnMobile?: boolean
   showBack?: boolean
   backLabel?: string
+  parentLabel?: string
+  parentTo?: string
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
@@ -40,6 +43,8 @@ const props = withDefaults(defineProps<{
   hideTabActionsOnMobile: false,
   showBack: false,
   backLabel: 'Zurück',
+  parentLabel: undefined,
+  parentTo: undefined,
 })
 
 const emit = defineEmits<{
@@ -180,6 +185,31 @@ onBeforeUnmount(() => {
         @back="emit('back', $event)"
       >
         <div class="flex min-w-0 items-center justify-center gap-x-2 md:justify-start md:gap-x-2.5">
+          <nav
+            v-if="props.parentLabel"
+            aria-label="Breadcrumb"
+            class="hidden shrink-0 items-center gap-x-1.5 md:flex"
+          >
+            <NuxtLink
+              v-if="props.parentTo"
+              :to="props.parentTo"
+              class="-ml-1 inline-flex items-center rounded-md px-1 text-2xl font-medium leading-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {{ props.parentLabel }}
+            </NuxtLink>
+            <button
+              v-else
+              type="button"
+              class="-ml-1 inline-flex items-center rounded-md px-1 text-2xl font-medium leading-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              @click="emit('back', $event)"
+            >
+              {{ props.parentLabel }}
+            </button>
+            <ChevronRight
+              class="size-5 shrink-0 text-muted-foreground/60"
+              aria-hidden="true"
+            />
+          </nav>
           <slot name="title-prefix" />
           <div class="flex min-w-0 items-baseline gap-x-2.5">
             <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
@@ -188,7 +218,7 @@ onBeforeUnmount(() => {
 
             <span
               v-if="meta || $slots.meta"
-              class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+              class="hidden shrink-0 items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
             >
               <slot name="meta">
                 {{ meta }}
