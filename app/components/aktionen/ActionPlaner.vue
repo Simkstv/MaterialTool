@@ -2281,7 +2281,7 @@ onBeforeUnmount(() => {
                   :style="blockStyle(item)"
                 >
                   <PlanerBlock
-                    :title="item.title"
+                    :title="item.title || 'Neuer Block'"
                     :recipe-name="item.recipeName"
                     :time="item.timeLabel"
                     :day-label="day.label"
@@ -2525,7 +2525,7 @@ onBeforeUnmount(() => {
                 <ContextMenu v-else>
                   <ContextMenuTrigger as-child>
                     <PlanerBlock
-                      :title="item.title"
+                      :title="item.title || 'Neuer Block'"
                       :recipe-name="item.recipeName"
                       :time="item.timeLabel"
                       :day-label="day.label"
@@ -2639,7 +2639,7 @@ onBeforeUnmount(() => {
             }"
           >
             <PlanerBlock
-              :title="floatingItem.title"
+              :title="floatingItem.title || 'Neuer Block'"
               :recipe-name="floatingItem.recipeName"
               :time="floatingItem.timeLabel"
               :type="floatingItem.type"

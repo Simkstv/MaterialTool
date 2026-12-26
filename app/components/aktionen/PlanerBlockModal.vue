@@ -177,11 +177,11 @@ function handleRecipeCreated(data: RecipeModalSavePayload) {
   recipeModalOpen.value = false
 }
 
-function buildPayload(): PlanerModalBlock {
+function buildPayload(useFallbackTitle = true): PlanerModalBlock {
   return {
     id: form.id,
     dayId: form.dayId,
-    title: form.title.trim() || 'Neuer Block',
+    title: form.title.trim() || (useFallbackTitle ? 'Neuer Block' : ''),
     startMinutes: form.startMinutes,
     endMinutes: form.endMinutes,
     type: form.type,
@@ -192,12 +192,12 @@ function buildPayload(): PlanerModalBlock {
 }
 
 function save() {
-  emit('save', buildPayload())
+  emit('save', buildPayload(true))
   open.value = false
 }
 
 function openMoreOptions() {
-  emit('moreOptions', buildPayload())
+  emit('moreOptions', buildPayload(false))
   open.value = false
 }
 
@@ -240,7 +240,7 @@ function removeBlock() {
           <Input
             v-model="form.title"
             aria-label="Blocktitel"
-            placeholder="Blockname …"
+            placeholder="Neuer Block"
             class="h-9 max-w-[300px] text-base font-medium"
           />
 
