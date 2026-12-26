@@ -170,22 +170,27 @@ onBeforeUnmount(() => {
       <MobileBackHeader
         v-if="props.showBack"
         :back-label="props.backLabel"
-        content-class="flex items-baseline justify-center gap-x-2.5 md:justify-start"
+        content-class="flex items-center justify-center gap-x-2.5 md:justify-start"
         :actions-class="mobileActionsResetClass"
         @back="emit('back', $event)"
       >
-        <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
-          {{ title }}
-        </h1>
+        <div class="flex min-w-0 items-center justify-center gap-x-2 md:justify-start md:gap-x-2.5">
+          <slot name="title-prefix" />
+          <div class="flex min-w-0 items-baseline gap-x-2.5">
+            <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
+              {{ title }}
+            </h1>
 
-        <span
-          v-if="meta || $slots.meta"
-          class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
-        >
-          <slot name="meta">
-            {{ meta }}
-          </slot>
-        </span>
+            <span
+              v-if="meta || $slots.meta"
+              class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+            >
+              <slot name="meta">
+                {{ meta }}
+              </slot>
+            </span>
+          </div>
+        </div>
 
         <template v-if="$slots.actions" #actions>
           <slot name="actions" />
@@ -194,19 +199,22 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <!-- Title -->
-        <div class="flex min-w-0 flex-1 items-baseline gap-x-2.5">
-          <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
-            {{ title }}
-          </h1>
+        <div class="flex min-w-0 flex-1 items-center gap-x-2 md:gap-x-2.5">
+          <slot name="title-prefix" />
+          <div class="flex min-w-0 flex-1 items-baseline gap-x-2.5">
+            <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+              {{ title }}
+            </h1>
 
-          <span
-            v-if="meta || $slots.meta"
-            class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
-          >
-            <slot name="meta">
-              {{ meta }}
-            </slot>
-          </span>
+            <span
+              v-if="meta || $slots.meta"
+              class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+            >
+              <slot name="meta">
+                {{ meta }}
+              </slot>
+            </span>
+          </div>
         </div>
 
         <!-- Primary actions -->

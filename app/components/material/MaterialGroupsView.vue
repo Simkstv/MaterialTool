@@ -303,10 +303,10 @@ function handleResolveGroupEntry(entry: MaterialLogEntry) {
     date: formatTodayShortDe(),
     timestamp: now.toISOString(),
     title: `${entry.title} behoben`,
-    text: entry.text ? `Erledigt: ${entry.text}` : undefined,
     author: currentUserName.value,
     sourceLabel: entry.sourceLabel,
     sourceId: entry.sourceId,
+    readonly: true,
   })
   triggerAutoSave()
   toast.success('Mangel als behoben markiert.')
@@ -766,12 +766,12 @@ function moveItemRow(fromIndex: number, toIndex: number) {
       </Button>
     </template>
 
-    <!-- Master-Detail Container (Mail-App Aufbau gemäß Figma 942:167513) -->
-    <div class="flex min-h-0 w-full min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">
+    <!-- Master-Detail Container (links 16px Padding vom Layout, rechts & unten bis an den Bildschirmrand) -->
+    <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background md:-mr-4 md:-mb-4">
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
       <aside class="flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-r border-border bg-background">
         <!-- Suche & Filter (32px, identische Höhe h-14 wie rechter Header) -->
-        <div class="flex h-14 shrink-0 items-center gap-2 px-4">
+        <div class="flex h-14 shrink-0 items-center gap-2 pr-4">
           <SearchInput
             v-model="search"
             placeholder="Suche nach Gruppe"
@@ -820,9 +820,10 @@ function moveItemRow(fromIndex: number, toIndex: number) {
           </DropdownMenu>
         </div>
 
-        <!-- Scrollbare Liste -->
-        <ScrollArea class="min-h-0 flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
-          <div class="flex flex-col gap-3 px-4 pb-4">
+        <!-- Scrollbare Liste mit sanftem Fade am oberen Rand -->
+        <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <ScrollArea class="min-h-0 flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
+            <div class="flex flex-col gap-3 pt-1 pr-4 pb-6">
             <template v-if="groupedSections.length > 0">
               <Collapsible
                 v-for="section in groupedSections"
@@ -834,13 +835,13 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                 <CollapsibleTrigger as-child>
                   <button
                     type="button"
-                    class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    class="group flex w-full items-center justify-between gap-2 rounded-md px-3 py-1.5 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <span class="text-sm font-medium leading-5 text-muted-foreground">
+                    <span class="text-xs font-semibold uppercase tracking-wide">
                       {{ section.meta.heading }} ({{ section.items.length }})
                     </span>
                     <ChevronDown
-                      class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200"
+                      class="size-3.5 shrink-0 transition-transform duration-200"
                       :class="!isCategoryExpanded(section.meta.key) && '-rotate-90'"
                     />
                   </button>
@@ -855,7 +856,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                       <button
                         type="button"
                         :class="cn(
-                          'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          'group flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                           selectedGroupId === group.id
                             ? 'bg-secondary'
                             : 'hover:bg-muted/60',
@@ -865,10 +866,10 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                         <div class="flex min-w-0 items-center gap-2.5">
                           <span
                             :class="cn(
-                              'flex size-[30px] shrink-0 items-center justify-center rounded-md text-foreground',
+                              'flex size-[30px] shrink-0 items-center justify-center rounded-md border text-foreground transition-colors',
                               selectedGroupId === group.id
-                                ? 'border border-border bg-background'
-                                : 'bg-muted',
+                                ? 'border-border bg-background'
+                                : 'border-transparent bg-muted group-hover:border-border group-hover:bg-background',
                             )"
                           >
                             <component
@@ -970,14 +971,19 @@ function moveItemRow(fromIndex: number, toIndex: number) {
               </template>
             </EmptyState>
           </div>
-        </ScrollArea>
+          </ScrollArea>
+          <div
+            class="pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-background to-transparent"
+            aria-hidden="true"
+          />
+        </div>
       </aside>
 
       <!-- Rechte Spalte: Gruppen-Details & Live-Bearbeitung -->
       <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <template v-if="activeGroup && activeCategoryMeta && activeSummary">
           <!-- Gruppen-Header (exakt h-14, 3-Spalten: Titel | Status | Aktionen) -->
-          <div class="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border px-4">
+          <div class="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
             <div class="flex min-w-0 items-center gap-2.5 justify-self-start">
               <!-- Kategorie inline wechseln (klar als Picker erkennbar) -->
               <DropdownMenu>
@@ -1139,12 +1145,13 @@ function moveItemRow(fromIndex: number, toIndex: number) {
             </div>
           </div>
 
-          <!-- Scrollbarer Inhalt -->
-          <ScrollArea class="min-h-0 flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
-            <div
-              :key="activeGroup.id"
-              class="mx-auto flex w-full max-w-4xl flex-col gap-8 px-10 py-6 xl:px-16"
-            >
+          <!-- Scrollbarer Inhalt mit sanftem Fade am oberen Rand -->
+          <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <ScrollArea class="min-h-0 flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]]:overscroll-contain">
+              <div
+                :key="activeGroup.id"
+                class="mx-auto flex w-full max-w-4xl flex-col gap-8 px-10 pt-6 pb-10 xl:px-16"
+              >
               <!-- Angepinnte Hinweise ganz oben (sofort ohne Scrollen sichtbar) -->
               <MaterialPinnedNotes
                 :entries="pinnedLogEntries"
@@ -1443,7 +1450,12 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                 />
               </section>
             </div>
-          </ScrollArea>
+            </ScrollArea>
+            <div
+              class="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-background to-transparent"
+              aria-hidden="true"
+            />
+          </div>
         </template>
 
         <!-- Kein Eintrag ausgewählt -->

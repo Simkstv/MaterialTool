@@ -15,8 +15,18 @@ import {
   Trash2,
   X,
 } from '@lucide/vue'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +34,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupTextarea,
+} from '@/components/ui/input-group'
+import {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '@/components/ui/tabs'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
 import type { MaterialLogEntry, MaterialLogType } from './materialConfig'
@@ -83,6 +103,9 @@ const activeFilter = ref<LogFilterKey>('all')
 const previewDialogOpen = ref(false)
 const previewEntry = ref<MaterialLogEntry | null>(null)
 
+const pendingDeleteEntry = ref<MaterialLogEntry | null>(null)
+const deleteDialogOpen = ref(false)
+
 const logTypeMeta: Record<MaterialLogType, { label: string; icon: typeof Calendar; dotClass: string }> = {
   booking: {
     label: 'Buchung',
@@ -106,14 +129,20 @@ const logTypeMeta: Record<MaterialLogType, { label: string; icon: typeof Calenda
   },
 }
 
-const composerTypeOptions: { value: ComposerLogType; label: string; placeholder: string }[] = [
-  { value: 'note', label: 'Notiz', placeholder: props.composerPlaceholder },
-  { value: 'checked', label: 'Geprüft & OK', placeholder: 'Prüfergebnis beschreiben (z. B. vollständig & trocken) …' },
-  { value: 'damage', label: 'Mangel', placeholder: 'Schaden oder Hinweis beschreiben …' },
+const composerTypeOptions: { value: ComposerLogType; label: string; placeholder: string; submitLabel: string }[] = [
+  { value: 'note', label: 'Notiz', placeholder: props.composerPlaceholder, submitLabel: 'Notiz speichern' },
+  { value: 'checked', label: 'Geprüft & OK', placeholder: 'Prüfergebnis beschreiben (z. B. vollständig & trocken) …', submitLabel: 'Prüfung speichern' },
+  { value: 'damage', label: 'Mangel', placeholder: 'Schaden oder Hinweis beschreiben …', submitLabel: 'Mangel melden' },
 ]
 
 const currentComposerOption = computed(() =>
   composerTypeOptions.find(opt => opt.value === selectedType.value) ?? composerTypeOptions[0]!,
+)
+
+const currentSubmitLabel = computed(() =>
+  props.submitLabel && props.submitLabel !== 'Eintragen'
+    ? props.submitLabel
+    : currentComposerOption.value.submitLabel,
 )
 
 const filterOptions = computed<{ key: LogFilterKey; label: string; count: number }[]>(() => [
@@ -202,12 +231,28 @@ function isUnlockEntry(entry: MaterialLogEntry): boolean {
   return entry.id.startsWith('grp-unlock-') || entry.title === 'Gruppe entsperrt'
 }
 
+function isResolvedEventEntry(entry: MaterialLogEntry): boolean {
+  return entry.id.startsWith('log-resolved-') || entry.id.startsWith('grp-resolved-')
+}
+
+function resolvedSubject(entry: MaterialLogEntry): string {
+  return entry.title
+    .replace(/^Status:\s*/i, '')
+    .replace(/\s+behoben$/i, '')
+    .trim()
+}
+
 function canEditEntry(entry: MaterialLogEntry): boolean {
-  return !entry.readonly && entry.type === 'note' && entry.author === props.currentUserName
+  return !entry.readonly
+    && (entry.type === 'note' || entry.type === 'checked')
+    && !isLockEntry(entry)
+    && !isUnlockEntry(entry)
+    && !isResolvedEventEntry(entry)
+    && entry.author === props.currentUserName
 }
 
 function canPinEntry(entry: MaterialLogEntry): boolean {
-  return entry.type !== 'booking' && !entry.resolved
+  return entry.type !== 'booking' && !entry.resolved && !isResolvedEventEntry(entry)
 }
 
 function triggerPhotoPick() {
@@ -266,11 +311,20 @@ function saveEditedEntry(entry: MaterialLogEntry) {
   cancelEditingEntry()
 }
 
-function deleteEntry(id: string) {
-  if (editingEntryId.value === id) {
+function requestDeleteEntry(entry: MaterialLogEntry) {
+  pendingDeleteEntry.value = entry
+  deleteDialogOpen.value = true
+}
+
+function confirmDeleteEntry() {
+  const entry = pendingDeleteEntry.value
+  if (!entry) return
+  if (editingEntryId.value === entry.id) {
     cancelEditingEntry()
   }
-  emit('delete-note', id)
+  emit('delete-note', entry.id)
+  pendingDeleteEntry.value = null
+  deleteDialogOpen.value = false
 }
 
 function openPhotoPreview(entry: MaterialLogEntry) {
@@ -305,24 +359,27 @@ defineExpose({ resetState })
         {{ title }}
       </h3>
 
-      <div
+      <Tabs
         v-if="showFilters && entries.length > 0"
-        class="flex flex-wrap items-center gap-1"
-        role="group"
-        aria-label="Logbuch filtern"
+        :model-value="activeFilter"
+        @update:model-value="activeFilter = $event as LogFilterKey"
       >
-        <Button
-          v-for="option in filterOptions"
-          :key="option.key"
-          type="button"
-          :variant="activeFilter === option.key ? 'secondary' : 'ghost'"
-          size="sm"
-          @click="activeFilter = option.key"
+        <TabsList
+          variant="nav"
+          class="flex-wrap gap-1 md:gap-0"
+          aria-label="Logbuch filtern"
         >
-          <span>{{ option.label }}</span>
-          <span class="text-muted-foreground tabular-nums">{{ option.count }}</span>
-        </Button>
-      </div>
+          <TabsTrigger
+            v-for="option in filterOptions"
+            :key="option.key"
+            :value="option.key"
+            variant="nav"
+          >
+            <span>{{ option.label }}</span>
+            <span class="text-muted-foreground tabular-nums">{{ option.count }}</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
     </div>
 
     <!-- Angepinnte Hinweise (getrennt über dem Eingabe-/Verlaufsfluss) -->
@@ -344,7 +401,7 @@ defineExpose({ resetState })
       >
         <!-- Zeitstrahl-Ankerpunkt des Composers -->
         <div
-          class="relative flex w-5 shrink-0 justify-center"
+          class="relative flex w-6 shrink-0 justify-center"
           aria-hidden="true"
         >
           <span
@@ -352,107 +409,121 @@ defineExpose({ resetState })
             class="absolute top-4 bottom-0 w-px bg-border"
           />
           <span
-            class="relative z-10 mt-3 size-2.5 shrink-0 rounded-full border-2 border-background"
+            class="relative z-10 mt-3.5 size-2.5 shrink-0 rounded-full ring-2 ring-background"
             :class="logTypeMeta[selectedType].dotClass"
           />
         </div>
 
         <div class="flex min-w-0 flex-1 flex-col gap-2 pb-6">
-          <div class="flex items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label="Eintragstyp wählen"
-                >
-                  <span
-                    class="size-2 shrink-0 rounded-full"
-                    :class="logTypeMeta[selectedType].dotClass"
-                  />
-                  <span class="hidden sm:inline">{{ currentComposerOption.label }}</span>
-                  <ChevronDown class="size-3.5 text-muted-foreground" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                class="w-44"
-              >
-                <DropdownMenuItem
-                  v-for="option in composerTypeOptions"
-                  :key="option.value"
-                  @select="selectedType = option.value"
-                >
-                  <span
-                    class="size-2 shrink-0 rounded-full"
-                    :class="logTypeMeta[option.value].dotClass"
-                  />
-                  <span class="flex-1">{{ option.label }}</span>
-                  <Check
-                    v-if="selectedType === option.value"
-                    class="size-4"
-                  />
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <Input
+          <InputGroup class="rounded-lg bg-background">
+            <InputGroupTextarea
               v-model="newNoteText"
               :placeholder="currentComposerOption.placeholder"
               :aria-label="currentComposerOption.placeholder"
-              class="h-12 flex-1 text-sm md:h-9"
+              rows="2"
+              class="min-h-14"
+              @keydown.meta.enter.prevent="submitNewEntry"
+              @keydown.ctrl.enter.prevent="submitNewEntry"
             />
 
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept="image/*"
-              class="sr-only"
-              aria-label="Foto anhängen"
-              @change="handlePhotoSelected"
+            <!-- Foto-Vorschau im Composer -->
+            <div
+              v-if="selectedPhotoUrl"
+              class="mx-3 mb-2 inline-flex w-fit self-start items-center gap-2 rounded-md bg-secondary p-1.5"
             >
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Foto anhängen"
-              @click="triggerPhotoPick"
-            >
-              <ImagePlus class="size-4 text-muted-foreground" />
-            </Button>
+              <img
+                :src="selectedPhotoUrl"
+                :alt="selectedPhotoName || 'Ausgewähltes Foto'"
+                class="size-6 shrink-0 rounded-sm object-cover"
+              >
+              <span class="max-w-48 truncate text-xs font-medium text-foreground/85">
+                {{ selectedPhotoName || 'Foto angehängt' }}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                class="text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                aria-label="Foto entfernen"
+                @click="clearSelectedPhoto"
+              >
+                <X class="size-3" />
+              </Button>
+            </div>
 
-            <Button
-              type="submit"
-              variant="secondary"
-              :disabled="!newNoteText.trim()"
+            <InputGroupAddon
+              align="block-end"
+              class="justify-between gap-2 p-2"
             >
-              {{ submitLabel }}
-            </Button>
-          </div>
+              <div class="flex items-center gap-1">
+                <DropdownMenu>
+                  <DropdownMenuTrigger as-child>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Eintragstyp wählen"
+                    >
+                      <span
+                        class="size-2 shrink-0 rounded-full"
+                        :class="logTypeMeta[selectedType].dotClass"
+                      />
+                      <span>{{ currentComposerOption.label }}</span>
+                      <ChevronDown class="size-3.5 text-muted-foreground" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    class="w-44"
+                  >
+                    <DropdownMenuItem
+                      v-for="option in composerTypeOptions"
+                      :key="option.value"
+                      @select="selectedType = option.value"
+                    >
+                      <span
+                        class="size-2 shrink-0 rounded-full"
+                        :class="logTypeMeta[option.value].dotClass"
+                      />
+                      <span class="flex-1">{{ option.label }}</span>
+                      <Check
+                        v-if="selectedType === option.value"
+                        class="size-4"
+                      />
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
 
-          <!-- Foto-Vorschau im Composer -->
-          <div
-            v-if="selectedPhotoUrl"
-            class="inline-flex w-fit items-center gap-2 rounded-md border border-border bg-muted/40 px-2 py-1"
-          >
-            <img
-              :src="selectedPhotoUrl"
-              :alt="selectedPhotoName || 'Ausgewähltes Foto'"
-              class="size-6 rounded object-cover"
-            >
-            <span class="max-w-48 truncate text-xs text-muted-foreground">
-              {{ selectedPhotoName || 'Foto angehängt' }}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Foto entfernen"
-              @click="clearSelectedPhoto"
-            >
-              <X class="size-3" />
-            </Button>
-          </div>
+                <input
+                  ref="fileInputRef"
+                  type="file"
+                  accept="image/*"
+                  class="sr-only"
+                  aria-label="Foto anhängen"
+                  @change="handlePhotoSelected"
+                >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="text-muted-foreground hover:text-foreground"
+                  aria-label="Foto anhängen"
+                  @click="triggerPhotoPick"
+                >
+                  <ImagePlus class="size-4" />
+                  <span class="hidden sm:inline">Foto</span>
+                </Button>
+              </div>
+
+              <Button
+                type="submit"
+                size="sm"
+                :disabled="!newNoteText.trim()"
+              >
+                {{ currentSubmitLabel }}
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
         </div>
       </form>
 
@@ -471,7 +542,7 @@ defineExpose({ resetState })
             class="relative flex items-stretch gap-3.5"
           >
             <div
-              class="relative flex w-5 shrink-0 justify-center"
+              class="relative flex w-6 shrink-0 justify-center"
               aria-hidden="true"
             >
               <span
@@ -490,54 +561,117 @@ defineExpose({ resetState })
             </div>
           </div>
 
-          <div class="group relative flex items-stretch gap-3.5">
-            <!-- Durchgängige Timeline-Spur -->
+          <!-- Kompakte System-Event-Zeile (GitHub/Linear-Stil) für behobene Mängel -->
+          <div
+            v-if="isResolvedEventEntry(entry)"
+            class="relative -ml-2.5 -mr-1.5 mb-1.5 flex items-stretch gap-3.5 pl-2.5 pr-1.5 py-0.5 last:mb-0"
+          >
             <div
-              class="relative flex w-5 shrink-0 justify-center"
+              class="relative flex w-6 shrink-0 justify-center"
               aria-hidden="true"
             >
               <span
                 class="absolute w-px bg-border"
                 :class="[
-                  !showComposer && idx === 0 && !monthHeader ? 'top-[1.375rem]' : 'top-0',
-                  idx === timelineRows.length - 1 ? 'bottom-[calc(100%-1.375rem)]' : 'bottom-0',
+                  !showComposer && idx === 0 && !monthHeader ? 'top-3' : '-top-1.5',
+                  idx === timelineRows.length - 1 ? 'bottom-[calc(100%-0.75rem)]' : '-bottom-3',
                 ]"
               />
-              <span class="relative z-10 mt-1.5 flex h-8 w-5 shrink-0 items-center justify-center">
+              <span class="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center">
+                <span class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-brand-mint text-brand-mint-foreground ring-2 ring-background">
+                  <Check class="size-2.5" />
+                </span>
+              </span>
+            </div>
+
+            <div class="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-5 text-muted-foreground">
+              <span>
+                <template v-if="entry.author">
+                  <span class="font-medium text-foreground/80">{{ entry.author }}</span>
+                  hat „<span class="font-medium text-foreground/80">{{ resolvedSubject(entry) }}</span>“ als behoben markiert
+                </template>
+                <template v-else>
+                  „<span class="font-medium text-foreground/80">{{ resolvedSubject(entry) }}</span>“ als behoben markiert
+                </template>
+                <span class="tabular-nums"> · {{ displayDate(entry) }}</span>
+              </span>
+              <button
+                v-if="entry.sourceLabel && clickableSources"
+                type="button"
+                class="inline-flex shrink-0 cursor-pointer items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                :aria-label="`${entry.sourceLabel} öffnen`"
+                @click="emit('source-click', entry)"
+              >
+                <Badge
+                  variant="outline"
+                  size="sm"
+                  class="transition-colors hover:bg-accent hover:text-accent-foreground"
+                >
+                  {{ entry.sourceLabel }}
+                </Badge>
+              </button>
+              <Badge
+                v-else-if="entry.sourceLabel"
+                variant="outline"
+                size="sm"
+                class="shrink-0"
+              >
+                {{ entry.sourceLabel }}
+              </Badge>
+            </div>
+          </div>
+
+          <div
+            v-else
+            class="group relative -ml-2.5 -mr-1.5 mb-1.5 flex items-stretch gap-3.5 rounded-lg pl-2.5 pr-1.5 py-1.5 transition-colors last:mb-0 hover:bg-muted/60"
+          >
+            <!-- Durchgängige Timeline-Spur -->
+            <div
+              class="relative flex w-6 shrink-0 justify-center"
+              aria-hidden="true"
+            >
+              <span
+                class="absolute w-px bg-border"
+                :class="[
+                  !showComposer && idx === 0 && !monthHeader ? 'top-4' : '-top-1.5',
+                  idx === timelineRows.length - 1 ? 'bottom-[calc(100%-1rem)]' : '-bottom-3',
+                ]"
+              />
+              <span class="relative z-10 flex h-8 w-6 shrink-0 items-center justify-center">
                 <span
                   v-if="entry.type === 'damage' && !entry.resolved"
-                  class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-status-damaged-border bg-status-damaged text-status-damaged-foreground"
+                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-damaged-dot/35 bg-status-damaged text-status-damaged-foreground"
                 >
-                  <AlertTriangle class="size-3" />
+                  <AlertTriangle class="size-3.5 -translate-y-px" />
                 </span>
                 <span
                   v-else-if="isLockEntry(entry)"
-                  class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-muted-foreground"
+                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-muted-foreground"
                 >
                   <Lock class="size-3" />
                 </span>
                 <span
                   v-else-if="isUnlockEntry(entry)"
-                  class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-status-in-stock-dot/30 bg-brand-mint text-brand-mint-foreground"
+                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-in-stock-dot/30 bg-brand-mint text-brand-mint-foreground"
                 >
                   <LockOpen class="size-3" />
                 </span>
                 <span
                   v-else-if="entry.resolved"
-                  class="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-status-in-stock-dot/30 bg-brand-mint text-brand-mint-foreground"
+                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-in-stock-dot/30 bg-brand-mint text-brand-mint-foreground"
                 >
-                  <Check class="size-3" />
+                  <Check class="size-3.5" />
                 </span>
                 <span
                   v-else
-                  class="size-2.5 shrink-0 rounded-full border-2 border-background"
+                  class="size-2 shrink-0 rounded-full ring-2 ring-background transition-shadow group-hover:ring-0"
                   :class="logTypeMeta[entry.type].dotClass"
                 />
               </span>
             </div>
 
             <!-- Eintrag: 1. WAS (linksbündig) · 2. Detail · 3. Wer & Wann -->
-            <div class="-mx-2.5 mb-3 flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-2.5 py-1.5 transition-colors group-hover:bg-muted/35">
+            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
               <div class="flex min-h-8 min-w-0 items-center justify-between gap-4">
                 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span
@@ -592,8 +726,9 @@ defineExpose({ resetState })
                   <Button
                     v-if="entry.type === 'damage' && !entry.resolved"
                     type="button"
-                    variant="outline"
+                    variant="ghost"
                     size="sm"
+                    class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
                     @click="emit('resolve-entry', entry)"
                   >
                     <Check class="size-3.5" />
@@ -604,7 +739,7 @@ defineExpose({ resetState })
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    class="text-muted-foreground hover:text-foreground"
+                    class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
                     aria-label="Hinweis anpinnen"
                     @click="emit('toggle-pin', entry)"
                   >
@@ -615,8 +750,8 @@ defineExpose({ resetState })
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    class="text-muted-foreground hover:text-foreground"
-                    aria-label="Eigene Notiz bearbeiten"
+                    class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
+                    aria-label="Eintrag bearbeiten"
                     @click="startEditingEntry(entry)"
                   >
                     <Pencil class="size-4" />
@@ -626,9 +761,9 @@ defineExpose({ resetState })
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    class="text-muted-foreground hover:text-destructive"
-                    aria-label="Eigene Notiz löschen"
-                    @click="deleteEntry(entry.id)"
+                    class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label="Eintrag löschen"
+                    @click="requestDeleteEntry(entry)"
                   >
                     <Trash2 class="size-4" />
                   </Button>
@@ -680,7 +815,7 @@ defineExpose({ resetState })
               <button
                 v-if="entry.photoUrl"
                 type="button"
-                class="mt-1.5 inline-flex w-fit cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/30 p-1.5 pr-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                class="mt-1.5 inline-flex w-fit cursor-pointer items-center gap-2.5 rounded-lg bg-secondary p-1.5 pr-3 text-left transition-colors hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 :aria-label="`Foto ansehen: ${entry.photoName || entry.title}`"
                 @click="openPhotoPreview(entry)"
               >
@@ -719,5 +854,25 @@ defineExpose({ resetState })
       :meta="previewEntry ? [previewEntry.date, previewEntry.title, previewEntry.sourceLabel, previewEntry.author].filter(Boolean).join(' · ') : undefined"
       :description="previewEntry?.text"
     />
+
+    <AlertDialog v-model:open="deleteDialogOpen">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Eintrag löschen?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Dieser Logbuch-Eintrag wird unwiderruflich entfernt.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
+          <AlertDialogAction
+            :class="buttonVariants({ variant: 'destructive' })"
+            @click="confirmDeleteEntry"
+          >
+            Löschen
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </div>
 </template>

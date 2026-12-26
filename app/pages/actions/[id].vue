@@ -14,6 +14,11 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
 import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
 import { useRecentActions } from '@/composables/useRecentActions'
+import {
+  getActionColorConfig,
+  getActionIconComponent,
+} from '@/lib/actionAppearance'
+import { cn } from '@/lib/utils'
 
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
@@ -131,6 +136,21 @@ watch(activeTab, (tab) => {
       back-label="Zurück zu allen Aktionen"
       @back="router.push('/actions')"
     >
+      <template #title-prefix>
+        <span
+          :class="cn(
+            'flex size-6 shrink-0 items-center justify-center rounded-md md:size-8 md:rounded-lg',
+            getActionColorConfig(actionColor).badgeClass,
+          )"
+          aria-hidden="true"
+        >
+          <component
+            :is="getActionIconComponent(actionIcon)"
+            class="size-3.5 shrink-0 md:size-4"
+          />
+        </span>
+      </template>
+
       <template #meta>
         <CalendarRange class="size-3.5 shrink-0" />
         <span>{{ actionDateRange }}</span>

@@ -264,8 +264,8 @@ function handleResolveEntry(entry: MaterialLogEntry) {
       date: formatTodayShortDe(),
       timestamp: now.toISOString(),
       title: `${entry.title} behoben`,
-      text: entry.text ? `Erledigt: ${entry.text}` : undefined,
       author: currentUserName.value,
+      readonly: true,
     },
     ...(localLogsByMaterialId[id] ?? []),
   ]
