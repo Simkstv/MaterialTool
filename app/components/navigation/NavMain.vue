@@ -56,7 +56,7 @@ function isItemActive(url: string): boolean {
               as-child
               :tooltip="item.title"
               :is-active="isItemActive(item.url)"
-              class="relative h-[38px] gap-2.5 rounded-lg bg-transparent px-2.5 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:before:inset-0"
+              class="relative h-[38px] gap-2.5 rounded-lg bg-transparent px-2.5 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:before:inset-[1px]"
             >
               <NuxtLink :to="item.url">
                 <component :is="item.icon" class="relative z-10 size-4 shrink-0" />

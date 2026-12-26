@@ -90,7 +90,7 @@ const isVisible = computed(() =>
                 as-child
                 :tooltip="item.dateRange ? `${item.title} (${item.dateRange})` : item.title"
                 :is-active="route.path === item.url"
-                class="relative h-[38px] gap-2.5 rounded-lg bg-transparent px-2 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60"
+                class="relative h-[38px] gap-2.5 rounded-lg bg-transparent px-2 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60"
               >
                 <NuxtLink :to="item.url">
                   <span

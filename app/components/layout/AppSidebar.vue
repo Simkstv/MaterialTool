@@ -47,7 +47,7 @@ const { mainNavigation, adminNavigation } = useNavigation()
     </SidebarContent>
 
     <!-- Benutzerprofil -->
-    <SidebarFooter class="p-2 pt-1">
+    <SidebarFooter class="px-3 pb-2.5 pt-1 group-data-[collapsible=icon]:p-2">
       <NavUser :user="sidebarUser" />
     </SidebarFooter>
 

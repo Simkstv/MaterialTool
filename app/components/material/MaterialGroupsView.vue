@@ -751,7 +751,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
 <template>
   <PageHeader
     title="Materialgruppen"
-    :show-border="false"
     :show-tab-nav="false"
   >
     <template #actions>
@@ -765,11 +764,11 @@ function moveItemRow(fromIndex: number, toIndex: number) {
     </template>
 
     <!-- Master-Detail Container (links 16px Padding vom Layout, rechts & unten bis an den Bildschirmrand) -->
-    <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background md:-mr-4 md:-mb-4">
+    <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:pt-4">
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
       <aside class="flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-r border-border bg-background">
-        <!-- Suche & Filter (32px, identische Höhe h-14 wie rechter Header) -->
-        <div class="flex h-14 shrink-0 items-center gap-2 pr-4">
+        <!-- Suche & Filter (32px, bündig mit vertikalem Trenner & rechtem Header) -->
+        <div class="flex shrink-0 items-center gap-2 pr-4 pb-4">
           <SearchInput
             v-model="search"
             placeholder="Suche nach Gruppe"
@@ -980,8 +979,8 @@ function moveItemRow(fromIndex: number, toIndex: number) {
       <!-- Rechte Spalte: Gruppen-Details & Live-Bearbeitung -->
       <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <template v-if="activeGroup && activeCategoryMeta && activeSummary">
-          <!-- Gruppen-Header (exakt h-14, 3-Spalten: Titel | Status | Aktionen) -->
-          <div class="grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4">
+          <!-- Gruppen-Header (bündig mit Suchleiste & vertikalem Trenner, 3-Spalten: Titel | Status | Aktionen) -->
+          <div class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 pb-4">
             <div class="flex min-w-0 items-center gap-2.5 justify-self-start">
               <!-- Kategorie inline wechseln (klar als Picker erkennbar) -->
               <DropdownMenu>

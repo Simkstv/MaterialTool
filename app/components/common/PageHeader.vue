@@ -50,6 +50,11 @@ const emit = defineEmits<{
 const mobileActionsResetClass = 'max-md:[&_[data-variant=outline]]:border-transparent max-md:[&_[data-variant=outline]]:bg-transparent max-md:[&_[data-variant=outline]]:shadow-none max-md:[&_[data-variant=outline]]:hover:bg-accent max-md:[&_[data-variant=outline]]:hover:text-accent-foreground max-md:[&_[data-variant=outline]]:active:bg-foreground/10 max-md:[&_[data-variant=outline]]:active:text-accent-foreground max-md:dark:[&_[data-variant=outline]]:border-transparent max-md:dark:[&_[data-variant=outline]]:bg-transparent max-md:dark:[&_[data-variant=outline]]:hover:bg-accent/50 max-md:dark:[&_[data-variant=outline]]:active:bg-foreground/15'
 
 const activeTab = defineModel<string>()
+const slots = useSlots()
+
+const hasTabNavRow = computed(() =>
+  props.showTabNav && (props.tabs.length > 0 || Boolean(slots['tab-actions'])),
+)
 
 const selectedTab = computed({
   get: () => activeTab.value ?? props.tabs[0]?.value ?? '',
@@ -236,7 +241,8 @@ onBeforeUnmount(() => {
           : 'gap-5 pt-2',
         props.showBorder
           ? cn(
-              '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 md:mx-0 md:w-full md:px-0 md:pb-3',
+              '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 md:mx-0 md:w-full md:px-0',
+              hasTabNavRow ? 'md:pb-3' : 'md:pb-0',
               props.stickyTabNav ? 'pb-2' : 'pb-4',
             )
           : 'w-full',
@@ -246,7 +252,7 @@ onBeforeUnmount(() => {
 
       <!-- Tabs and secondary actions -->
       <div
-        v-if="props.showTabNav && (tabs.length || $slots['tab-actions'])"
+        v-if="hasTabNavRow"
         class="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-4"
       >
 
