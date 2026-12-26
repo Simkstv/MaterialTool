@@ -2,7 +2,7 @@
 import { AlertTriangle, Check, Pin, PinOff } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { MaterialLogEntry } from './materialConfig'
+import { isDefectEntry, type MaterialLogEntry } from './materialConfig'
 
 withDefaults(defineProps<{
   entries: MaterialLogEntry[]
@@ -19,6 +19,10 @@ const emit = defineEmits<{
 
 function isOpenDamage(entry: MaterialLogEntry): boolean {
   return entry.type === 'damage' && !entry.resolved
+}
+
+function isOpenDefect(entry: MaterialLogEntry): boolean {
+  return isOpenDamage(entry) && isDefectEntry(entry)
 }
 
 function displayTitle(entry: MaterialLogEntry): string {
@@ -48,22 +52,27 @@ function displayDate(entry: MaterialLogEntry): string {
     <div
       v-for="entry in entries"
       :key="entry.id"
-      class="flex items-start gap-3 rounded-lg border px-3.5 py-2.5"
-      :class="isOpenDamage(entry)
-        ? 'border-status-damaged-border/70 bg-status-damaged/25'
-        : 'border-border bg-muted/40'"
+      class="flex items-start gap-3 rounded-lg border-2 px-3.5 py-2.5"
+      :class="isOpenDefect(entry)
+        ? 'border-status-defect-dot/35'
+        : isOpenDamage(entry)
+          ? 'border-status-damaged-dot/35'
+          : 'border-border'"
     >
       <!-- Icon-Badge analog zum Logbuch -->
       <span
         v-if="isOpenDamage(entry)"
-        class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-damaged-dot/35 bg-status-damaged text-status-damaged-foreground"
+        class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full"
+        :class="isOpenDefect(entry)
+          ? 'bg-status-defect text-status-defect-foreground'
+          : 'bg-status-damaged text-status-damaged-foreground'"
         aria-hidden="true"
       >
         <AlertTriangle class="size-3.5 -translate-y-px" />
       </span>
       <span
         v-else
-        class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-muted-foreground"
+        class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
         aria-hidden="true"
       >
         <Pin class="size-3" />
@@ -75,7 +84,11 @@ function displayDate(entry: MaterialLogEntry): string {
           <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span
               class="text-sm font-medium leading-5"
-              :class="isOpenDamage(entry) ? 'text-status-damaged-foreground' : 'text-foreground'"
+              :class="isOpenDefect(entry)
+                ? 'text-status-defect-foreground'
+                : isOpenDamage(entry)
+                  ? 'text-status-damaged-foreground'
+                  : 'text-foreground'"
             >
               {{ displayTitle(entry) }}
             </span>
@@ -90,10 +103,7 @@ function displayDate(entry: MaterialLogEntry): string {
               <Badge
                 variant="outline"
                 size="sm"
-                class="transition-colors"
-                :class="isOpenDamage(entry)
-                  ? 'hover:bg-status-damaged hover:text-status-damaged-foreground'
-                  : 'hover:bg-foreground/8 hover:text-foreground'"
+                class="transition-colors hover:bg-foreground/8 hover:text-foreground"
               >
                 {{ entry.sourceLabel }}
               </Badge>
@@ -114,7 +124,7 @@ function displayDate(entry: MaterialLogEntry): string {
               type="button"
               variant="ghost"
               size="sm"
-              class="text-status-damaged-foreground/80 hover:bg-status-damaged hover:text-status-damaged-foreground"
+              class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
               @click="emit('resolve-entry', entry)"
             >
               <Check class="size-3.5" />
@@ -124,9 +134,7 @@ function displayDate(entry: MaterialLogEntry): string {
               type="button"
               variant="ghost"
               size="icon-sm"
-              :class="isOpenDamage(entry)
-                ? 'text-status-damaged-foreground/80 hover:bg-status-damaged hover:text-status-damaged-foreground'
-                : 'text-muted-foreground hover:bg-foreground/8 hover:text-foreground'"
+              class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
               aria-label="Hinweis lösen"
               @click="emit('toggle-pin', entry)"
             >

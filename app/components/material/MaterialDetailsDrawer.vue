@@ -14,6 +14,7 @@ import {
 } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Sheet,
@@ -225,7 +226,7 @@ function handleAddEntry(payload: AddLogEntryPayload) {
     type: payload.type,
     date: formatTodayShortDe(),
     timestamp: now.toISOString(),
-    title: ENTRY_TYPE_TITLES[payload.type],
+    title: payload.title ?? ENTRY_TYPE_TITLES[payload.type],
     text: payload.text,
     author: currentUserName.value,
     photoUrl: payload.photoUrl ?? null,
@@ -419,40 +420,45 @@ const belongsToIcon = computed(() => {
 
         <!-- Scrollable Body -->
         <ScrollArea class="min-h-0 flex-1 overflow-hidden">
-          <!-- Klare Materialgruppen-Zuordnung als erstes Element -->
+          <!-- Klare Materialgruppen-Zuordnung als Card -->
           <div
             v-if="material.belongsTo"
-            class="border-b border-border px-5 py-2 md:px-6"
+            class="px-5 pt-4 md:px-6"
           >
-            <button
-              type="button"
-              class="group -mx-2.5 flex w-[calc(100%+1.25rem)] items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              @click="emit('selectBelongsTo', material.belongsTo)"
+            <Card
+              variant="tonal"
+              class="gap-0 py-0 transition-colors hover:bg-muted"
             >
-              <div class="flex size-8 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground">
-                <component
-                  :is="belongsToIcon"
-                  class="size-4"
-                />
-              </div>
-              <div class="flex min-w-0 flex-1 flex-col">
-                <span class="text-xs font-medium leading-4 text-muted-foreground">
-                  Gehört zur Materialgruppe
+              <button
+                type="button"
+                class="group flex w-full items-center gap-3 rounded-[inherit] px-3.5 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @click="emit('selectBelongsTo', material.belongsTo)"
+              >
+                <div class="flex size-8 shrink-0 items-center justify-center rounded-md bg-background text-foreground">
+                  <component
+                    :is="belongsToIcon"
+                    class="size-4"
+                  />
+                </div>
+                <div class="flex min-w-0 flex-1 flex-col">
+                  <span class="text-xs font-medium leading-4 text-muted-foreground">
+                    Gehört zur Materialgruppe
+                  </span>
+                  <span class="truncate text-sm font-semibold leading-5 text-foreground">
+                    {{ material.belongsTo }}
+                  </span>
+                </div>
+                <span class="flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
+                  Gruppe öffnen
+                  <ArrowUpRight class="size-3.5" />
                 </span>
-                <span class="truncate text-sm font-semibold leading-5 text-foreground">
-                  {{ material.belongsTo }}
-                </span>
-              </div>
-              <span class="flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
-                Gruppe öffnen
-                <ArrowUpRight class="size-3.5" />
-              </span>
-            </button>
+              </button>
+            </Card>
           </div>
 
           <!-- Offenes Stammdaten-Raster ohne Rahmen-Kasten -->
-          <div class="border-b border-border px-5 py-4 md:px-6">
-            <div class="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-3">
+          <div class="px-5 md:px-6">
+            <div class="grid grid-cols-2 gap-x-4 gap-y-4 border-b border-border py-4 sm:grid-cols-3">
               <div class="flex min-w-0 flex-col gap-0.5">
                 <span class="text-xs font-medium leading-4 text-muted-foreground">
                   Menge
@@ -547,27 +553,29 @@ const belongsToIcon = computed(() => {
           >
             <div
               v-if="hasChildren"
-              class="sticky top-0 z-10 border-b border-border bg-background px-5 pt-1 pb-3 md:px-6"
+              class="sticky top-0 z-10 bg-background px-5 md:px-6"
             >
-              <TabsList variant="nav">
-                <TabsTrigger
-                  value="overview"
-                  variant="nav"
-                >
-                  <FileText />
-                  Übersicht
-                </TabsTrigger>
-                <TabsTrigger
-                  value="content"
-                  variant="nav"
-                >
-                  <Package />
-                  Inhalt
-                  <span class="ml-0.5 text-xs text-muted-foreground tabular-nums">
-                    {{ contentStats.total }}
-                  </span>
-                </TabsTrigger>
-              </TabsList>
+              <div class="border-b border-border pt-1 pb-3">
+                <TabsList variant="nav">
+                  <TabsTrigger
+                    value="overview"
+                    variant="nav"
+                  >
+                    <FileText />
+                    Übersicht
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="content"
+                    variant="nav"
+                  >
+                    <Package />
+                    Inhalt
+                    <span class="ml-0.5 text-xs text-muted-foreground tabular-nums">
+                      {{ contentStats.total }}
+                    </span>
+                  </TabsTrigger>
+                </TabsList>
+              </div>
             </div>
 
             <!-- Tab: Übersicht (Geplante Buchung + Einheitliches Logbuch) -->

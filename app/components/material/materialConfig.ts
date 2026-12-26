@@ -20,6 +20,10 @@ export interface MaterialBooking {
 
 export type MaterialLogType = 'booking' | 'note' | 'damage' | 'checked'
 
+export function isDefectEntry(entry: MaterialLogEntry): boolean {
+  return entry.type === 'damage' && /\bdefekt\b/i.test(entry.title)
+}
+
 export interface MaterialLogEntry {
   id: string
   type: MaterialLogType

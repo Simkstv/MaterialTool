@@ -2,11 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
-  AlertTriangle,
   Check,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
   ListFilter,
   LoaderCircle,
   Lock,
@@ -268,7 +266,7 @@ function handleAddGroupEntry(payload: AddLogEntryPayload) {
     type: payload.type,
     date: formatTodayShortDe(),
     timestamp: now.toISOString(),
-    title: ENTRY_TYPE_TITLES[payload.type],
+    title: payload.title ?? ENTRY_TYPE_TITLES[payload.type],
     text: payload.text,
     author: currentUserName.value,
     photoUrl: payload.photoUrl ?? null,
@@ -1041,7 +1039,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
               </div>
             </div>
 
-            <!-- Zentrierte Status-Badges (stackbar: z. B. Gesperrt + 2 Hinweise) -->
+            <!-- Zentrierter Status (Gesperrt bzw. ruhiger Status-Punkt ohne offene Mängel) -->
             <div class="flex items-center justify-center gap-1.5 justify-self-center">
               <Badge
                 v-if="activeGroup.isLocked"
@@ -1050,21 +1048,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
               >
                 <Lock />
                 Gesperrt
-              </Badge>
-
-              <Badge
-                v-if="activeSummary.issueSeverity === 'defect'"
-                class="border-status-defect-border bg-status-defect text-status-defect-foreground"
-              >
-                <CircleAlert />
-                {{ activeSummary.issueCount === 1 ? '1 Hinweis' : `${activeSummary.issueCount} Hinweise` }}
-              </Badge>
-              <Badge
-                v-else-if="activeSummary.issueSeverity === 'warning'"
-                class="border-status-check-border bg-status-check text-status-check-foreground"
-              >
-                <AlertTriangle />
-                {{ activeSummary.issueCount === 1 ? '1 Hinweis' : `${activeSummary.issueCount} Hinweise` }}
               </Badge>
 
               <span

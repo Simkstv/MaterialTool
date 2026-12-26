@@ -12,6 +12,7 @@ import {
   MessageSquareText,
   Pencil,
   Pin,
+  PinOff,
   Trash2,
   X,
 } from '@lucide/vue'
@@ -46,13 +47,15 @@ import {
 } from '@/components/ui/tabs'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
-import type { MaterialLogEntry, MaterialLogType } from './materialConfig'
+import { isDefectEntry, type MaterialLogEntry, type MaterialLogType } from './materialConfig'
 
 export type ComposerLogType = Exclude<MaterialLogType, 'booking'>
+type ComposerOptionKey = 'note' | 'checked' | 'damaged' | 'defect'
 type LogFilterKey = 'all' | 'damage' | 'note' | 'booking'
 
 export interface AddLogEntryPayload {
   type: ComposerLogType
+  title?: string
   text: string
   photoUrl?: string | null
   photoName?: string | null
@@ -90,7 +93,7 @@ const emit = defineEmits<{
 }>()
 
 const newNoteText = ref('')
-const selectedType = ref<ComposerLogType>('note')
+const selectedType = ref<ComposerOptionKey>('note')
 const selectedPhotoUrl = ref<string | null>(null)
 const selectedPhotoName = ref<string | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -129,14 +132,55 @@ const logTypeMeta: Record<MaterialLogType, { label: string; icon: typeof Calenda
   },
 }
 
-const composerTypeOptions: { value: ComposerLogType; label: string; placeholder: string; submitLabel: string }[] = [
-  { value: 'note', label: 'Notiz', placeholder: props.composerPlaceholder, submitLabel: 'Notiz speichern' },
-  { value: 'checked', label: 'Geprüft & OK', placeholder: 'Prüfergebnis beschreiben (z. B. vollständig & trocken) …', submitLabel: 'Prüfung speichern' },
-  { value: 'damage', label: 'Mangel', placeholder: 'Schaden oder Hinweis beschreiben …', submitLabel: 'Mangel melden' },
-]
+const composerTypeOptions = computed<{
+  value: ComposerOptionKey
+  logType: ComposerLogType
+  title: string
+  label: string
+  dotClass: string
+  placeholder: string
+  submitLabel: string
+}[]>(() => [
+  {
+    value: 'note',
+    logType: 'note',
+    title: 'Notiz',
+    label: 'Notiz',
+    dotClass: logTypeMeta.note.dotClass,
+    placeholder: props.composerPlaceholder,
+    submitLabel: 'Notiz speichern',
+  },
+  {
+    value: 'checked',
+    logType: 'checked',
+    title: 'Geprüft & OK',
+    label: 'Geprüft & OK',
+    dotClass: logTypeMeta.checked.dotClass,
+    placeholder: 'Prüfergebnis beschreiben (z. B. vollständig & trocken) …',
+    submitLabel: 'Prüfung speichern',
+  },
+  {
+    value: 'damaged',
+    logType: 'damage',
+    title: 'Beschädigt',
+    label: 'Beschädigt',
+    dotClass: 'bg-status-damaged-dot',
+    placeholder: 'Beschädigung beschreiben (noch nutzbar / reparierbar) …',
+    submitLabel: 'Beschädigung melden',
+  },
+  {
+    value: 'defect',
+    logType: 'damage',
+    title: 'Defekt',
+    label: 'Defekt',
+    dotClass: 'bg-status-defect-dot',
+    placeholder: 'Defekt beschreiben (nicht einsatzbereit) …',
+    submitLabel: 'Defekt melden',
+  },
+])
 
 const currentComposerOption = computed(() =>
-  composerTypeOptions.find(opt => opt.value === selectedType.value) ?? composerTypeOptions[0]!,
+  composerTypeOptions.value.find(opt => opt.value === selectedType.value) ?? composerTypeOptions.value[0]!,
 )
 
 const currentSubmitLabel = computed(() =>
@@ -168,7 +212,7 @@ const pinnedEntries = computed(() =>
 )
 
 const filteredTimelineEntries = computed(() => {
-  let list = props.entries.filter(entry => !entry.pinned)
+  let list = props.entries
   if (activeFilter.value === 'damage') {
     list = list.filter(entry => entry.type === 'damage')
   }
@@ -283,7 +327,8 @@ function submitNewEntry() {
   const text = newNoteText.value.trim()
   if (!text) return
   emit('add-entry', {
-    type: selectedType.value,
+    type: currentComposerOption.value.logType,
+    title: currentComposerOption.value.title,
     text,
     photoUrl: selectedPhotoUrl.value,
     photoName: selectedPhotoName.value,
@@ -333,6 +378,37 @@ function openPhotoPreview(entry: MaterialLogEntry) {
   previewDialogOpen.value = true
 }
 
+const timelineContainerRef = ref<HTMLElement | null>(null)
+const minTimelineHeight = ref<number | null>(null)
+
+function getScrollViewport(el: HTMLElement): HTMLElement | null {
+  const rekaViewport = el.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+  if (rekaViewport) return rekaViewport
+
+  let parent = el.parentElement
+  while (parent) {
+    const { overflowY } = window.getComputedStyle(parent)
+    if (overflowY === 'auto' || overflowY === 'scroll') return parent
+    parent = parent.parentElement
+  }
+  return null
+}
+
+function handleFilterChange(nextFilter: LogFilterKey) {
+  if (nextFilter === activeFilter.value) return
+
+  const el = timelineContainerRef.value
+  const viewport = el ? getScrollViewport(el) : null
+  if (el && viewport) {
+    const viewportBottom = viewport.getBoundingClientRect().bottom
+    const listTop = el.getBoundingClientRect().top
+    const remainingHeight = Math.ceil(viewportBottom - listTop)
+    minTimelineHeight.value = remainingHeight > 0 ? remainingHeight : null
+  }
+
+  activeFilter.value = nextFilter
+}
+
 function resetState() {
   newNoteText.value = ''
   selectedType.value = 'note'
@@ -340,6 +416,7 @@ function resetState() {
   editingEntryId.value = null
   editNoteText.value = ''
   activeFilter.value = 'all'
+  minTimelineHeight.value = null
 }
 
 defineExpose({ resetState })
@@ -362,7 +439,7 @@ defineExpose({ resetState })
       <Tabs
         v-if="showFilters && entries.length > 0"
         :model-value="activeFilter"
-        @update:model-value="activeFilter = $event as LogFilterKey"
+        @update:model-value="handleFilterChange($event as LogFilterKey)"
       >
         <TabsList
           variant="nav"
@@ -401,16 +478,16 @@ defineExpose({ resetState })
       >
         <!-- Zeitstrahl-Ankerpunkt des Composers -->
         <div
-          class="relative flex w-6 shrink-0 justify-center"
+          class="relative flex w-6 shrink-0 flex-col items-center gap-1"
           aria-hidden="true"
         >
           <span
-            v-if="timelineRows.length > 0"
-            class="absolute top-4 bottom-0 w-px bg-border"
+            class="mt-3.5 size-2.5 shrink-0 rounded-full"
+            :class="currentComposerOption.dotClass"
           />
           <span
-            class="relative z-10 mt-3.5 size-2.5 shrink-0 rounded-full ring-2 ring-background"
-            :class="logTypeMeta[selectedType].dotClass"
+            v-if="timelineRows.length > 0"
+            class="w-px flex-1 bg-border"
           />
         </div>
 
@@ -466,7 +543,7 @@ defineExpose({ resetState })
                     >
                       <span
                         class="size-2 shrink-0 rounded-full"
-                        :class="logTypeMeta[selectedType].dotClass"
+                        :class="currentComposerOption.dotClass"
                       />
                       <span>{{ currentComposerOption.label }}</span>
                       <ChevronDown class="size-3.5 text-muted-foreground" />
@@ -483,7 +560,7 @@ defineExpose({ resetState })
                     >
                       <span
                         class="size-2 shrink-0 rounded-full"
-                        :class="logTypeMeta[option.value].dotClass"
+                        :class="option.dotClass"
                       />
                       <span class="flex-1">{{ option.label }}</span>
                       <Check
@@ -529,9 +606,14 @@ defineExpose({ resetState })
 
       <!-- Zeitstrahl -->
       <div
-        v-if="timelineRows.length > 0"
+        ref="timelineContainerRef"
         class="flex flex-col"
+        :style="minTimelineHeight ? { minHeight: `${minTimelineHeight}px` } : undefined"
       >
+        <div
+          v-if="timelineRows.length > 0"
+          class="flex flex-col"
+        >
         <template
           v-for="({ entry, monthHeader }, idx) in timelineRows"
           :key="entry.id"
@@ -567,21 +649,20 @@ defineExpose({ resetState })
             class="relative -ml-2.5 -mr-1.5 mb-1.5 flex items-stretch gap-3.5 pl-2.5 pr-1.5 py-0.5 last:mb-0"
           >
             <div
-              class="relative flex w-6 shrink-0 justify-center"
+              class="relative -mt-0.5 -mb-2 flex w-6 shrink-0 flex-col items-center gap-1"
               aria-hidden="true"
             >
               <span
-                class="absolute w-px bg-border"
-                :class="[
-                  !showComposer && idx === 0 && !monthHeader ? 'top-3' : '-top-1.5',
-                  idx === timelineRows.length - 1 ? 'bottom-[calc(100%-0.75rem)]' : '-bottom-3',
-                ]"
+                class="h-0.5 w-px shrink-0"
+                :class="showComposer || idx > 0 || monthHeader ? 'bg-border' : 'bg-transparent'"
               />
-              <span class="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center">
-                <span class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-brand-mint text-brand-mint-foreground ring-2 ring-background">
-                  <Check class="size-2.5" />
-                </span>
+              <span class="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-brand-mint text-brand-mint-foreground">
+                <Check class="size-2.5" />
               </span>
+              <span
+                v-if="idx < timelineRows.length - 1"
+                class="w-px flex-1 bg-border"
+              />
             </div>
 
             <div class="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-5 text-muted-foreground">
@@ -627,60 +708,74 @@ defineExpose({ resetState })
           >
             <!-- Durchgängige Timeline-Spur -->
             <div
-              class="relative flex w-6 shrink-0 justify-center"
+              class="relative -mt-1.5 -mb-3 flex w-6 shrink-0 flex-col items-center gap-1"
               aria-hidden="true"
             >
               <span
-                class="absolute w-px bg-border"
+                class="w-px shrink-0"
                 :class="[
-                  !showComposer && idx === 0 && !monthHeader ? 'top-4' : '-top-1.5',
-                  idx === timelineRows.length - 1 ? 'bottom-[calc(100%-1rem)]' : '-bottom-3',
+                  (entry.type === 'damage' && !entry.resolved) || isLockEntry(entry) || isUnlockEntry(entry) || entry.resolved
+                    ? 'h-1.5'
+                    : editingEntryId === entry.id && entry.type === 'note'
+                      ? 'h-5.5 md:h-4'
+                      : 'h-3.5',
+                  showComposer || idx > 0 || monthHeader ? 'bg-border' : 'bg-transparent',
                 ]"
               />
-              <span class="relative z-10 flex h-8 w-6 shrink-0 items-center justify-center">
-                <span
-                  v-if="entry.type === 'damage' && !entry.resolved"
-                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-damaged-dot/35 bg-status-damaged text-status-damaged-foreground"
-                >
-                  <AlertTriangle class="size-3.5 -translate-y-px" />
-                </span>
-                <span
-                  v-else-if="isLockEntry(entry)"
-                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-muted-foreground"
-                >
-                  <Lock class="size-3" />
-                </span>
-                <span
-                  v-else-if="isUnlockEntry(entry)"
-                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-in-stock-dot/30 bg-brand-mint text-brand-mint-foreground"
-                >
-                  <LockOpen class="size-3" />
-                </span>
-                <span
-                  v-else-if="entry.resolved"
-                  class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-status-in-stock-dot/30 bg-brand-mint text-brand-mint-foreground"
-                >
-                  <Check class="size-3.5" />
-                </span>
-                <span
-                  v-else
-                  class="size-2 shrink-0 rounded-full ring-2 ring-background transition-shadow group-hover:ring-0"
-                  :class="logTypeMeta[entry.type].dotClass"
-                />
+              <span
+                v-if="entry.type === 'damage' && !entry.resolved"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-transparent transition-colors"
+                :class="isDefectEntry(entry)
+                  ? 'bg-status-defect text-status-defect-foreground group-hover:border-status-defect-dot/35'
+                  : 'bg-status-damaged text-status-damaged-foreground group-hover:border-status-damaged-dot/35'"
+              >
+                <AlertTriangle class="size-3.5 -translate-y-px" />
               </span>
+              <span
+                v-else-if="isLockEntry(entry)"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-transparent bg-secondary text-muted-foreground transition-colors group-hover:border-border"
+              >
+                <Lock class="size-3" />
+              </span>
+              <span
+                v-else-if="isUnlockEntry(entry)"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-transparent bg-brand-mint text-brand-mint-foreground transition-colors group-hover:border-status-in-stock-dot/30"
+              >
+                <LockOpen class="size-3" />
+              </span>
+              <span
+                v-else-if="entry.resolved"
+                class="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-transparent bg-brand-mint text-brand-mint-foreground transition-colors group-hover:border-status-in-stock-dot/30"
+              >
+                <Check class="size-3.5" />
+              </span>
+              <span
+                v-else
+                class="size-2 shrink-0 rounded-full"
+                :class="logTypeMeta[entry.type].dotClass"
+              />
+              <span
+                v-if="idx < timelineRows.length - 1"
+                class="w-px flex-1 bg-border"
+              />
             </div>
 
             <!-- Eintrag: 1. WAS (linksbündig) · 2. Detail · 3. Wer & Wann -->
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <div class="flex min-h-8 min-w-0 items-center justify-between gap-4">
+              <div
+                v-if="!(editingEntryId === entry.id && entry.type === 'note')"
+                class="flex min-h-8 min-w-0 items-center justify-between gap-4"
+              >
                 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span
                     class="text-sm font-medium leading-5"
                     :class="entry.resolved
                       ? 'text-muted-foreground'
-                      : entry.type === 'damage'
-                        ? 'text-status-damaged-foreground'
-                        : 'text-foreground'"
+                      : isDefectEntry(entry)
+                        ? 'text-status-defect-foreground'
+                        : entry.type === 'damage'
+                          ? 'text-status-damaged-foreground'
+                          : 'text-foreground'"
                   >
                     {{ displayTitle(entry) }}
                   </span>
@@ -716,6 +811,12 @@ defineExpose({ resetState })
                   >
                     {{ entry.sourceLabel }}
                   </Badge>
+                  <Pin
+                    v-if="entry.pinned"
+                    class="size-3.5 shrink-0 text-muted-foreground"
+                    role="img"
+                    aria-label="Angepinnt"
+                  />
                 </div>
 
                 <!-- Hover-Aktionen (größere Klickfläche, durch Zeilen-Hover klar zugeordnet) -->
@@ -740,10 +841,11 @@ defineExpose({ resetState })
                     variant="ghost"
                     size="icon-sm"
                     class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
-                    aria-label="Hinweis anpinnen"
+                    :aria-label="entry.pinned ? 'Hinweis lösen' : 'Hinweis anpinnen'"
                     @click="emit('toggle-pin', entry)"
                   >
-                    <Pin class="size-4" />
+                    <PinOff v-if="entry.pinned" class="size-4" />
+                    <Pin v-else class="size-4" />
                   </Button>
                   <Button
                     v-if="canEditEntry(entry)"
@@ -770,32 +872,31 @@ defineExpose({ resetState })
                 </div>
               </div>
 
-              <!-- Inline-Bearbeitung nur für eigene Notiz -->
+              <!-- Inline-Bearbeitung nur für eigene Notiz / Prüfung -->
               <form
                 v-if="editingEntryId === entry.id"
-                class="flex items-center gap-2 pt-1"
+                class="flex items-center gap-2"
+                :class="entry.type !== 'note' ? 'pt-1' : undefined"
                 @submit.prevent="saveEditedEntry(entry)"
               >
                 <Input
                   v-model="editNoteText"
                   aria-label="Eigene Notiz bearbeiten"
-                  class="h-8 text-sm"
                   autofocus
+                  @keydown.esc.prevent="cancelEditingEntry"
                 />
-                <Button
-                  type="submit"
-                  size="xs"
-                  :disabled="!editNoteText.trim()"
-                >
-                  Speichern
-                </Button>
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
                   @click="cancelEditingEntry"
                 >
                   Abbrechen
+                </Button>
+                <Button
+                  type="submit"
+                  :disabled="!editNoteText.trim()"
+                >
+                  Speichern
                 </Button>
               </form>
 
@@ -836,14 +937,15 @@ defineExpose({ resetState })
             </div>
           </div>
         </template>
-      </div>
+        </div>
 
-      <p
-        v-else
-        class="pl-7 text-sm text-muted-foreground"
-      >
-        {{ activeFilter === 'all' ? emptyText : 'Keine Einträge für diesen Filter.' }}
-      </p>
+        <p
+          v-else
+          class="pl-7 text-sm text-muted-foreground"
+        >
+          {{ activeFilter === 'all' ? emptyText : 'Keine Einträge für diesen Filter.' }}
+        </p>
+      </div>
     </div>
 
     <PhotoPreviewDialog
