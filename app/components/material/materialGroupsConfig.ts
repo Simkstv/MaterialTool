@@ -5,7 +5,7 @@ import {
   Tent,
   Utensils,
 } from '@lucide/vue'
-import type { MaterialCategory, MaterialStatus } from './materialConfig'
+import type { MaterialCategory, MaterialLogEntry, MaterialStatus } from './materialConfig'
 
 export interface MaterialGroupCategoryMeta {
   key: MaterialCategory
@@ -50,6 +50,8 @@ export interface MaterialGroupItem {
 export interface MaterialGroupBooking {
   id: string
   dateRange: string
+  /** ISO-Zeitstempel für chronologische Einordnung im Logbuch */
+  timestamp?: string
   actionName: string
   isPast?: boolean
   returnNote?: string
@@ -62,6 +64,7 @@ export interface MaterialGroup {
   isLocked?: boolean
   lockReason?: string
   notesHtml: string
+  logEntries?: MaterialLogEntry[]
   bookings: MaterialGroupBooking[]
   items: MaterialGroupItem[]
 }
@@ -232,13 +235,49 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
     id: 'kothe-1',
     name: 'Kothe 1',
     category: 'zelt',
-    notesHtml: '<p>Beim letzten Lager trocken eingepackt. Ein Abspannseil muss vor dem Pfingstlager noch getauscht werden.</p>',
+    notesHtml: '',
+    logEntries: [
+      {
+        id: 'grp-log-k1-1',
+        type: 'damage',
+        date: '19. Okt.',
+        timestamp: '2026-10-19T14:30:00.000Z',
+        title: 'Status: Defekt',
+        text: 'Abspannseil gerissen – muss vor dem Pfingstlager getauscht werden.',
+        author: 'Hannah',
+        sourceLabel: 'Abspannseil Kothe',
+        sourceId: 'abspannseil',
+        readonly: true,
+        pinned: true,
+      },
+      {
+        id: 'grp-log-k1-2',
+        type: 'note',
+        date: '18. Okt.',
+        timestamp: '2026-10-18T18:10:00.000Z',
+        title: 'Notiz',
+        text: 'Beim letzten Lager trocken eingepackt.',
+        author: 'Benjamin',
+      },
+      {
+        id: 'grp-log-k1-3',
+        type: 'damage',
+        date: '07. Sep.',
+        timestamp: '2026-09-07T09:45:00.000Z',
+        title: 'Status: Beschädigt',
+        text: 'Kleines Loch an der unteren Öse vermerkt.',
+        author: 'Hannah',
+        sourceLabel: 'Kothenblatt 2',
+        sourceId: 'kothenblatt-2',
+        readonly: true,
+      },
+    ],
     bookings: [
       { id: 'b-1', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
       { id: 'b-2', dateRange: '12.–14. Jun.', actionName: 'Sommerwochenende' },
       { id: 'b-3', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
-      { id: 'b-p1', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true, returnNote: 'Abspannseil gerissen, trocken eingepackt' },
-      { id: 'b-p2', dateRange: '04.–06. Sep. 2026', actionName: 'Stufenwochenende', isPast: true, returnNote: 'Vollständig zurück' },
+      { id: 'b-p1', dateRange: '16.–18. Okt. 2026', timestamp: '2026-10-18T16:00:00.000Z', actionName: 'Herbstlager', isPast: true, returnNote: 'Abspannseil gerissen, trocken eingepackt' },
+      { id: 'b-p2', dateRange: '04.–06. Sep. 2026', timestamp: '2026-09-06T17:00:00.000Z', actionName: 'Stufenwochenende', isPast: true, returnNote: 'Vollständig zurück' },
     ],
     items: [
       { id: 'k1-1', catalogId: 'kothenblatt-1', name: 'Kothenblatt 1', amount: 4, status: 'Im Lager' },
@@ -256,10 +295,22 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
     isLocked: true,
     lockReason: 'Abspannseil gerissen – wartet auf Ersatzteil',
     notesHtml: '',
+    logEntries: [
+      {
+        id: 'grp-log-s1-lock',
+        type: 'note',
+        date: '19. Okt.',
+        timestamp: '2026-10-19T09:00:00.000Z',
+        title: 'Gruppe gesperrt',
+        text: 'Gruppe gesperrt: Abspannseil gerissen – wartet auf Ersatzteil',
+        author: 'Hannah',
+        readonly: true,
+      },
+    ],
     bookings: [
       { id: 'b-4', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
       { id: 'b-5', dateRange: '03.–10. Aug.', actionName: 'Zeltlager Allgäu' },
-      { id: 'b-p3', dateRange: '16.–18. Okt. 2026', actionName: 'Herbstlager', isPast: true, returnNote: 'Abspannseil gerissen – wartet auf Ersatzteil' },
+      { id: 'b-p3', dateRange: '16.–18. Okt. 2026', timestamp: '2026-10-18T16:00:00.000Z', actionName: 'Herbstlager', isPast: true, returnNote: 'Abspannseil gerissen – wartet auf Ersatzteil' },
     ],
     items: [
       { id: 's1-1', catalogId: 'sudanplane', name: 'Sudanplane', amount: 1, status: 'Im Lager' },
@@ -272,7 +323,18 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
     id: 'jurte-1',
     name: 'Jurte 1',
     category: 'zelt',
-    notesHtml: '<p>Vollständig im hinteren Regal gelagert.</p>',
+    notesHtml: '',
+    logEntries: [
+      {
+        id: 'grp-log-j1-1',
+        type: 'checked',
+        date: '12. Mai',
+        timestamp: '2026-05-12T10:00:00.000Z',
+        title: 'Geprüft & OK',
+        text: 'Vollständig im hinteren Regal gelagert.',
+        author: 'Benjamin',
+      },
+    ],
     bookings: [],
     items: [
       { id: 'j1-1', catalogId: 'jurtendach', name: 'Jurtendach', amount: 1, status: 'Im Lager' },
@@ -303,7 +365,7 @@ export const INITIAL_MATERIAL_GROUPS: MaterialGroup[] = [
     notesHtml: '',
     bookings: [
       { id: 'b-8', dateRange: '22.–25. Mai', actionName: 'Pfingstlager' },
-      { id: 'b-p4', dateRange: '11.–12. Jul. 2026', actionName: 'Arbeitseinsatz Heim', isPast: true, returnNote: 'Latthammer-Stiel locker' },
+      { id: 'b-p4', dateRange: '11.–12. Jul. 2026', timestamp: '2026-07-12T15:00:00.000Z', actionName: 'Arbeitseinsatz Heim', isPast: true, returnNote: 'Latthammer-Stiel locker' },
     ],
     items: [
       { id: 'w-1', catalogId: 'akkuschrauber', name: 'Akkuschrauber 18V', amount: 1, status: 'Im Lager' },

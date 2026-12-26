@@ -2,24 +2,18 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
-  AlertTriangle,
   ArrowRightToLine,
   ArrowUpRight,
   Calendar,
   Check,
   ChevronRight,
-  CircleCheck,
   Copy,
   FileText,
-  MessageSquareText,
   Package,
-  Pencil,
   Tent,
-  Trash2,
 } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   Sheet,
@@ -41,16 +35,15 @@ import {
 } from '@/components/ui/tabs'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
-import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialReturn } from '@/composables/useMaterialReturn'
 import MaterialIconWrapper from './MaterialIconWrapper.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
+import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
 import TableCellMaterial from './TableCellMaterial.vue'
 import {
   type Material,
   type MaterialLogEntry,
-  type MaterialLogType,
   type MaterialRow,
   appendMaterialRows,
   categories,
@@ -86,14 +79,8 @@ const activeTab = ref<'overview' | 'content'>('overview')
 const expandedIds = ref<number[]>([])
 const inventoryCopied = ref(false)
 
-// Logbuch-Composer & Bearbeitung eigener Einträge
-const newNoteText = ref('')
-const editingEntryId = ref<string | null>(null)
-const editNoteText = ref('')
-
-// Foto-Lightbox für Logbuch-Anhänge
-const previewDialogOpen = ref(false)
-const previewEntry = ref<MaterialLogEntry | null>(null)
+// Logbuch-State
+const timelineLogRef = ref<InstanceType<typeof MaterialTimelineLog> | null>(null)
 
 // TODO(backend): Logbuch-Einträge pro Material über API laden & persistieren
 const localLogsByMaterialId = reactive<Record<number, MaterialLogEntry[]>>({})
@@ -119,6 +106,7 @@ function buildFallbackLog(material: Material): MaterialLogEntry[] {
       id: `log-dmg-${material.id}`,
       type: 'damage',
       date: '14. Okt.',
+      timestamp: '2026-10-14T15:00:00.000Z',
       title: `Status: ${material.status}`,
       text: 'Schaden festgestellt und zur Prüfung vermerkt.',
       author: 'Hannah',
@@ -131,6 +119,7 @@ function buildFallbackLog(material: Material): MaterialLogEntry[] {
       id: `log-${material.id}-1`,
       type: 'booking',
       date: '10.–12. Okt.',
+      timestamp: '2026-10-12T17:00:00.000Z',
       title: 'Stufenwochenende',
       text: 'Vollständig und trocken zurückgegeben.',
       author: currentUserName.value,
@@ -139,6 +128,7 @@ function buildFallbackLog(material: Material): MaterialLogEntry[] {
       id: `log-${material.id}-2`,
       type: 'note',
       date: '26. Juli',
+      timestamp: '2026-07-26T11:30:00.000Z',
       title: 'Hinweis',
       text: 'Leicht feucht eingepackt, im Materialkeller gelüftet.',
       author: 'Hannah',
@@ -147,6 +137,7 @@ function buildFallbackLog(material: Material): MaterialLogEntry[] {
       id: `log-${material.id}-3`,
       type: 'checked',
       date: '12. Mai',
+      timestamp: '2026-05-12T09:00:00.000Z',
       title: 'Geprüft & OK',
       author: 'Benjamin',
     },
@@ -159,9 +150,7 @@ watch(
   () => props.material?.id,
   (id) => {
     activeTab.value = 'overview'
-    newNoteText.value = ''
-    editingEntryId.value = null
-    editNoteText.value = ''
+    timelineLogRef.value?.resetState()
     inventoryCopied.value = false
 
     const firstChildIds = (props.material?.children ?? [])
@@ -198,6 +187,7 @@ const currentLogEntries = computed<MaterialLogEntry[]>(() => {
     id: `log-ret-${record.id}`,
     type: record.status === 'Im Lager' ? 'checked' : 'damage',
     date: formatShortDateDe(record.returnedAt),
+    timestamp: record.returnedAt,
     title: `Rückgabe · ${record.status}`,
     text: record.note || undefined,
     author: record.returnedBy,
@@ -208,33 +198,8 @@ const currentLogEntries = computed<MaterialLogEntry[]>(() => {
   return [...returnEntries, ...(localLogsByMaterialId[material.id] ?? [])]
 })
 
-function openPhotoPreview(entry: MaterialLogEntry) {
-  if (!entry.photoUrl) return
-  previewEntry.value = entry
-  previewDialogOpen.value = true
-}
-
-const logTypeMeta: Record<MaterialLogType, { icon: typeof Calendar; dotClass: string }> = {
-  booking: {
-    icon: Calendar,
-    dotClass: 'bg-muted-foreground/60',
-  },
-  note: {
-    icon: MessageSquareText,
-    dotClass: 'bg-primary/70',
-  },
-  checked: {
-    icon: CircleCheck,
-    dotClass: 'bg-status-in-stock-dot',
-  },
-  damage: {
-    icon: AlertTriangle,
-    dotClass: 'bg-status-damaged-dot',
-  },
-}
-
 function canEditEntry(entry: MaterialLogEntry): boolean {
-  return entry.type === 'note' && entry.author === currentUserName.value
+  return !entry.readonly && entry.type === 'note' && entry.author === currentUserName.value
 }
 
 function formatTodayShortDe(): string {
@@ -244,48 +209,80 @@ function formatTodayShortDe(): string {
   }).format(new Date())
 }
 
-function submitNewNote() {
-  const text = newNoteText.value.trim()
-  const id = props.material?.id
-  if (!text || id === undefined) return
+const ENTRY_TYPE_TITLES: Record<AddLogEntryPayload['type'], string> = {
+  note: 'Notiz',
+  checked: 'Geprüft & OK',
+  damage: 'Mangel',
+}
 
+function handleAddEntry(payload: AddLogEntryPayload) {
+  const id = props.material?.id
+  if (id === undefined) return
+
+  const now = new Date()
   const entry: MaterialLogEntry = {
-    id: `log-note-${Date.now()}`,
-    type: 'note',
+    id: `log-${payload.type}-${Date.now()}`,
+    type: payload.type,
     date: formatTodayShortDe(),
-    title: 'Notiz',
-    text,
+    timestamp: now.toISOString(),
+    title: ENTRY_TYPE_TITLES[payload.type],
+    text: payload.text,
     author: currentUserName.value,
+    photoUrl: payload.photoUrl ?? null,
+    photoName: payload.photoName ?? null,
   }
 
   localLogsByMaterialId[id] = [entry, ...(localLogsByMaterialId[id] ?? [])]
-  newNoteText.value = ''
   // TODO(backend): Neuen Logbuch-Eintrag per API speichern
-  toast.success('Notiz im Logbuch gespeichert.')
+  toast.success(`${entry.title} im Logbuch gespeichert.`)
 }
 
-function startEditingEntry(entry: MaterialLogEntry) {
-  if (!canEditEntry(entry)) return
-  editingEntryId.value = entry.id
-  editNoteText.value = entry.text ?? ''
+function handleTogglePin(entry: MaterialLogEntry) {
+  const id = props.material?.id
+  if (id === undefined) return
+  const target = (localLogsByMaterialId[id] ?? []).find(e => e.id === entry.id)
+  if (!target) return
+  target.pinned = !target.pinned
+  toast.success(target.pinned ? 'Hinweis angepinnt.' : 'Hinweis gelöst.')
 }
 
-function cancelEditingEntry() {
-  editingEntryId.value = null
-  editNoteText.value = ''
+function handleResolveEntry(entry: MaterialLogEntry) {
+  const id = props.material?.id
+  if (id === undefined) return
+  const target = (localLogsByMaterialId[id] ?? []).find(e => e.id === entry.id)
+  if (!target || target.resolved) return
+  const now = new Date()
+  target.resolved = true
+  target.pinned = false
+  target.resolvedAt = now.toISOString()
+  target.resolvedBy = currentUserName.value
+
+  localLogsByMaterialId[id] = [
+    {
+      id: `log-resolved-${Date.now()}`,
+      type: 'checked',
+      date: formatTodayShortDe(),
+      timestamp: now.toISOString(),
+      title: `${entry.title} behoben`,
+      text: entry.text ? `Erledigt: ${entry.text}` : undefined,
+      author: currentUserName.value,
+    },
+    ...(localLogsByMaterialId[id] ?? []),
+  ]
+  toast.success('Mangel als behoben markiert.')
 }
 
-function saveEditedEntry(entry: MaterialLogEntry) {
-  const text = editNoteText.value.trim()
-  if (!text || !canEditEntry(entry)) return
-  entry.text = text
-  editingEntryId.value = null
-  editNoteText.value = ''
+function handleUpdateNote(payload: { id: string; text: string }) {
+  const matId = props.material?.id
+  if (matId === undefined) return
+  const target = (localLogsByMaterialId[matId] ?? []).find(e => e.id === payload.id)
+  if (!target || !canEditEntry(target)) return
+  target.text = payload.text
   // TODO(backend): Geänderten eigenen Logbuch-Eintrag per API speichern
   toast.success('Notiz aktualisiert.')
 }
 
-function deleteEntry(entryId: string) {
+function handleDeleteNote(entryId: string) {
   const id = props.material?.id
   if (id === undefined) return
   const target = (localLogsByMaterialId[id] ?? []).find(e => e.id === entryId)
@@ -611,175 +608,20 @@ const belongsToIcon = computed(() => {
               </section>
 
               <!-- 2. Einheitliches Logbuch -->
-              <section class="flex flex-col gap-3">
-                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-                  Logbuch
-                </h3>
-
-                <!-- Direkteingabe ohne zusätzlichen Rahmen / ohne Layout-Sprung -->
-                <form
-                  class="flex items-center gap-2"
-                  @submit.prevent="submitNewNote"
-                >
-                  <Input
-                    v-model="newNoteText"
-                    placeholder="Notiz nachtragen (z. B. noch leicht feucht) …"
-                    aria-label="Neue Logbuch-Notiz"
-                    class="h-8 flex-1 text-sm"
-                  />
-                  <Button
-                    type="submit"
-                    variant="secondary"
-                    size="sm"
-                    class="shrink-0"
-                    :disabled="!newNoteText.trim()"
-                  >
-                    Eintragen
-                  </Button>
-                </form>
-
-                <!-- Zeitstrahl -->
-                <div
-                  v-if="currentLogEntries.length > 0"
-                  class="flex flex-col"
-                >
-                  <div
-                    v-for="(entry, idx) in currentLogEntries"
-                    :key="entry.id"
-                    class="group relative flex items-stretch gap-3"
-                  >
-                    <!-- Timeline-Spur -->
-                    <div
-                      class="relative flex w-4 shrink-0 justify-center"
-                      aria-hidden="true"
-                    >
-                      <span
-                        class="absolute w-px bg-border"
-                        :class="[
-                          idx === 0 ? 'top-3.5' : 'top-0',
-                          idx === currentLogEntries.length - 1 ? 'bottom-[calc(100%-0.875rem)]' : 'bottom-0',
-                        ]"
-                      />
-                      <span
-                        class="relative z-10 mt-2.5 size-2.5 shrink-0 rounded-full border-2 border-background"
-                        :class="logTypeMeta[entry.type].dotClass"
-                      />
-                    </div>
-
-                    <!-- Eintrag -->
-                    <div class="mb-3 flex min-w-0 flex-1 flex-col gap-1">
-                      <div class="flex min-w-0 items-center justify-between gap-2">
-                        <div class="flex min-w-0 items-center gap-2">
-                          <span class="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
-                            {{ entry.date }}
-                          </span>
-                          <span class="truncate text-sm font-medium text-foreground">
-                            {{ entry.title }}
-                          </span>
-                          <span
-                            v-if="entry.author"
-                            class="shrink-0 text-xs text-muted-foreground/80"
-                          >
-                            · {{ entry.author }}
-                          </span>
-                        </div>
-
-                        <!-- Nur eigene Notizen bearbeitbar; fremde Einträge bleiben read-only -->
-                        <div
-                          v-if="canEditEntry(entry) && editingEntryId !== entry.id"
-                          class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
-                        >
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            class="text-muted-foreground hover:text-foreground"
-                            aria-label="Eigene Notiz bearbeiten"
-                            @click="startEditingEntry(entry)"
-                          >
-                            <Pencil class="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            class="text-muted-foreground hover:text-destructive"
-                            aria-label="Eigene Notiz löschen"
-                            @click="deleteEntry(entry.id)"
-                          >
-                            <Trash2 class="size-3.5" />
-                          </Button>
-                        </div>
-                      </div>
-
-                      <!-- Inline-Bearbeitung nur für eigene Notiz -->
-                      <form
-                        v-if="editingEntryId === entry.id"
-                        class="flex items-center gap-2 pt-0.5"
-                        @submit.prevent="saveEditedEntry(entry)"
-                      >
-                        <Input
-                          v-model="editNoteText"
-                          aria-label="Eigene Notiz bearbeiten"
-                          class="h-8 text-sm"
-                          autofocus
-                        />
-                        <Button
-                          type="submit"
-                          size="xs"
-                          :disabled="!editNoteText.trim()"
-                        >
-                          Speichern
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          @click="cancelEditingEntry"
-                        >
-                          Abbrechen
-                        </Button>
-                      </form>
-
-                      <p
-                        v-else-if="entry.text"
-                        class="rounded-md bg-muted/40 px-2.5 py-1.5 text-xs leading-4 text-muted-foreground"
-                      >
-                        {{ entry.text }}
-                      </p>
-
-                      <!-- Angehängtes Foto (z. B. aus Rückgabe) -->
-                      <button
-                        v-if="entry.photoUrl"
-                        type="button"
-                        class="mt-1 inline-flex w-fit cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/30 p-1.5 pr-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        :aria-label="`Foto ansehen: ${entry.photoName || entry.title}`"
-                        @click="openPhotoPreview(entry)"
-                      >
-                        <img
-                          :src="entry.photoUrl"
-                          :alt="entry.photoName || `Angehängtes Foto zu ${entry.title}`"
-                          class="size-12 shrink-0 rounded-md object-cover"
-                        >
-                        <div class="flex min-w-0 flex-col">
-                          <span class="max-w-48 truncate text-xs font-medium text-foreground">
-                            {{ entry.photoName || 'Foto ansehen' }}
-                          </span>
-                          <span class="text-xs text-muted-foreground">
-                            Zum Vergrößern anklicken
-                          </span>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <p
-                  v-else
-                  class="text-sm text-muted-foreground"
-                >
-                  Noch keine Einträge im Logbuch.
-                </p>
+              <section class="pt-1">
+                <MaterialTimelineLog
+                  ref="timelineLogRef"
+                  title="Logbuch"
+                  :entries="currentLogEntries"
+                  :current-user-name="currentUserName"
+                  composer-placeholder="Notiz nachtragen (z. B. noch leicht feucht) …"
+                  empty-text="Noch keine Einträge im Logbuch."
+                  @add-entry="handleAddEntry"
+                  @update-note="handleUpdateNote"
+                  @delete-note="handleDeleteNote"
+                  @toggle-pin="handleTogglePin"
+                  @resolve-entry="handleResolveEntry"
+                />
               </section>
             </TabsContent>
 
@@ -859,13 +701,4 @@ const belongsToIcon = computed(() => {
       </template>
     </SheetContent>
   </Sheet>
-
-  <PhotoPreviewDialog
-    v-model:open="previewDialogOpen"
-    :src="previewEntry?.photoUrl ?? null"
-    :alt="previewEntry?.photoName || previewEntry?.title || 'Angehängtes Foto'"
-    :title="previewEntry?.photoName || previewEntry?.title || 'Angehängtes Foto'"
-    :meta="previewEntry ? [previewEntry.date, previewEntry.title, previewEntry.author].filter(Boolean).join(' · ') : undefined"
-    :description="previewEntry?.text"
-  />
 </template>

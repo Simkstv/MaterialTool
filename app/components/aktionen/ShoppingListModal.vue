@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { Check } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
-import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
-import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
-import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import type { ShoppingDayGroup, ShoppingListRecord } from '@/composables/useShoppingLists'
@@ -29,7 +27,6 @@ const emit = defineEmits<{
 }>()
 
 const selectedKeys = ref<string[]>([])
-const portionOverrides = ref<Record<string, number>>({})
 
 const isEditing = computed(() => Boolean(props.editingList))
 
@@ -56,13 +53,7 @@ watch(
   [open, () => props.editingList] as const,
   ([isOpen, list]) => {
     if (!isOpen) return
-    if (list) {
-      selectedKeys.value = [...list.recipeEntryKeys]
-      portionOverrides.value = { ...list.recipePortionOverrides }
-      return
-    }
-    selectedKeys.value = []
-    portionOverrides.value = {}
+    selectedKeys.value = list ? [...list.recipeEntryKeys] : []
   },
   { immediate: true },
 )
@@ -100,28 +91,6 @@ function toggleRecipeEntry(entryKey: string, next?: boolean | 'indeterminate') {
   }
 }
 
-function getEffectivePortions(entryKey: string): number {
-  return portionOverrides.value[entryKey] ?? props.defaultPortions
-}
-
-function setEntryPortions(entryKey: string, value: number) {
-  if (value === props.defaultPortions) {
-    const next = { ...portionOverrides.value }
-    delete next[entryKey]
-    portionOverrides.value = next
-    return
-  }
-  portionOverrides.value = {
-    ...portionOverrides.value,
-    [entryKey]: value,
-  }
-}
-
-function hasCustomPortions(entryKey: string): boolean {
-  const override = portionOverrides.value[entryKey]
-  return override !== undefined && override !== props.defaultPortions
-}
-
 function selectedCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'Rezept' : 'Rezepte'} ausgewählt`
 }
@@ -129,10 +98,12 @@ function selectedCountLabel(count: number): string {
 function handleSave() {
   if (!canSave.value) return
   const activeOverrides: Record<string, number> = {}
-  for (const key of selectedKeys.value) {
-    const override = portionOverrides.value[key]
-    if (override !== undefined && override !== props.defaultPortions) {
-      activeOverrides[key] = override
+  if (props.editingList) {
+    for (const key of selectedKeys.value) {
+      const override = props.editingList.recipePortionOverrides[key]
+      if (override !== undefined && override !== props.defaultPortions) {
+        activeOverrides[key] = override
+      }
     }
   }
   emit('save', {
@@ -147,50 +118,44 @@ function handleSave() {
   <AppModal
     v-model:open="open"
     :title="modalTitle"
-    description="Wähle die Tage oder einzelnen Rezepte aus, für die du einkaufen möchtest."
     :save-label="saveLabel"
     :disabled="!canSave"
     size="lg"
     @save="handleSave"
   >
     <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <div class="flex flex-col gap-0.5">
-          <Label>
-            {{ selectedDaysTitle ?? 'Rezepte auswählen' }}
-          </Label>
-          <p class="text-xs text-muted-foreground tabular-nums">
-            Standard: {{ props.defaultPortions }} Portionen pro Rezept (aus der Aktion)
-          </p>
-        </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <Label>
+          {{ selectedDaysTitle ?? 'Rezepte auswählen' }}
+        </Label>
 
         <span class="text-xs font-medium text-muted-foreground tabular-nums">
           {{ selectedCountLabel(selectedKeys.length) }}
         </span>
       </div>
 
-      <div class="flex flex-col gap-2.5">
-        <div
+      <div class="flex flex-col gap-3">
+        <section
           v-for="group in props.dayGroups"
           :key="group.day.id"
-          class="overflow-hidden rounded-lg border border-border bg-background"
+          class="flex flex-col gap-2.5 rounded-xl border border-border p-3"
         >
           <!-- Tageskopf -->
           <div
             role="button"
             tabindex="0"
-            class="flex cursor-pointer items-center justify-between gap-3 border-b border-border bg-muted/40 px-3.5 py-2.5 transition-colors hover:bg-muted/70 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            class="-mx-1.5 flex cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-muted/50 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             @click="toggleDay(group)"
             @keydown.enter.prevent="toggleDay(group)"
             @keydown.space.prevent="toggleDay(group)"
           >
-            <div class="flex min-w-0 items-center gap-2.5">
-              <Checkbox
-                :model-value="getDayState(group)"
-                :aria-label="`Alle Rezepte von Tag ${group.day.dayNumber} (${group.day.label}) auswählen`"
-                @click.stop
-                @update:model-value="() => toggleDay(group)"
-              />
+            <Checkbox
+              :model-value="getDayState(group)"
+              :aria-label="`Alle Rezepte von Tag ${group.day.dayNumber} (${group.day.label}) auswählen`"
+              @click.stop
+              @update:model-value="() => toggleDay(group)"
+            />
+            <div class="flex min-w-0 items-baseline gap-2">
               <span class="text-sm font-semibold text-foreground">
                 Tag {{ group.day.dayNumber }} · {{ group.day.label }}
               </span>
@@ -198,78 +163,43 @@ function handleSave() {
                 {{ group.day.date }}
               </span>
             </div>
-
-            <Badge
-              variant="secondary"
-              class="shrink-0 tabular-nums"
-            >
-              {{ group.entries.length }} {{ group.entries.length === 1 ? 'Rezept' : 'Rezepte' }}
-            </Badge>
           </div>
 
           <!-- Einzelne Rezepte -->
-          <ul class="divide-y divide-border/60">
+          <ul class="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <li
               v-for="entry in group.entries"
               :key="entry.key"
+              role="button"
+              tabindex="0"
+              :aria-pressed="selectedKeySet.has(entry.key)"
+              :aria-label="`${entry.recipe.name} (${entry.mealTitle}) auswählen`"
               :class="cn(
-                'flex cursor-pointer flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 transition-colors hover:bg-muted/30',
-                selectedKeySet.has(entry.key) && 'bg-brand-mint/20 dark:bg-brand-mint/30',
+                'flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg bg-muted/50 p-2.5 transition-colors hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                selectedKeySet.has(entry.key) && 'bg-secondary ring-1 ring-inset ring-foreground/20 hover:bg-secondary/90',
               )"
               @click="toggleRecipeEntry(entry.key)"
+              @keydown.enter.prevent="toggleRecipeEntry(entry.key)"
+              @keydown.space.prevent="toggleRecipeEntry(entry.key)"
             >
-              <div class="flex min-w-0 flex-1 items-center gap-3">
-                <Checkbox
-                  :model-value="selectedKeySet.has(entry.key)"
-                  :aria-label="`${entry.recipe.name} (${entry.mealTitle}) auswählen`"
-                  @click.stop
-                  @update:model-value="value => toggleRecipeEntry(entry.key, value)"
-                />
+              <RecipeThumbnail
+                :src="entry.recipe.imageUrl"
+                :alt="entry.recipe.name"
+                size="sm"
+              />
 
-                <RecipeThumbnail
-                  :src="entry.recipe.imageUrl"
-                  :alt="entry.recipe.name"
-                  size="sm"
-                />
+              <span class="min-w-0 flex-1 line-clamp-2 text-sm font-medium leading-tight text-foreground">
+                {{ entry.recipe.name }}
+              </span>
 
-                <div class="flex min-w-0 flex-1 flex-col">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span class="truncate text-sm font-medium text-foreground">
-                      {{ entry.recipe.name }}
-                    </span>
-                    <RecipeDietBadge :diet-form="entry.recipe.dietForm" />
-                    <Badge
-                      v-if="selectedKeySet.has(entry.key) && hasCustomPortions(entry.key)"
-                      variant="outline"
-                      size="sm"
-                      class="tabular-nums"
-                    >
-                      Angepasst
-                    </Badge>
-                  </div>
-                  <span class="text-xs text-muted-foreground tabular-nums">
-                    {{ entry.mealTitle }} · {{ entry.timeLabel }} · {{ entry.recipe.ingredients.length }} Zutaten
-                  </span>
-                </div>
-              </div>
-
-              <!-- Optionaler Portionen-Override pro Rezept -->
-              <div
+              <Check
                 v-if="selectedKeySet.has(entry.key)"
-                class="flex shrink-0 items-center gap-2 pl-7 sm:pl-0"
-                @click.stop
-              >
-                <RecipePortionsStepper
-                  :id="`portions-${entry.key}`"
-                  :model-value="getEffectivePortions(entry.key)"
-                  :min="1"
-                  :max="500"
-                  @update:model-value="value => setEntryPortions(entry.key, value)"
-                />
-              </div>
+                class="size-4 shrink-0 text-foreground"
+                aria-hidden="true"
+              />
             </li>
           </ul>
-        </div>
+        </section>
       </div>
     </div>
   </AppModal>

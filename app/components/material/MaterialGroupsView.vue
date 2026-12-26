@@ -11,7 +11,6 @@ import {
   LoaderCircle,
   Lock,
   LockOpen,
-  MessageSquareText,
   Package,
   Plus,
   Trash2,
@@ -22,7 +21,6 @@ import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
-import RichTextEditor from '@/components/common/RichTextEditor.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { Button } from '@/components/ui/button'
@@ -63,8 +61,12 @@ import {
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import MaterialDetailsDrawer from './MaterialDetailsDrawer.vue'
+import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
-import { statusStyles } from './materialConfig'
+import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
+import { type Material, type MaterialLogEntry, statusStyles } from './materialConfig'
 import {
   INITIAL_MATERIAL_CATALOG,
   INITIAL_MATERIAL_GROUPS,
@@ -86,10 +88,17 @@ const catalog = ref<MaterialGroupCatalogItem[]>(
 const groups = ref<MaterialGroup[]>(
   INITIAL_MATERIAL_GROUPS.map(g => ({
     ...g,
+    logEntries: g.logEntries?.map(e => ({ ...e })) ?? [],
     bookings: g.bookings.map(b => ({ ...b })),
     items: g.items.map(i => ({ ...i })),
   })),
 )
+
+const { user: currentUser } = useCurrentUser()
+const currentUserName = computed(() =>
+  currentUser.value.firstName?.trim() || 'Frontend Developer',
+)
+const timelineLogRef = ref<InstanceType<typeof MaterialTimelineLog> | null>(null)
 
 const route = useRoute()
 
@@ -202,13 +211,6 @@ const activeSummary = computed(() =>
   activeGroup.value ? computeGroupStatusSummary(activeGroup.value) : null,
 )
 
-const activeIntactCount = computed(() => {
-  if (!activeGroup.value) return 0
-  return activeGroup.value.items.filter(
-    item => item.name.trim().length > 0 && (!item.status || item.status === 'Im Lager'),
-  ).length
-})
-
 const upcomingBookings = computed(() =>
   (activeGroup.value?.bookings ?? []).filter(b => !b.isPast),
 )
@@ -217,7 +219,145 @@ const pastBookings = computed(() =>
   (activeGroup.value?.bookings ?? []).filter(b => Boolean(b.isPast)),
 )
 
-const showPastBookings = ref(true)
+const activeLogEntries = computed<MaterialLogEntry[]>(() => {
+  const group = activeGroup.value
+  if (!group) return []
+
+  const groupEntries = group.logEntries ?? []
+  const pastBookingEntries: MaterialLogEntry[] = pastBookings.value.map(booking => ({
+    id: `grp-booking-${booking.id}`,
+    type: 'booking',
+    date: booking.dateRange,
+    timestamp: booking.timestamp,
+    title: booking.actionName,
+    text: booking.returnNote || undefined,
+    readonly: true,
+  }))
+
+  return [...groupEntries, ...pastBookingEntries]
+})
+
+const pinnedLogEntries = computed<MaterialLogEntry[]>(() =>
+  activeLogEntries.value.filter(entry => entry.pinned),
+)
+
+const itemDrawerOpen = ref(false)
+const drawerMaterial = ref<Material | null>(null)
+
+const ENTRY_TYPE_TITLES: Record<AddLogEntryPayload['type'], string> = {
+  note: 'Notiz',
+  checked: 'Geprüft & OK',
+  damage: 'Mangel',
+}
+
+function formatTodayShortDe(): string {
+  return new Intl.DateTimeFormat('de-DE', {
+    day: '2-digit',
+    month: 'short',
+  }).format(new Date())
+}
+
+function handleAddGroupEntry(payload: AddLogEntryPayload) {
+  if (!activeGroup.value) return
+  if (!activeGroup.value.logEntries) {
+    activeGroup.value.logEntries = []
+  }
+  const now = new Date()
+  const entry: MaterialLogEntry = {
+    id: `grp-${payload.type}-${Date.now()}`,
+    type: payload.type,
+    date: formatTodayShortDe(),
+    timestamp: now.toISOString(),
+    title: ENTRY_TYPE_TITLES[payload.type],
+    text: payload.text,
+    author: currentUserName.value,
+    photoUrl: payload.photoUrl ?? null,
+    photoName: payload.photoName ?? null,
+  }
+  activeGroup.value.logEntries.unshift(entry)
+  triggerAutoSave()
+  toast.success(`${entry.title} im Logbuch gespeichert.`)
+}
+
+function handleToggleGroupPin(entry: MaterialLogEntry) {
+  const target = activeGroup.value?.logEntries?.find(e => e.id === entry.id)
+  if (!target) return
+  target.pinned = !target.pinned
+  triggerAutoSave()
+  toast.success(target.pinned ? 'Hinweis angepinnt.' : 'Hinweis gelöst.')
+}
+
+function handleResolveGroupEntry(entry: MaterialLogEntry) {
+  if (!activeGroup.value?.logEntries) return
+  const target = activeGroup.value.logEntries.find(e => e.id === entry.id)
+  if (!target || target.resolved) return
+  const now = new Date()
+  target.resolved = true
+  target.pinned = false
+  target.resolvedAt = now.toISOString()
+  target.resolvedBy = currentUserName.value
+
+  activeGroup.value.logEntries.unshift({
+    id: `grp-resolved-${Date.now()}`,
+    type: 'checked',
+    date: formatTodayShortDe(),
+    timestamp: now.toISOString(),
+    title: `${entry.title} behoben`,
+    text: entry.text ? `Erledigt: ${entry.text}` : undefined,
+    author: currentUserName.value,
+    sourceLabel: entry.sourceLabel,
+    sourceId: entry.sourceId,
+  })
+  triggerAutoSave()
+  toast.success('Mangel als behoben markiert.')
+}
+
+function handleSourceClick(entry: MaterialLogEntry) {
+  if (!entry.sourceLabel) return
+  const catalogMatch = entry.sourceId
+    ? catalog.value.find(c => c.id === entry.sourceId)
+    : catalog.value.find(c => c.name === entry.sourceLabel)
+  const groupItemMatch = activeGroup.value?.items.find(
+    i => (entry.sourceId && i.catalogId === entry.sourceId) || i.name === entry.sourceLabel,
+  )
+
+  const numericId = catalogMatch
+    ? Math.max(1, catalog.value.indexOf(catalogMatch) + 1)
+    : 999
+
+  drawerMaterial.value = {
+    id: numericId,
+    name: catalogMatch?.name ?? entry.sourceLabel,
+    quantity: groupItemMatch?.amount ?? catalogMatch?.stockCount ?? 1,
+    targetQuantity: catalogMatch?.stockCount ?? groupItemMatch?.amount ?? 1,
+    belongsTo: activeGroup.value?.name,
+    category: catalogMatch?.category ?? activeGroup.value?.category ?? 'sonstiges',
+    location: catalogMatch?.location ?? 'Materialkeller',
+    status: groupItemMatch?.status ?? catalogMatch?.status ?? 'Im Lager',
+    inventoryNumber: catalogMatch?.inventoryNumber,
+    logEntries: activeGroup.value?.logEntries
+      ?.filter(e => e.sourceLabel === entry.sourceLabel)
+      .map(e => ({ ...e, sourceLabel: undefined, sourceId: undefined, readonly: false })),
+  }
+  itemDrawerOpen.value = true
+}
+
+function handleUpdateGroupNote(payload: { id: string; text: string }) {
+  const target = activeGroup.value?.logEntries?.find(e => e.id === payload.id)
+  if (!target || target.readonly || target.author !== currentUserName.value) return
+  target.text = payload.text
+  triggerAutoSave()
+  toast.success('Kommentar aktualisiert.')
+}
+
+function handleDeleteGroupNote(entryId: string) {
+  if (!activeGroup.value?.logEntries) return
+  const target = activeGroup.value.logEntries.find(e => e.id === entryId)
+  if (!target || target.readonly || target.author !== currentUserName.value) return
+  activeGroup.value.logEntries = activeGroup.value.logEntries.filter(e => e.id !== entryId)
+  triggerAutoSave()
+  toast.success('Kommentar gelöscht.')
+}
 
 // Einklappbare Kategorie-Sektionen in der linken Liste
 const collapsedCategories = ref<Record<string, boolean>>({})
@@ -320,7 +460,7 @@ const deleteDescription = computed(() => {
     const countLabel = group.bookings.length === 1 ? '1 Buchung' : `${group.bookings.length} Buchungen`
     return `Die Gruppe „${group.name}“ ist aktuell in ${countLabel} verplant und wird unwiderruflich gelöscht.`
   }
-  return `Die Gruppe „${group.name}“ wird inkl. aller Notizen und Material-Zuordnungen unwiderruflich gelöscht.`
+  return `Die Gruppe „${group.name}“ wird inkl. aller Kommentare und Material-Zuordnungen unwiderruflich gelöscht.`
 })
 
 function openDeleteDialog(target: MaterialGroup | null = activeGroup.value) {
@@ -363,8 +503,23 @@ function openLockModal(target: MaterialGroup | null = activeGroup.value) {
 function confirmLockGroup() {
   const target = pendingActionGroup.value
   if (!target) return
+  const reason = lockReasonInput.value.trim() || undefined
   target.isLocked = true
-  target.lockReason = lockReasonInput.value.trim() || undefined
+  target.lockReason = reason
+  if (!target.logEntries) {
+    target.logEntries = []
+  }
+  const now = new Date()
+  target.logEntries.unshift({
+    id: `grp-lock-${Date.now()}`,
+    type: 'note',
+    date: formatTodayShortDe(),
+    timestamp: now.toISOString(),
+    title: 'Gruppe gesperrt',
+    text: reason ? `Gruppe gesperrt: ${reason}` : 'Gruppe für Aktionsplanungen gesperrt.',
+    author: currentUserName.value,
+    readonly: true,
+  })
   lockModalOpen.value = false
   pendingActionGroupId.value = null
   triggerAutoSave()
@@ -375,6 +530,20 @@ function unlockGroup(target: MaterialGroup | null = activeGroup.value) {
   if (!target) return
   target.isLocked = false
   target.lockReason = undefined
+  if (!target.logEntries) {
+    target.logEntries = []
+  }
+  const now = new Date()
+  target.logEntries.unshift({
+    id: `grp-unlock-${Date.now()}`,
+    type: 'checked',
+    date: formatTodayShortDe(),
+    timestamp: now.toISOString(),
+    title: 'Gruppe entsperrt',
+    text: 'Sperre für Aktionsplanungen aufgehoben.',
+    author: currentUserName.value,
+    readonly: true,
+  })
   pendingActionGroupId.value = null
   triggerAutoSave()
   toast.success(`Sperre für „${target.name}“ aufgehoben.`)
@@ -935,6 +1104,16 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                 <Lock class="size-4" />
                 Sperren
               </Button>
+              <Button
+                v-else
+                variant="ghost"
+                size="sm"
+                class="text-muted-foreground hover:text-foreground"
+                @click="unlockGroup()"
+              >
+                <LockOpen class="size-4" />
+                Entsperren
+              </Button>
 
               <span
                 class="mx-1 h-4 w-px bg-border"
@@ -966,52 +1145,21 @@ function moveItemRow(fromIndex: number, toIndex: number) {
               :key="activeGroup.id"
               class="mx-auto flex w-full max-w-4xl flex-col gap-8 px-10 py-6 xl:px-16"
             >
-              <!-- Sperr-Hinweis (ruhig & neutral, kein Error-State) -->
-              <div
-                v-if="activeGroup.isLocked"
-                class="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/50 px-4 py-3 text-foreground"
-              >
-                <div class="flex min-w-0 items-center gap-2.5">
-                  <Lock class="size-4 shrink-0 text-muted-foreground" />
-                  <div class="flex min-w-0 flex-col">
-                    <span class="text-sm font-medium leading-5">
-                      Für Aktionsplanungen gesperrt
-                    </span>
-                    <span
-                      v-if="activeGroup.lockReason"
-                      class="text-xs leading-4 text-muted-foreground"
-                    >
-                      {{ activeGroup.lockReason }}
-                    </span>
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="shrink-0"
-                  @click="unlockGroup()"
-                >
-                  <LockOpen class="size-4" />
-                  Freigeben
-                </Button>
-              </div>
+              <!-- Angepinnte Hinweise ganz oben (sofort ohne Scrollen sichtbar) -->
+              <MaterialPinnedNotes
+                :entries="pinnedLogEntries"
+                clickable-sources
+                @toggle-pin="handleToggleGroupPin"
+                @resolve-entry="handleResolveGroupEntry"
+                @source-click="handleSourceClick"
+              />
 
               <!-- 1. Material-Liste (Hauptfokus) mit Autocomplete & Status -->
               <section class="flex flex-col gap-2.5">
-                <div class="flex items-center justify-between gap-2">
+                <div class="grid grid-cols-[minmax(0,1fr)_88px_148px] items-center gap-2.5 text-sm font-medium leading-5 text-muted-foreground">
                   <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                     Material
                   </h3>
-                  <span
-                    v-if="activeSummary.filledItemsCount > 0"
-                    class="text-xs font-medium text-muted-foreground"
-                  >
-                    {{ activeIntactCount }} von {{ activeSummary.filledItemsCount }} Teilen im Lager
-                  </span>
-                </div>
-
-                <div class="grid grid-cols-[minmax(0,1fr)_88px_148px] items-center gap-2.5 text-sm font-medium text-muted-foreground">
-                  <span>Artikel</span>
                   <span>Menge</span>
                   <span>Status</span>
                 </div>
@@ -1211,52 +1359,24 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                 </DraggableRowList>
               </section>
 
-              <!-- 2. Notizen -->
+              <!-- 2. Geplante Buchungen -->
               <section class="flex flex-col gap-3">
-                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-                  Notizen
-                </h3>
-                <RichTextEditor
-                  v-model="activeGroup.notesHtml"
-                  placeholder="Notizen und Anmerkungen …"
-                  aria-label="Gruppen-Notizen"
-                  min-height-class="min-h-28"
-                  @update:model-value="triggerAutoSave"
-                />
-              </section>
-
-              <!-- 3. Buchungen (Zeitleiste / Logbuch) -->
-              <section class="flex flex-col gap-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-                      Buchungen
-                    </h3>
-                    <span
-                      v-if="upcomingBookings.length > 0"
-                      class="text-xs font-medium text-muted-foreground"
-                    >
-                      {{ upcomingBookings.length }} geplant
-                    </span>
-                  </div>
-
-                  <Button
-                    v-if="pastBookings.length > 0"
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    class="text-xs text-muted-foreground hover:text-foreground"
-                    @click="showPastBookings = !showPastBookings"
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-medium leading-5 text-muted-foreground">
+                    Geplante Buchungen
+                  </h3>
+                  <span
+                    v-if="upcomingBookings.length > 0"
+                    class="text-xs font-medium text-muted-foreground"
                   >
-                    {{ showPastBookings ? 'Vergangene ausblenden' : `Vergangene anzeigen (${pastBookings.length})` }}
-                  </Button>
+                    {{ upcomingBookings.length }} geplant
+                  </span>
                 </div>
 
                 <div
-                  v-if="upcomingBookings.length > 0 || (showPastBookings && pastBookings.length > 0)"
+                  v-if="upcomingBookings.length > 0"
                   class="flex flex-col"
                 >
-                  <!-- Geplante Buchungen -->
                   <div
                     v-for="(booking, idx) in upcomingBookings"
                     :key="booking.id"
@@ -1271,7 +1391,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                         class="absolute w-px bg-border"
                         :class="[
                           idx === 0 ? 'top-4' : 'top-0',
-                          idx === upcomingBookings.length - 1 && !(showPastBookings && pastBookings.length > 0)
+                          idx === upcomingBookings.length - 1
                             ? 'bottom-[calc(100%-1rem)]'
                             : 'bottom-0',
                         ]"
@@ -1293,73 +1413,6 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                       <ChevronRight class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                     </button>
                   </div>
-
-                  <!-- Trenner zwischen Geplant & Vergangen -->
-                  <div
-                    v-if="showPastBookings && pastBookings.length > 0"
-                    class="relative flex items-stretch gap-3"
-                  >
-                    <div
-                      class="relative flex w-4 shrink-0 justify-center"
-                      aria-hidden="true"
-                    >
-                      <span
-                        v-if="upcomingBookings.length > 0"
-                        class="absolute inset-y-0 w-px bg-border"
-                      />
-                    </div>
-                    <span class="px-2.5 py-1.5 text-xs font-medium text-muted-foreground">
-                      Vergangen
-                    </span>
-                  </div>
-
-                  <!-- Vergangene Buchungen (Logbuch) -->
-                  <template v-if="showPastBookings">
-                    <div
-                      v-for="(booking, idx) in pastBookings"
-                      :key="booking.id"
-                      class="relative flex items-stretch gap-3"
-                    >
-                      <div
-                        class="relative flex w-4 shrink-0 justify-center"
-                        aria-hidden="true"
-                      >
-                        <span
-                          class="absolute w-px bg-border"
-                          :class="[
-                            idx === 0 && upcomingBookings.length === 0 ? 'top-4' : 'top-0',
-                            idx === pastBookings.length - 1 ? 'bottom-[calc(100%-1rem)]' : 'bottom-0',
-                          ]"
-                        />
-                        <span class="relative z-10 mt-3.5 size-2 shrink-0 rounded-full border-2 border-background bg-muted-foreground/50" />
-                      </div>
-
-                      <button
-                        type="button"
-                        class="group mb-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        @click="handleBookingClick(booking.actionName)"
-                      >
-                        <span class="w-32 shrink-0 text-xs font-medium text-muted-foreground/80 tabular-nums">
-                          {{ booking.dateRange }}
-                        </span>
-                        <span class="min-w-0 flex-1 truncate text-sm font-medium text-muted-foreground">
-                          {{ booking.actionName }}
-                        </span>
-                        <Tooltip v-if="booking.returnNote">
-                          <TooltipTrigger as-child>
-                            <span class="flex min-w-0 max-w-[45%] items-center gap-1.5 text-xs text-muted-foreground/80">
-                              <MessageSquareText class="size-3.5 shrink-0" />
-                              <span class="truncate">{{ booking.returnNote }}</span>
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent side="top" class="max-w-xs">
-                            {{ booking.returnNote }}
-                          </TooltipContent>
-                        </Tooltip>
-                        <ChevronRight class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-                      </button>
-                    </div>
-                  </template>
                 </div>
 
                 <p
@@ -1368,6 +1421,26 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                 >
                   Aktuell keine geplanten Buchungen für diese Gruppe.
                 </p>
+              </section>
+
+              <!-- 3. Einheitliches Logbuch (Gruppen-Kommentare, Einzelitem-Hinweise & vergangene Buchungen) -->
+              <section class="pt-2">
+                <MaterialTimelineLog
+                  ref="timelineLogRef"
+                  title="Logbuch"
+                  :entries="activeLogEntries"
+                  :current-user-name="currentUserName"
+                  :show-pinned="false"
+                  composer-placeholder="Kommentar zur Gruppe schreiben (z. B. trocken eingepackt) …"
+                  empty-text="Noch keine Einträge im Logbuch."
+                  clickable-sources
+                  @add-entry="handleAddGroupEntry"
+                  @update-note="handleUpdateGroupNote"
+                  @delete-note="handleDeleteGroupNote"
+                  @toggle-pin="handleToggleGroupPin"
+                  @resolve-entry="handleResolveGroupEntry"
+                  @source-click="handleSourceClick"
+                />
               </section>
             </div>
           </ScrollArea>
@@ -1432,6 +1505,12 @@ function moveItemRow(fromIndex: number, toIndex: number) {
       :description="deleteDescription"
       confirm-label="Gruppe löschen"
       @confirm="confirmDeleteGroup"
+    />
+
+    <!-- Einzelitem-Details (Deep-Link aus Item-Badge im Logbuch) -->
+    <MaterialDetailsDrawer
+      v-model:open="itemDrawerOpen"
+      :material="drawerMaterial"
     />
   </PageHeader>
 </template>

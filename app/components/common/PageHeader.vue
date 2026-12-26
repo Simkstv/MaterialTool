@@ -231,9 +231,7 @@ onBeforeUnmount(() => {
               '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 md:mx-0 md:w-full md:px-0 md:pb-3',
               props.stickyTabNav ? 'pb-2' : 'pb-4',
             )
-          : !props.showTabNav
-            ? 'w-full pb-5 md:pb-4'
-            : 'w-full',
+          : 'w-full',
         props.class
       )"
     >

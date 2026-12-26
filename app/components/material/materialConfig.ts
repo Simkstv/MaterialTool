@@ -24,11 +24,25 @@ export interface MaterialLogEntry {
   id: string
   type: MaterialLogType
   date: string
+  /** ISO-Zeitstempel für echte chronologische Sortierung & Monats-Gruppierung */
+  timestamp?: string
   title: string
   text?: string
   author?: string
   photoUrl?: string | null
   photoName?: string | null
+  /** Herkunft bei aggregierten Einträgen (z. B. Einzelitem-Name in einer Gruppe) */
+  sourceLabel?: string
+  /** Optionale Referenz auf die Material-/Katalog-ID für Deep-Links */
+  sourceId?: string
+  /** Read-only Einträge (z. B. von Einzelitems innerhalb einer Gruppe) */
+  readonly?: boolean
+  /** Oben im Logbuch angepinnter Hinweis */
+  pinned?: boolean
+  /** Für type === 'damage': ob der Mangel bereits behoben wurde */
+  resolved?: boolean
+  resolvedAt?: string
+  resolvedBy?: string
 }
 
 export interface Material {
