@@ -32,17 +32,14 @@ const { logout, frontendOnly } = useCurrentUser()
   <SidebarMenu>
     <SidebarMenuItem>
       <div
-        class="flex w-full min-w-0 items-center gap-1 p-1
-               group-data-[collapsible=icon]:justify-center
-               group-data-[collapsible=icon]:gap-0
-               group-data-[collapsible=icon]:p-0"
+        class="flex w-full min-w-0 items-center gap-1"
       >
 
         <SidebarMenuButton
           as-child
           size="lg"
           tooltip="Profil"
-          class="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none"
+          class="h-8! min-w-0 flex-1 justify-start gap-2.5 rounded-lg p-0! group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:gap-0"
         >
           <NuxtLink to="/user">
             <!-- Profilbild -->
@@ -63,14 +60,14 @@ const { logout, frontendOnly } = useCurrentUser()
 
             <!-- Benutzerinformationen -->
             <div
-              class="grid min-w-0 flex-1 text-left text-sm leading-tight
+              class="grid min-w-0 flex-1 text-left leading-none
                      group-data-[collapsible=icon]:hidden"
             >
-              <span class="truncate font-medium">
+              <span class="truncate text-sm font-medium leading-4">
                 {{ user.name }}
               </span>
 
-              <span class="truncate text-xs">
+              <span class="truncate text-xs leading-4 text-muted-foreground">
                 {{ user.type }}
                 <span class="mx-1">·</span>
                 {{ user.role }}

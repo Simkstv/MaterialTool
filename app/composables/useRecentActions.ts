@@ -1,10 +1,19 @@
 import { computed, onMounted } from 'vue'
+import {
+  DEFAULT_ACTION_APPEARANCE,
+  isActionColorKey,
+  isActionIconKey,
+  type ActionColorKey,
+  type ActionIconKey,
+} from '@/lib/actionAppearance'
 
 export interface RecentActionItem {
   id: string
   title: string
   url: string
   dateRange?: string
+  icon?: ActionIconKey
+  color?: ActionColorKey
   openedAt: string
 }
 
@@ -13,10 +22,12 @@ export interface RecordRecentActionInput {
   title: string
   url: string
   dateRange?: string
+  icon?: ActionIconKey
+  color?: ActionColorKey
 }
 
 const STORAGE_KEY = 'vpl-recent-actions'
-const MAX_RECENT_ACTIONS = 3
+const MAX_RECENT_ACTIONS = 5
 
 function isValidRecentAction(value: unknown): value is RecentActionItem {
   if (!value || typeof value !== 'object') return false
@@ -29,7 +40,9 @@ function isValidRecentAction(value: unknown): value is RecentActionItem {
     typeof item.url === 'string' &&
     item.url.length > 0 &&
     typeof item.openedAt === 'string' &&
-    (item.dateRange === undefined || typeof item.dateRange === 'string')
+    (item.dateRange === undefined || typeof item.dateRange === 'string') &&
+    (item.icon === undefined || isActionIconKey(item.icon)) &&
+    (item.color === undefined || isActionColorKey(item.color))
   )
 }
 
@@ -86,6 +99,8 @@ export function useRecentActions() {
       title: input.title,
       url: input.url,
       dateRange: input.dateRange,
+      icon: input.icon ?? DEFAULT_ACTION_APPEARANCE.icon,
+      color: input.color ?? DEFAULT_ACTION_APPEARANCE.color,
       openedAt: new Date().toISOString(),
     }
 
@@ -93,6 +108,26 @@ export function useRecentActions() {
       nextItem,
       ...recentActionsState.value.filter(item => item.id !== input.id),
     ].slice(0, MAX_RECENT_ACTIONS)
+
+    recentActionsState.value = updated
+    writeStoredRecentActions(updated)
+  }
+
+  function updateRecentActionAppearance(
+    id: string,
+    appearance: Partial<Pick<RecentActionItem, 'icon' | 'color'>>,
+  ) {
+    hydrate()
+
+    const updated = recentActionsState.value.map(item =>
+      item.id === id
+        ? {
+            ...item,
+            icon: appearance.icon ?? item.icon ?? DEFAULT_ACTION_APPEARANCE.icon,
+            color: appearance.color ?? item.color ?? DEFAULT_ACTION_APPEARANCE.color,
+          }
+        : item,
+    )
 
     recentActionsState.value = updated
     writeStoredRecentActions(updated)
@@ -111,6 +146,7 @@ export function useRecentActions() {
   return {
     recentActions,
     recordActionVisit,
+    updateRecentActionAppearance,
     removeRecentAction,
   }
 }

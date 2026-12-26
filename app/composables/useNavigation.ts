@@ -35,11 +35,11 @@ export function useNavigation() {
         }]
       })
 
-    // Navigationseinträge zusammenführen
+    // Navigationseinträge zusammenführen (Allgemein -> Module -> Verwaltung)
     const items = [
-      ...systemItems.filter(item => item.group === ''),
+      ...systemItems.filter(item => item.group === 'Allgemein'),
       ...organizationModules,
-      ...systemItems.filter(item => item.group !== ''),
+      ...systemItems.filter(item => item.group !== 'Allgemein'),
     ]
 
     // Navigation gruppieren
@@ -79,7 +79,17 @@ export function useNavigation() {
     return Array.from(groups.values())
   })
 
+  const mainNavigation = computed<NavigationGroup[]>(() =>
+    navigation.value.filter(group => group.label !== 'Verwaltung'),
+  )
+
+  const adminNavigation = computed<NavigationGroup[]>(() =>
+    navigation.value.filter(group => group.label === 'Verwaltung'),
+  )
+
   return {
     navigation,
+    mainNavigation,
+    adminNavigation,
   }
 }

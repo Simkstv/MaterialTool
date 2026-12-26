@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import type { SidebarProps } from '@/components/ui/sidebar'
-
-import { programData } from '@/lib/commonVariables'
 
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useNavigation } from '@/composables/useNavigation'
 
 import NavMain from '@/components/navigation/NavMain.vue'
 import NavRecentActions from '@/components/navigation/NavRecentActions.vue'
+import NavStammSwitcher from '@/components/navigation/NavStammSwitcher.vue'
 import NavUser from '@/components/navigation/NavUser.vue'
 
 import {
@@ -17,8 +15,6 @@ import {
   SidebarFooter,
   SidebarHeader,
   SidebarRail,
-  SidebarTrigger,
-  useSidebar,
 } from '@/components/ui/sidebar'
 
 const props = withDefaults(defineProps<SidebarProps>(), {
@@ -26,42 +22,32 @@ const props = withDefaults(defineProps<SidebarProps>(), {
 })
 
 const { sidebarUser } = useCurrentUser()
-const { navigation } = useNavigation()
-const { isMobile, open } = useSidebar()
+const { mainNavigation, adminNavigation } = useNavigation()
 </script>
 
 <template>
   <Sidebar v-bind="props">
 
-    <!-- Logo & Sidebar-Toggle -->
-    <SidebarHeader
-      class="flex-row items-center justify-between gap-2 px-3 py-2.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2"
-    >
-      <NuxtLink
-        to="/dashboard"
-        class="flex min-w-0 items-center rounded-md bg-white px-2 py-1 group-data-[collapsible=icon]:hidden"
-      >
-        <img
-          :src="programData.programLogo"
-          :alt="programData.programName"
-          class="h-7 w-auto object-contain"
-        />
-      </NuxtLink>
-
-      <SidebarTrigger class="shrink-0 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
-        <PanelLeftClose v-if="isMobile || open" class="size-4" />
-        <PanelLeftOpen v-else class="size-4" />
-      </SidebarTrigger>
+    <!-- Stamm-Auswahl & Sidebar-Toggle -->
+    <SidebarHeader class="p-2.5 pb-1.5 group-data-[collapsible=icon]:p-2">
+      <NavStammSwitcher />
     </SidebarHeader>
 
     <!-- Navigation -->
-    <SidebarContent>
-      <NavMain :items="navigation" />
+    <SidebarContent class="gap-1 px-1 group-data-[collapsible=icon]:px-0">
+      <NavMain :items="mainNavigation" />
       <NavRecentActions />
+
+      <div
+        v-if="adminNavigation.length > 0"
+        class="mt-auto pt-2"
+      >
+        <NavMain :items="adminNavigation" />
+      </div>
     </SidebarContent>
 
     <!-- Benutzerprofil -->
-    <SidebarFooter>
+    <SidebarFooter class="p-2 pt-1">
       <NavUser :user="sidebarUser" />
     </SidebarFooter>
 

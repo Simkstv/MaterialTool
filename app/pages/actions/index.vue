@@ -4,12 +4,18 @@ import {
   CalendarRange,
   ChevronRight,
   Plus,
-  Tent,
 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  getActionColorConfig,
+  getActionIconComponent,
+  type ActionColorKey,
+  type ActionIconKey,
+} from '@/lib/actionAppearance'
+import { cn } from '@/lib/utils'
 
 interface ActionListItem {
   id: string
@@ -17,6 +23,8 @@ interface ActionListItem {
   dateRange: string
   durationLabel: string
   statusLabel: string
+  icon: ActionIconKey
+  color: ActionColorKey
 }
 
 // TODO(backend): Echte Aktionsliste aus der API laden
@@ -27,6 +35,8 @@ const actions: ActionListItem[] = [
     dateRange: '14.–27. Mai 2027',
     durationLabel: '14 Tage',
     statusLabel: 'In Planung',
+    icon: 'tent',
+    color: 'indigo',
   },
 ]
 </script>
@@ -53,8 +63,13 @@ const actions: ActionListItem[] = [
       >
         <div class="flex items-start justify-between gap-3">
           <div class="flex min-w-0 items-center gap-3">
-            <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-indigo text-brand-indigo-foreground">
-              <Tent class="size-5 shrink-0" />
+            <div
+              :class="cn(
+                'flex size-10 shrink-0 items-center justify-center rounded-lg',
+                getActionColorConfig(action.color).badgeClass,
+              )"
+            >
+              <component :is="getActionIconComponent(action.icon)" class="size-5 shrink-0" />
             </div>
 
             <div class="min-w-0">

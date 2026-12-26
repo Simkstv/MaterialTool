@@ -28,9 +28,11 @@ const router = useRouter()
 const { recordActionVisit } = useRecentActions()
 
 const actionId = computed(() => String(route.params.id || 'sommerlager-2027'))
-// TODO(backend): Echte Aktions-ID, Titel, Route und Zeitraum übergeben, sobald mehrere Aktionen geladen werden
+// TODO(backend): Echte Aktions-ID, Titel, Route, Zeitraum, Icon und Farbe übergeben, sobald mehrere Aktionen geladen werden
 const actionTitle = 'Sommerlager'
 const actionDateRange = '14.–27. Mai 2027'
+const actionIcon = 'tent' as const
+const actionColor = 'indigo' as const
 
 onMounted(() => {
   recordActionVisit({
@@ -38,6 +40,8 @@ onMounted(() => {
     title: actionTitle,
     url: `/actions/${actionId.value}`,
     dateRange: actionDateRange,
+    icon: actionIcon,
+    color: actionColor,
   })
 })
 

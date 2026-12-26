@@ -2,9 +2,7 @@ import type { Component } from 'vue'
 
 import {
   LayoutGrid,
-  BrickWallShield,
-  ShieldKeyhole,
-  ShieldBan,
+  Shield,
 } from '@lucide/vue'
 
 export type PermissionScope = 'platform' | 'organization'
@@ -38,12 +36,12 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/dashboard': {
     navigation: {
       title: 'Übersicht',
-      group: '',
+      group: 'Allgemein',
       icon: LayoutGrid,
     },
   },
 
-  // Tool-Verwaltung
+  // Tool-Verwaltung (in der Sidebar als ein Eintrag zusammengefasst)
 
   '/toolverwaltung': {
     scope: 'platform',
@@ -53,36 +51,26 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
       'Platform.users.view',
     ],
     mode: 'any',
+    navigation: {
+      title: 'Administration',
+      group: 'Verwaltung',
+      icon: Shield,
+    },
   },
 
   '/toolverwaltung/ToolAdministration': {
     scope: 'platform',
     permissions: ['Platform.settings.view'],
-    navigation: {
-      title: 'Tool-Administration',
-      group: 'Tool Verwaltung',
-      icon: BrickWallShield,
-    },
   },
 
   '/toolverwaltung/StammAdministration': {
     scope: 'platform',
     permissions: ['Organization.view'],
-    navigation: {
-      title: 'Stamm-Administration',
-      group: 'Tool Verwaltung',
-      icon: ShieldKeyhole,
-    },
   },
 
   '/toolverwaltung/UserAdministration': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
-    navigation: {
-      title: 'User-Administration',
-      group: 'Tool Verwaltung',
-      icon: ShieldBan,
-    },
   },
 }
 
