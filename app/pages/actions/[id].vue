@@ -6,6 +6,7 @@ import {
   CalendarRange,
   Package,
   Settings,
+  Star,
   ShoppingCart,
   UsersRound,
 } from '@lucide/vue'
@@ -14,6 +15,11 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
 import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
 import { useRecentActions } from '@/composables/useRecentActions'
+import {
+  formatDateRange,
+  getActionYear,
+  MOCK_ACTIONS,
+} from '@/lib/actionsData'
 import {
   getActionColorConfig,
   getActionIconComponent,
@@ -30,24 +36,46 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { recordActionVisit } = useRecentActions()
+const { recordActionVisit, isFavoriteAction, toggleFavoriteAction } = useRecentActions()
 
 const actionId = computed(() => String(route.params.id || 'sommerlager-2027'))
-// TODO(backend): Echte Aktions-ID, Titel, Route, Zeitraum, Icon und Farbe übergeben, sobald mehrere Aktionen geladen werden
-const actionTitle = 'Sommerlager'
-const actionDateRange = '14.–27. Mai 2027'
-const actionIcon = 'tent' as const
-const actionColor = 'indigo' as const
+// TODO(backend): Echte Aktionsdaten über API laden statt MOCK_ACTIONS-Fallback
+const matchedAction = computed(() =>
+  MOCK_ACTIONS.find(action => action.id === actionId.value),
+)
+const actionTitle = computed(() => matchedAction.value?.title ?? 'Sommerlager')
+const actionDateRange = computed(() =>
+  matchedAction.value
+    ? `${formatDateRange(matchedAction.value)} ${getActionYear(matchedAction.value)}`
+    : '14.–27. Mai 2027',
+)
+const actionIcon = computed(() => matchedAction.value?.icon ?? 'tent')
+const actionColor = computed(() => matchedAction.value?.color ?? 'indigo')
+const actionColorConfig = computed(() => getActionColorConfig(actionColor.value))
+
+const currentActionShortcut = computed(() => ({
+  id: actionId.value,
+  title: actionTitle.value,
+  url: `/actions/${actionId.value}`,
+  dateRange: actionDateRange.value,
+  icon: actionIcon.value,
+  color: actionColor.value,
+}))
+
+const isCurrentFavorite = computed(() => isFavoriteAction(actionId.value))
+
+function trackCurrentAction() {
+  recordActionVisit(currentActionShortcut.value)
+}
 
 onMounted(() => {
-  recordActionVisit({
-    id: actionId.value,
-    title: actionTitle,
-    url: `/actions/${actionId.value}`,
-    dateRange: actionDateRange,
-    icon: actionIcon,
-    color: actionColor,
-  })
+  trackCurrentAction()
+})
+
+watch(actionId, (nextId, prevId) => {
+  if (nextId !== prevId) {
+    trackCurrentAction()
+  }
 })
 
 const tabs = [
@@ -125,7 +153,10 @@ watch(activeTab, (tab) => {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col">
+  <div
+    class="relative flex min-h-0 flex-1 flex-col bg-background"
+    style="view-transition-name: action-hero-card"
+  >
     <!-- TODO(backend): Platzhalter-Aktionsname und -Datum durch echte Aktionsdaten ersetzen -->
     <PageHeader
       v-model="activeTab"
@@ -134,16 +165,18 @@ watch(activeTab, (tab) => {
       show-back
       sticky-tab-nav
       back-label="Zurück zu allen Aktionen"
-      parent-label="Aktionen"
+      parent-label="Alle Aktionen"
       parent-to="/actions"
+      title-transition-name="action-hero-title"
       @back="router.push('/actions')"
     >
       <template #title-prefix>
         <span
           :class="cn(
             'flex size-6 shrink-0 items-center justify-center rounded-md md:size-8 md:rounded-lg',
-            getActionColorConfig(actionColor).badgeClass,
+            actionColorConfig.badgeClass,
           )"
+          style="view-transition-name: action-hero-icon"
           aria-hidden="true"
         >
           <component
@@ -163,9 +196,42 @@ watch(activeTab, (tab) => {
           variant="ghost"
           size="icon-sm"
           class="md:hidden"
+          :aria-label="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
+          :aria-pressed="isCurrentFavorite"
+          @click="toggleFavoriteAction(currentActionShortcut)"
+        >
+          <Star
+            :class="cn(
+              'size-4',
+              isCurrentFavorite && 'fill-amber-500 text-amber-500',
+            )"
+          />
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="md:hidden"
           aria-label="Einstellungen"
         >
           <Settings class="size-4" />
+        </Button>
+
+        <Button
+          :variant="isCurrentFavorite ? 'secondary' : 'outline'"
+          size="icon-sm"
+          class="hidden md:inline-flex"
+          :title="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
+          :aria-label="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
+          :aria-pressed="isCurrentFavorite"
+          @click="toggleFavoriteAction(currentActionShortcut)"
+        >
+          <Star
+            :class="cn(
+              'size-4',
+              isCurrentFavorite && 'fill-amber-500 text-amber-500',
+            )"
+          />
         </Button>
 
         <Button

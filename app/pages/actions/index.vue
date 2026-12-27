@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   CalendarDays,
   ChevronDown,
@@ -38,10 +37,48 @@ import { cn } from '@/lib/utils'
 
 type ViewMode = 'cards' | 'agenda'
 
+const VIEW_MODE_STORAGE_KEY = 'actions-view-mode'
+
+function readStoredViewMode(): ViewMode | null {
+  if (!import.meta.client) return null
+  try {
+    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY)
+    return saved === 'cards' || saved === 'agenda' ? saved : null
+  }
+  catch {
+    return null
+  }
+}
+
+const nuxtApp = useNuxtApp()
 const availableYears = [2026, 2027, 2028]
 const selectedYear = ref(2027)
-const viewMode = useLocalStorage<ViewMode>('actions-view-mode', 'cards', {
-  initOnMounted: true,
+// Hydration-safe: initial SSR load stays 'cards' and syncs in onMounted;
+// client-side SPA returns read localStorage synchronously so View Transitions
+// immediately capture the active view ('cards' or 'agenda').
+const viewMode = ref<ViewMode>(
+  import.meta.client && !nuxtApp.isHydrating
+    ? (readStoredViewMode() ?? 'cards')
+    : 'cards',
+)
+
+watch(viewMode, (mode) => {
+  if (!import.meta.client) return
+  try {
+    window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode)
+  }
+  catch {
+    // ignore storage errors
+  }
+})
+
+onMounted(() => {
+  if (nuxtApp.isHydrating) {
+    const stored = readStoredViewMode()
+    if (stored && stored !== viewMode.value) {
+      viewMode.value = stored
+    }
+  }
 })
 const viewTabs = [
   { label: 'Cards', value: 'cards', icon: LayoutGrid },
@@ -186,8 +223,6 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
-          <DropdownMenuLabel>Jahr wählen</DropdownMenuLabel>
-          <DropdownMenuSeparator />
           <DropdownMenuItem
             v-for="year in availableYears"
             :key="year"

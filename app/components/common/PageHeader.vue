@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component, HTMLAttributes } from 'vue'
-import { ChevronRight } from '@lucide/vue'
+import { ChevronLeft } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
   backLabel?: string
   parentLabel?: string
   parentTo?: string
+  titleTransitionName?: string
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
@@ -45,6 +46,7 @@ const props = withDefaults(defineProps<{
   backLabel: 'Zurück',
   parentLabel: undefined,
   parentTo: undefined,
+  titleTransitionName: undefined,
 })
 
 const emit = defineEmits<{
@@ -180,40 +182,48 @@ onBeforeUnmount(() => {
       <MobileBackHeader
         v-if="props.showBack"
         :back-label="props.backLabel"
-        content-class="flex items-center justify-center gap-x-2.5 md:justify-start"
+        content-class="flex items-center justify-center md:flex-col md:items-start md:justify-start md:gap-1"
         :actions-class="mobileActionsResetClass"
         @back="emit('back', $event)"
       >
-        <div class="flex min-w-0 items-center justify-center gap-x-2 md:justify-start md:gap-x-2.5">
-          <nav
-            v-if="props.parentLabel"
-            aria-label="Breadcrumb"
-            class="hidden shrink-0 items-center gap-x-1.5 md:flex"
+        <nav
+          v-if="props.parentLabel"
+          aria-label="Zurück zur Übersicht"
+          class="hidden shrink-0 items-center md:flex"
+        >
+          <NuxtLink
+            v-if="props.parentTo"
+            :to="props.parentTo"
+            class="group/back -ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium leading-4 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <NuxtLink
-              v-if="props.parentTo"
-              :to="props.parentTo"
-              class="-ml-1 inline-flex items-center rounded-md px-1 text-2xl font-medium leading-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {{ props.parentLabel }}
-            </NuxtLink>
-            <button
-              v-else
-              type="button"
-              class="-ml-1 inline-flex items-center rounded-md px-1 text-2xl font-medium leading-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              @click="emit('back', $event)"
-            >
-              {{ props.parentLabel }}
-            </button>
-            <ChevronRight
-              class="size-5 shrink-0 text-muted-foreground/60"
+            <ChevronLeft
+              class="size-3.5 shrink-0 transition-transform duration-150 group-hover/back:-translate-x-0.5"
               aria-hidden="true"
             />
-          </nav>
+            <span>{{ props.parentLabel }}</span>
+          </NuxtLink>
+          <button
+            v-else
+            type="button"
+            class="group/back -ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-medium leading-4 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            @click="emit('back', $event)"
+          >
+            <ChevronLeft
+              class="size-3.5 shrink-0 transition-transform duration-150 group-hover/back:-translate-x-0.5"
+              aria-hidden="true"
+            />
+            <span>{{ props.parentLabel }}</span>
+          </button>
+        </nav>
+
+        <div class="flex min-w-0 items-center justify-center gap-x-2 md:justify-start md:gap-x-2.5">
           <slot name="title-prefix" />
           <div class="flex min-w-0 items-center gap-x-2">
             <div class="flex min-w-0 items-baseline gap-x-2.5">
-              <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
+              <h1
+                class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8"
+                :style="props.titleTransitionName ? { viewTransitionName: props.titleTransitionName } : undefined"
+              >
                 {{ title }}
               </h1>
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
-import { Plus, Users } from '@lucide/vue'
+import { ChevronRight, Plus, Users } from '@lucide/vue'
+
+import { useActionTransition } from '@/composables/useActionTransition'
 
 import {
   formatAgendaDayRange,
@@ -34,6 +36,13 @@ const emit = defineEmits<{
   'active-year-change': [year: number]
   'add-in-month': [payload: { year: number, monthIndex: number }]
 }>()
+
+const {
+  setTransitionActionId,
+  getCardContainerTransitionStyle,
+  getCardIconTransitionStyle,
+  getCardTitleTransitionStyle,
+} = useActionTransition()
 
 const monthBlocks = computed<MonthBlock[]>(() => {
   const byKey = new Map<string, ActionItem[]>()
@@ -162,7 +171,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 pb-12">
+  <div class="mx-auto flex w-full max-w-6xl flex-col gap-2 pb-12">
     <section
       v-for="block in monthBlocks"
       :key="block.key"
@@ -222,17 +231,28 @@ onBeforeUnmount(() => {
         <NuxtLink
           :to="`/actions/${action.id}`"
           :class="cn(
-            'flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'group/bar flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             getAgendaBarClass(action.color),
           )"
+          :style="getCardContainerTransitionStyle(action.id)"
+          @click="setTransitionActionId(action.id)"
         >
           <div class="flex min-w-0 items-center gap-3">
-            <component
-              :is="getActionIconComponent(action.icon)"
-              class="size-5 shrink-0"
-            />
+            <span
+              class="flex shrink-0 items-center justify-center"
+              :style="getCardIconTransitionStyle(action.id)"
+              aria-hidden="true"
+            >
+              <component
+                :is="getActionIconComponent(action.icon)"
+                class="size-5 shrink-0"
+              />
+            </span>
             <div class="min-w-0">
-              <div class="truncate text-sm font-semibold leading-5">
+              <div
+                class="truncate text-sm font-semibold leading-5"
+                :style="getCardTitleTransitionStyle(action.id)"
+              >
                 {{ action.title }}
               </div>
               <div class="truncate text-xs font-medium leading-4 opacity-80">
@@ -257,6 +277,10 @@ onBeforeUnmount(() => {
               <Users class="size-3.5 shrink-0" />
               {{ action.participantsLabel }}
             </span>
+            <ChevronRight
+              class="size-4 shrink-0 opacity-45 transition-all duration-150 group-hover/bar:translate-x-0.5 group-hover/bar:opacity-90"
+              aria-hidden="true"
+            />
           </div>
         </NuxtLink>
       </div>

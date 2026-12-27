@@ -560,6 +560,129 @@
   }
 }
 
+@media (min-width: 768px) {
+  /* Desktop fallback transition: /actions <-> /actions/[id] (ruhiges Cross-Fade ohne Screen-Slide) */
+  .action-depth-in-enter-active,
+  .action-depth-out-enter-active {
+    transition: opacity 160ms ease-out;
+  }
+
+  .action-depth-in-leave-active,
+  .action-depth-out-leave-active {
+    transition: opacity 110ms ease-in;
+  }
+
+  .action-depth-in-enter-from,
+  .action-depth-in-leave-to,
+  .action-depth-out-enter-from,
+  .action-depth-out-leave-to {
+    opacity: 0;
+  }
+
+  /* Desktop View Transitions API: /actions <-> /actions/[id] (iOS/Android App-Open-Stil) */
+  @keyframes action-vt-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes action-vt-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  html[data-action-transition]::view-transition-old(root),
+  html[data-action-transition]::view-transition-new(root) {
+    animation-duration: 220ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  /* Die expandierende Card-Fläche: saubere Hintergrundfläche ohne aufgeblasenen Text */
+  /* Hinweis: animation-name hier nicht überschreiben, damit das UA-Größen-/Positions-Morphing erhalten bleibt */
+  html[data-action-transition]::view-transition-group(action-hero-card) {
+    animation-duration: 300ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    overflow: hidden;
+    background-color: var(--background);
+    z-index: 20;
+  }
+
+  html[data-action-transition]::view-transition-image-pair(action-hero-card) {
+    overflow: hidden;
+  }
+
+  html[data-action-transition="in"]::view-transition-image-pair(action-hero-card) {
+    animation: action-vt-card-radius-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  html[data-action-transition="out"]::view-transition-image-pair(action-hero-card) {
+    animation: action-vt-card-radius-out 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  @keyframes action-vt-card-radius-in {
+    from {
+      border-radius: var(--radius-xl);
+    }
+    to {
+      border-radius: 0;
+    }
+  }
+
+  @keyframes action-vt-card-radius-out {
+    from {
+      border-radius: 0;
+    }
+    to {
+      border-radius: var(--radius-xl);
+    }
+  }
+
+  /* Nicht-morphbare Inhalte (Untertitel, Status-Badge, Ort, TN, Chevron, Detail-Body)
+     komplett ausblenden statt sie während der Skalierung verzerrt/riesig zu zeigen */
+  html[data-action-transition]::view-transition-old(action-hero-card) {
+    display: none;
+  }
+
+  html[data-action-transition="in"]::view-transition-new(action-hero-card) {
+    height: 100%;
+    width: 100%;
+    object-fit: cover;
+    object-position: top left;
+    animation: action-vt-fade-in 180ms ease-out 80ms both;
+  }
+
+  html[data-action-transition="out"]::view-transition-new(action-hero-card) {
+    height: 100%;
+    width: 100%;
+    object-fit: cover;
+    object-position: left center;
+    animation: action-vt-fade-in 160ms ease-out 100ms both;
+  }
+
+  html[data-action-transition]::view-transition-group(action-hero-icon),
+  html[data-action-transition]::view-transition-group(action-hero-title) {
+    animation-duration: 300ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    z-index: 30;
+  }
+
+  html[data-action-transition]::view-transition-old(action-hero-icon),
+  html[data-action-transition]::view-transition-new(action-hero-icon) {
+    height: 100%;
+    width: 100%;
+    object-fit: contain;
+  }
+
+  html[data-action-transition]::view-transition-old(action-hero-title),
+  html[data-action-transition]::view-transition-new(action-hero-title) {
+    height: 100%;
+    width: auto;
+    object-fit: contain;
+    object-position: left center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="sheet-overlay"][data-state="open"],
   [data-slot="sheet-overlay"][data-state="closed"],
@@ -577,9 +700,21 @@
   .action-drawer-in-enter-active,
   .action-drawer-in-leave-active,
   .action-drawer-out-enter-active,
-  .action-drawer-out-leave-active {
+  .action-drawer-out-leave-active,
+  .action-depth-in-enter-active,
+  .action-depth-in-leave-active,
+  .action-depth-out-enter-active,
+  .action-depth-out-leave-active {
     transition-duration: 1ms !important;
     transform: none !important;
     filter: none !important;
+  }
+
+  html[data-action-transition]::view-transition-old(root),
+  html[data-action-transition]::view-transition-new(root),
+  html[data-action-transition]::view-transition-group(action-hero-card),
+  html[data-action-transition]::view-transition-group(action-hero-icon),
+  html[data-action-transition]::view-transition-group(action-hero-title) {
+    animation-duration: 1ms !important;
   }
 }

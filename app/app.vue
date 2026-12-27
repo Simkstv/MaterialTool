@@ -1,15 +1,25 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useColorMode } from '@vueuse/core'
 import 'vue-sonner/style.css'
 import { Toaster } from '@/components/ui/sonner'
+import { useActionTransition } from '@/composables/useActionTransition'
 
 useColorMode({
   emitAuto: true,
 })
 
 const router = useRouter()
-const transitionName = ref<'action-drawer-in' | 'action-drawer-out' | ''>('')
+const { setTransitionActionId, clearTransitionActionId } = useActionTransition()
+
+type TransitionName =
+  | 'action-drawer-in'
+  | 'action-drawer-out'
+  | 'action-depth-in'
+  | 'action-depth-out'
+  | ''
+
+const transitionName = ref<TransitionName>('')
 
 function isActionsIndex(path: string): boolean {
   return path === '/actions' || path === '/actions/'
@@ -19,7 +29,15 @@ function isActionDetail(path: string): boolean {
   return path.startsWith('/actions/') && path !== '/actions/'
 }
 
+function extractActionId(path: string): string | null {
+  const match = path.match(/^\/actions\/([^/]+)/)
+  return match?.[1] ? decodeURIComponent(match[1]) : null
+}
+
 let removeBeforeEach: (() => void) | null = null
+let removeBeforeResolve: (() => void) | null = null
+let removeAfterEach: (() => void) | null = null
+let resolveViewUpdate: (() => void) | null = null
 
 // Enable CSS :active pseudo-class on touch taps in iOS Safari
 const noopTouchStart = () => {}
@@ -28,35 +46,129 @@ onMounted(() => {
   document.addEventListener('touchstart', noopTouchStart, { passive: true })
 
   removeBeforeEach = router.beforeEach((to, from) => {
-    if (!window.matchMedia('(max-width: 767px)').matches) {
+    const isMobile = window.matchMedia('(max-width: 767px)').matches
+    const goingIn = isActionsIndex(from.path) && isActionDetail(to.path)
+    const goingOut = isActionDetail(from.path) && isActionsIndex(to.path)
+
+    if (!goingIn && !goingOut) {
       transitionName.value = ''
       return
     }
 
-    if (isActionsIndex(from.path) && isActionDetail(to.path)) {
-      transitionName.value = 'action-drawer-in'
+    if (goingIn) {
+      setTransitionActionId(extractActionId(to.path))
+    }
+    else if (goingOut) {
+      setTransitionActionId(extractActionId(from.path))
+    }
+
+    if (isMobile) {
+      transitionName.value = goingIn ? 'action-drawer-in' : 'action-drawer-out'
       return
     }
 
-    if (isActionDetail(from.path) && isActionsIndex(to.path)) {
-      transitionName.value = 'action-drawer-out'
+    // Desktop: if View Transitions API is available, beforeResolve handles the animation
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!reducedMotion && typeof document.startViewTransition === 'function') {
+      transitionName.value = ''
       return
     }
 
-    transitionName.value = ''
+    transitionName.value = goingIn ? 'action-depth-in' : 'action-depth-out'
+  })
+
+  removeBeforeResolve = router.beforeResolve((to, from) => {
+    if (window.matchMedia('(max-width: 767px)').matches) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (typeof document.startViewTransition !== 'function') return
+
+    const goingIn = isActionsIndex(from.path) && isActionDetail(to.path)
+    const goingOut = isActionDetail(from.path) && isActionsIndex(to.path)
+    if (!goingIn && !goingOut) return
+
+    if (resolveViewUpdate) {
+      resolveViewUpdate()
+      resolveViewUpdate = null
+    }
+
+    const direction = goingIn ? 'in' : 'out'
+    document.documentElement.dataset.actionTransition = direction
+
+    return new Promise<void>((resolve) => {
+      try {
+        const transition = document.startViewTransition(() => {
+          return new Promise<void>((done) => {
+            resolveViewUpdate = done
+            setTimeout(() => {
+              if (resolveViewUpdate === done) {
+                done()
+                resolveViewUpdate = null
+              }
+            }, 600)
+            resolve()
+          })
+        })
+
+        // Prevent unhandled rejections when rapid navigation aborts an in-flight View Transition
+        transition.updateCallbackDone?.catch(() => {})
+        transition.ready?.catch(() => {})
+        transition.finished
+          ?.catch(() => {})
+          .finally(() => {
+            delete document.documentElement.dataset.actionTransition
+            if (direction === 'out') {
+              clearTransitionActionId()
+            }
+          })
+      }
+      catch {
+        delete document.documentElement.dataset.actionTransition
+        resolve()
+      }
+    })
+  })
+
+  removeAfterEach = router.afterEach((to, from) => {
+    if (resolveViewUpdate) {
+      const done = resolveViewUpdate
+      resolveViewUpdate = null
+      // Wait for child onMounted + nextTick (e.g. ActionAgendaView scrollToYear)
+      // before letting View Transitions capture the new snapshot.
+      nextTick()
+        .then(() => nextTick())
+        .then(() => done())
+    }
+    else if (isActionDetail(from.path) && isActionsIndex(to.path)) {
+      // Fallback cleanup when View Transitions API wasn't used
+      setTimeout(() => {
+        if (isActionsIndex(router.currentRoute.value.path)) {
+          clearTransitionActionId()
+        }
+      }, 260)
+    }
   })
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('touchstart', noopTouchStart)
   removeBeforeEach?.()
+  removeBeforeResolve?.()
+  removeAfterEach?.()
   removeBeforeEach = null
+  removeBeforeResolve = null
+  removeAfterEach = null
+  resolveViewUpdate = null
 })
 
-const pageTransition = computed(() => ({
-  name: transitionName.value || 'no-transition',
-  mode: 'default' as const,
-}))
+const pageTransition = computed(() => {
+  if (!transitionName.value) return false
+  return {
+    name: transitionName.value,
+    mode: transitionName.value.startsWith('action-depth-')
+      ? ('out-in' as const)
+      : ('default' as const),
+  }
+})
 </script>
 
 <template>

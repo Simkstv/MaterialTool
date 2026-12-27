@@ -40,6 +40,7 @@ export interface ActionColorOption {
   label: string
   badgeClass: string
   dotClass: string
+  hoverOutlineClass: string
 }
 
 export interface ActionIconOption {
@@ -59,30 +60,35 @@ export const ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
     label: 'Indigo',
     badgeClass: 'bg-brand-indigo text-brand-indigo-foreground',
     dotClass: 'bg-brand-indigo-foreground',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-brand-indigo-foreground/15',
   },
   {
     key: 'mint',
     label: 'Mint',
     badgeClass: 'bg-brand-mint text-brand-mint-foreground',
     dotClass: 'bg-brand-mint-solid',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-brand-mint-foreground/15',
   },
   {
     key: 'amber',
     label: 'Amber',
     badgeClass: 'bg-brand-amber text-brand-amber-foreground',
     dotClass: 'bg-status-damaged-dot',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-brand-amber-foreground/15',
   },
   {
     key: 'blue',
     label: 'Blau',
     badgeClass: 'bg-status-out text-status-out-foreground',
     dotClass: 'bg-status-out-dot',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-status-out-foreground/15',
   },
   {
     key: 'rose',
     label: 'Rose',
     badgeClass: 'bg-status-empty text-status-empty-foreground',
     dotClass: 'bg-status-empty-dot',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-status-empty-foreground/15',
   },
 ] as const
 
