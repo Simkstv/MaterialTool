@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { LogOut } from '@lucide/vue'
 import { defaultAvatar } from '@/lib/profileImages'
+import { useSettingsModal } from '@/composables/useSettingsModal'
 import { Button } from '@/components/ui/button'
 
 import {
@@ -25,8 +26,8 @@ defineProps<{
   }
 }>()
 
-const route = useRoute()
 const { logout, frontendOnly } = useCurrentUser()
+const { isOpen: isSettingsOpen, openSettings } = useSettingsModal()
 </script>
 
 <template>
@@ -37,57 +38,55 @@ const { logout, frontendOnly } = useCurrentUser()
       >
 
         <SidebarMenuButton
-          as-child
           size="lg"
-          tooltip="Profil"
-          :is-active="route.path === '/user' || route.path.startsWith('/user/')"
+          tooltip="Profil & Einstellungen"
+          :is-active="isSettingsOpen"
           class="relative h-12 min-w-0 flex-1 justify-start gap-2.5 rounded-lg bg-transparent px-2 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent hover:text-sidebar-foreground hover:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:before:inset-[1px]"
+          @click="openSettings()"
         >
-          <NuxtLink to="/user">
-            <!-- Profilbild -->
-            <Avatar class="relative z-10 size-8 shrink-0 rounded-lg">
-              <AvatarImage
-                :src="user.avatar || defaultAvatar"
-                :alt="user.name"
+          <!-- Profilbild -->
+          <Avatar class="relative z-10 size-8 shrink-0 rounded-lg">
+            <AvatarImage
+              :src="user.avatar || defaultAvatar"
+              :alt="user.name"
+            />
+
+            <AvatarFallback>
+              <img
+                :src="defaultAvatar"
+                alt="Standardprofilbild"
+                class="h-full w-full object-contain"
               />
+            </AvatarFallback>
+          </Avatar>
 
-              <AvatarFallback>
-                <img
-                  :src="defaultAvatar"
-                  alt="Standardprofilbild"
-                  class="h-full w-full object-contain"
-                />
-              </AvatarFallback>
-            </Avatar>
-
-            <!-- Benutzerinformationen -->
-            <div
-              class="relative z-10 grid min-w-0 flex-1 text-left leading-none
-                     group-data-[collapsible=icon]:hidden"
-            >
-              <span class="truncate text-sm font-medium leading-4 text-sidebar-foreground">
-                {{ user.name }}
-              </span>
-
-              <span class="truncate text-xs leading-4 text-muted-foreground">
-                {{ user.type }}
-                <span class="mx-1">·</span>
-                {{ user.role }}
-              </span>
-            </div>
-
-            <!-- Frontend Development Badge -->
-            <span
-              v-if="frontendOnly"
-              class="relative z-10 shrink-0 rounded-md bg-brand-amber
-                     px-2 py-1 text-[10px] font-semibold
-                     text-brand-amber-foreground
-                     group-data-[collapsible=icon]:hidden"
-              title="Frontend Development Mode"
-            >
-              DEV
+          <!-- Benutzerinformationen -->
+          <div
+            class="relative z-10 grid min-w-0 flex-1 text-left leading-none
+                   group-data-[collapsible=icon]:hidden"
+          >
+            <span class="truncate text-sm font-medium leading-4 text-sidebar-foreground">
+              {{ user.name }}
             </span>
-          </NuxtLink>
+
+            <span class="truncate text-xs leading-4 text-muted-foreground">
+              {{ user.type }}
+              <span class="mx-1">·</span>
+              {{ user.role }}
+            </span>
+          </div>
+
+          <!-- Frontend Development Badge -->
+          <span
+            v-if="frontendOnly"
+            class="relative z-10 shrink-0 rounded-md bg-brand-amber
+                   px-2 py-1 text-[10px] font-semibold
+                   text-brand-amber-foreground
+                   group-data-[collapsible=icon]:hidden"
+            title="Frontend Development Mode"
+          >
+            DEV
+          </span>
         </SidebarMenuButton>
 
         <!-- Logout -->

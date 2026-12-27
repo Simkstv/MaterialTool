@@ -34,7 +34,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import {
   InputGroup,
   InputGroupAddon,
@@ -768,7 +768,7 @@ defineExpose({ resetState })
               >
                 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span
-                    class="text-sm font-medium leading-5"
+                    class="whitespace-pre-line break-words text-sm font-medium leading-5"
                     :class="entry.resolved
                       ? 'text-muted-foreground'
                       : isDefectEntry(entry)
@@ -875,34 +875,41 @@ defineExpose({ resetState })
               <!-- Inline-Bearbeitung nur für eigene Notiz / Prüfung -->
               <form
                 v-if="editingEntryId === entry.id"
-                class="flex items-center gap-2"
+                class="flex flex-col gap-2"
                 :class="entry.type !== 'note' ? 'pt-1' : undefined"
                 @submit.prevent="saveEditedEntry(entry)"
               >
-                <Input
+                <Textarea
                   v-model="editNoteText"
                   aria-label="Eigene Notiz bearbeiten"
+                  rows="2"
                   autofocus
+                  @keydown.meta.enter.prevent="saveEditedEntry(entry)"
+                  @keydown.ctrl.enter.prevent="saveEditedEntry(entry)"
                   @keydown.esc.prevent="cancelEditingEntry"
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  @click="cancelEditingEntry"
-                >
-                  Abbrechen
-                </Button>
-                <Button
-                  type="submit"
-                  :disabled="!editNoteText.trim()"
-                >
-                  Speichern
-                </Button>
+                <div class="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    @click="cancelEditingEntry"
+                  >
+                    Abbrechen
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    :disabled="!editNoteText.trim()"
+                  >
+                    Speichern
+                  </Button>
+                </div>
               </form>
 
               <p
                 v-else-if="displayBody(entry)"
-                class="text-sm leading-5 text-muted-foreground"
+                class="whitespace-pre-line break-words text-sm leading-5 text-muted-foreground"
               >
                 {{ displayBody(entry) }}
               </p>

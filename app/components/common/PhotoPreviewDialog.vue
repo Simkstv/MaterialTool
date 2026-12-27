@@ -234,7 +234,7 @@ watch([open, () => props.src], () => {
       <!-- Optionale Notiz/Beschreibung unten -->
       <p
         v-if="props.meta && props.description"
-        class="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/70 via-black/35 to-transparent px-6 pt-8 pb-5 text-center text-sm leading-5 text-white/85"
+        class="pointer-events-none absolute inset-x-0 bottom-0 z-10 whitespace-pre-line bg-gradient-to-t from-black/70 via-black/35 to-transparent px-6 pt-8 pb-5 text-center text-sm leading-5 text-white/85"
       >
         {{ props.description }}
       </p>
