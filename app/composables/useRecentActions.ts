@@ -28,6 +28,7 @@ export interface RecordRecentActionInput {
 
 const STORAGE_KEY = 'vpl-recent-actions'
 const MAX_RECENT_ACTIONS = 5
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 30 // 30 Tage
 
 function isValidRecentAction(value: unknown): value is RecentActionItem {
   if (!value || typeof value !== 'object') return false
@@ -46,7 +47,12 @@ function isValidRecentAction(value: unknown): value is RecentActionItem {
   )
 }
 
-function readStoredRecentActions(): RecentActionItem[] {
+function sanitizeRecentActions(value: unknown): RecentActionItem[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isValidRecentAction).slice(0, MAX_RECENT_ACTIONS)
+}
+
+function readLegacyStoredRecentActions(): RecentActionItem[] {
   if (!import.meta.client) return []
 
   try {
@@ -54,46 +60,55 @@ function readStoredRecentActions(): RecentActionItem[] {
     if (!raw) return []
 
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-
-    return parsed.filter(isValidRecentAction).slice(0, MAX_RECENT_ACTIONS)
+    return sanitizeRecentActions(parsed)
   }
   catch {
     return []
   }
 }
 
-function writeStoredRecentActions(items: RecentActionItem[]) {
+function removeLegacyStoredRecentActions() {
   if (!import.meta.client) return
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
+    window.localStorage.removeItem(STORAGE_KEY)
   }
   catch {
-    // localStorage kann im privaten Modus oder bei vollem Speicher fehlschlagen
+    // localStorage kann im privaten Modus blockiert sein
   }
 }
 
 export function useRecentActions() {
-  const recentActionsState = useState<RecentActionItem[]>(
-    'recent-actions',
-    () => [],
+  const recentActionsCookie = useCookie<RecentActionItem[]>(STORAGE_KEY, {
+    default: () => [],
+    maxAge: COOKIE_MAX_AGE,
+    path: '/',
+    sameSite: 'lax',
+  })
+  const migrated = useState<boolean>('recent-actions-migrated', () => false)
+
+  const recentActions = computed(() =>
+    sanitizeRecentActions(recentActionsCookie.value),
   )
-  const hydrated = useState<boolean>('recent-actions-hydrated', () => false)
 
-  function hydrate() {
-    if (!import.meta.client || hydrated.value) return
-    recentActionsState.value = readStoredRecentActions()
-    hydrated.value = true
-  }
-
+  // Einmalige Migration für bestehende localStorage-Einträge
   onMounted(() => {
-    hydrate()
+    if (migrated.value) return
+    migrated.value = true
+
+    if (recentActions.value.length > 0) {
+      removeLegacyStoredRecentActions()
+      return
+    }
+
+    const legacyItems = readLegacyStoredRecentActions()
+    if (legacyItems.length > 0) {
+      recentActionsCookie.value = legacyItems
+      removeLegacyStoredRecentActions()
+    }
   })
 
   function recordActionVisit(input: RecordRecentActionInput) {
-    hydrate()
-
     const nextItem: RecentActionItem = {
       id: input.id,
       title: input.title,
@@ -106,20 +121,18 @@ export function useRecentActions() {
 
     const updated = [
       nextItem,
-      ...recentActionsState.value.filter(item => item.id !== input.id),
+      ...recentActions.value.filter(item => item.id !== input.id),
     ].slice(0, MAX_RECENT_ACTIONS)
 
-    recentActionsState.value = updated
-    writeStoredRecentActions(updated)
+    recentActionsCookie.value = updated
+    removeLegacyStoredRecentActions()
   }
 
   function updateRecentActionAppearance(
     id: string,
     appearance: Partial<Pick<RecentActionItem, 'icon' | 'color'>>,
   ) {
-    hydrate()
-
-    const updated = recentActionsState.value.map(item =>
+    const updated = recentActions.value.map(item =>
       item.id === id
         ? {
             ...item,
@@ -129,19 +142,13 @@ export function useRecentActions() {
         : item,
     )
 
-    recentActionsState.value = updated
-    writeStoredRecentActions(updated)
+    recentActionsCookie.value = updated
   }
 
   function removeRecentAction(id: string) {
-    hydrate()
-
-    const updated = recentActionsState.value.filter(item => item.id !== id)
-    recentActionsState.value = updated
-    writeStoredRecentActions(updated)
+    const updated = recentActions.value.filter(item => item.id !== id)
+    recentActionsCookie.value = updated
   }
-
-  const recentActions = computed(() => recentActionsState.value)
 
   return {
     recentActions,

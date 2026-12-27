@@ -50,6 +50,7 @@ export const organizationModules = [
     group: 'Material',
     url: '/scanner',
     icon: ScanLine,
+    mobileOnly: true,
   },
   {
     key: 'damages',

@@ -11,6 +11,7 @@ interface NavigationItem {
   title: string
   url: string
   icon: Component
+  mobileOnly?: boolean
 }
 
 interface NavigationGroup {
@@ -73,6 +74,7 @@ export function useNavigation() {
         title: item.title,
         url: item.url,
         icon: item.icon,
+        mobileOnly: 'mobileOnly' in item ? item.mobileOnly : undefined,
       })
     }
 

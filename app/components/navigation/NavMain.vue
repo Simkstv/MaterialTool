@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
+import { cn } from '@/lib/utils'
 
 import {
   SidebarGroup,
@@ -17,6 +18,7 @@ defineProps<{
       title: string
       url: string
       icon: Component
+      mobileOnly?: boolean
     }[]
   }[]
 }>()
@@ -50,7 +52,11 @@ function isItemActive(url: string): boolean {
           <SidebarMenuItem
             v-for="item in group.items"
             :key="item.url"
-            class="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center"
+            :class="cn(
+              item.mobileOnly
+                ? 'md:hidden'
+                : 'group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center',
+            )"
           >
             <SidebarMenuButton
               as-child

@@ -150,7 +150,14 @@ watch(
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-5">
+  <div class="hidden min-h-[60vh] flex-col items-center justify-center md:flex">
+    <EmptyState
+      title="QR-Scanner nur mobil verfügbar"
+      description="Bitte öffne den QR-Scanner auf deinem Smartphone oder Tablet, um Material per Kamera zu scannen."
+    />
+  </div>
+
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 md:hidden">
     <PageHeader
       v-model="activeMode"
       title="QR-Rückgabe"

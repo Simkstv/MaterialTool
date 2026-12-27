@@ -101,7 +101,7 @@ async function handleStatusChange(
       :tabs="headerTabs"
     >
       <template #actions>
-        <Button as-child size="sm">
+        <Button as-child size="sm" class="md:hidden">
           <NuxtLink to="/scanner">
             <QrCode class="size-4" />
             Zur QR-Rückgabe
