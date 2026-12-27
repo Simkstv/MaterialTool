@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import { Badge } from '@/components/ui/badge'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
@@ -18,6 +18,7 @@ const props = withDefaults(defineProps<{
   showCheckboxes?: boolean
   compact?: boolean
   inkSaver?: boolean
+  showPageGuides?: boolean
   contextLabel?: string
   footerLabel?: string
 }>(), {
@@ -25,6 +26,7 @@ const props = withDefaults(defineProps<{
   showCheckboxes: false,
   compact: false,
   inkSaver: false,
+  showPageGuides: false,
   contextLabel: 'Kochbuch · Rezept',
   footerLabel: 'VatiPlani · Kochbuch',
 })
@@ -69,18 +71,135 @@ const formattedDate = computed(() => {
 function formatChipLabel(chip: string): string {
   return scaleIngredientAmount(chip, scaleFactor.value)
 }
+
+const A4_PAGE_HEIGHT_MM = 297
+const A4_PAGE_HEIGHT_PX = 1122.5
+const MIN_FIT_SCALE = 0.65
+
+const sheetRef = ref<HTMLElement | null>(null)
+const contentRef = ref<HTMLElement | null>(null)
+const fitScale = ref(1)
+const overflowPageCount = ref(0)
+let sheetObserver: ResizeObserver | null = null
+let isMeasuring = false
+
+const isDesktopOrPrintLayout = computed(() => fitScale.value < 1)
+
+const innerContentStyle = computed(() => {
+  const s = fitScale.value
+  if (s >= 0.999) return undefined
+  const inv = `${(100 / s).toFixed(4)}%`
+  return {
+    width: inv,
+    minHeight: inv,
+    transform: `scale(${s.toFixed(4)})`,
+    transformOrigin: 'top left',
+  }
+})
+
+function getAvailableInnerHeight(sheet: HTMLElement): number {
+  const cs = window.getComputedStyle(sheet)
+  const padY = (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0)
+  return Math.max(100, sheet.clientHeight - padY)
+}
+
+async function updateAutoFit() {
+  if (!import.meta.client || isMeasuring || !sheetRef.value || !contentRef.value) return
+  // Only apply fixed A4 fitting on md+ desktop viewports (mobile stays responsive)
+  if (window.matchMedia('(max-width: 767px)').matches) {
+    fitScale.value = 1
+    overflowPageCount.value = 0
+    return
+  }
+
+  isMeasuring = true
+  try {
+    // Pass 1: measure natural height at 100% width (scale = 1)
+    fitScale.value = 1
+    overflowPageCount.value = 0
+    await nextTick()
+
+    const sheet = sheetRef.value
+    const content = contentRef.value
+    if (!sheet || !content) return
+
+    const availH = getAvailableInnerHeight(sheet)
+    const naturalH = content.scrollHeight
+
+    if (naturalH <= availH + 1) {
+      return
+    }
+
+    // Pass 2: compute scale, widen inner content to compensate so edges stay 100% flush
+    let nextScale = Math.max(MIN_FIT_SCALE, availH / naturalH)
+    fitScale.value = nextScale
+    await nextTick()
+
+    // Widening by 1/s reduces line wraps, so tighten once more if needed or loosen slightly
+    const scaledVisualH = content.scrollHeight * nextScale
+    if (scaledVisualH > availH + 1 && nextScale > MIN_FIT_SCALE) {
+      nextScale = Math.max(MIN_FIT_SCALE, (availH / content.scrollHeight))
+      fitScale.value = nextScale
+      await nextTick()
+    }
+
+    const finalVisualH = content.scrollHeight * fitScale.value
+    overflowPageCount.value = props.showPageGuides && finalVisualH > availH + 4
+      ? Math.floor((finalVisualH - 2) / A4_PAGE_HEIGHT_PX)
+      : 0
+  }
+  finally {
+    isMeasuring = false
+  }
+}
+
+watch(
+  () => [props.showPageGuides, props.compact, props.showImage, props.showCheckboxes, props.portions, props.recipe.id] as const,
+  async () => {
+    await nextTick()
+    void updateAutoFit()
+  },
+)
+
+onMounted(() => {
+  void updateAutoFit()
+  if (typeof ResizeObserver !== 'undefined' && sheetRef.value) {
+    sheetObserver = new ResizeObserver(() => {
+      void updateAutoFit()
+    })
+    sheetObserver.observe(sheetRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (sheetObserver) {
+    sheetObserver.disconnect()
+    sheetObserver = null
+  }
+})
 </script>
 
 <template>
   <article
+    ref="sheetRef"
+    :data-overflows="overflowPageCount > 0 ? 'true' : undefined"
     :class="cn(
-      'recipe-print-sheet recipe-print-paper mx-auto flex w-full max-w-[210mm] flex-col rounded-lg border border-border bg-card text-foreground shadow-sm print:max-w-none print:min-h-0 print:rounded-none print:border-0 print:bg-white print:p-0 print:text-black print:shadow-none',
+      'recipe-print-sheet recipe-print-paper relative mx-auto flex w-full max-w-[210mm] flex-col rounded-lg bg-card text-foreground shadow-sm ring-1 ring-border print:max-w-none print:rounded-none print:bg-white print:text-black print:shadow-none print:ring-0',
       props.compact
-        ? 'gap-4 p-5 sm:p-7 md:min-h-[297mm] md:p-[10mm] print:min-h-[297mm] print:p-[10mm]'
-        : 'gap-6 p-6 sm:p-10 md:min-h-[297mm] md:p-[13mm] print:min-h-[297mm] print:p-[13mm]',
+        ? 'p-5 sm:p-7 md:h-[297mm] md:overflow-hidden md:p-[10mm] print:h-[296.5mm] print:overflow-hidden print:p-[10mm]'
+        : 'p-6 sm:p-10 md:h-[297mm] md:overflow-hidden md:p-[13mm] print:h-[296.5mm] print:overflow-hidden print:p-[13mm]',
       props.inkSaver && 'recipe-print-ink-saver',
     )"
   >
+    <div
+      ref="contentRef"
+      :class="cn(
+        'flex w-full flex-col',
+        props.compact ? 'gap-4' : 'gap-6',
+        isDesktopOrPrintLayout ? 'shrink-0 origin-top-left' : 'min-h-full flex-1',
+      )"
+      :style="innerContentStyle"
+    >
     <!-- Header -->
     <header
       :class="cn(
@@ -285,7 +404,7 @@ function formatChipLabel(chip: string): string {
                     <span
                       v-if="seg.chip"
                       :class="cn(
-                        'recipe-print-chip inline rounded px-1.5 py-0.5 text-[0.92em] leading-snug [box-decoration-break:clone]',
+                        'recipe-print-chip inline-block max-w-full break-inside-avoid align-baseline rounded px-1.5 py-0.5 text-[0.92em] leading-snug',
                         props.inkSaver
                           ? 'border border-foreground/30 bg-transparent font-semibold text-foreground'
                           : 'bg-brand-mint font-medium text-brand-mint-foreground',
@@ -321,11 +440,27 @@ function formatChipLabel(chip: string): string {
       </section>
     </div>
 
-    <!-- Footer -->
-    <footer class="mt-auto flex items-center justify-between gap-4 border-t border-border pt-3 text-[10.5px] text-muted-foreground">
-      <span>{{ props.footerLabel }}</span>
-      <span class="tabular-nums">Stand: {{ formattedDate }} · {{ portionsLabel }}</span>
-    </footer>
+      <!-- Footer -->
+      <footer class="mt-auto flex items-center justify-between gap-4 border-t border-border pt-3 text-[10.5px] text-muted-foreground">
+        <span>{{ props.footerLabel }}</span>
+        <span class="tabular-nums">Stand: {{ formattedDate }} · {{ portionsLabel }}</span>
+      </footer>
+    </div>
+
+    <!-- A4 page-break guides (only if content still exceeds min auto-fit scale, preview only) -->
+    <template v-if="props.showPageGuides && overflowPageCount > 0">
+      <div
+        v-for="pageIdx in overflowPageCount"
+        :key="pageIdx"
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-x-0 z-10 flex items-center border-t-2 border-dashed border-destructive/70 print:hidden"
+        :style="{ top: `${pageIdx * A4_PAGE_HEIGHT_MM}mm` }"
+      >
+        <span class="mx-auto -translate-y-1/2 rounded-full bg-destructive px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-white shadow-sm">
+          Seitenende A4 · Seite {{ pageIdx + 1 }} ab hier
+        </span>
+      </div>
+    </template>
   </article>
 </template>
 

@@ -141,9 +141,14 @@ function goBackToCookbook() {
 
 @media print {
   .recipe-print-sheet {
-    min-height: 297mm !important;
-    padding: 12mm !important;
+    height: 296.5mm !important;
+    overflow: hidden !important;
     box-sizing: border-box !important;
+  }
+  .recipe-print-sheet[data-overflows="true"] {
+    height: auto !important;
+    min-height: 296.5mm !important;
+    overflow: visible !important;
   }
 }
 </style>

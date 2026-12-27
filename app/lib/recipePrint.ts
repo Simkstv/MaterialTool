@@ -60,11 +60,12 @@ export async function printSheetsInIframe(
   const iframe = document.createElement('iframe')
   iframe.setAttribute('aria-hidden', 'true')
   iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
+  iframe.style.left = '-10000px'
+  iframe.style.top = '0'
+  iframe.style.width = '210mm'
+  iframe.style.height = '297mm'
   iframe.style.border = '0'
+  iframe.style.opacity = '0'
   iframe.style.pointerEvents = 'none'
   document.body.appendChild(iframe)
 
@@ -124,14 +125,19 @@ export async function printSheetsInIframe(
     }
     .recipe-print-sheet {
       max-width: none !important;
-      min-height: 297mm !important;
+      height: 296.5mm !important;
+      overflow: hidden !important;
       border: 0 !important;
       border-radius: 0 !important;
       box-shadow: none !important;
-      padding: 12mm !important;
       margin: 0 !important;
       background: #ffffff !important;
       box-sizing: border-box !important;
+    }
+    .recipe-print-sheet[data-overflows="true"] {
+      height: auto !important;
+      min-height: 296.5mm !important;
+      overflow: visible !important;
     }
     .recipe-print-sheet:not(:last-child) {
       break-after: page;
@@ -164,6 +170,12 @@ export async function printSheetsInIframe(
     window.setTimeout(resolve, 400)
   })
   await Promise.all(waitForImages)
+  if ('fonts' in iframeDoc && iframeDoc.fonts?.ready) {
+    await Promise.race([
+      iframeDoc.fonts.ready,
+      new Promise<void>(resolve => window.setTimeout(resolve, 1000)),
+    ])
+  }
 
   // Temporarily set parent document title so "Save as PDF" uses the desired filename
   document.title = options.title

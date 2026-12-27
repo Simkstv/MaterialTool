@@ -1,6 +1,6 @@
 export const STEP_METRIC_REGEX = /(\b\d+(?:[.,]\d+)?(?:\s*[–-]\s*\d+(?:[.,]\d+)?)?\s*(?:Minuten|Minute|Min\.|Sekunden|Sek\.|Stunden|Stunde|Std\.|°C|°)(?!\p{L}))/giu
 
-export const RECIPE_INGREDIENT_CHIP_CLASS = 'inline rounded-md bg-brand-mint px-1.5 py-0.5 text-sm font-medium leading-5 text-brand-mint-foreground [box-decoration-break:clone]'
+export const RECIPE_INGREDIENT_CHIP_CLASS = 'inline-block max-w-full align-baseline rounded-md bg-brand-mint px-1.5 py-0.5 text-sm font-medium leading-5 text-brand-mint-foreground'
 
 const LEADING_PUNCT_REGEX = /^[,.;:!?)}\]]/
 

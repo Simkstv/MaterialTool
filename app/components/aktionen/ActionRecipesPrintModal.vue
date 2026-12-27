@@ -709,6 +709,7 @@ async function handlePrint() {
                   :show-checkboxes="showCheckboxes"
                   :compact="compact"
                   :ink-saver="inkSaver"
+                  show-page-guides
                   :context-label="sheet.contextLabel"
                   :footer-label="footerLabel"
                 />

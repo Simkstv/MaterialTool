@@ -432,6 +432,7 @@ async function handlePrint() {
                 :show-checkboxes="showCheckboxes"
                 :compact="compact"
                 :ink-saver="inkSaver"
+                show-page-guides
               />
             </div>
           </div>
