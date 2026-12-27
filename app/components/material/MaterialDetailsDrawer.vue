@@ -48,6 +48,7 @@ import {
   type MaterialRow,
   appendMaterialRows,
   categories,
+  isEntryPinned,
   resolveMaterialIcon,
 } from './materialConfig'
 
@@ -243,7 +244,7 @@ function handleTogglePin(entry: MaterialLogEntry) {
   if (id === undefined) return
   const target = (localLogsByMaterialId[id] ?? []).find(e => e.id === entry.id)
   if (!target) return
-  target.pinned = !target.pinned
+  target.pinned = !isEntryPinned(target)
   toast.success(target.pinned ? 'Hinweis angepinnt.' : 'Hinweis gelöst.')
 }
 

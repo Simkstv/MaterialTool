@@ -113,7 +113,7 @@ const showFrequent = computed(() =>
                 as-child
                 :tooltip="item.dateRange ? `${item.title} (${item.dateRange})` : item.title"
                 :is-active="route.path === item.url"
-                class="relative h-[38px] gap-2.5 rounded-lg bg-transparent px-2 pr-8 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent group-hover/menu-item:text-sidebar-foreground data-[active=false]:group-hover/menu-item:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60"
+                class="relative h-[38px] gap-2.5 rounded-lg bg-transparent px-2 text-sm font-medium text-muted-foreground before:pointer-events-none before:absolute before:inset-[1px] before:rounded-lg before:transition-colors before:content-[''] hover:bg-transparent group-hover/menu-item:text-sidebar-foreground data-[active=false]:group-hover/menu-item:before:bg-sidebar-accent/70 data-[active=true]:bg-transparent data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground data-[active=true]:before:bg-background data-[active=true]:before:shadow-xs data-[active=true]:before:ring-1 data-[active=true]:before:ring-sidebar-border/60"
               >
                 <NuxtLink :to="item.url">
                   <span
@@ -131,16 +131,6 @@ const showFrequent = computed(() =>
                   <span class="relative z-10 truncate">{{ item.title }}</span>
                 </NuxtLink>
               </SidebarMenuButton>
-
-              <SidebarMenuAction
-                title="Aus Favoriten entfernen"
-                :aria-label="`${item.title} aus Favoriten entfernen`"
-                aria-pressed="true"
-                class="top-1/2 right-1.5 z-20 -translate-y-1/2 peer-data-[size=default]/menu-button:top-1/2 size-6 rounded-md text-amber-500 transition-opacity peer-hover/menu-button:text-amber-500 hover:bg-sidebar-accent hover:text-amber-600"
-                @click.stop.prevent="toggleFavoriteAction(item)"
-              >
-                <Star class="size-3.5 fill-current" />
-              </SidebarMenuAction>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroupContent>

@@ -1,4 +1,5 @@
-// ! if backend is running rename file to "auth.global.ts"
+// Hinweis: Veraltet — globale Auth- & Berechtigungsprüfung läuft bereits über `access.global.ts`.
+// Nicht in `auth.global.ts` umbenennen, da sonst doppelte `/api/auth/me`-Aufrufe entstehen.
 export default defineNuxtRouteMiddleware(async (to) => {
   const publicRoutes = [
     '/auth/login',

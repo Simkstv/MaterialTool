@@ -59,17 +59,9 @@ export default defineNuxtConfig({
 
   // Runtime Configuration
   runtimeConfig: {
+    apiProxyTarget: process.env.NUXT_API_PROXY_TARGET || 'http://127.0.0.1:5000',
     public: {
       frontendOnly,
     },
   },
-
-  // API Proxy
-  routeRules: frontendOnly
-    ? {}
-    : {
-        '/api/**': {
-          proxy: 'http://127.0.0.1:5000/api/**',
-        },
-      },
 })

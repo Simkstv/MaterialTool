@@ -48,7 +48,7 @@ import {
 } from '@/components/ui/tabs'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
-import { isDefectEntry, type MaterialLogEntry, type MaterialLogType } from './materialConfig'
+import { isDefectEntry, isEntryPinned, type MaterialLogEntry, type MaterialLogType } from './materialConfig'
 
 export type ComposerLogType = Exclude<MaterialLogType, 'booking'>
 type ComposerOptionKey = 'note' | 'checked' | 'damaged' | 'defect'
@@ -209,7 +209,7 @@ function sortEntriesChronologically(list: MaterialLogEntry[]): MaterialLogEntry[
 }
 
 const pinnedEntries = computed(() =>
-  sortEntriesChronologically(props.entries.filter(entry => entry.pinned)),
+  sortEntriesChronologically(props.entries.filter(isEntryPinned)),
 )
 
 const filteredTimelineEntries = computed(() => {
@@ -815,7 +815,7 @@ defineExpose({ resetState })
                     {{ entry.sourceLabel }}
                   </Badge>
                   <Pin
-                    v-if="entry.pinned"
+                    v-if="isEntryPinned(entry)"
                     class="size-3.5 shrink-0 text-muted-foreground"
                     role="img"
                     aria-label="Angepinnt"
@@ -844,10 +844,10 @@ defineExpose({ resetState })
                     variant="ghost"
                     size="icon-sm"
                     class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
-                    :aria-label="entry.pinned ? 'Hinweis lösen' : 'Hinweis anpinnen'"
+                    :aria-label="isEntryPinned(entry) ? 'Hinweis lösen' : 'Hinweis anpinnen'"
                     @click="emit('toggle-pin', entry)"
                   >
-                    <PinOff v-if="entry.pinned" class="size-4" />
+                    <PinOff v-if="isEntryPinned(entry)" class="size-4" />
                     <Pin v-else class="size-4" />
                   </Button>
                   <Button

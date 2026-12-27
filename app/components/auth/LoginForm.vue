@@ -3,6 +3,7 @@ import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
 import { programData } from '@/lib/commonVariables'
+import type { LoginRequestDto, LoginResponseDto } from '@/types/dto'
 
 import AuthFooter from '@/components/auth/AuthFooter.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
@@ -45,14 +46,15 @@ async function handleLogin() {
   errorMessage.value = ''
 
   try {
-    const response = await $fetch<{
-      requiresTwoFactor: boolean
-    }>('/api/auth/login', {
+    const payload: LoginRequestDto = {
+      email: email.value.trim(),
+      password: password.value,
+    }
+
+    const response = await $fetch<LoginResponseDto>('/api/auth/login', {
       method: 'POST',
-      body: {
-        email: email.value.trim(),
-        password: password.value,
-      },
+      credentials: 'same-origin',
+      body: payload,
     })
 
     if (response.requiresTwoFactor) {

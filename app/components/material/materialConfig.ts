@@ -239,3 +239,16 @@ export function appendMaterialRows(
     }
   })
 }
+
+/**
+ * Opt-out-Logik für angeheftete Hinweise:
+ * Offene Schäden (Defekt & Beschädigt) sind automatisch angepinnt, solange sie
+ * nicht explizit gelöst (`pinned: false`) oder behoben (`resolved: true`) wurden.
+ * Normale Notizen bleiben Opt-in (`pinned: true`).
+ */
+export function isEntryPinned(entry: MaterialLogEntry): boolean {
+  if (entry.type === 'damage' && !entry.resolved) {
+    return entry.pinned !== false
+  }
+  return entry.pinned === true
+}

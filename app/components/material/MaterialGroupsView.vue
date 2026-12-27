@@ -64,7 +64,7 @@ import MaterialDetailsDrawer from './MaterialDetailsDrawer.vue'
 import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
-import { type Material, type MaterialLogEntry, statusStyles } from './materialConfig'
+import { isEntryPinned, type Material, type MaterialLogEntry, statusStyles } from './materialConfig'
 import {
   INITIAL_MATERIAL_CATALOG,
   INITIAL_MATERIAL_GROUPS,
@@ -252,7 +252,7 @@ const activeLogEntries = computed<MaterialLogEntry[]>(() => {
 })
 
 const pinnedLogEntries = computed<MaterialLogEntry[]>(() =>
-  activeLogEntries.value.filter(entry => entry.pinned),
+  activeLogEntries.value.filter(isEntryPinned),
 )
 
 const itemDrawerOpen = ref(false)
@@ -296,7 +296,7 @@ function handleAddGroupEntry(payload: AddLogEntryPayload) {
 function handleToggleGroupPin(entry: MaterialLogEntry) {
   const target = activeGroup.value?.logEntries?.find(e => e.id === entry.id)
   if (!target) return
-  target.pinned = !target.pinned
+  target.pinned = !isEntryPinned(target)
   triggerAutoSave()
   toast.success(target.pinned ? 'Hinweis angepinnt.' : 'Hinweis gelöst.')
 }
@@ -1018,7 +1018,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                   :model-value="activeGroup.name"
                   aria-label="Gruppenname"
                   placeholder="Gruppenname …"
-                  class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-lg font-semibold leading-7 tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-lg dark:bg-transparent dark:focus-visible:bg-input/30"
+                  class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-lg font-semibold leading-7 tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-8 md:text-lg dark:bg-transparent dark:focus-visible:bg-input/30"
                   @input="handleGroupNameInput"
                 />
               </div>

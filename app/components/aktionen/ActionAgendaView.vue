@@ -18,12 +18,16 @@ import {
 import { getActionIconComponent } from '@/lib/actionAppearance'
 import { cn } from '@/lib/utils'
 
+type MonthEntry =
+  | { kind: 'today', key: string }
+  | { kind: 'action', key: string, action: ActionItem, showDate: boolean }
+
 interface MonthBlock {
   key: string
   year: number
   monthIndex: number
   label: string
-  items: ActionItem[]
+  entries: MonthEntry[]
 }
 
 const props = defineProps<{
@@ -44,6 +48,14 @@ const {
   getCardTitleTransitionStyle,
 } = useActionTransition()
 
+const today = new Date()
+const todayYear = today.getFullYear()
+const todayMonthIndex = today.getMonth()
+const todayIso = `${todayYear}-${String(todayMonthIndex + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+const todayWeekday = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][today.getDay()] ?? ''
+const todayDayLabel = `${todayWeekday}, ${today.getDate()}.`
+const todayAriaLabel = `Heute, ${today.getDate()}. ${GERMAN_MONTHS[todayMonthIndex]} ${todayYear}`
+
 const monthBlocks = computed<MonthBlock[]>(() => {
   const byKey = new Map<string, ActionItem[]>()
   for (const action of props.actions) {
@@ -58,12 +70,29 @@ const monthBlocks = computed<MonthBlock[]>(() => {
     for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
       const key = `${year}-${monthIndex}`
       const items = (byKey.get(key) ?? []).slice().sort((a, b) => a.startDate.localeCompare(b.startDate))
+      let todayInsertIndex: number | null = null
+      if (year === todayYear && monthIndex === todayMonthIndex) {
+        const nextIndex = items.findIndex(item => item.startDate >= todayIso)
+        todayInsertIndex = nextIndex === -1 ? items.length : nextIndex
+      }
+      const entries: MonthEntry[] = []
+      for (const [idx, action] of items.entries()) {
+        if (todayInsertIndex === idx) {
+          entries.push({ kind: 'today', key: `${key}-today` })
+        }
+        const prev = items[idx - 1]
+        const showDate = idx === 0 || prev?.startDate !== action.startDate || prev?.endDate !== action.endDate
+        entries.push({ kind: 'action', key: action.id, action, showDate })
+      }
+      if (todayInsertIndex === items.length) {
+        entries.push({ kind: 'today', key: `${key}-today` })
+      }
       blocks.push({
         key,
         year,
         monthIndex,
         label: GERMAN_MONTHS[monthIndex]!.toUpperCase(),
-        items,
+        entries,
       })
     }
   }
@@ -208,82 +237,106 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- Event rows -->
-      <div
-        v-for="(action, idx) in block.items"
-        :key="action.id"
-        :ref="(el) => setActionRef(action.id, el)"
-        class="flex scroll-mt-32 items-center gap-3 md:gap-4"
+      <!-- Event rows & optional "Heute" marker -->
+      <template
+        v-for="entry in block.entries"
+        :key="entry.key"
       >
-        <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
-        <div class="flex w-[68px] shrink-0 flex-col justify-center">
-          <template v-if="idx === 0 || block.items[idx - 1]?.startDate !== action.startDate || block.items[idx - 1]?.endDate !== action.endDate">
-            <span class="text-[10px] font-medium leading-[13px] text-muted-foreground/75">
-              {{ formatAgendaWeekdayRange(action) }}
+        <div
+          v-if="entry.kind === 'today'"
+          class="flex items-center gap-3 py-1 md:gap-4"
+          role="separator"
+          :aria-label="todayAriaLabel"
+        >
+          <div class="flex w-[68px] shrink-0 flex-col justify-center">
+            <span class="text-[10px] font-semibold uppercase leading-[13px] tracking-[0.04em] text-primary">
+              Heute
             </span>
-            <span class="text-[13px] font-semibold leading-[17px] text-foreground/80">
-              {{ formatAgendaDayRange(action) }}
+            <span class="text-[13px] font-semibold leading-[17px] text-primary tabular-nums">
+              {{ todayDayLabel }}
             </span>
-          </template>
+          </div>
+          <div class="flex flex-1 items-center" aria-hidden="true">
+            <span class="size-2 shrink-0 rounded-full bg-primary" />
+            <div class="h-[1.5px] flex-1 bg-primary" />
+          </div>
         </div>
 
-        <!-- Borderless pastel event bar -->
-        <NuxtLink
-          :to="`/actions/${action.id}`"
-          :class="cn(
-            'group/bar flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            getAgendaBarClass(action.color),
-          )"
-          :style="getCardContainerTransitionStyle(action.id)"
-          @click="setTransitionActionId(action.id)"
+        <div
+          v-else
+          :ref="(el) => setActionRef(entry.action.id, el)"
+          class="flex scroll-mt-32 items-center gap-3 md:gap-4"
         >
-          <div class="flex min-w-0 items-center gap-3">
-            <span
-              class="flex shrink-0 items-center justify-center"
-              :style="getCardIconTransitionStyle(action.id)"
-              aria-hidden="true"
-            >
-              <component
-                :is="getActionIconComponent(action.icon)"
-                class="size-5 shrink-0"
-              />
-            </span>
-            <div class="min-w-0">
-              <div
-                class="truncate text-sm font-semibold leading-5"
-                :style="getCardTitleTransitionStyle(action.id)"
-              >
-                {{ action.title }}
-              </div>
-              <div class="truncate text-xs font-medium leading-4 opacity-80">
-                {{ formatAgendaSummary(action) }} · {{ action.location }}
-              </div>
-            </div>
+          <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
+          <div class="flex w-[68px] shrink-0 flex-col justify-center">
+            <template v-if="entry.showDate">
+              <span class="text-[10px] font-medium leading-[13px] text-muted-foreground/75">
+                {{ formatAgendaWeekdayRange(entry.action) }}
+              </span>
+              <span class="text-[13px] font-semibold leading-[17px] text-foreground/80">
+                {{ formatAgendaDayRange(entry.action) }}
+              </span>
+            </template>
           </div>
 
-          <!-- Status chip sits LEFT of scope/TN so the right edge never jumps -->
-          <div class="hidden shrink-0 items-center gap-3.5 sm:flex">
-            <span
-              v-if="isActionInPlanning(action)"
-              class="inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
-            >
-              <span class="size-1.5 rounded-full bg-status-out-dot" aria-hidden="true" />
-              In Planung
-            </span>
-            <span class="text-xs font-medium opacity-80">
-              {{ action.scope }}
-            </span>
-            <span class="inline-flex items-center gap-1.5 text-xs font-medium">
-              <Users class="size-3.5 shrink-0" />
-              {{ action.participantsLabel }}
-            </span>
-            <ChevronRight
-              class="size-4 shrink-0 opacity-45 transition-all duration-150 group-hover/bar:translate-x-0.5 group-hover/bar:opacity-90"
-              aria-hidden="true"
-            />
-          </div>
-        </NuxtLink>
-      </div>
+          <!-- Borderless pastel event bar -->
+          <NuxtLink
+            :to="`/actions/${entry.action.id}`"
+            :class="cn(
+              'group/bar flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              getAgendaBarClass(entry.action.color),
+            )"
+            :style="getCardContainerTransitionStyle(entry.action.id)"
+            @click="setTransitionActionId(entry.action.id)"
+          >
+            <div class="flex min-w-0 items-center gap-3">
+              <span
+                class="flex shrink-0 items-center justify-center"
+                :style="getCardIconTransitionStyle(entry.action.id)"
+                aria-hidden="true"
+              >
+                <component
+                  :is="getActionIconComponent(entry.action.icon)"
+                  class="size-5 shrink-0"
+                />
+              </span>
+              <div class="min-w-0">
+                <div
+                  class="truncate text-sm font-semibold leading-5"
+                  :style="getCardTitleTransitionStyle(entry.action.id)"
+                >
+                  {{ entry.action.title }}
+                </div>
+                <div class="truncate text-xs font-medium leading-4 opacity-80">
+                  {{ formatAgendaSummary(entry.action) }} · {{ entry.action.location }}
+                </div>
+              </div>
+            </div>
+
+            <!-- Status chip sits LEFT of scope/TN so the right edge never jumps -->
+            <div class="hidden shrink-0 items-center gap-3.5 sm:flex">
+              <span
+                v-if="isActionInPlanning(entry.action)"
+                class="inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
+              >
+                <span class="size-1.5 rounded-full bg-status-out-dot" aria-hidden="true" />
+                In Planung
+              </span>
+              <span class="text-xs font-medium opacity-80">
+                {{ entry.action.scope }}
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-xs font-medium">
+                <Users class="size-3.5 shrink-0" />
+                {{ entry.action.participantsLabel }}
+              </span>
+              <ChevronRight
+                class="size-4 shrink-0 opacity-45 transition-all duration-150 group-hover/bar:translate-x-0.5 group-hover/bar:opacity-90"
+                aria-hidden="true"
+              />
+            </div>
+          </NuxtLink>
+        </div>
+      </template>
     </section>
   </div>
 </template>

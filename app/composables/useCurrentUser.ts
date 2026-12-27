@@ -5,25 +5,13 @@ import {
 } from '@/lib/profileImages'
 import { formatDateDe } from '@/lib/format'
 import { mockCurrentUser } from '@/mocks/currentUser'
-// Datenstruktur der API
-export interface ApiUser {
-  id: string
-  firstName: string
-  lastName: string
-  email: string
-  avatarKey: string | null
-  memberSince: string
-  status: string
-  twoFactorEnabled: boolean
-  platformRoles: string[]
-  platformPermissions: string[]
-  organizationPermissions: string[]
-}
+import type { AuthMeResponseDto, AuthUserDto } from '@/types/dto'
+
+// Datenstruktur der API (Re-Export aus zentralen DTOs)
+export type ApiUser = AuthUserDto
 
 // Antwort von /api/auth/me
-export type AuthResponse =
-  | { authenticated: false }
-  | { authenticated: true; user: ApiUser }
+export type AuthResponse = AuthMeResponseDto
 
 // Datenstruktur für das Frontend
 export interface CurrentUser extends ApiUser {

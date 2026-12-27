@@ -11,6 +11,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const publicRoutes = [
     '/auth/login',
+    '/auth/2fa',
     '/auth/signup',
     '/auth/reset-password',
     '/rechtliches/datenschutz',

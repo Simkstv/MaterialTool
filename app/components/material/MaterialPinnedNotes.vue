@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { AlertTriangle, Check, Pin, PinOff } from '@lucide/vue'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { isDefectEntry, type MaterialLogEntry } from './materialConfig'
 
@@ -52,38 +51,44 @@ function displayDate(entry: MaterialLogEntry): string {
     <div
       v-for="entry in entries"
       :key="entry.id"
-      class="flex items-start gap-3 rounded-lg border-2 px-3.5 py-2.5"
+      class="flex overflow-hidden rounded-lg"
       :class="isOpenDefect(entry)
-        ? 'border-status-defect-dot/35'
+        ? 'bg-status-defect/45 dark:bg-status-defect'
         : isOpenDamage(entry)
-          ? 'border-status-damaged-dot/35'
-          : 'border-border'"
+          ? 'bg-status-damaged/55 dark:bg-status-damaged'
+          : 'bg-muted/60'"
     >
-      <!-- Icon-Badge analog zum Logbuch -->
+      <!-- 3px Akzentkante links (Variante B1) -->
       <span
-        v-if="isOpenDamage(entry)"
-        class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full"
+        class="w-[3px] shrink-0"
         :class="isOpenDefect(entry)
-          ? 'bg-status-defect text-status-defect-foreground'
-          : 'bg-status-damaged text-status-damaged-foreground'"
+          ? 'bg-status-defect-dot'
+          : isOpenDamage(entry)
+            ? 'bg-status-damaged-dot'
+            : 'bg-muted-foreground/40'"
         aria-hidden="true"
-      >
-        <AlertTriangle class="size-3.5 -translate-y-px" />
-      </span>
-      <span
-        v-else
-        class="mt-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground"
-        aria-hidden="true"
-      >
-        <Pin class="size-3" />
-      </span>
+      />
 
-      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <!-- Kopfzeile: Titel + Item-Badge | Aktionen -->
-        <div class="flex min-h-8 min-w-0 items-center justify-between gap-3">
-          <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      <div class="flex min-w-0 flex-1 items-start justify-between gap-3 px-3.5 py-2.5">
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+          <!-- Kopfzeile: Icon + Titel · Quelle -->
+          <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <AlertTriangle
+              v-if="isOpenDamage(entry)"
+              class="size-3.5 shrink-0"
+              :class="isOpenDefect(entry)
+                ? 'text-status-defect-foreground'
+                : 'text-status-damaged-foreground'"
+              aria-hidden="true"
+            />
+            <Pin
+              v-else
+              class="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+
             <span
-              class="whitespace-pre-line break-words text-sm font-medium leading-5"
+              class="whitespace-pre-line break-words text-sm font-semibold leading-5"
               :class="isOpenDefect(entry)
                 ? 'text-status-defect-foreground'
                 : isOpenDamage(entry)
@@ -93,66 +98,64 @@ function displayDate(entry: MaterialLogEntry): string {
               {{ displayTitle(entry) }}
             </span>
 
-            <button
-              v-if="entry.sourceLabel && clickableSources"
-              type="button"
-              class="inline-flex shrink-0 cursor-pointer items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              :aria-label="`${entry.sourceLabel} öffnen`"
-              @click="emit('source-click', entry)"
-            >
-              <Badge
-                variant="outline"
-                size="sm"
-                class="transition-colors hover:bg-foreground/8 hover:text-foreground"
+            <template v-if="entry.sourceLabel">
+              <span
+                class="text-sm text-muted-foreground/60"
+                aria-hidden="true"
+              >·</span>
+              <button
+                v-if="clickableSources"
+                type="button"
+                class="cursor-pointer rounded-sm text-sm font-medium leading-5 text-foreground/75 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                :aria-label="`${entry.sourceLabel} öffnen`"
+                @click="emit('source-click', entry)"
               >
                 {{ entry.sourceLabel }}
-              </Badge>
-            </button>
-            <Badge
-              v-else-if="entry.sourceLabel"
-              variant="outline"
-              size="sm"
-              class="shrink-0"
-            >
-              {{ entry.sourceLabel }}
-            </Badge>
+              </button>
+              <span
+                v-else
+                class="text-sm font-medium leading-5 text-foreground/75"
+              >
+                {{ entry.sourceLabel }}
+              </span>
+            </template>
           </div>
 
-          <div class="flex shrink-0 items-center gap-1">
-            <Button
-              v-if="isOpenDamage(entry)"
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
-              @click="emit('resolve-entry', entry)"
-            >
-              <Check class="size-3.5" />
-              Behoben
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              class="text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
-              aria-label="Hinweis lösen"
-              @click="emit('toggle-pin', entry)"
-            >
-              <PinOff class="size-4" />
-            </Button>
-          </div>
+          <p
+            v-if="displayBody(entry)"
+            class="whitespace-pre-line break-words text-sm leading-5 text-foreground/85"
+          >
+            {{ displayBody(entry) }}
+          </p>
+
+          <p class="pt-0.5 text-xs tabular-nums text-muted-foreground">
+            <template v-if="entry.author">{{ entry.author }} · </template>{{ displayDate(entry) }}
+          </p>
         </div>
 
-        <p
-          v-if="displayBody(entry)"
-          class="whitespace-pre-line break-words text-sm leading-5 text-foreground/85"
-        >
-          {{ displayBody(entry) }}
-        </p>
-
-        <p class="pt-0.5 text-xs text-muted-foreground tabular-nums">
-          <template v-if="entry.author">{{ entry.author }} · </template>{{ displayDate(entry) }}
-        </p>
+        <div class="flex shrink-0 items-center gap-0.5">
+          <Button
+            v-if="isOpenDamage(entry)"
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="text-foreground/70 hover:bg-foreground/8 hover:text-foreground"
+            @click="emit('resolve-entry', entry)"
+          >
+            <Check class="size-3.5" />
+            Behoben
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            class="text-foreground/70 hover:bg-foreground/8 hover:text-foreground"
+            aria-label="Hinweis lösen"
+            @click="emit('toggle-pin', entry)"
+          >
+            <PinOff class="size-4" />
+          </Button>
+        </div>
       </div>
     </div>
   </div>
