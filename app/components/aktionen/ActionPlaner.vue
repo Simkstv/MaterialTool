@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
@@ -65,7 +65,7 @@ const TIME_AXIS_WIDTH_PX = 68
 const MIN_DAY_COLUMN_WIDTH_PX = 220
 const DAY_START_MINUTES = PLANER_TIME_BOUNDS.dayStartMinutes
 const DAY_END_MINUTES = PLANER_TIME_BOUNDS.dayEndMinutes
-const NIGHT_END_MINUTES = 6 * 60
+const DEFAULT_SCROLL_START_MINUTES = 6 * 60
 const SNAP_MINUTES = PLANER_TIME_BOUNDS.stepMinutes
 const PIXELS_PER_HOUR = 84
 // PlanerBlock adds 4px top/bottom padding (py-1), so 8px + 4px = 12px visual padding matching px-3.
@@ -89,19 +89,10 @@ const timeTicks = [
 
 const { days, events } = useActionPlaner()
 
-const showNightHours = ref(false)
-const hasNightEvents = computed(() =>
-  events.value.some(ev => ev.startMinutes < NIGHT_END_MINUTES),
-)
-const effectiveDayStartMinutes = computed(() =>
-  showNightHours.value || hasNightEvents.value ? DAY_START_MINUTES : NIGHT_END_MINUTES,
-)
+const effectiveDayStartMinutes = computed(() => DAY_START_MINUTES)
 const totalMinutes = computed(() => DAY_END_MINUTES - effectiveDayStartMinutes.value)
 const timelineHeightPx = computed(() => (totalMinutes.value / 60) * PIXELS_PER_HOUR)
-const visibleTimeTicks = computed(() => {
-  const startHour = Math.floor(effectiveDayStartMinutes.value / 60)
-  return timeTicks.filter((_, idx) => idx * 2 >= startHour)
-})
+const visibleTimeTicks = computed(() => timeTicks)
 
 function formatTimeRange(startMinutes: number, endMinutes: number): string {
   return `${formatMinutes(startMinutes)}–${formatMinutes(endMinutes)}`
@@ -261,30 +252,17 @@ function stepDays(delta: number) {
 
 function scrollToFirstBlock() {
   const body = bodyScrollRef.value
-  if (!body || events.value.length === 0) return
+  if (!body) return
 
-  const earliestStart = Math.min(...events.value.map(ev => ev.startMinutes))
+  const targetMinutes = events.value.length > 0
+    ? Math.min(...events.value.map(ev => ev.startMinutes))
+    : DEFAULT_SCROLL_START_MINUTES
   // Colored card starts 4px below block top (py-1), so -8px yields 12px visual top padding matching px-3.
   const targetTop = Math.max(
     0,
-    ((earliestStart - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 8,
+    ((targetMinutes - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 8,
   )
   body.scrollTop = targetTop
-}
-
-function toggleNightHours() {
-  const next = !showNightHours.value
-  showNightHours.value = next
-  nextTick(() => {
-    const container = isMobileViewport.value ? mobileVerticalScrollRef.value : bodyScrollRef.value
-    if (!container) return
-    if (next) {
-      container.scrollTo({ top: 0, behavior: 'smooth' })
-    }
-    else if (isMobileViewport.value) {
-      scrollMobileToFirstBlock(mobileDayIndex.value, 'auto')
-    }
-  })
 }
 
 function handleBodyResize() {
@@ -970,15 +948,12 @@ function scrollMobileToFirstBlock(dayIndex = mobileDayIndex.value, behavior: Scr
   const day = days[dayIndex]
   const dayEvents = day ? events.value.filter(ev => ev.dayId === day.id) : []
   const sourceEvents = dayEvents.length > 0 ? dayEvents : events.value
-  if (sourceEvents.length === 0) {
-    container.scrollTo({ top: 0, behavior })
-    return
-  }
-
-  const earliestStart = Math.min(...sourceEvents.map(ev => ev.startMinutes))
+  const targetMinutes = sourceEvents.length > 0
+    ? Math.min(...sourceEvents.map(ev => ev.startMinutes))
+    : DEFAULT_SCROLL_START_MINUTES
   const targetTop = Math.max(
     0,
-    ((earliestStart - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 12,
+    ((targetMinutes - effectiveDayStartMinutes.value) / 60) * PIXELS_PER_HOUR + TIMELINE_PADDING_Y - 12,
   )
   if (behavior === 'smooth') {
     container.scrollTo({ top: targetTop, behavior: 'smooth' })
@@ -2210,22 +2185,6 @@ onBeforeUnmount(() => {
         class="min-h-0 flex-1 overflow-y-auto scrollbar-hidden"
       >
         <div
-          v-if="!hasNightEvents"
-          class="flex h-9 items-center justify-center border-b border-border bg-muted/30 px-4"
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-7 gap-1.5 text-xs text-muted-foreground"
-            @click="toggleNightHours"
-          >
-            <ChevronUp v-if="showNightHours" class="size-3.5" />
-            <ChevronDown v-else class="size-3.5" />
-            {{ showNightHours ? '00:00–06:00 ausblenden' : '00:00–06:00 anzeigen' }}
-          </Button>
-        </div>
-
-        <div
           ref="mobileDayPagerRef"
           class="flex snap-x snap-mandatory overflow-x-auto scrollbar-hidden"
           @scroll.passive="handleMobileDayScroll"
@@ -2431,24 +2390,6 @@ onBeforeUnmount(() => {
                   {{ day.date }}
                 </template>
               </span>
-            </div>
-          </div>
-
-          <div
-            v-if="!hasNightEvents"
-            class="flex h-8 shrink-0 items-center border-b border-border bg-muted/30"
-          >
-            <div class="sticky left-0 z-20 flex items-center px-3">
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-6 gap-1.5 text-xs text-muted-foreground"
-                @click="toggleNightHours"
-              >
-                <ChevronUp v-if="showNightHours" class="size-3.5" />
-                <ChevronDown v-else class="size-3.5" />
-                {{ showNightHours ? '00:00–06:00 ausblenden' : '00:00–06:00 anzeigen' }}
-              </Button>
             </div>
           </div>
 

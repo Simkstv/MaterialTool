@@ -12,6 +12,7 @@ import {
 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
+import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
 import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
 import { useRecentActions } from '@/composables/useRecentActions'
@@ -21,12 +22,14 @@ import {
   MOCK_ACTIONS,
 } from '@/lib/actionsData'
 import {
-  getActionColorConfig,
-  getActionIconComponent,
+  DEFAULT_ACTION_APPEARANCE,
+  type ActionColorKey,
+  type ActionIconKey,
 } from '@/lib/actionAppearance'
 import { cn } from '@/lib/utils'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { TabsContent } from '@/components/ui/tabs'
 
 definePageMeta({
@@ -36,22 +39,29 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { recordActionVisit, isFavoriteAction, toggleFavoriteAction } = useRecentActions()
+const {
+  recordActionVisit,
+  isFavoriteAction,
+  toggleFavoriteAction,
+  updateRecentActionAppearance,
+  updateRecentActionTitle,
+} = useRecentActions()
 
 const actionId = computed(() => String(route.params.id || 'sommerlager-2027'))
 // TODO(backend): Echte Aktionsdaten über API laden statt MOCK_ACTIONS-Fallback
 const matchedAction = computed(() =>
   MOCK_ACTIONS.find(action => action.id === actionId.value),
 )
-const actionTitle = computed(() => matchedAction.value?.title ?? 'Sommerlager')
+const actionTitle = ref(matchedAction.value?.title ?? 'Sommerlager')
+const titleDraft = ref(actionTitle.value)
+const titleBeforeEdit = ref(actionTitle.value)
 const actionDateRange = computed(() =>
   matchedAction.value
     ? `${formatDateRange(matchedAction.value)} ${getActionYear(matchedAction.value)}`
     : '14.–27. Mai 2027',
 )
-const actionIcon = computed(() => matchedAction.value?.icon ?? 'tent')
-const actionColor = computed(() => matchedAction.value?.color ?? 'indigo')
-const actionColorConfig = computed(() => getActionColorConfig(actionColor.value))
+const actionIcon = ref<ActionIconKey>(matchedAction.value?.icon ?? DEFAULT_ACTION_APPEARANCE.icon)
+const actionColor = ref<ActionColorKey>(matchedAction.value?.color ?? DEFAULT_ACTION_APPEARANCE.color)
 
 const currentActionShortcut = computed(() => ({
   id: actionId.value,
@@ -64,6 +74,45 @@ const currentActionShortcut = computed(() => ({
 
 const isCurrentFavorite = computed(() => isFavoriteAction(actionId.value))
 
+function handleTitleFocus() {
+  titleBeforeEdit.value = actionTitle.value
+}
+
+function handleTitleBlur() {
+  const trimmed = titleDraft.value.trim()
+  if (!trimmed) {
+    titleDraft.value = titleBeforeEdit.value || actionTitle.value
+    return
+  }
+  if (trimmed !== actionTitle.value) {
+    actionTitle.value = trimmed
+    updateRecentActionTitle(actionId.value, trimmed)
+  }
+  titleDraft.value = trimmed
+}
+
+function handleTitleEnter(event: KeyboardEvent) {
+  const target = event.target
+  if (target instanceof HTMLInputElement) {
+    target.blur()
+  }
+}
+
+function handleTitleEscape(event: KeyboardEvent) {
+  titleDraft.value = titleBeforeEdit.value
+  const target = event.target
+  if (target instanceof HTMLInputElement) {
+    target.blur()
+  }
+}
+
+watch([actionIcon, actionColor], ([nextIcon, nextColor]) => {
+  updateRecentActionAppearance(actionId.value, {
+    icon: nextIcon,
+    color: nextColor,
+  })
+})
+
 function trackCurrentAction() {
   recordActionVisit(currentActionShortcut.value)
 }
@@ -74,6 +123,13 @@ onMounted(() => {
 
 watch(actionId, (nextId, prevId) => {
   if (nextId !== prevId) {
+    const nextAction = MOCK_ACTIONS.find(action => action.id === nextId)
+    const nextTitle = nextAction?.title ?? 'Sommerlager'
+    actionTitle.value = nextTitle
+    titleDraft.value = nextTitle
+    titleBeforeEdit.value = nextTitle
+    actionIcon.value = nextAction?.icon ?? DEFAULT_ACTION_APPEARANCE.icon
+    actionColor.value = nextAction?.color ?? DEFAULT_ACTION_APPEARANCE.color
     trackCurrentAction()
   }
 })
@@ -171,19 +227,37 @@ watch(activeTab, (tab) => {
       @back="router.push('/actions')"
     >
       <template #title-prefix>
-        <span
-          :class="cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-md md:size-8 md:rounded-lg',
-            actionColorConfig.badgeClass,
-          )"
-          style="view-transition-name: action-hero-icon"
-          aria-hidden="true"
-        >
-          <component
-            :is="getActionIconComponent(actionIcon)"
-            class="size-3.5 shrink-0 md:size-4"
+        <ActionAppearancePicker
+          v-model:icon="actionIcon"
+          v-model:color="actionColor"
+          trigger-transition-name="action-hero-icon"
+        />
+      </template>
+
+      <template #title>
+        <div class="inline-grid max-w-full min-w-0 items-center">
+          <h1 class="sr-only">
+            {{ actionTitle }}
+          </h1>
+          <span
+            aria-hidden="true"
+            class="invisible col-start-1 row-start-1 truncate px-1.5 text-base font-semibold leading-6 whitespace-pre md:text-2xl md:leading-8"
+          >{{ titleDraft || 'Aktionsname …' }}</span>
+          <Input
+            id="action-title-input"
+            v-model="titleDraft"
+            name="action-title"
+            size="1"
+            aria-label="Aktionsname"
+            placeholder="Aktionsname …"
+            class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-base font-semibold leading-6 tracking-normal text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-9 md:text-2xl md:leading-8 dark:bg-transparent dark:focus-visible:bg-input/30"
+            style="view-transition-name: action-hero-title"
+            @focus="handleTitleFocus"
+            @blur="handleTitleBlur"
+            @keydown.enter.prevent="handleTitleEnter"
+            @keydown.esc.prevent="handleTitleEscape"
           />
-        </span>
+        </div>
       </template>
 
       <template #meta>

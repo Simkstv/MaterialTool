@@ -398,6 +398,23 @@ export function useRecentActions() {
     }
   }
 
+  function updateRecentActionTitle(id: string, title: string) {
+    const trimmed = title.trim()
+    if (!trimmed) return
+
+    const applyTitle = <T extends RecentActionItem>(item: T): T =>
+      item.id === id ? { ...item, title: trimmed } : item
+
+    const updatedVisits = storedVisits.value.map(applyTitle)
+    storedVisits.value = updatedVisits
+    writeStoredVisits(updatedVisits)
+    syncRecentCookie(updatedVisits)
+
+    if (favoriteIdSet.value.has(id)) {
+      favoriteActionsCookie.value = favoriteActions.value.map(applyTitle)
+    }
+  }
+
   function removeRecentAction(id: string) {
     const updatedVisits = storedVisits.value.filter(item => item.id !== id)
     storedVisits.value = updatedVisits
@@ -418,6 +435,7 @@ export function useRecentActions() {
     toggleFavoriteAction,
     recordActionVisit,
     updateRecentActionAppearance,
+    updateRecentActionTitle,
     removeRecentAction,
   }
 }

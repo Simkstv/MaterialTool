@@ -220,12 +220,14 @@ onBeforeUnmount(() => {
           <slot name="title-prefix" />
           <div class="flex min-w-0 items-center gap-x-2">
             <div class="flex min-w-0 items-baseline gap-x-2.5">
-              <h1
-                class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8"
-                :style="props.titleTransitionName ? { viewTransitionName: props.titleTransitionName } : undefined"
-              >
-                {{ title }}
-              </h1>
+              <slot name="title">
+                <h1
+                  class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8"
+                  :style="props.titleTransitionName ? { viewTransitionName: props.titleTransitionName } : undefined"
+                >
+                  {{ title }}
+                </h1>
+              </slot>
 
               <span
                 v-if="meta || $slots.meta"
@@ -251,9 +253,11 @@ onBeforeUnmount(() => {
           <slot name="title-prefix" />
           <div class="flex min-w-0 flex-1 items-center gap-x-2">
             <div class="flex min-w-0 items-baseline gap-x-2.5">
-              <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
-                {{ title }}
-              </h1>
+              <slot name="title">
+                <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+                  {{ title }}
+                </h1>
+              </slot>
 
               <span
                 v-if="meta || $slots.meta"

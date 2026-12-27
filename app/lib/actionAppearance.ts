@@ -1,15 +1,29 @@
 import type { Component } from 'vue'
 import {
   Backpack,
+  Bike,
   CalendarDays,
+  Church,
   Compass,
+  Dice5,
+  Flag,
   Flame,
+  Footprints,
+  Ghost,
+  Gift,
+  Hammer,
+  HeartHandshake,
   MapPin,
+  Moon,
   Mountain,
+  Music,
+  Snowflake,
   Sparkles,
   Tent,
   Trees,
+  Trophy,
   Utensils,
+  Waves,
 } from '@lucide/vue'
 
 /**
@@ -29,6 +43,20 @@ export type ActionIconKey =
   | 'calendar-days'
   | 'sparkles'
   | 'map-pin'
+  | 'ghost'
+  | 'snowflake'
+  | 'footprints'
+  | 'waves'
+  | 'flag'
+  | 'dice-5'
+  | 'church'
+  | 'gift'
+  | 'bike'
+  | 'music'
+  | 'trophy'
+  | 'heart-handshake'
+  | 'moon'
+  | 'hammer'
 
 export interface ActionAppearance {
   icon: ActionIconKey
@@ -95,11 +123,25 @@ export const ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
 export const ACTION_ICON_OPTIONS: readonly ActionIconOption[] = [
   { key: 'tent', label: 'Zelt', icon: Tent },
   { key: 'trees', label: 'Wald', icon: Trees },
-  { key: 'flame', label: 'Lagerfeuer', icon: Flame },
+  { key: 'flame', label: 'Feuer & Licht', icon: Flame },
   { key: 'compass', label: 'Kompass', icon: Compass },
   { key: 'backpack', label: 'Fahrt', icon: Backpack },
-  { key: 'mountain', label: 'Berg', icon: Mountain },
+  { key: 'mountain', label: 'Berg & Klettern', icon: Mountain },
+  { key: 'footprints', label: 'Wandern', icon: Footprints },
+  { key: 'waves', label: 'Wasser & Kajak', icon: Waves },
+  { key: 'bike', label: 'Fahrradtour', icon: Bike },
+  { key: 'flag', label: 'Geländespiel', icon: Flag },
+  { key: 'dice-5', label: 'Spiele', icon: Dice5 },
   { key: 'utensils', label: 'Küche', icon: Utensils },
+  { key: 'music', label: 'Musik', icon: Music },
+  { key: 'hammer', label: 'Werkeln', icon: Hammer },
+  { key: 'moon', label: 'Nachtaktion', icon: Moon },
+  { key: 'snowflake', label: 'Winter & Eislaufen', icon: Snowflake },
+  { key: 'ghost', label: 'Halloween', icon: Ghost },
+  { key: 'gift', label: 'Weihnachten', icon: Gift },
+  { key: 'church', label: 'Gottesdienst', icon: Church },
+  { key: 'heart-handshake', label: 'Sozialaktion', icon: HeartHandshake },
+  { key: 'trophy', label: 'Turnier', icon: Trophy },
   { key: 'calendar-days', label: 'Termin', icon: CalendarDays },
   { key: 'sparkles', label: 'Special', icon: Sparkles },
   { key: 'map-pin', label: 'Ort', icon: MapPin },
