@@ -21,6 +21,7 @@ import RecipeArchivePopover from '@/components/cookbook/RecipeArchivePopover.vue
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
+import RecipePrintModal from '@/components/cookbook/modals/RecipePrintModal.vue'
 import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -69,6 +70,7 @@ const displayedRecipe = ref<RecipeOption | null>(props.recipe)
 const portions = ref(10)
 const copiedLink = ref(false)
 const archiveModalOpen = ref(false)
+const printModalOpen = ref(false)
 const isHeaderScrolled = ref(false)
 const isOverImage = ref(true)
 const headerTitleProgress = ref(0)
@@ -202,11 +204,13 @@ watch(
       resetPortionsForRecipe(recipe)
       copiedLink.value = false
       archiveModalOpen.value = false
+      printModalOpen.value = false
       activeStepIndex.value = 0
       activeMobileTab.value = 'ingredients'
     }
     else if (!isOpen) {
       archiveModalOpen.value = false
+      printModalOpen.value = false
     }
   },
   { immediate: true },
@@ -269,9 +273,8 @@ function copyRecipeLink() {
 }
 
 function openPrintView() {
-  if (!import.meta.client || !displayedRecipe.value) return
-  const params = new URLSearchParams({ portions: String(portions.value) })
-  window.open(`/cookbook/${encodeURIComponent(displayedRecipe.value.id)}/print?${params.toString()}`, '_blank', 'noopener,noreferrer')
+  if (!displayedRecipe.value) return
+  printModalOpen.value = true
 }
 </script>
 
@@ -346,10 +349,10 @@ function openPrintView() {
       <!-- Fullscreen overlay header: white icons on subtle top gradient, solid bar + title on scroll -->
       <header
         :class="cn(
-          'absolute inset-x-0 top-0 z-20 flex min-h-11 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color,box-shadow] duration-200 ease-out sm:px-8 md:h-16 md:py-0',
+          'absolute inset-x-0 top-0 z-20 flex min-h-11 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color] duration-200 ease-out sm:px-8 md:h-16 md:py-0',
           isHeaderScrolled
-            ? 'border-border shadow-xs'
-            : 'border-transparent shadow-none',
+            ? 'border-border'
+            : 'border-transparent',
         )"
       >
         <!-- Solid background fades in smoothly once the hero photo scrolls under the header -->
@@ -764,4 +767,10 @@ function openPrintView() {
       list-class="max-h-[60dvh]"
     />
   </AppModal>
+
+  <RecipePrintModal
+    v-model:open="printModalOpen"
+    :recipe="displayedRecipe"
+    :initial-portions="portions"
+  />
 </template>

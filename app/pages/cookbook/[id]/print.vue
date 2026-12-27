@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowLeft, Image as ImageIcon, Printer } from '@lucide/vue'
+import { ArrowLeft, Printer } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
+import RecipePrintOptions from '@/components/cookbook/RecipePrintOptions.vue'
 import RecipePrintSheet from '@/components/cookbook/RecipePrintSheet.vue'
 import { Button } from '@/components/ui/button'
 import { useRecipes } from '@/composables/useRecipes'
@@ -30,6 +30,9 @@ const initialPortionsFromQuery = computed(() => {
 
 const portions = ref(10)
 const showImage = ref(true)
+const showCheckboxes = ref(false)
+const compact = ref(false)
+const inkSaver = ref(false)
 
 watch(
   [recipe, initialPortionsFromQuery] as const,
@@ -59,75 +62,73 @@ function goBackToCookbook() {
 </script>
 
 <template>
-  <div class="min-h-dvh bg-muted text-foreground print:min-h-0 print:bg-white print:text-black">
-    <!-- Floating toolbar (hidden when printing) -->
-    <div class="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-sm print:hidden">
-      <div class="mx-auto flex max-w-[210mm] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-0">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          @click="goBackToCookbook"
-        >
-          <ArrowLeft class="size-4" />
-          <span>Zurück zum Kochbuch</span>
-        </Button>
+  <div class="flex min-h-dvh flex-col bg-muted text-foreground print:min-h-0 print:bg-white print:text-black">
+    <!-- Top toolbar (hidden when printing) -->
+    <header class="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-sm md:px-5 print:hidden">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        @click="goBackToCookbook"
+      >
+        <ArrowLeft class="size-4" />
+        <span>Zurück zum Kochbuch</span>
+      </Button>
 
-        <div
-          v-if="recipe"
-          class="flex flex-wrap items-center gap-2"
-        >
-          <RecipePortionsStepper
-            id="recipe-print-portions"
-            v-model="portions"
-            :min="1"
-            :max="500"
+      <Button
+        v-if="recipe"
+        type="button"
+        size="sm"
+        @click="handlePrint"
+      >
+        <Printer class="size-4" />
+        <span>Drucken / PDF</span>
+      </Button>
+    </header>
+
+    <div
+      v-if="recipe"
+      class="flex flex-1 flex-col md:flex-row print:block"
+    >
+      <!-- A4 preview canvas -->
+      <main class="flex-1 px-4 py-6 sm:px-6 sm:py-8 print:p-0">
+        <RecipePrintSheet
+          :recipe="recipe"
+          :portions="portions"
+          :show-image="showImage"
+          :show-checkboxes="showCheckboxes"
+          :compact="compact"
+          :ink-saver="inkSaver"
+        />
+      </main>
+
+      <!-- Desktop options sidebar -->
+      <aside class="hidden w-[296px] shrink-0 flex-col border-l border-border bg-background md:flex print:hidden">
+        <div class="sticky top-14 p-5">
+          <RecipePrintOptions
+            v-model:portions="portions"
+            v-model:show-image="showImage"
+            v-model:show-checkboxes="showCheckboxes"
+            v-model:compact="compact"
+            v-model:ink-saver="inkSaver"
+            :has-image="Boolean(recipe.imageUrl)"
+            :base-portions="recipe.portions"
+            id-prefix="print-page"
           />
-
-          <Button
-            v-if="recipe.imageUrl"
-            type="button"
-            :variant="showImage ? 'secondary' : 'outline'"
-            size="sm"
-            :aria-pressed="showImage"
-            @click="showImage = !showImage"
-          >
-            <ImageIcon class="size-4" />
-            <span class="hidden sm:inline">{{ showImage ? 'Foto an' : 'Foto aus' }}</span>
-          </Button>
-
-          <Button
-            type="button"
-            size="sm"
-            @click="handlePrint"
-          >
-            <Printer class="size-4" />
-            <span>Als PDF drucken</span>
-          </Button>
         </div>
-      </div>
+      </aside>
     </div>
 
-    <!-- A4 preview canvas -->
-    <main class="px-4 py-6 sm:px-6 sm:py-8 print:p-0">
-      <RecipePrintSheet
-        v-if="recipe"
-        :recipe="recipe"
-        :portions="portions"
-        :show-image="showImage"
+    <main
+      v-else
+      class="mx-auto flex max-w-lg flex-1 items-center justify-center px-4 py-20"
+    >
+      <EmptyState
+        title="Rezept nicht gefunden"
+        description="Das angeforderte Rezept konnte nicht geladen werden."
+        action-label="Zum Kochbuch"
+        @action="router.push('/cookbook')"
       />
-
-      <div
-        v-else
-        class="mx-auto flex max-w-lg items-center justify-center py-20"
-      >
-        <EmptyState
-          title="Rezept nicht gefunden"
-          description="Das angeforderte Rezept konnte nicht geladen werden."
-          action-label="Zum Kochbuch"
-          @action="router.push('/cookbook')"
-        />
-      </div>
     </main>
   </div>
 </template>
@@ -135,6 +136,14 @@ function goBackToCookbook() {
 <style>
 @page {
   size: A4;
-  margin: 12mm;
+  margin: 0;
+}
+
+@media print {
+  .recipe-print-sheet {
+    min-height: 297mm !important;
+    padding: 12mm !important;
+    box-sizing: border-box !important;
+  }
 }
 </style>

@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   File as FileIcon,
+  Loader2,
   X,
   ZoomIn,
   ZoomOut,
@@ -71,6 +72,34 @@ const translate = ref({ x: 0, y: 0 })
 const isDragging = ref(false)
 let dragStart = { x: 0, y: 0, tx: 0, ty: 0 }
 let didDrag = false
+
+const shouldMountPdf = ref(false)
+const pdfLoaded = ref(false)
+let pdfMountTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearPdfMountTimer() {
+  if (pdfMountTimer) {
+    clearTimeout(pdfMountTimer)
+    pdfMountTimer = null
+  }
+}
+
+function schedulePdfMount(delayMs = 180) {
+  clearPdfMountTimer()
+  shouldMountPdf.value = false
+  pdfLoaded.value = false
+  if (!open.value || !isPdf.value || !pdfViewerSrc.value) return
+  if (delayMs <= 0) {
+    shouldMountPdf.value = true
+    return
+  }
+  pdfMountTimer = setTimeout(() => {
+    pdfMountTimer = null
+    if (open.value && isPdf.value && pdfViewerSrc.value) {
+      shouldMountPdf.value = true
+    }
+  }, delayMs)
+}
 
 const zoomLabel = computed(() => `${Math.round(scale.value * 100)} %`)
 
@@ -165,18 +194,37 @@ function handleKeydown(event: KeyboardEvent) {
 watch(open, (isOpen) => {
   if (isOpen) {
     window.addEventListener('keydown', handleKeydown)
+    if (isPdf.value) schedulePdfMount(180)
   } else {
     window.removeEventListener('keydown', handleKeydown)
+    clearPdfMountTimer()
+    shouldMountPdf.value = false
+    pdfLoaded.value = false
     resetZoom()
   }
 })
 
 watch(() => props.src, () => {
   resetZoom()
+  if (open.value && isPdf.value) {
+    schedulePdfMount(0)
+  }
+})
+
+watch(isPdf, (nowPdf) => {
+  if (!open.value) return
+  if (nowPdf) {
+    schedulePdfMount(0)
+  } else {
+    clearPdfMountTimer()
+    shouldMountPdf.value = false
+    pdfLoaded.value = false
+  }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
+  clearPdfMountTimer()
 })
 </script>
 
@@ -186,7 +234,7 @@ onBeforeUnmount(() => {
     <DialogContent
       v-if="isPdf"
       :show-close-button="false"
-      class="flex h-[96dvh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden rounded-xl border border-border bg-card p-0 shadow-2xl sm:h-[92dvh] sm:w-[94vw] sm:max-w-6xl"
+      class="flex h-[96dvh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden rounded-xl border border-border bg-card p-0 shadow-2xl duration-150 sm:h-[92dvh] sm:w-[94vw] sm:max-w-6xl"
     >
       <!-- Fester Header über dem Dokument (keine Überlappung mit PDF-Toolbar) -->
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 py-3 sm:px-5">
@@ -278,12 +326,22 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Maximale Dokumentfläche (unverbaut, ohne Scrollbar-Überlappung) -->
-      <div class="min-h-0 flex-1 bg-muted/40">
+      <div class="relative min-h-0 flex-1 bg-muted/40">
+        <div
+          v-if="!pdfLoaded"
+          class="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground"
+        >
+          <Loader2 class="size-4 animate-spin" />
+          <span>Dokument wird geladen …</span>
+        </div>
         <iframe
-          v-if="pdfViewerSrc"
+          v-if="shouldMountPdf && pdfViewerSrc"
+          :key="pdfViewerSrc"
           :src="pdfViewerSrc"
           :title="props.title"
-          class="size-full border-0 bg-background"
+          class="relative size-full border-0 bg-background transition-opacity duration-150"
+          :class="pdfLoaded ? 'opacity-100' : 'opacity-0'"
+          @load="pdfLoaded = true"
         />
       </div>
     </DialogContent>
