@@ -18,11 +18,15 @@ const props = withDefaults(defineProps<{
   showCheckboxes?: boolean
   compact?: boolean
   inkSaver?: boolean
+  contextLabel?: string
+  footerLabel?: string
 }>(), {
   showImage: true,
   showCheckboxes: false,
   compact: false,
   inkSaver: false,
+  contextLabel: 'Kochbuch · Rezept',
+  footerLabel: 'VatiPlani · Kochbuch',
 })
 
 const scaleFactor = computed(() => {
@@ -86,7 +90,7 @@ function formatChipLabel(chip: string): string {
     >
       <div class="flex min-w-0 flex-1 flex-col gap-2">
         <p class="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-          Kochbuch · Rezept
+          {{ props.contextLabel }}
         </p>
 
         <h1
@@ -319,7 +323,7 @@ function formatChipLabel(chip: string): string {
 
     <!-- Footer -->
     <footer class="mt-auto flex items-center justify-between gap-4 border-t border-border pt-3 text-[10.5px] text-muted-foreground">
-      <span>VatiPlani · Kochbuch</span>
+      <span>{{ props.footerLabel }}</span>
       <span class="tabular-nums">Stand: {{ formattedDate }} · {{ portionsLabel }}</span>
     </footer>
   </article>

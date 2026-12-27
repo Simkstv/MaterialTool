@@ -45,6 +45,9 @@ export default defineNuxtConfig({
 
   vite: {
     plugins: [tailwindcss()],
+    optimizeDeps: {
+      exclude: ['pdfjs-dist'],
+    },
   },
 
   modules: ['shadcn-nuxt'],

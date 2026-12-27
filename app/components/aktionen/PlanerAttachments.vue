@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import PdfThumbnail from '@/components/common/PdfThumbnail.vue'
 import PhotoPreviewDialog, { type PreviewKind } from '@/components/common/PhotoPreviewDialog.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Separator } from '@/components/ui/separator'
@@ -261,6 +262,7 @@ function previewImageUrl(att: PlanerAttachment): string | null {
 }
 
 function isPdfPreview(att: PlanerAttachment): boolean {
+  if (failedThumbnails[att.id]) return false
   return resolveKind(att) === 'pdf' && Boolean(att.url) && Boolean(att.isObjectUrl)
 }
 
@@ -653,12 +655,12 @@ function maxFileSizeLabel(): string {
             @error="markThumbnailFailed(att.id)"
           >
 
-          <!-- Local PDF inline preview -->
-          <iframe
+          <!-- Local PDF inline preview (rendered page 1 via pdf.js) -->
+          <PdfThumbnail
             v-else-if="isPdfPreview(att)"
-            :src="`${att.url}#toolbar=0&navpanes=0&scrollbar=0`"
-            :title="att.name"
-            class="pointer-events-none size-full border-0 bg-card"
+            :src="att.url!"
+            :alt="att.name"
+            @error="markThumbnailFailed(att.id)"
           />
 
           <!-- Fallback: Google Sheet / Excel stylized mini grid -->

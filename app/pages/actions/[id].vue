@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CalendarRange,
   Package,
+  Printer,
   Settings,
   Star,
   ShoppingCart,
@@ -14,6 +15,7 @@ import {
 import PageHeader from '@/components/common/PageHeader.vue'
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
+import ActionRecipesPrintModal from '@/components/aktionen/ActionRecipesPrintModal.vue'
 import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
 import { useRecentActions } from '@/composables/useRecentActions'
 import {
@@ -73,6 +75,7 @@ const currentActionShortcut = computed(() => ({
 }))
 
 const isCurrentFavorite = computed(() => isFavoriteAction(actionId.value))
+const recipesPrintOpen = ref(false)
 
 function handleTitleFocus() {
   titleBeforeEdit.value = actionTitle.value
@@ -270,6 +273,16 @@ watch(activeTab, (tab) => {
           variant="ghost"
           size="icon-sm"
           class="md:hidden"
+          aria-label="Alle Rezepte drucken"
+          @click="recipesPrintOpen = true"
+        >
+          <Printer class="size-4" />
+        </Button>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="md:hidden"
           :aria-label="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
           :aria-pressed="isCurrentFavorite"
           @click="toggleFavoriteAction(currentActionShortcut)"
@@ -289,6 +302,16 @@ watch(activeTab, (tab) => {
           aria-label="Einstellungen"
         >
           <Settings class="size-4" />
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          class="hidden md:inline-flex"
+          @click="recipesPrintOpen = true"
+        >
+          <Printer class="size-4" />
+          Rezepte drucken
         </Button>
 
         <Button
@@ -361,5 +384,11 @@ watch(activeTab, (tab) => {
         </div>
       </TabsContent>
     </PageHeader>
+
+    <ActionRecipesPrintModal
+      v-model:open="recipesPrintOpen"
+      :action-title="actionTitle"
+      @open-planer="activeTab = 'calendar'"
+    />
   </div>
 </template>

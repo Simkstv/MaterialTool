@@ -31,6 +31,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { applyAnchoredZoom, printSheetsInIframe } from '@/lib/recipePrint'
 import type { RecipeOption } from '@/composables/useRecipes'
 
 const open = defineModel<boolean>('open', {
@@ -68,7 +69,7 @@ const estimatedPages = ref(1)
 const isPrinting = ref(false)
 
 let resizeObserver: ResizeObserver | null = null
-let activePrintIframe: HTMLIFrameElement | null = null
+let activePrintCleanup: (() => void) | null = null
 
 const effectiveScale = computed(() => manualZoom.value ?? fitScale.value)
 const zoomPercent = computed(() => Math.round(effectiveScale.value * 100))
@@ -122,9 +123,9 @@ function detachObserver() {
 }
 
 function cleanupPrintIframe() {
-  if (activePrintIframe) {
-    activePrintIframe.remove()
-    activePrintIframe = null
+  if (activePrintCleanup) {
+    activePrintCleanup()
+    activePrintCleanup = null
   }
   isPrinting.value = false
 }
@@ -171,12 +172,28 @@ function clampZoom(value: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(value * 100) / 100))
 }
 
+function setZoom(nextScale: number, clientX?: number, clientY?: number) {
+  const clamped = clampZoom(nextScale)
+  void applyAnchoredZoom({
+    stage: stageRef.value,
+    content: paperRef.value,
+    oldScale: effectiveScale.value,
+    newScale: clamped,
+    clientX,
+    clientY,
+    applyScale: (scale) => {
+      manualZoom.value = scale
+    },
+    afterTick: nextTick,
+  })
+}
+
 function zoomOut() {
-  manualZoom.value = clampZoom(effectiveScale.value - ZOOM_STEP)
+  setZoom(effectiveScale.value - ZOOM_STEP)
 }
 
 function zoomIn() {
-  manualZoom.value = clampZoom(effectiveScale.value + ZOOM_STEP)
+  setZoom(effectiveScale.value + ZOOM_STEP)
 }
 
 function fitToViewport() {
@@ -188,7 +205,7 @@ function handleStageWheel(event: WheelEvent) {
   if (!event.ctrlKey && !event.metaKey) return
   event.preventDefault()
   const next = effectiveScale.value * Math.exp(-event.deltaY * 0.008)
-  manualZoom.value = clampZoom(next)
+  setZoom(next, event.clientX, event.clientY)
 }
 
 async function handlePrint() {
@@ -202,121 +219,22 @@ async function handlePrint() {
   cleanupPrintIframe()
   isPrinting.value = true
 
-  const iframe = document.createElement('iframe')
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = '0'
-  iframe.style.pointerEvents = 'none'
-  document.body.appendChild(iframe)
-  activePrintIframe = iframe
+  const printed = await printSheetsInIframe(
+    {
+      sheetElements: [sheetEl],
+      title: props.recipe.name,
+    },
+    (cleanup) => {
+      activePrintCleanup = () => {
+        cleanup()
+        isPrinting.value = false
+      }
+    },
+  )
 
-  const iframeDoc = iframe.contentDocument
-  const iframeWin = iframe.contentWindow
-  if (!iframeDoc || !iframeWin) {
+  if (!printed) {
     cleanupPrintIframe()
     window.print()
-    return
-  }
-
-  // Copy stylesheets and inline styles from the current document so the print output matches 1:1
-  const headStyles = Array.from(document.head.querySelectorAll('link[rel="stylesheet"], style'))
-    .map(node => node.outerHTML)
-    .join('\n')
-
-  const safeTitle = props.recipe.name.replace(/[<>&"]/g, '')
-
-  iframeDoc.open()
-  iframeDoc.write(`<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <base href="${window.location.origin}/">
-  <title>${safeTitle}</title>
-  ${headStyles}
-  <style>
-    @page {
-      size: A4;
-      margin: 0;
-    }
-    html, body {
-      margin: 0 !important;
-      padding: 0 !important;
-      background: #ffffff !important;
-      color: #171717 !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
-    }
-    .recipe-print-sheet {
-      max-width: none !important;
-      min-height: 297mm !important;
-      border: 0 !important;
-      border-radius: 0 !important;
-      box-shadow: none !important;
-      padding: 12mm !important;
-      margin: 0 !important;
-      background: #ffffff !important;
-      box-sizing: border-box !important;
-    }
-  </style>
-</head>
-<body>
-  ${sheetEl.outerHTML}
-</body>
-</html>`)
-  iframeDoc.close()
-
-  // Wait for stylesheets and images in the isolated iframe before opening the print dialog
-  const waitForImages = Array.from(iframeDoc.images).map((img) => {
-    if (img.complete) return Promise.resolve()
-    return new Promise<void>((resolve) => {
-      img.addEventListener('load', () => resolve(), { once: true })
-      img.addEventListener('error', () => resolve(), { once: true })
-    })
-  })
-
-  await new Promise<void>((resolve) => {
-    if (iframeDoc.readyState === 'complete') {
-      resolve()
-      return
-    }
-    iframe.addEventListener('load', () => resolve(), { once: true })
-    window.setTimeout(resolve, 400)
-  })
-  await Promise.all(waitForImages)
-
-  // Print purely inside the iframe so the parent modals, focus scope and z-index stay untouched.
-  // Temporarily set the parent document title so "Save as PDF" uses the recipe name.
-  const previousTitle = document.title
-  document.title = props.recipe.name
-
-  const restoreTitle = () => {
-    if (document.title === props.recipe?.name) {
-      document.title = previousTitle
-    }
-  }
-
-  const handleAfterPrint = () => {
-    restoreTitle()
-    window.setTimeout(cleanupPrintIframe, 150)
-  }
-  iframeWin.addEventListener('afterprint', handleAfterPrint, { once: true })
-
-  try {
-    iframeWin.focus()
-    iframeWin.print()
-  }
-  finally {
-    // Fallback cleanup in case afterprint does not fire in a given browser
-    window.setTimeout(() => {
-      restoreTitle()
-      if (activePrintIframe === iframe) {
-        cleanupPrintIframe()
-      }
-    }, 60_000)
   }
 }
 </script>
