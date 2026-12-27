@@ -31,6 +31,7 @@ import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
 import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vue'
 import { createRecipeFromModalData } from '@/composables/useRecipes'
+import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
@@ -588,10 +589,11 @@ const {
 })
 
 // ── Attachments helpers ─────────────────────────────────
-function addFiles(files: File[]) {
+async function addFiles(files: File[]) {
   if (!draft.value) return
   const next = [...(draft.value.attachments ?? [])]
-  for (const file of files) {
+  for (const rawFile of files) {
+    const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
     if (file.size > MAX_FILE_SIZE_BYTES) continue
     const ext = file.name.split('.').pop() ?? 'dat'
     const url = URL.createObjectURL(file)

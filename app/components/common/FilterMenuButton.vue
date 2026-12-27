@@ -29,13 +29,15 @@ const props = withDefaults(defineProps<{
     :aria-label="props.count > 0 ? `${props.label} (${props.count} aktiv)` : props.label"
   >
     <ListFilter class="size-4" />
-    <span
-      v-if="props.count > 0"
-      class="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold leading-none text-primary-foreground tabular-nums"
-      aria-hidden="true"
-    >
-      {{ props.count }}
-    </span>
+    <Transition name="filter-badge-pop">
+      <span
+        v-if="props.count > 0"
+        class="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold leading-none text-primary-foreground tabular-nums"
+        aria-hidden="true"
+      >
+        {{ props.count }}
+      </span>
+    </Transition>
   </Button>
 
   <Button
@@ -43,7 +45,7 @@ const props = withDefaults(defineProps<{
     variant="outline"
     size="sm"
     :class="cn(
-      'shrink-0 px-2.5',
+      'shrink-0 px-2.5 transition-[border-color,background-color,color] duration-150',
       props.dashed && props.count > 0 && 'border-dashed',
       props.class,
     )"
@@ -52,13 +54,16 @@ const props = withDefaults(defineProps<{
     <span>{{ props.label }}</span>
 
     <slot name="badges">
-      <Badge
-        v-if="props.count > 0"
-        variant="secondary"
-        size="sm"
-      >
-        {{ props.count }}
-      </Badge>
+      <Transition name="filter-badge-pop">
+        <Badge
+          v-if="props.count > 0"
+          variant="secondary"
+          size="sm"
+          class="tabular-nums"
+        >
+          {{ props.count }}
+        </Badge>
+      </Transition>
     </slot>
 
     <ChevronDown class="size-4 text-muted-foreground" />

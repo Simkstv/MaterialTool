@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { Check, Search, UtensilsCrossed } from '@lucide/vue'
+import { Check, Search } from '@lucide/vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Button } from '@/components/ui/button'
 import {
   Drawer,
@@ -132,15 +133,7 @@ function handleSelect(recipe: RecipeOption) {
           class="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-accent active:bg-accent"
           @click="handleSelect(recipe)"
         >
-          <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
-            <img
-              v-if="recipe.imageUrl"
-              :src="recipe.imageUrl"
-              :alt="recipe.name"
-              class="size-full object-cover"
-            >
-            <UtensilsCrossed v-else class="size-4" />
-          </div>
+          <RecipeThumbnail :src="recipe.imageUrl" :alt="recipe.name" size="md" />
 
           <div class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-sm font-medium leading-5 text-foreground">
@@ -222,15 +215,7 @@ function handleSelect(recipe: RecipeOption) {
           class="flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent"
           @click="handleSelect(recipe)"
         >
-          <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
-            <img
-              v-if="recipe.imageUrl"
-              :src="recipe.imageUrl"
-              :alt="recipe.name"
-              class="size-full object-cover"
-            >
-            <UtensilsCrossed v-else class="size-4" />
-          </div>
+          <RecipeThumbnail :src="recipe.imageUrl" :alt="recipe.name" size="md" />
 
           <div class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-sm font-medium leading-5 text-foreground">

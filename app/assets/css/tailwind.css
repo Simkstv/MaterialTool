@@ -564,12 +564,12 @@
   /* Desktop fallback transition: /actions <-> /actions/[id] (ruhiges Cross-Fade ohne Screen-Slide) */
   .action-depth-in-enter-active,
   .action-depth-out-enter-active {
-    transition: opacity 160ms ease-out;
+    transition: opacity 120ms ease-out;
   }
 
   .action-depth-in-leave-active,
   .action-depth-out-leave-active {
-    transition: opacity 110ms ease-in;
+    transition: opacity 90ms ease-in;
   }
 
   .action-depth-in-enter-from,
@@ -594,14 +594,14 @@
 
   html[data-action-transition]::view-transition-old(root),
   html[data-action-transition]::view-transition-new(root) {
-    animation-duration: 220ms;
+    animation-duration: 140ms;
     animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   /* Die expandierende Card-Fläche: saubere Hintergrundfläche ohne aufgeblasenen Text */
   /* Hinweis: animation-name hier nicht überschreiben, damit das UA-Größen-/Positions-Morphing erhalten bleibt */
   html[data-action-transition]::view-transition-group(action-hero-card) {
-    animation-duration: 300ms;
+    animation-duration: 180ms;
     animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
     overflow: hidden;
     background-color: var(--background);
@@ -613,11 +613,11 @@
   }
 
   html[data-action-transition="in"]::view-transition-image-pair(action-hero-card) {
-    animation: action-vt-card-radius-in 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: action-vt-card-radius-in 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
 
   html[data-action-transition="out"]::view-transition-image-pair(action-hero-card) {
-    animation: action-vt-card-radius-out 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: action-vt-card-radius-out 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
 
   @keyframes action-vt-card-radius-in {
@@ -649,7 +649,7 @@
     width: 100%;
     object-fit: cover;
     object-position: top left;
-    animation: action-vt-fade-in 180ms ease-out 80ms both;
+    animation: action-vt-fade-in 120ms ease-out 30ms both;
   }
 
   html[data-action-transition="out"]::view-transition-new(action-hero-card) {
@@ -657,12 +657,12 @@
     width: 100%;
     object-fit: cover;
     object-position: left center;
-    animation: action-vt-fade-in 160ms ease-out 100ms both;
+    animation: action-vt-fade-in 110ms ease-out 35ms both;
   }
 
   html[data-action-transition]::view-transition-group(action-hero-icon),
   html[data-action-transition]::view-transition-group(action-hero-title) {
-    animation-duration: 300ms;
+    animation-duration: 180ms;
     animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
     z-index: 30;
   }
@@ -683,7 +683,34 @@
   }
 }
 
+.filter-badge-pop-enter-active {
+  transition:
+    opacity 160ms cubic-bezier(0.32, 0.72, 0, 1),
+    transform 180ms cubic-bezier(0.32, 0.72, 0, 1);
+  transform-origin: center;
+}
+
+.filter-badge-pop-leave-active {
+  transition:
+    opacity 110ms ease-out,
+    transform 120ms ease-out;
+  transform-origin: center;
+}
+
+.filter-badge-pop-enter-from,
+.filter-badge-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.82);
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-slot="tabs-indicator"],
+  .filter-badge-pop-enter-active,
+  .filter-badge-pop-leave-active {
+    transition-duration: 1ms !important;
+    transform: none !important;
+  }
+
   [data-slot="sheet-overlay"][data-state="open"],
   [data-slot="sheet-overlay"][data-state="closed"],
   [data-slot="sheet-content"][data-state="open"],

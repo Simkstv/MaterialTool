@@ -264,7 +264,7 @@ function removeBlock() {
             <TabsTrigger
               value="Programm"
               variant="nav"
-              class="data-[state=active]:bg-brand-indigo data-[state=active]:text-brand-indigo-foreground"
+              tone="indigo"
             >
               <Rocket class="size-4" />
               Programm
@@ -272,7 +272,7 @@ function removeBlock() {
             <TabsTrigger
               value="Essen"
               variant="nav"
-              class="data-[state=active]:bg-brand-mint data-[state=active]:text-brand-mint-foreground"
+              tone="mint"
             >
               <Utensils class="size-4" />
               Essen
@@ -280,7 +280,7 @@ function removeBlock() {
             <TabsTrigger
               value="Neutral"
               variant="nav"
-              class="data-[state=active]:bg-brand-amber data-[state=active]:text-brand-amber-foreground"
+              tone="amber"
             >
               <Flag class="size-4" />
               Sonstiges

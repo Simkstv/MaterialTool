@@ -26,6 +26,8 @@ const props = withDefaults(defineProps<{
       v-if="props.src"
       :src="props.src"
       :alt="props.alt"
+      loading="lazy"
+      decoding="async"
       class="size-full object-cover"
     >
     <UtensilsCrossed

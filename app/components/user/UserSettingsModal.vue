@@ -16,7 +16,7 @@ const { isOpen, activeSection, closeSettings } = useSettingsModal()
     mobile-fullscreen
     size="xl"
     content-class="p-0 flex flex-col overflow-hidden md:px-0 md:py-0"
-    dialog-class="md:h-[620px] md:max-h-[85dvh]"
+    dialog-class="md:h-[640px] md:max-h-[85dvh]"
   >
     <UserSettingsPanel
       v-model:section="activeSection"

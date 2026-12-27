@@ -31,6 +31,7 @@ import {
   parseIngredientLine,
   splitAmountAndUnit,
 } from '@/lib/ingredientLineParser'
+import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
 import { RECIPE_DIET_FORMS, useRecipes, type RecipeOption } from '@/composables/useRecipes'
@@ -793,12 +794,13 @@ watch(
   { immediate: true },
 )
 
-function handleImageUpload(event: Event) {
+async function handleImageUpload(event: Event) {
   const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
+  const rawFile = target.files?.[0]
 
-  if (!file || !file.type.startsWith('image/')) return
+  if (!rawFile || !rawFile.type.startsWith('image/')) return
 
+  const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.recipe)
   revokeBlobPreview(imagePreview.value)
 
   imageFile.value = file

@@ -56,6 +56,8 @@ const displayImage = computed(() =>
           v-if="displayImage"
           :src="displayImage"
           alt=""
+          loading="lazy"
+          decoding="async"
           class="size-full rounded-xl object-cover"
         >
       </div>

@@ -39,6 +39,7 @@ import {
   type ReturnableMaterial,
 } from '@/composables/useMaterialReturn'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 
 interface SpeechRecognitionEventLike {
   results: ArrayLike<{
@@ -239,15 +240,16 @@ function triggerPhotoInput() {
   photoInputRef.value?.click()
 }
 
-function onPhotoSelected(event: Event) {
+async function onPhotoSelected(event: Event) {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
+  const rawFile = input.files?.[0]
+  input.value = ''
+  if (!rawFile) return
 
+  const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.damage)
   revokePhotoPreview()
   photoFile.value = file
   photoPreviewUrl.value = URL.createObjectURL(file)
-  input.value = ''
 }
 
 function toggleSpeech() {

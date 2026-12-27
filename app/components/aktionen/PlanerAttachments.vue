@@ -550,6 +550,8 @@ function maxFileSizeLabel(): string {
             v-if="previewImageUrl(att)"
             :src="previewImageUrl(att)!"
             :alt="att.name"
+            loading="lazy"
+            decoding="async"
             referrerpolicy="no-referrer"
             class="size-full object-cover object-top"
             @error="markThumbnailFailed(att.id)"

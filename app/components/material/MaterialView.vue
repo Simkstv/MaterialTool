@@ -164,7 +164,6 @@ function resetFilters() {
 
 function handleCreateClick() {
   if (props.mode === 'groups') {
-    console.log('Neue Gruppe anlegen')
     // TODO(backend): Erstellung von Materialgruppe anbinden
     return
   }
@@ -174,7 +173,6 @@ function handleCreateClick() {
 
 function handleEditMaterial(material: Material) {
   if (props.mode === 'groups') {
-    console.log('Bearbeiten', material)
     // TODO(backend): Bearbeitung von Materialgruppe anbinden
     return
   }
@@ -362,36 +360,47 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
             :count="activeFilterBadges.length"
             dashed
           >
-            <template v-if="activeFilterBadges.length > 0" #badges>
-              <Separator
-                orientation="vertical"
-                class="mx-0.5 h-4"
-              />
+            <template #badges>
+              <Transition name="filter-badge-pop">
+                <Separator
+                  v-if="activeFilterBadges.length > 0"
+                  orientation="vertical"
+                  class="mx-0.5 h-4"
+                />
+              </Transition>
 
-              <Badge
-                v-if="activeFilterBadges.length > 2"
-                variant="secondary"
-                size="sm"
+              <TransitionGroup
+                name="filter-badge-pop"
+                tag="span"
+                class="inline-flex items-center gap-1.5 empty:hidden"
               >
-                {{ activeFilterBadges.length }} aktiv
-              </Badge>
-
-              <template v-else>
                 <Badge
-                  v-for="item in activeFilterBadges"
-                  :key="item.key"
+                  v-if="activeFilterBadges.length > 2"
+                  key="filter-count-summary"
                   variant="secondary"
                   size="sm"
+                  class="tabular-nums"
                 >
-                  <span
-                    v-if="item.dotClass"
-                    class="size-1.5 shrink-0 rounded-full"
-                    :class="item.dotClass"
-                  />
-
-                  {{ item.label }}
+                  {{ activeFilterBadges.length }} aktiv
                 </Badge>
-              </template>
+
+                <template v-else>
+                  <Badge
+                    v-for="item in activeFilterBadges"
+                    :key="item.key"
+                    variant="secondary"
+                    size="sm"
+                  >
+                    <span
+                      v-if="item.dotClass"
+                      class="size-1.5 shrink-0 rounded-full"
+                      :class="item.dotClass"
+                    />
+
+                    {{ item.label }}
+                  </Badge>
+                </template>
+              </TransitionGroup>
             </template>
           </FilterMenuButton>
         </DropdownMenuTrigger>
@@ -504,9 +513,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
           :status-filter="statusFilter"
           :view-mode="mode"
           hide-toolbar
-          @details="material => console.log('Details', material)"
           @edit="handleEditMaterial"
-          @delete="material => console.log('Löschen', material)"
         />
       </div>
     </div>

@@ -2398,7 +2398,7 @@ onBeforeUnmount(() => {
         class="relative min-h-0 flex-1 overflow-hidden"
       >
         <ScrollAreaViewport
-          :ref="(el: any) => { bodyScrollRef = el?.viewportElement ?? null }"
+          :ref="(el) => { bodyScrollRef = el && 'viewportElement' in el ? (el.viewportElement as HTMLElement | null) : null }"
           class="size-full outline-none select-none"
           @scroll="handleBodyScroll"
         >

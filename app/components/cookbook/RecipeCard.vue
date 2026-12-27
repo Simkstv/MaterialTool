@@ -63,6 +63,8 @@ const metaItems = computed(() => {
         v-if="props.imageUrl"
         :src="props.imageUrl"
         :alt="props.name"
+        loading="lazy"
+        decoding="async"
         class="size-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
       >
       <div

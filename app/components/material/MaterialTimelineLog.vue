@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 import {
   AlertTriangle,
   Calendar,
@@ -303,16 +304,18 @@ function triggerPhotoPick() {
   fileInputRef.value?.click()
 }
 
-function handlePhotoSelected(event: Event) {
+async function handlePhotoSelected(event: Event) {
   const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
+  const rawFile = input.files?.[0]
+  input.value = ''
+  if (!rawFile) return
+
+  const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.damage)
   if (selectedPhotoUrl.value?.startsWith('blob:')) {
     URL.revokeObjectURL(selectedPhotoUrl.value)
   }
   selectedPhotoUrl.value = URL.createObjectURL(file)
   selectedPhotoName.value = file.name
-  input.value = ''
 }
 
 function clearSelectedPhoto() {
