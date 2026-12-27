@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import {
   Download,
   File as FileIcon,
@@ -17,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import PhotoPreviewDialog, { type PreviewKind } from '@/components/common/PhotoPreviewDialog.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Separator } from '@/components/ui/separator'
 import { formatFileSize } from '@/lib/format'
@@ -352,7 +353,102 @@ async function submitLink() {
   linkPopoverOpen.value = false
 }
 
+const lightboxOpen = ref(false)
+const activeAttachmentId = ref<string | null>(null)
+
+function canOpenInLightbox(att: PlanerAttachment): boolean {
+  const kind = resolveKind(att)
+  if (kind === 'link' || kind === 'google-folder') return false
+  return Boolean(att.url || previewImageUrl(att))
+}
+
+const lightboxItems = computed(() => props.attachments.filter(canOpenInLightbox))
+
+const activeLightboxIndex = computed(() =>
+  activeAttachmentId.value
+    ? lightboxItems.value.findIndex(att => att.id === activeAttachmentId.value)
+    : -1,
+)
+
+const activeAttachment = computed(() =>
+  activeLightboxIndex.value >= 0 ? (lightboxItems.value[activeLightboxIndex.value] ?? null) : null,
+)
+
+const activePreview = computed<{
+  kind: PreviewKind
+  src: string | null
+  downloadable: boolean
+  externalUrl: string | null
+  meta: string
+}>(() => {
+  const att = activeAttachment.value
+  if (!att) {
+    return { kind: 'image', src: null, downloadable: false, externalUrl: null, meta: '' }
+  }
+
+  const kind = resolveKind(att)
+  const metaParts = [kindMeta(att).label, att.sizeLabel !== 'Google Drive' ? att.sizeLabel : null, att.uploadedBy ? `Von ${att.uploadedBy}` : null]
+    .filter(Boolean)
+    .join(' · ')
+
+  if (kind === 'image' && att.url) {
+    return { kind: 'image', src: att.url, downloadable: true, externalUrl: null, meta: metaParts }
+  }
+
+  if (kind === 'pdf' && att.url) {
+    return { kind: 'pdf', src: att.url, downloadable: true, externalUrl: att.url, meta: metaParts }
+  }
+
+  const thumb = previewImageUrl(att)
+  if (thumb) {
+    return { kind: 'image', src: thumb, downloadable: false, externalUrl: att.url ?? null, meta: metaParts }
+  }
+
+  const downloadable = isDownloadable(att)
+  return {
+    kind: 'file',
+    src: downloadable ? (att.url ?? null) : null,
+    downloadable,
+    externalUrl: !downloadable ? (att.url ?? null) : null,
+    meta: metaParts,
+  }
+})
+
+const lightboxCounter = computed(() =>
+  lightboxItems.value.length > 1 && activeLightboxIndex.value >= 0
+    ? `${activeLightboxIndex.value + 1} / ${lightboxItems.value.length}`
+    : undefined,
+)
+
+const hasPrevAttachment = computed(() => activeLightboxIndex.value > 0)
+const hasNextAttachment = computed(() =>
+  activeLightboxIndex.value >= 0 && activeLightboxIndex.value < lightboxItems.value.length - 1,
+)
+
+function goToPrevAttachment() {
+  if (!hasPrevAttachment.value) return
+  activeAttachmentId.value = lightboxItems.value[activeLightboxIndex.value - 1]!.id
+}
+
+function goToNextAttachment() {
+  if (!hasNextAttachment.value) return
+  activeAttachmentId.value = lightboxItems.value[activeLightboxIndex.value + 1]!.id
+}
+
+watch(lightboxItems, (items) => {
+  if (!lightboxOpen.value || !activeAttachmentId.value) return
+  if (!items.some(item => item.id === activeAttachmentId.value)) {
+    lightboxOpen.value = false
+    activeAttachmentId.value = null
+  }
+})
+
 function openAttachment(att: PlanerAttachment) {
+  if (canOpenInLightbox(att)) {
+    activeAttachmentId.value = att.id
+    lightboxOpen.value = true
+    return
+  }
   if (!att.url) return
   window.open(att.url, '_blank', 'noopener,noreferrer')
 }
@@ -646,5 +742,20 @@ function maxFileSizeLabel(): string {
         </span>
       </span>
     </button>
+    <PhotoPreviewDialog
+      v-model:open="lightboxOpen"
+      :src="activePreview.src"
+      :kind="activePreview.kind"
+      :alt="activeAttachment?.name || 'Anhang'"
+      :title="activeAttachment?.name || 'Anhang'"
+      :meta="activePreview.meta || undefined"
+      :downloadable="activePreview.downloadable"
+      :external-url="activePreview.externalUrl"
+      :counter="lightboxCounter"
+      :has-prev="hasPrevAttachment"
+      :has-next="hasNextAttachment"
+      @prev="goToPrevAttachment"
+      @next="goToNextAttachment"
+    />
   </section>
 </template>

@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Download, X, ZoomIn, ZoomOut } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  File as FileIcon,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,20 +19,48 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
+export type PreviewKind = 'image' | 'pdf' | 'file'
+
 const props = withDefaults(defineProps<{
   src: string | null
+  kind?: PreviewKind
   alt?: string
   title?: string
   meta?: string
   description?: string
+  downloadable?: boolean
+  externalUrl?: string | null
+  counter?: string
+  hasPrev?: boolean
+  hasNext?: boolean
 }>(), {
+  kind: 'image',
   alt: 'Angehängtes Foto',
   title: 'Angehängtes Foto',
   meta: undefined,
   description: undefined,
+  downloadable: true,
+  externalUrl: null,
+  counter: undefined,
+  hasPrev: false,
+  hasNext: false,
 })
 
+const emit = defineEmits<{
+  prev: []
+  next: []
+}>()
+
 const open = defineModel<boolean>('open', { default: false })
+
+const isImage = computed(() => props.kind === 'image')
+const isPdf = computed(() => props.kind === 'pdf')
+const showNavigation = computed(() => props.hasPrev || props.hasNext)
+const effectiveDownloadUrl = computed(() => (props.downloadable && props.src ? props.src : null))
+const pdfViewerSrc = computed(() => {
+  if (!isPdf.value || !props.src) return null
+  return props.src.includes('#') ? props.src : `${props.src}#view=FitH`
+})
 
 const MIN_SCALE = 1
 const MAX_SCALE = 4
@@ -65,6 +102,7 @@ function zoomOut() {
 }
 
 function handleWheel(event: WheelEvent) {
+  if (!isImage.value) return
   const delta = event.deltaY < 0 ? 0.25 : -0.25
   setScale(scale.value + delta)
 }
@@ -113,26 +151,158 @@ function handlePointerUp(event: PointerEvent) {
   ;(event.currentTarget as HTMLElement | null)?.releasePointerCapture(event.pointerId)
 }
 
-watch([open, () => props.src], () => {
-  if (!open.value) resetZoom()
+function handleKeydown(event: KeyboardEvent) {
+  if (!open.value) return
+  if (event.key === 'ArrowLeft' && props.hasPrev) {
+    event.preventDefault()
+    emit('prev')
+  } else if (event.key === 'ArrowRight' && props.hasNext) {
+    event.preventDefault()
+    emit('next')
+  }
+}
+
+watch(open, (isOpen) => {
+  if (isOpen) {
+    window.addEventListener('keydown', handleKeydown)
+  } else {
+    window.removeEventListener('keydown', handleKeydown)
+    resetZoom()
+  }
+})
+
+watch(() => props.src, () => {
+  resetZoom()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
 })
 </script>
 
 <template>
   <Dialog v-model:open="open">
+    <!-- Dokument-Viewer-Modal (Notion/Linear/GitHub-Stil) für PDFs -->
     <DialogContent
+      v-if="isPdf"
+      :show-close-button="false"
+      class="flex h-[96dvh] w-[96vw] max-w-6xl flex-col gap-0 overflow-hidden rounded-xl border border-border bg-card p-0 shadow-2xl sm:h-[92dvh] sm:w-[94vw] sm:max-w-6xl"
+    >
+      <!-- Fester Header über dem Dokument (keine Überlappung mit PDF-Toolbar) -->
+      <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 py-3 sm:px-5">
+        <div class="flex min-w-0 flex-col">
+          <div class="flex min-w-0 items-center gap-2">
+            <DialogTitle class="truncate text-sm font-medium leading-5 text-foreground">
+              {{ props.title }}
+            </DialogTitle>
+            <span
+              v-if="props.counter"
+              class="shrink-0 text-xs tabular-nums text-muted-foreground"
+            >
+              {{ props.counter }}
+            </span>
+          </div>
+          <DialogDescription class="truncate text-xs leading-4 text-muted-foreground">
+            {{ props.meta || props.description || 'Vorschau des angehängten Dokuments.' }}
+          </DialogDescription>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-1">
+          <template v-if="showNavigation">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              :disabled="!props.hasPrev"
+              aria-label="Vorheriger Anhang"
+              @click="emit('prev')"
+            >
+              <ChevronLeft class="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              :disabled="!props.hasNext"
+              aria-label="Nächster Anhang"
+              @click="emit('next')"
+            >
+              <ChevronRight class="size-4" />
+            </Button>
+            <span
+              class="mx-1 h-4 w-px bg-border"
+              aria-hidden="true"
+            />
+          </template>
+
+          <Button
+            v-if="props.externalUrl"
+            as-child
+            variant="ghost"
+            size="icon-sm"
+          >
+            <a
+              :href="props.externalUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="In neuem Tab öffnen"
+            >
+              <ExternalLink class="size-4" />
+            </a>
+          </Button>
+          <Button
+            v-if="effectiveDownloadUrl"
+            as-child
+            variant="ghost"
+            size="icon-sm"
+          >
+            <a
+              :href="effectiveDownloadUrl"
+              :download="props.title"
+              aria-label="Datei herunterladen"
+            >
+              <Download class="size-4" />
+            </a>
+          </Button>
+          <DialogClose as-child>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Vorschau schließen"
+            >
+              <X class="size-4" />
+            </Button>
+          </DialogClose>
+        </div>
+      </div>
+
+      <!-- Maximale Dokumentfläche (unverbaut, ohne Scrollbar-Überlappung) -->
+      <div class="min-h-0 flex-1 bg-muted/40">
+        <iframe
+          v-if="pdfViewerSrc"
+          :src="pdfViewerSrc"
+          :title="props.title"
+          class="size-full border-0 bg-background"
+        />
+      </div>
+    </DialogContent>
+
+    <!-- Randlose Vollbild-Lightbox für Bilder & Datei-Fallback -->
+    <DialogContent
+      v-else
       :show-close-button="false"
       :show-overlay="false"
       class="inset-0 top-0 left-0 block h-dvh w-screen max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 bg-black/90 p-0 shadow-none backdrop-blur-xs sm:max-w-none"
     >
-      <!-- Vollbild-Bildbühne (zoomt randlos hinter den schwebenden Leisten) -->
+      <!-- Vollbild-Bühne -->
       <div
-        class="absolute inset-0 flex items-center justify-center overflow-hidden px-4 py-16 sm:px-8 sm:py-20"
+        class="absolute inset-0 flex items-center justify-center overflow-hidden px-4 py-16 sm:px-16 sm:py-20"
         @click.self="open = false"
         @wheel.prevent="handleWheel"
       >
         <img
-          v-if="props.src"
+          v-if="isImage && props.src"
           :src="props.src"
           :alt="props.alt"
           :style="imageStyle"
@@ -147,72 +317,172 @@ watch([open, () => props.src], () => {
           @pointerup="handlePointerUp"
           @pointercancel="handlePointerUp"
         >
+
+        <div
+          v-else
+          class="flex max-w-sm flex-col items-center gap-4 rounded-xl bg-white/10 px-8 py-7 text-center text-white backdrop-blur-md"
+        >
+          <div class="flex size-14 items-center justify-center rounded-full bg-white/10">
+            <FileIcon class="size-7 text-white/85" />
+          </div>
+          <div class="flex flex-col gap-1">
+            <p class="break-words text-sm font-medium text-white">
+              {{ props.title }}
+            </p>
+            <p class="text-xs text-white/70">
+              Für diesen Dateityp ist keine Direktvorschau verfügbar.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <Button
+              v-if="effectiveDownloadUrl"
+              as-child
+              variant="secondary"
+              size="sm"
+            >
+              <a
+                :href="effectiveDownloadUrl"
+                :download="props.title"
+              >
+                <Download class="size-3.5" />
+                Herunterladen
+              </a>
+            </Button>
+            <Button
+              v-if="props.externalUrl"
+              as-child
+              variant="secondary"
+              size="sm"
+            >
+              <a
+                :href="props.externalUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink class="size-3.5" />
+                Öffnen
+              </a>
+            </Button>
+          </div>
+        </div>
       </div>
+
+      <!-- Vor-/Zurück-Navigation -->
+      <Button
+        v-if="showNavigation"
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="absolute top-1/2 left-3 z-10 size-10 -translate-y-1/2 rounded-full bg-black/50 text-white/85 hover:bg-black/75 hover:text-white disabled:opacity-25 sm:left-5"
+        :disabled="!props.hasPrev"
+        aria-label="Vorheriger Anhang"
+        @click="emit('prev')"
+      >
+        <ChevronLeft class="size-5" />
+      </Button>
+      <Button
+        v-if="showNavigation"
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="absolute top-1/2 right-3 z-10 size-10 -translate-y-1/2 rounded-full bg-black/50 text-white/85 hover:bg-black/75 hover:text-white disabled:opacity-25 sm:right-5"
+        :disabled="!props.hasNext"
+        aria-label="Nächster Anhang"
+        @click="emit('next')"
+      >
+        <ChevronRight class="size-5" />
+      </Button>
 
       <!-- Obere schwebende Leiste -->
       <div
         class="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-4 bg-gradient-to-b from-black/70 via-black/35 to-transparent px-5 py-4 text-white"
       >
         <div class="pointer-events-auto flex min-w-0 flex-col">
-          <DialogTitle class="truncate text-sm font-medium leading-5 text-white">
-            {{ props.title }}
-          </DialogTitle>
+          <div class="flex min-w-0 items-center gap-2">
+            <DialogTitle class="truncate text-sm font-medium leading-5 text-white">
+              {{ props.title }}
+            </DialogTitle>
+            <span
+              v-if="props.counter"
+              class="shrink-0 text-xs tabular-nums text-white/65"
+            >
+              {{ props.counter }}
+            </span>
+          </div>
           <DialogDescription class="truncate text-xs leading-4 text-white/70">
             {{ props.meta || props.description || 'Vergrößerte Vorschau des angehängten Fotos.' }}
           </DialogDescription>
         </div>
 
         <div class="pointer-events-auto flex shrink-0 items-center gap-1">
-          <!-- Zoom-Steuerung -->
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            class="text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-40"
-            :disabled="scale <= MIN_SCALE"
-            aria-label="Herauszoomen"
-            @click="zoomOut"
-          >
-            <ZoomOut class="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="min-w-14 text-xs tabular-nums text-white/80 hover:bg-white/15 hover:text-white"
-            aria-label="Zoom zurücksetzen"
-            @click="resetZoom"
-          >
-            {{ zoomLabel }}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            class="text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-40"
-            :disabled="scale >= MAX_SCALE"
-            aria-label="Hineinzoomen"
-            @click="zoomIn"
-          >
-            <ZoomIn class="size-4" />
-          </Button>
+          <!-- Zoom-Steuerung (nur bei Bildern) -->
+          <template v-if="isImage">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              class="text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-40"
+              :disabled="scale <= MIN_SCALE"
+              aria-label="Herauszoomen"
+              @click="zoomOut"
+            >
+              <ZoomOut class="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="min-w-14 text-xs tabular-nums text-white/80 hover:bg-white/15 hover:text-white"
+              aria-label="Zoom zurücksetzen"
+              @click="resetZoom"
+            >
+              {{ zoomLabel }}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              class="text-white/80 hover:bg-white/15 hover:text-white disabled:opacity-40"
+              :disabled="scale >= MAX_SCALE"
+              aria-label="Hineinzoomen"
+              @click="zoomIn"
+            >
+              <ZoomIn class="size-4" />
+            </Button>
 
-          <span
-            class="mx-1 h-4 w-px bg-white/20"
-            aria-hidden="true"
-          />
+            <span
+              class="mx-1 h-4 w-px bg-white/20"
+              aria-hidden="true"
+            />
+          </template>
 
           <Button
-            v-if="props.src"
+            v-if="props.externalUrl"
             as-child
             variant="ghost"
             size="icon-sm"
             class="text-white/80 hover:bg-white/15 hover:text-white"
           >
             <a
-              :href="props.src"
+              :href="props.externalUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="In neuem Tab öffnen"
+            >
+              <ExternalLink class="size-4" />
+            </a>
+          </Button>
+          <Button
+            v-if="effectiveDownloadUrl"
+            as-child
+            variant="ghost"
+            size="icon-sm"
+            class="text-white/80 hover:bg-white/15 hover:text-white"
+          >
+            <a
+              :href="effectiveDownloadUrl"
               :download="props.title"
-              aria-label="Foto herunterladen"
+              aria-label="Datei herunterladen"
             >
               <Download class="size-4" />
             </a>

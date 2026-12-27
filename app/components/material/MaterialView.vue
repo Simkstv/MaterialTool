@@ -2,9 +2,10 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
-import FilterMenuButton from '@/components/common/FilterMenuButton.vue'
+import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import MaterialCreateModal, {
   type MaterialCreatePayload,
 } from '@/components/material/MaterialCreateModal.vue'
@@ -14,21 +15,6 @@ import MaterialPresetModal, {
 import MaterialTable from '@/components/material/MaterialTable.vue'
 
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
-
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 
 import {
   LayoutGrid,
@@ -37,9 +23,10 @@ import {
   Hammer,
   SoapDispenserDroplet,
   Blocks,
-  Check,
   Plus,
   Layers,
+  MapPin,
+  CircleDot,
 } from '@lucide/vue'
 
 import type {
@@ -87,12 +74,26 @@ const statusOptions: Array<{
 const activeTab = ref('alles')
 const search = ref('')
 
-const locationFilter = ref<string>('all')
-const statusFilter = ref<MaterialStatus | 'all'>('all')
+const locationFilter = ref<string[]>([])
+const statusFilter = ref<MaterialStatus[]>([])
 const createModalOpen = ref(false)
 const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
+
+const allowedLocations = ['Gruppenraum', ...materialkellerLocations.map(l => l.value)]
+const allowedStatuses = statusOptions.map(s => s.label)
+
+useUrlFilterSync(
+  {
+    location: locationFilter,
+    status: statusFilter,
+  },
+  {
+    location: allowedLocations,
+    status: allowedStatuses,
+  },
+)
 
 const defaultCreateCategory = computed<MaterialCategory>(() => {
   const allowed: MaterialCategory[] = ['zelt', 'kueche', 'tools', 'hygiene', 'sonstiges']
@@ -102,64 +103,54 @@ const defaultCreateCategory = computed<MaterialCategory>(() => {
 })
 
 const defaultCreateLocation = computed(() =>
-  locationFilter.value !== 'all'
-    ? locationFilter.value
-    : 'Materialkeller / vorne',
+  locationFilter.value[0] ?? 'Materialkeller / vorne',
 )
 
-const hasFilters = computed(() =>
-  locationFilter.value !== 'all' ||
-  statusFilter.value !== 'all',
-)
+const filterGroups = computed<FilterMenuGroup[]>(() => [
+  {
+    key: 'location',
+    label: 'Lagerort',
+    icon: MapPin,
+    values: locationFilter.value,
+    options: [
+      { value: 'Gruppenraum', label: 'Gruppenraum' },
+      {
+        value: 'Materialkeller',
+        label: 'Materialkeller',
+        children: materialkellerLocations,
+      },
+    ],
+  },
+  {
+    key: 'status',
+    label: 'Status',
+    icon: CircleDot,
+    values: statusFilter.value,
+    options: statusOptions.map(s => ({
+      value: s.label,
+      label: s.label,
+      dotClass: s.dotClass,
+    })),
+  },
+])
 
-const activeFilterBadges = computed(() => {
-  const list: Array<{
-    key: string
-    label: string
-    dotClass?: string
-  }> = []
-
-  if (locationFilter.value !== 'all') {
-    const subMatch = materialkellerLocations.find(
-      loc => loc.value === locationFilter.value,
-    )
-
-    list.push({
-      key: 'location',
-      label: subMatch
-        ? `Materialkeller · ${subMatch.label}`
-        : locationFilter.value,
-    })
+function toggleFilter({ groupKey, value }: { groupKey: string, value: string }) {
+  if (groupKey === 'location') {
+    locationFilter.value = locationFilter.value.includes(value)
+      ? locationFilter.value.filter(item => item !== value)
+      : [...locationFilter.value, value]
   }
-
-  if (statusFilter.value !== 'all') {
-    const statusMatch = statusOptions.find(
-      opt => opt.label === statusFilter.value,
-    )
-
-    list.push({
-      key: 'status',
-      label: statusFilter.value,
-      dotClass: statusMatch?.dotClass,
-    })
+  else if (groupKey === 'status') {
+    const status = value as MaterialStatus
+    statusFilter.value = statusFilter.value.includes(status)
+      ? statusFilter.value.filter(item => item !== status)
+      : [...statusFilter.value, status]
   }
-
-  return list
-})
-
-function toggleLocation(value: string) {
-  locationFilter.value =
-    locationFilter.value === value ? 'all' : value
-}
-
-function toggleStatus(value: MaterialStatus) {
-  statusFilter.value =
-    statusFilter.value === value ? 'all' : value
 }
 
 function resetFilters() {
-  locationFilter.value = 'all'
-  statusFilter.value = 'all'
+  locationFilter.value = []
+  statusFilter.value = []
 }
 
 function handleCreateClick() {
@@ -353,138 +344,13 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
 
     <!-- Tab Actions -->
     <template #tab-actions>
-      <!-- Filter -->
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <FilterMenuButton
-            :count="activeFilterBadges.length"
-            dashed
-          >
-            <template #badges>
-              <Transition name="filter-badge-pop">
-                <Separator
-                  v-if="activeFilterBadges.length > 0"
-                  orientation="vertical"
-                  class="mx-0.5 h-4"
-                />
-              </Transition>
-
-              <TransitionGroup
-                name="filter-badge-pop"
-                tag="span"
-                class="inline-flex items-center gap-1.5 empty:hidden"
-              >
-                <Badge
-                  v-if="activeFilterBadges.length > 2"
-                  key="filter-count-summary"
-                  variant="secondary"
-                  size="sm"
-                  class="tabular-nums"
-                >
-                  {{ activeFilterBadges.length }} aktiv
-                </Badge>
-
-                <template v-else>
-                  <Badge
-                    v-for="item in activeFilterBadges"
-                    :key="item.key"
-                    variant="secondary"
-                    size="sm"
-                  >
-                    <span
-                      v-if="item.dotClass"
-                      class="size-1.5 shrink-0 rounded-full"
-                      :class="item.dotClass"
-                    />
-
-                    {{ item.label }}
-                  </Badge>
-                </template>
-              </TransitionGroup>
-            </template>
-          </FilterMenuButton>
-        </DropdownMenuTrigger>
-
-        <DropdownMenuContent
-          align="end"
-          class="w-48"
-        >
-          <!-- Lagerort -->
-          <DropdownMenuLabel>
-            Lagerort
-          </DropdownMenuLabel>
-
-          <DropdownMenuItem
-            @select="toggleLocation('Gruppenraum')"
-          >
-            Gruppenraum
-
-            <Check
-              v-if="locationFilter === 'Gruppenraum'"
-              class="ml-auto size-4"
-            />
-          </DropdownMenuItem>
-
-          <!-- Materialkeller -->
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              Materialkeller
-            </DropdownMenuSubTrigger>
-
-            <DropdownMenuPortal>
-              <DropdownMenuSubContent class="w-36">
-                <DropdownMenuItem
-                  v-for="loc in materialkellerLocations"
-                  :key="loc.value"
-                  @select="toggleLocation(loc.value)"
-                >
-                  {{ loc.label }}
-
-                  <Check
-                    v-if="locationFilter === loc.value"
-                    class="ml-auto size-4"
-                  />
-                </DropdownMenuItem>
-              </DropdownMenuSubContent>
-            </DropdownMenuPortal>
-          </DropdownMenuSub>
-
-          <DropdownMenuSeparator />
-
-          <!-- Status -->
-          <DropdownMenuLabel>
-            Status
-          </DropdownMenuLabel>
-
-          <DropdownMenuItem
-            v-for="status in statusOptions"
-            :key="status.label"
-            @select="toggleStatus(status.label)"
-          >
-            <span
-              class="size-2 shrink-0 rounded-full"
-              :class="status.dotClass"
-            />
-
-            {{ status.label }}
-
-            <Check
-              v-if="statusFilter === status.label"
-              class="ml-auto size-4"
-            />
-          </DropdownMenuItem>
-
-          <DropdownMenuSeparator />
-
-          <!-- Filter zurücksetzen -->
-          <DropdownMenuItem
-            variant="destructive"
-            @select="resetFilters"
-          >
-            Filter zurücksetzen
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <!-- Filter (Linear-style Drilldown + Multi-Select + Shortcut F) -->
+      <FilterMenu
+        :groups="filterGroups"
+        shortcut="f"
+        @toggle="toggleFilter"
+        @reset="resetFilters"
+      />
 
       <!-- Suche -->
       <SearchInput

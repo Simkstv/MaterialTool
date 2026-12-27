@@ -8,8 +8,6 @@ import {
   SoapDispenserDroplet,
   Blocks,
   Calendar,
-  ListFilter,
-  ChevronDown,
   Info,
   Pencil,
   Trash2,
@@ -21,6 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable, { type DataTableColumn } from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PaginationBar from '@/components/common/PaginationBar.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 
@@ -55,14 +54,6 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from '@/components/ui/dropdown-menu'
 import {
   Tooltip,
   TooltipContent,
@@ -132,8 +123,8 @@ const tabs = [
 
 const internalActiveTab = ref('alles')
 const internalSearch = ref('')
-const internalLocationFilter = ref<string>('all')
-const internalStatusFilter = ref<MaterialStatus | 'all'>('all')
+const internalLocationFilter = ref<string[]>([])
+const internalStatusFilter = ref<MaterialStatus[]>([])
 
 const activeTab = computed({
   get: () => props.activeTab ?? internalActiveTab.value,
@@ -149,19 +140,49 @@ const search = computed({
   },
 })
 
-const locationFilter = computed({
-  get: () => props.locationFilter ?? internalLocationFilter.value,
-  set: (value: string) => {
+const selectedLocations = computed<string[]>({
+  get: () => {
+    const raw = props.locationFilter ?? internalLocationFilter.value
+    if (Array.isArray(raw)) return raw
+    return raw && raw !== 'all' ? [raw] : []
+  },
+  set: (value: string[]) => {
     internalLocationFilter.value = value
   },
 })
 
-const statusFilter = computed({
-  get: () => props.statusFilter ?? internalStatusFilter.value,
-  set: (value: MaterialStatus | 'all') => {
+const selectedStatuses = computed<MaterialStatus[]>({
+  get: () => {
+    const raw = props.statusFilter ?? internalStatusFilter.value
+    if (Array.isArray(raw)) return raw
+    return raw && raw !== 'all' ? [raw] : []
+  },
+  set: (value: MaterialStatus[]) => {
     internalStatusFilter.value = value
   },
 })
+
+const tableFilterGroups = computed<FilterMenuGroup[]>(() => [
+  {
+    key: 'status',
+    label: 'Status',
+    values: selectedStatuses.value,
+    options: (Object.keys(statusStyles) as MaterialStatus[]).map(status => ({
+      value: status,
+      label: status,
+      dotClass: statusStyles[status].dot,
+    })),
+  },
+])
+
+function toggleTableFilter({ groupKey, value }: { groupKey: string, value: string }) {
+  if (groupKey === 'status') {
+    const status = value as MaterialStatus
+    selectedStatuses.value = selectedStatuses.value.includes(status)
+      ? selectedStatuses.value.filter(s => s !== status)
+      : [...selectedStatuses.value, status]
+  }
+}
 
 const currentPage = ref(1)
 const pageSize = ref('30')
@@ -172,8 +193,8 @@ const props = withDefaults(defineProps<{
   items?: Material[]
   activeTab?: string
   search?: string
-  locationFilter?: string
-  statusFilter?: MaterialStatus | 'all'
+  locationFilter?: string | string[]
+  statusFilter?: MaterialStatus | 'all' | MaterialStatus[]
   hideToolbar?: boolean
   viewMode?: 'all' | 'items' | 'groups'
 }>(), {
@@ -218,11 +239,11 @@ function matchesFilters(material: Material) {
 
     matchesFuzzyQuery(search.value, searchableFields) &&
 
-    (locationFilter.value === 'all' ||
-      material.location.toLowerCase() === locationFilter.value.toLowerCase()) &&
+    (selectedLocations.value.length === 0 ||
+      selectedLocations.value.some(loc => material.location.toLowerCase() === loc.toLowerCase())) &&
 
-    (statusFilter.value === 'all' ||
-      material.status === statusFilter.value)
+    (selectedStatuses.value.length === 0 ||
+      selectedStatuses.value.includes(material.status))
   )
 }
 
@@ -273,13 +294,13 @@ const filteredMaterials = computed(() => {
 })
 
 function resetFilters() {
-  locationFilter.value = 'all'
-  statusFilter.value = 'all'
+  selectedLocations.value = []
+  selectedStatuses.value = []
 }
 
 const hasFilters = computed(() =>
-  locationFilter.value !== 'all' ||
-  statusFilter.value !== 'all',
+  selectedLocations.value.length > 0 ||
+  selectedStatuses.value.length > 0,
 )
 
 const isFiltering = computed(() =>
@@ -309,14 +330,16 @@ const paginatedMaterials = computed(() => {
 })
 
 watch(
-  [activeTab, search, statusFilter, pageSize],
+  [activeTab, search, selectedLocations, selectedStatuses, pageSize],
   () => {
     currentPage.value = 1
   },
 )
 
-watch(totalPages, () => {
-  changePage(currentPage.value)
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) {
+    currentPage.value = pages
+  }
 })
 
 // Visible table rows
@@ -570,52 +593,11 @@ function isRowExpanded(material: Material) {
 
       <div class="ml-auto flex flex-wrap items-center gap-2">
 
-        <DropdownMenu>
-          <DropdownMenuTrigger as-child>
-            <Button
-              variant="outline"
-              class="gap-0 rounded-lg p-0!"
-            >
-              <span class="flex items-center gap-1.5 px-2.5">
-                <ListFilter class="size-4" />
-                Filter
-
-                <span
-                  v-if="hasFilters"
-                  class="size-1.5 rounded-full bg-primary"
-                />
-              </span>
-
-              <span class="flex size-9 items-center justify-center border-l">
-                <ChevronDown class="size-4" />
-              </span>
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent align="end" class="w-48">
-
-            <DropdownMenuLabel>Status</DropdownMenuLabel>
-
-            <DropdownMenuItem @select="statusFilter = 'all'">
-              Alle Status
-            </DropdownMenuItem>
-
-            <DropdownMenuItem
-              v-for="status in (Object.keys(statusStyles) as MaterialStatus[])"
-              :key="status"
-              @select="statusFilter = status"
-            >
-              {{ status }}
-            </DropdownMenuItem>
-
-            <DropdownMenuSeparator />
-
-            <DropdownMenuItem @select="resetFilters">
-              Filter zurücksetzen
-            </DropdownMenuItem>
-
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <FilterMenu
+          :groups="tableFilterGroups"
+          @toggle="toggleTableFilter"
+          @reset="resetFilters"
+        />
 
         <!-- Search input -->
         <SearchInput

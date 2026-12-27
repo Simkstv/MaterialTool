@@ -3,7 +3,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   CalendarDays,
   ChevronDown,
+  CircleDot,
   Copy,
+  Layers,
   LayoutGrid,
   Plus,
 } from '@lucide/vue'
@@ -11,18 +13,16 @@ import {
 import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import FilterMenuButton from '@/components/common/FilterMenuButton.vue'
+import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -87,6 +87,56 @@ const viewTabs = [
 const searchQuery = ref('')
 const selectedScopes = ref<ActionScope[]>([])
 const onlyInPlanning = ref(false)
+const planningFilterValues = computed<string[]>({
+  get: () => (onlyInPlanning.value ? ['planning'] : []),
+  set: (values) => {
+    onlyInPlanning.value = values.includes('planning')
+  },
+})
+
+useUrlFilterSync(
+  {
+    scope: selectedScopes,
+    status: planningFilterValues,
+  },
+  {
+    scope: ACTION_SCOPES,
+    status: ['planning'],
+  },
+)
+
+const actionFilterGroups = computed<FilterMenuGroup[]>(() => [
+  {
+    key: 'status',
+    label: 'Status',
+    icon: CircleDot,
+    values: planningFilterValues.value,
+    options: [
+      { value: 'planning', label: 'Nur „In Planung“' },
+    ],
+  },
+  {
+    key: 'scope',
+    label: 'Ebene / Stufe',
+    icon: Layers,
+    values: selectedScopes.value,
+    options: ACTION_SCOPES.map(scope => ({
+      value: scope,
+      label: scope,
+    })),
+  },
+])
+
+function handleActionFilterToggle({ groupKey, value }: { groupKey: string, value: string }) {
+  if (groupKey === 'status' && value === 'planning') {
+    onlyInPlanning.value = !onlyInPlanning.value
+  }
+  else if (groupKey === 'scope') {
+    const scope = value as ActionScope
+    toggleScope(scope, !selectedScopes.value.includes(scope))
+  }
+}
+
 const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
 
 const activeFilterCount = computed(() =>
@@ -256,39 +306,12 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
     </template>
 
     <template #tab-actions>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <FilterMenuButton
-            :count="activeFilterCount"
-            dashed
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-48">
-          <DropdownMenuLabel>Status</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            :model-value="onlyInPlanning"
-            @update:model-value="onlyInPlanning = Boolean($event)"
-          >
-            Nur „In Planung“
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Ebene / Stufe</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            v-for="scope in ACTION_SCOPES"
-            :key="scope"
-            :model-value="selectedScopes.includes(scope)"
-            @update:model-value="toggleScope(scope, Boolean($event))"
-          >
-            {{ scope }}
-          </DropdownMenuCheckboxItem>
-          <template v-if="activeFilterCount > 0">
-            <DropdownMenuSeparator />
-            <DropdownMenuItem @click="resetFilters">
-              Filter zurücksetzen
-            </DropdownMenuItem>
-          </template>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <FilterMenu
+        :groups="actionFilterGroups"
+        shortcut="f"
+        @toggle="handleActionFilterToggle"
+        @reset="resetFilters"
+      />
 
       <SearchInput
         v-model="searchQuery"

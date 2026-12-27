@@ -2493,7 +2493,6 @@ onBeforeUnmount(() => {
                     />
                   </ContextMenuTrigger>
                   <ContextMenuContent
-                    class="w-48"
                     @close-auto-focus="(e) => { if (editModalOpen || suppressContextMenuAutoFocus) e.preventDefault() }"
                   >
                     <ContextMenuItem @select="openEditModalFromMenu(item)">

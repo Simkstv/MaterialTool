@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronLeft, ChevronRight } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, MoreHorizontal } from '@lucide/vue'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -18,16 +18,48 @@ const props = withDefaults(defineProps<{
   totalItems: number
   pageSizeOptions?: number[]
   itemLabel?: string
+  itemLabelSingular?: string
+  itemLabelDative?: string
 }>(), {
   pageSizeOptions: () => [10, 20, 30, 50, 100],
-  itemLabel: 'Items',
+  itemLabel: 'Einträge',
+  itemLabelSingular: 'Eintrag',
+  itemLabelDative: 'Einträgen',
 })
 
-const totalPages = computed(() =>
-  Math.max(1, Math.ceil(props.totalItems / Number(pageSize.value))),
+const numericPageSize = computed(() => Math.max(1, Number(pageSize.value) || 1))
+
+const minPageSize = computed(() =>
+  props.pageSizeOptions.length ? Math.min(...props.pageSizeOptions) : numericPageSize.value,
 )
 
-const visiblePages = computed<(number | string)[]>(() => {
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(props.totalItems / numericPageSize.value)),
+)
+
+const showPagination = computed(() => totalPages.value > 1)
+const showPageSizeSelect = computed(() => props.totalItems > minPageSize.value)
+
+const rangeStart = computed(() =>
+  props.totalItems === 0 ? 0 : (currentPage.value - 1) * numericPageSize.value + 1,
+)
+
+const rangeEnd = computed(() =>
+  Math.min(props.totalItems, currentPage.value * numericPageSize.value),
+)
+
+const summaryText = computed(() => {
+  if (!showPagination.value) {
+    const unit = props.totalItems === 1 ? props.itemLabelSingular : props.itemLabel
+    return `${props.totalItems} ${unit}`
+  }
+  const dativeUnit = props.itemLabelDative ?? props.itemLabel
+  return `${rangeStart.value}–${rangeEnd.value} von ${props.totalItems} ${dativeUnit}`
+})
+
+type PageToken = number | 'ellipsis-start' | 'ellipsis-end'
+
+const visiblePages = computed<PageToken[]>(() => {
   const total = totalPages.value
   const page = currentPage.value
 
@@ -36,14 +68,14 @@ const visiblePages = computed<(number | string)[]>(() => {
   }
 
   if (page <= 3) {
-    return [1, 2, 3, '...', total]
+    return [1, 2, 3, 'ellipsis-end', total]
   }
 
   if (page >= total - 2) {
-    return [1, '...', total - 2, total - 1, total]
+    return [1, 'ellipsis-start', total - 2, total - 1, total]
   }
 
-  return [1, 'left', page, 'right', total]
+  return [1, 'ellipsis-start', page, 'ellipsis-end', total]
 })
 
 function changePage(page: number) {
@@ -55,82 +87,108 @@ function changePage(page: number) {
 </script>
 
 <template>
-  <div class="flex shrink-0 flex-wrap items-center justify-between gap-4">
-    <!-- Page navigation -->
-    <div class="flex items-center gap-0.5">
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Vorherige Seite"
-        :disabled="currentPage === 1"
-        @click="changePage(currentPage - 1)"
+  <div
+    v-if="props.totalItems > 0"
+    class="flex shrink-0 flex-wrap items-center justify-between gap-3 pt-1"
+  >
+    <!-- Result summary -->
+    <p class="text-sm text-muted-foreground tabular-nums">
+      {{ summaryText }}
+    </p>
+
+    <!-- Controls -->
+    <div
+      v-if="showPageSizeSelect || showPagination"
+      class="flex flex-wrap items-center gap-4"
+    >
+      <!-- Items per page -->
+      <div
+        v-if="showPageSizeSelect"
+        class="flex items-center gap-2 text-sm text-muted-foreground"
       >
-        <ChevronLeft class="size-4" />
-      </Button>
+        <span class="whitespace-nowrap">Pro Seite</span>
 
-      <div class="flex h-9 items-center rounded-lg bg-secondary p-1">
-        <template
-          v-for="page in visiblePages"
-          :key="page"
-        >
-          <Button
-            v-if="typeof page === 'number'"
-            variant="ghost"
-            size="icon"
-            class="size-7 font-medium"
-            :class="currentPage === page
-              ? 'bg-background text-foreground hover:bg-background'
-              : 'text-muted-foreground'"
-            :aria-current="currentPage === page ? 'page' : undefined"
-            @click="changePage(page)"
+        <Select v-model="pageSize">
+          <SelectTrigger
+            size="sm"
+            class="min-w-16 text-foreground tabular-nums"
+            aria-label="Einträge pro Seite"
           >
-            {{ page }}
-          </Button>
+            <SelectValue />
+          </SelectTrigger>
 
-          <span
-            v-else
-            class="flex size-7 items-center justify-center text-sm text-muted-foreground"
-          >
-            ...
-          </span>
-        </template>
+          <SelectContent>
+            <SelectItem
+              v-for="size in props.pageSizeOptions"
+              :key="size"
+              :value="String(size)"
+              class="tabular-nums"
+            >
+              {{ size }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label="Nächste Seite"
-        :disabled="currentPage === totalPages"
-        @click="changePage(currentPage + 1)"
+      <!-- Page navigation -->
+      <nav
+        v-if="showPagination"
+        aria-label="Seitennavigation"
+        class="flex items-center gap-1"
       >
-        <ChevronRight class="size-4" />
-      </Button>
-    </div>
-
-    <!-- Items per page -->
-    <div class="flex items-center gap-2 text-sm text-muted-foreground">
-      <span>Pro Seite</span>
-
-      <Select v-model="pageSize">
-        <SelectTrigger
-          class="w-auto min-w-15 text-foreground"
-          aria-label="Einträge pro Seite"
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Vorherige Seite"
+          :disabled="currentPage === 1"
+          @click="changePage(currentPage - 1)"
         >
-          <SelectValue />
-        </SelectTrigger>
+          <ChevronLeft />
+        </Button>
 
-        <SelectContent>
-          <SelectItem
-            v-for="size in props.pageSizeOptions"
-            :key="size"
-            :value="String(size)"
+        <!-- Compact mobile indicator -->
+        <span class="px-2 text-sm font-medium text-foreground tabular-nums sm:hidden">
+          {{ currentPage }} / {{ totalPages }}
+        </span>
+
+        <!-- Desktop page buttons -->
+        <div class="hidden items-center gap-1 sm:flex">
+          <template
+            v-for="token in visiblePages"
+            :key="token"
           >
-            {{ size }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
+            <Button
+              v-if="typeof token === 'number'"
+              :variant="currentPage === token ? 'secondary' : 'ghost'"
+              size="icon-sm"
+              class="tabular-nums"
+              :aria-label="`Seite ${token}`"
+              :aria-current="currentPage === token ? 'page' : undefined"
+              @click="changePage(token)"
+            >
+              {{ token }}
+            </Button>
 
-      <span>von {{ props.totalItems }} {{ props.itemLabel }}</span>
+            <span
+              v-else
+              aria-hidden="true"
+              class="flex size-8 items-center justify-center text-muted-foreground"
+            >
+              <MoreHorizontal class="size-4" />
+            </span>
+          </template>
+        </div>
+
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Nächste Seite"
+          :disabled="currentPage === totalPages"
+          @click="changePage(currentPage + 1)"
+        >
+          <ChevronRight />
+        </Button>
+      </nav>
     </div>
   </div>
 </template>

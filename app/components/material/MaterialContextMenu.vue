@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Trash2 } from '@lucide/vue'
+import { Info, RefreshCw, Trash2, TriangleAlert } from '@lucide/vue'
 
 import {
   ContextMenu,
@@ -15,13 +15,10 @@ const emit = defineEmits<{
   details: []
   delete: []
 }>()
-
-
 </script>
 
 <template>
   <ContextMenu>
-
     <!-- Trigger -->
     <ContextMenuTrigger as-child>
       <slot />
@@ -29,37 +26,31 @@ const emit = defineEmits<{
 
     <!-- Context menu -->
     <ContextMenuContent>
-
-      <ContextMenuItem
-        @select="emit('changeStatus')"
-      >
+      <ContextMenuItem @select="emit('changeStatus')">
+        <RefreshCw />
         Status ändern
       </ContextMenuItem>
 
-      <ContextMenuItem
-        @select="emit('reportDamage')"
-      >
+      <ContextMenuItem @select="emit('reportDamage')">
+        <TriangleAlert />
         Schaden melden
       </ContextMenuItem>
 
-      <ContextMenuItem
-        @select="emit('details')"
-      >
+      <ContextMenuItem @select="emit('details')">
+        <Info />
         Details
       </ContextMenuItem>
 
-      <ContextMenuSeparator class="mx-0 my-1" />
+      <ContextMenuSeparator />
 
       <!-- Destructive action -->
       <ContextMenuItem
         variant="destructive"
         @select="emit('delete')"
       >
-        <Trash2 class="size-4" />
+        <Trash2 />
         Löschen
       </ContextMenuItem>
-
     </ContextMenuContent>
-
   </ContextMenu>
 </template>

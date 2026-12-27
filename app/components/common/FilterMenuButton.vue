@@ -9,12 +9,14 @@ const props = withDefaults(defineProps<{
   label?: string
   count?: number
   variant?: 'default' | 'icon'
+  outlined?: boolean
   dashed?: boolean
   class?: HTMLAttributes['class']
 }>(), {
   label: 'Filter',
   count: 0,
   variant: 'default',
+  outlined: false,
   dashed: false,
   class: undefined,
 })
@@ -23,16 +25,24 @@ const props = withDefaults(defineProps<{
 <template>
   <Button
     v-if="props.variant === 'icon'"
-    variant="ghost"
+    :variant="props.outlined ? 'outline' : 'ghost'"
     size="icon-sm"
-    :class="cn('relative shrink-0', props.class)"
+    :class="cn(
+      'relative shrink-0 transition-[border-color,background-color,color] duration-150',
+      props.outlined && 'size-8 rounded-lg',
+      props.dashed && props.count > 0 && 'border-dashed',
+      props.class,
+    )"
     :aria-label="props.count > 0 ? `${props.label} (${props.count} aktiv)` : props.label"
   >
     <ListFilter class="size-4" />
     <Transition name="filter-badge-pop">
       <span
         v-if="props.count > 0"
-        class="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold leading-none text-primary-foreground tabular-nums"
+        :class="cn(
+          'absolute flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold leading-none text-primary-foreground tabular-nums',
+          props.outlined ? '-top-1.5 -right-1.5' : 'top-1.5 right-1.5',
+        )"
         aria-hidden="true"
       >
         {{ props.count }}

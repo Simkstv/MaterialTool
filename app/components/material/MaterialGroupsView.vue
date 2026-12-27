@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ListFilter,
   LoaderCircle,
   Lock,
   LockOpen,
@@ -17,6 +16,7 @@ import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
@@ -152,12 +152,28 @@ onBeforeUnmount(() => {
   if (savedResetTimer) clearTimeout(savedResetTimer)
 })
 
-const filterLabels: Record<GroupFilter, string> = {
-  all: 'Alle Gruppen',
+const filterLabels: Record<Exclude<GroupFilter, 'all'>, string> = {
   issues: 'Mit Mängeln',
   locked: 'Gesperrt',
   booked: 'Gebucht',
   free: 'Frei',
+}
+
+const groupFilterMenuGroups = computed<FilterMenuGroup[]>(() => [
+  {
+    key: 'status',
+    label: 'Filter',
+    selection: 'single',
+    values: statusFilter.value === 'all' ? [] : [statusFilter.value],
+    options: (Object.entries(filterLabels) as Array<[Exclude<GroupFilter, 'all'>, string]>).map(
+      ([value, label]) => ({ value, label }),
+    ),
+  },
+])
+
+function handleGroupFilterToggle({ value }: { groupKey: string, value: string }) {
+  const next = value as Exclude<GroupFilter, 'all'>
+  statusFilter.value = statusFilter.value === next ? 'all' : next
 }
 
 function countUpcomingBookings(group: MaterialGroup): number {
@@ -777,44 +793,14 @@ function moveItemRow(fromIndex: number, toIndex: number) {
             input-class="md:h-8 md:rounded-lg"
           />
 
-          <DropdownMenu>
-            <DropdownMenuTrigger as-child>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Gruppen filtern"
-                :class="cn('size-8 shrink-0 rounded-lg', statusFilter !== 'all' && 'border-dashed')"
-              >
-                <ListFilter class="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              class="w-48"
-            >
-              <DropdownMenuLabel>Filter</DropdownMenuLabel>
-              <DropdownMenuItem
-                v-for="(label, key) in filterLabels"
-                :key="key"
-                @select="statusFilter = key"
-              >
-                <span class="flex-1">{{ label }}</span>
-                <Check
-                  v-if="statusFilter === key"
-                  class="size-4"
-                />
-              </DropdownMenuItem>
-              <template v-if="statusFilter !== 'all'">
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  @select="statusFilter = 'all'"
-                >
-                  Filter zurücksetzen
-                </DropdownMenuItem>
-              </template>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <FilterMenu
+            variant="icon"
+            outlined
+            label="Gruppen filtern"
+            :groups="groupFilterMenuGroups"
+            @toggle="handleGroupFilterToggle"
+            @reset="statusFilter = 'all'"
+          />
         </div>
 
         <!-- Scrollbare Liste mit sanftem Fade am oberen Rand -->
@@ -926,19 +912,19 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                       </button>
                     </ContextMenuTrigger>
 
-                    <ContextMenuContent class="w-48">
+                    <ContextMenuContent>
                       <ContextMenuItem
                         v-if="!group.isLocked"
                         @select="openLockModal(group)"
                       >
-                        <Lock class="size-4" />
+                        <Lock />
                         Gruppe sperren
                       </ContextMenuItem>
                       <ContextMenuItem
                         v-else
                         @select="unlockGroup(group)"
                       >
-                        <LockOpen class="size-4" />
+                        <LockOpen />
                         Sperre aufheben
                       </ContextMenuItem>
                       <ContextMenuSeparator />
@@ -946,7 +932,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                         variant="destructive"
                         @select="openDeleteDialog(group)"
                       >
-                        <Trash2 class="size-4" />
+                        <Trash2 />
                         Gruppe löschen
                       </ContextMenuItem>
                     </ContextMenuContent>

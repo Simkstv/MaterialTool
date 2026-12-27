@@ -1,15 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check } from '@lucide/vue'
-import FilterMenuButton from '@/components/common/FilterMenuButton.vue'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { Tag, Utensils } from '@lucide/vue'
+import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import {
   RECIPE_DIET_FORMS,
   type RecipeDietForm,
@@ -30,26 +22,40 @@ const selectedTags = defineModel<string[]>('selectedTags', {
   default: () => [],
 })
 
-const activeFilterCount = computed(() =>
-  selectedDietForms.value.length + selectedTags.value.length,
-)
-const hasFilters = computed(() => activeFilterCount.value > 0)
+const filterGroups = computed<FilterMenuGroup[]>(() => [
+  {
+    key: 'diet',
+    label: 'Ernährungsform',
+    icon: Utensils,
+    values: selectedDietForms.value,
+    options: RECIPE_DIET_FORMS.map(dietForm => ({
+      value: dietForm,
+      label: dietForm,
+    })),
+  },
+  {
+    key: 'tags',
+    label: 'Unverträglichkeiten & Tags',
+    icon: Tag,
+    values: selectedTags.value,
+    options: props.availableTags.map(tag => ({
+      value: tag,
+      label: tag,
+    })),
+  },
+])
 
-function toggleDietForm(dietForm: RecipeDietForm) {
-  if (selectedDietForms.value.includes(dietForm)) {
-    selectedDietForms.value = selectedDietForms.value.filter(item => item !== dietForm)
+function toggleFilter({ groupKey, value }: { groupKey: string, value: string }) {
+  if (groupKey === 'diet') {
+    const dietForm = value as RecipeDietForm
+    selectedDietForms.value = selectedDietForms.value.includes(dietForm)
+      ? selectedDietForms.value.filter(item => item !== dietForm)
+      : [...selectedDietForms.value, dietForm]
   }
-  else {
-    selectedDietForms.value = [...selectedDietForms.value, dietForm]
-  }
-}
-
-function toggleTag(tag: string) {
-  if (selectedTags.value.includes(tag)) {
-    selectedTags.value = selectedTags.value.filter(item => item !== tag)
-  }
-  else {
-    selectedTags.value = [...selectedTags.value, tag]
+  else if (groupKey === 'tags') {
+    selectedTags.value = selectedTags.value.includes(value)
+      ? selectedTags.value.filter(item => item !== value)
+      : [...selectedTags.value, value]
   }
 }
 
@@ -60,54 +66,11 @@ function resetFilters() {
 </script>
 
 <template>
-  <DropdownMenu>
-    <DropdownMenuTrigger as-child>
-      <FilterMenuButton
-        :variant="props.variant"
-        :count="activeFilterCount"
-      />
-    </DropdownMenuTrigger>
-
-    <DropdownMenuContent
-      align="end"
-      class="w-60"
-    >
-      <DropdownMenuLabel>Ernährungsform</DropdownMenuLabel>
-      <DropdownMenuItem
-        v-for="dietForm in RECIPE_DIET_FORMS"
-        :key="dietForm"
-        class="flex items-center justify-between gap-2"
-        @select.prevent="toggleDietForm(dietForm)"
-      >
-        <span>{{ dietForm }}</span>
-        <Check
-          v-if="selectedDietForms.includes(dietForm)"
-          class="size-4 text-foreground"
-        />
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel>Unverträglichkeiten &amp; Tags</DropdownMenuLabel>
-      <DropdownMenuItem
-        v-for="tag in props.availableTags"
-        :key="tag"
-        class="flex items-center justify-between gap-2"
-        @select.prevent="toggleTag(tag)"
-      >
-        <span>{{ tag }}</span>
-        <Check
-          v-if="selectedTags.includes(tag)"
-          class="size-4 text-foreground"
-        />
-      </DropdownMenuItem>
-      <template v-if="hasFilters">
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          class="text-muted-foreground"
-          @select="resetFilters"
-        >
-          Filter zurücksetzen
-        </DropdownMenuItem>
-      </template>
-    </DropdownMenuContent>
-  </DropdownMenu>
+  <FilterMenu
+    :groups="filterGroups"
+    :variant="props.variant"
+    :shortcut="props.variant === 'default' ? 'f' : undefined"
+    @toggle="toggleFilter"
+    @reset="resetFilters"
+  />
 </template>
