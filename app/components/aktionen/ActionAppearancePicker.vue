@@ -88,7 +88,7 @@ function selectIcon(nextIcon: ActionIconKey) {
         <div
           role="radiogroup"
           aria-label="Aktionsfarbe wählen"
-          class="flex items-center gap-2"
+          class="flex items-center gap-1.5"
         >
           <button
             v-for="option in ACTION_COLOR_OPTIONS"
@@ -99,7 +99,7 @@ function selectIcon(nextIcon: ActionIconKey) {
             :aria-label="option.label"
             :title="option.label"
             :class="cn(
-              'flex size-8 items-center justify-center rounded-lg transition-[transform,box-shadow,opacity] duration-150 ease-out hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover active:scale-95',
+              'flex size-9 items-center justify-center rounded-lg transition-[transform,box-shadow,opacity] duration-150 ease-out hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover active:scale-95',
               option.badgeClass,
               color === option.key
                 ? 'ring-2 ring-inset ring-current/45'
