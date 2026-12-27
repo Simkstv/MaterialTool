@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, ChevronDown, ListFilter } from '@lucide/vue'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Check } from '@lucide/vue'
+import FilterMenuButton from '@/components/common/FilterMenuButton.vue'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -63,40 +62,10 @@ function resetFilters() {
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <Button
-        v-if="props.variant === 'icon'"
-        variant="ghost"
-        size="icon-sm"
-        class="relative shrink-0"
-        :aria-label="hasFilters ? `Filter (${activeFilterCount} aktiv)` : 'Filter'"
-      >
-        <ListFilter class="size-4" />
-        <span
-          v-if="hasFilters"
-          class="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold leading-none text-primary-foreground tabular-nums"
-          aria-hidden="true"
-        >
-          {{ activeFilterCount }}
-        </span>
-      </Button>
-
-      <Button
-        v-else
-        variant="outline"
-        size="sm"
-        class="shrink-0"
-      >
-        <ListFilter class="size-4" />
-        <span>Filter</span>
-        <Badge
-          v-if="hasFilters"
-          variant="secondary"
-          size="sm"
-        >
-          {{ activeFilterCount }}
-        </Badge>
-        <ChevronDown class="size-4 text-muted-foreground" />
-      </Button>
+      <FilterMenuButton
+        :variant="props.variant"
+        :count="activeFilterCount"
+      />
     </DropdownMenuTrigger>
 
     <DropdownMenuContent

@@ -169,12 +169,15 @@ onBeforeUnmount(() => {
       :ref="(el) => setMonthRef(block.key, el)"
       :data-month-key="block.key"
       :data-year="block.year"
-      class="group/month flex flex-col gap-2.5 pt-2.5 scroll-mt-32"
+      :class="cn(
+        'group/month flex scroll-mt-28 flex-col gap-2.5 md:scroll-mt-0',
+        block.monthIndex === 0 ? 'pt-6' : 'pt-2.5',
+      )"
     >
       <!-- Large Year Divider when a new year begins -->
       <h2
         v-if="block.monthIndex === 0"
-        :class="cn('pb-1 text-xl font-semibold tracking-tight text-foreground/85 tabular-nums md:text-2xl', block.year === props.years[0] ? 'pt-2' : 'pt-8')"
+        class="pb-1 text-xl font-semibold tracking-tight text-foreground/85 tabular-nums md:text-2xl"
       >
         {{ block.year }}
       </h2>

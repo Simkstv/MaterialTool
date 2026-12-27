@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
+import FilterMenuButton from '@/components/common/FilterMenuButton.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import MaterialCreateModal, {
@@ -36,8 +37,6 @@ import {
   Hammer,
   SoapDispenserDroplet,
   Blocks,
-  ListFilter,
-  ChevronDown,
   Check,
   Plus,
   Layers,
@@ -359,18 +358,11 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
       <!-- Filter -->
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
-          <Button
-            variant="outline"
-            size="sm"
-            class="shrink-0 px-2.5"
-            :class="{ 'border-dashed': hasFilters }"
+          <FilterMenuButton
+            :count="activeFilterBadges.length"
+            dashed
           >
-            <ListFilter class="size-4" />
-
-            Filter
-
-            <!-- Aktive Filter Badges -->
-            <template v-if="activeFilterBadges.length > 0">
+            <template v-if="activeFilterBadges.length > 0" #badges>
               <Separator
                 orientation="vertical"
                 class="mx-0.5 h-4"
@@ -401,11 +393,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
                 </Badge>
               </template>
             </template>
-
-            <ChevronDown
-              class="size-4 text-muted-foreground"
-            />
-          </Button>
+          </FilterMenuButton>
         </DropdownMenuTrigger>
 
         <DropdownMenuContent

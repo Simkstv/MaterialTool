@@ -211,19 +211,22 @@ onBeforeUnmount(() => {
             />
           </nav>
           <slot name="title-prefix" />
-          <div class="flex min-w-0 items-baseline gap-x-2.5">
-            <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
-              {{ title }}
-            </h1>
+          <div class="flex min-w-0 items-center gap-x-2">
+            <div class="flex min-w-0 items-baseline gap-x-2.5">
+              <h1 class="truncate text-base font-semibold leading-6 text-foreground md:text-2xl md:leading-8">
+                {{ title }}
+              </h1>
 
-            <span
-              v-if="meta || $slots.meta"
-              class="hidden shrink-0 items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
-            >
-              <slot name="meta">
-                {{ meta }}
-              </slot>
-            </span>
+              <span
+                v-if="meta || $slots.meta"
+                class="hidden shrink-0 items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+              >
+                <slot name="meta">
+                  {{ meta }}
+                </slot>
+              </span>
+            </div>
+            <slot name="title-suffix" />
           </div>
         </div>
 
@@ -236,19 +239,22 @@ onBeforeUnmount(() => {
         <!-- Title -->
         <div class="flex min-w-0 flex-1 items-center gap-x-2 md:gap-x-2.5">
           <slot name="title-prefix" />
-          <div class="flex min-w-0 flex-1 items-baseline gap-x-2.5">
-            <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
-              {{ title }}
-            </h1>
+          <div class="flex min-w-0 flex-1 items-center gap-x-2">
+            <div class="flex min-w-0 items-baseline gap-x-2.5">
+              <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+                {{ title }}
+              </h1>
 
-            <span
-              v-if="meta || $slots.meta"
-              class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
-            >
-              <slot name="meta">
-                {{ meta }}
-              </slot>
-            </span>
+              <span
+                v-if="meta || $slots.meta"
+                class="hidden items-center gap-1.5 text-sm leading-5 text-muted-foreground md:flex"
+              >
+                <slot name="meta">
+                  {{ meta }}
+                </slot>
+              </span>
+            </div>
+            <slot name="title-suffix" />
           </div>
         </div>
 
