@@ -1,9 +1,9 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, ref, unref, watch, type MaybeRef, type Ref } from 'vue'
 import { PLANER_PEOPLE, type PersonOption } from '@/components/aktionen/planerConfig'
 
 export interface UsePlanerPeoplePickerOptions {
   open: Ref<boolean>
-  people?: PersonOption[]
+  people?: MaybeRef<PersonOption[]>
   isSelected: (person: PersonOption) => boolean
   onToggle: (person: PersonOption) => void
   onBackspaceEmpty?: () => void
@@ -11,11 +11,11 @@ export interface UsePlanerPeoplePickerOptions {
 }
 
 export function usePlanerPeoplePicker(options: UsePlanerPeoplePickerOptions) {
-  const sourcePeople = options.people ?? PLANER_PEOPLE
   const query = ref('')
   const highlightedIndex = ref(-1)
 
   const filteredPeople = computed(() => {
+    const sourcePeople = unref(options.people) ?? PLANER_PEOPLE
     const q = query.value.trim().toLowerCase()
     if (!q) return sourcePeople
     return sourcePeople.filter(p =>

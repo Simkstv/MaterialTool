@@ -52,10 +52,12 @@ const props = withDefaults(defineProps<{
   acceptedFiles?: string
   maxFileSizeBytes?: number
   uploadedBy?: string
+  columns?: 2 | 3
 }>(), {
   acceptedFiles: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
   maxFileSizeBytes: 15 * 1024 * 1024,
   uploadedBy: 'Benjamin',
+  columns: 2,
 })
 
 const emit = defineEmits<{
@@ -590,7 +592,10 @@ function maxFileSizeLabel(): string {
     <!-- Google Drive-style Card Grid -->
     <div
       v-if="props.attachments.length > 0"
-      class="grid grid-cols-2 gap-3"
+      :class="cn(
+        'grid gap-3',
+        props.columns === 3 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2',
+      )"
     >
       <div
         v-for="att in props.attachments"

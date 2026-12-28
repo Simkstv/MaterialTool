@@ -89,6 +89,7 @@ import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vu
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
+import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   PLANER_BLOCK_TYPES,
@@ -574,6 +575,8 @@ function removePerson(label: string) {
   emitUpdate()
 }
 
+const { actionPeople } = useActionWorkgroups()
+
 const {
   query: personQuery,
   highlightedIndex: highlightedPersonIndex,
@@ -583,6 +586,7 @@ const {
   reset: resetPeoplePicker,
 } = usePlanerPeoplePicker({
   open: peopleOpen,
+  people: actionPeople,
   isSelected: isPersonSelected,
   onToggle: togglePerson,
   blurOnEmptyEnter: true,

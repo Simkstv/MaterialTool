@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Check } from '@lucide/vue'
+import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Separator } from '@/components/ui/separator'
 import {
@@ -36,10 +37,6 @@ const activeIconLabel = computed(
 
 function selectColor(nextColor: ActionColorKey) {
   color.value = nextColor
-}
-
-function selectIcon(nextIcon: ActionIconKey) {
-  icon.value = nextIcon
 }
 </script>
 
@@ -119,39 +116,12 @@ function selectIcon(nextIcon: ActionIconKey) {
       <Separator />
 
       <!-- Icon-Auswahl -->
-      <div class="flex flex-col gap-2">
-        <span class="text-xs font-medium leading-4 text-muted-foreground">
-          Icon
-        </span>
-        <div
-          role="radiogroup"
-          aria-label="Aktions-Icon wählen"
-          class="grid grid-cols-6 gap-1.5"
-        >
-          <button
-            v-for="option in ACTION_ICON_OPTIONS"
-            :key="option.key"
-            type="button"
-            role="radio"
-            :aria-checked="icon === option.key"
-            :aria-label="option.label"
-            :title="option.label"
-            :class="cn(
-              'flex size-9 items-center justify-center rounded-lg transition-[color,background-color,box-shadow,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
-              icon === option.key
-                ? cn(activeColorConfig.badgeClass, 'ring-1 ring-inset ring-current/20')
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )"
-            @click="selectIcon(option.key)"
-          >
-            <component
-              :is="option.icon"
-              class="size-4 shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </div>
+      <IconGridPicker
+        v-model="icon"
+        :options="ACTION_ICON_OPTIONS"
+        :active-class="activeColorConfig.badgeClass"
+        aria-label="Aktions-Icon wählen"
+      />
     </div>
   </ResponsivePopover>
 </template>

@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   LayoutGrid,
   CalendarDays,
-  CalendarRange,
   Package,
   Printer,
   Settings,
@@ -14,6 +13,7 @@ import {
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
+import ActionOverview from '@/components/aktionen/ActionOverview.vue'
 import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
 import ActionRecipesPrintModal from '@/components/aktionen/ActionRecipesPrintModal.vue'
 import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
@@ -160,11 +160,6 @@ const tabs = [
     // badge: 2,
   },
   {
-    label: 'Helfende',
-    value: 'helfende',
-    icon: UsersRound,
-  },
-  {
     label: 'Teilnehmende',
     value: 'teilnehmer',
     icon: UsersRound,
@@ -244,7 +239,7 @@ watch(activeTab, (tab) => {
           </h1>
           <span
             aria-hidden="true"
-            class="invisible col-start-1 row-start-1 truncate px-1.5 text-base font-semibold leading-6 whitespace-pre md:text-2xl md:leading-8"
+            class="invisible col-start-1 row-start-1 truncate pr-1.5 text-base font-semibold leading-6 whitespace-pre md:text-2xl md:leading-8"
           >{{ titleDraft || 'Aktionsname …' }}</span>
           <Input
             id="action-title-input"
@@ -253,7 +248,7 @@ watch(activeTab, (tab) => {
             size="1"
             aria-label="Aktionsname"
             placeholder="Aktionsname …"
-            class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-base font-semibold leading-6 tracking-normal text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-9 md:text-2xl md:leading-8 dark:bg-transparent dark:focus-visible:bg-input/30"
+            class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.875rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-base font-semibold leading-6 tracking-normal text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-9 md:text-2xl md:leading-8 dark:bg-transparent dark:focus-visible:bg-input/30"
             style="view-transition-name: action-hero-title"
             @focus="handleTitleFocus"
             @blur="handleTitleBlur"
@@ -263,9 +258,23 @@ watch(activeTab, (tab) => {
         </div>
       </template>
 
-      <template #meta>
-        <CalendarRange class="size-3.5 shrink-0" />
-        <span>{{ actionDateRange }}</span>
+      <template #title-suffix>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="hidden -ml-0.5 shrink-0 text-muted-foreground hover:text-foreground md:inline-flex"
+          :title="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
+          :aria-label="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
+          :aria-pressed="isCurrentFavorite"
+          @click="toggleFavoriteAction(currentActionShortcut)"
+        >
+          <Star
+            :class="cn(
+              'size-4',
+              isCurrentFavorite && 'fill-amber-500 text-amber-500',
+            )"
+          />
+        </Button>
       </template>
 
       <template #actions>
@@ -315,23 +324,6 @@ watch(activeTab, (tab) => {
         </Button>
 
         <Button
-          :variant="isCurrentFavorite ? 'secondary' : 'outline'"
-          size="icon-sm"
-          class="hidden md:inline-flex"
-          :title="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
-          :aria-label="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
-          :aria-pressed="isCurrentFavorite"
-          @click="toggleFavoriteAction(currentActionShortcut)"
-        >
-          <Star
-            :class="cn(
-              'size-4',
-              isCurrentFavorite && 'fill-amber-500 text-amber-500',
-            )"
-          />
-        </Button>
-
-        <Button
           variant="outline"
           size="sm"
           class="hidden md:inline-flex"
@@ -341,12 +333,13 @@ watch(activeTab, (tab) => {
         </Button>
       </template>
 
-      <!-- TODO(backend): Platzhalter-Inhalt für Übersicht durch echte Aktionsdaten ersetzen -->
       <!-- Übersicht -->
-      <TabsContent value="overview" class="m-0 min-h-0 flex-1 overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:pt-4 md:pb-0">
-        <div>
-          Aktionsübersicht
-        </div>
+      <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:overflow-hidden lg:pt-0 lg:pb-0">
+        <ActionOverview
+          :action-title="actionTitle"
+          :initial-location="matchedAction?.location"
+          @navigate-tab="activeTab = $event"
+        />
       </TabsContent>
 
       <!-- Planer -->
@@ -362,18 +355,11 @@ watch(activeTab, (tab) => {
         />
       </TabsContent>
 
-      <!-- TODO(backend): Platzhalter-Inhalte für Materialliste, Helfende & Teilnehmende umsetzen -->
+      <!-- TODO(backend): Platzhalter-Inhalte für Materialliste & Teilnehmende umsetzen -->
       <!-- Materialliste -->
       <TabsContent value="materiallist" class="m-0 min-h-0 flex-1 overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:pt-4 md:pb-0">
         <div>
           Materialliste
-        </div>
-      </TabsContent>
-
-      <!-- Helfende -->
-      <TabsContent value="helfende" class="m-0 min-h-0 flex-1 overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:pt-4 md:pb-0">
-        <div>
-          Helfende
         </div>
       </TabsContent>
 
