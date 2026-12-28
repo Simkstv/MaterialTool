@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { onClickOutside } from '@vueuse/core'
 import {
   ArrowRight,
   Compass,
@@ -7,20 +8,20 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
-  MoreHorizontal,
   Pencil,
   Plus,
   Search,
   Trash2,
   UserMinus,
-  UserPlus,
   X,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import PlanerAttachments, { type PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
 import PlanerPeopleList from '@/components/aktionen/PlanerPeopleList.vue'
-import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
+import ActionWorkgroupForm, { AK_ICON_OPTIONS, getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import { type PersonOption } from '@/components/aktionen/planerConfig'
+import IconGridPicker from '@/components/common/IconGridPicker.vue'
+import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import RichTextEditor from '@/components/common/RichTextEditor.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -28,20 +29,18 @@ import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActi
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { useLocationAutocomplete, type LocationSuggestion } from '@/composables/useLocationAutocomplete'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Combobox,
+  ComboboxAnchor,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '@/components/ui/combobox'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -49,13 +48,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -101,13 +93,10 @@ const locationName = ref('Zeltplatz Fuchsbau')
 const locationAddress = ref(props.initialLocation ? `Waldstraße 12, 56457 ${props.initialLocation}` : 'Waldstraße 12, 56457 Westerwald')
 const locationCoords = ref<{ lat: number, lon: number } | null>(null)
 const isEditingLocation = ref(false)
-const isManualLocationMode = ref(false)
 const locationQuery = ref('')
-const locationNameDraft = ref(locationName.value)
-const locationAddressDraft = ref(locationAddress.value)
-const activeSuggestionIndex = ref(-1)
+const isLocationDropdownOpen = ref(false)
+const locationEditRef = ref<HTMLElement | null>(null)
 const locationSearchInputRef = ref<{ $el?: HTMLInputElement } | HTMLInputElement | null>(null)
-const locationNameInputRef = ref<{ $el?: HTMLInputElement } | HTMLInputElement | null>(null)
 
 const {
   suggestions: locationSuggestions,
@@ -117,6 +106,34 @@ const {
   search: searchLocationSuggestions,
   clear: clearLocationSuggestions,
 } = useLocationAutocomplete()
+
+onClickOutside(
+  locationEditRef,
+  () => {
+    if (isEditingLocation.value) cancelLocationEdit()
+  },
+  { ignore: ['[data-slot="combobox-list"]'] },
+)
+
+watch(
+  [locationSuggestions, locationSearchError, hasSearchedLocation, isSearchingLocation, locationQuery],
+  () => {
+    if (!isEditingLocation.value) {
+      isLocationDropdownOpen.value = false
+      return
+    }
+    const query = locationQuery.value.trim()
+    if (query.length < 2) {
+      isLocationDropdownOpen.value = false
+      return
+    }
+    isLocationDropdownOpen.value = (
+      locationSuggestions.value.length > 0
+      || Boolean(locationSearchError.value)
+      || (hasSearchedLocation.value && !isSearchingLocation.value)
+    )
+  },
+)
 
 watch(
   () => props.initialLocation,
@@ -135,51 +152,24 @@ function focusInputRef(target: { $el?: HTMLInputElement } | HTMLInputElement | n
   if (select) input.select()
 }
 
-async function startLocationEdit(manual = false) {
-  locationNameDraft.value = locationName.value
-  locationAddressDraft.value = locationAddress.value
+async function startLocationEdit() {
   locationQuery.value = locationName.value
-  activeSuggestionIndex.value = -1
-  isManualLocationMode.value = manual
+  isLocationDropdownOpen.value = false
   clearLocationSuggestions()
   isEditingLocation.value = true
   await nextTick()
-  if (manual) {
-    focusInputRef(locationNameInputRef.value, true)
-  }
-  else {
-    focusInputRef(locationSearchInputRef.value, true)
-  }
+  focusInputRef(locationSearchInputRef.value, true)
 }
 
 function cancelLocationEdit() {
   isEditingLocation.value = false
-  isManualLocationMode.value = false
-  activeSuggestionIndex.value = -1
+  isLocationDropdownOpen.value = false
   clearLocationSuggestions()
-}
-
-async function toggleManualLocationMode(manual: boolean) {
-  isManualLocationMode.value = manual
-  activeSuggestionIndex.value = -1
-  if (manual) {
-    locationNameDraft.value = locationQuery.value.trim() || locationName.value
-    locationAddressDraft.value = locationAddress.value
-    clearLocationSuggestions()
-    await nextTick()
-    focusInputRef(locationNameInputRef.value, true)
-  }
-  else {
-    locationQuery.value = locationNameDraft.value.trim() || locationName.value
-    await nextTick()
-    focusInputRef(locationSearchInputRef.value, true)
-  }
 }
 
 function handleLocationQueryInput(value: string | number) {
   const query = String(value)
   locationQuery.value = query
-  activeSuggestionIndex.value = -1
   searchLocationSuggestions(query)
 }
 
@@ -194,8 +184,8 @@ function selectLocationSuggestion(suggestion: LocationSuggestion) {
 function saveLocationFromQuery() {
   const trimmed = locationQuery.value.trim()
   if (!trimmed) return
-  locationName.value = trimmed
-  if (trimmed !== locationNameDraft.value.trim()) {
+  if (trimmed !== locationName.value) {
+    locationName.value = trimmed
     locationAddress.value = ''
     locationCoords.value = null
   }
@@ -204,57 +194,16 @@ function saveLocationFromQuery() {
 }
 
 function handleLocationSearchKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' && !isLocationDropdownOpen.value) {
     event.preventDefault()
-    if (locationSuggestions.value.length > 0) {
-      clearLocationSuggestions()
-      activeSuggestionIndex.value = -1
-    }
-    else {
-      cancelLocationEdit()
-    }
+    cancelLocationEdit()
     return
   }
 
-  if (event.key === 'ArrowDown' && locationSuggestions.value.length > 0) {
+  if (event.key === 'Enter' && !isLocationDropdownOpen.value) {
     event.preventDefault()
-    activeSuggestionIndex.value = (activeSuggestionIndex.value + 1) % locationSuggestions.value.length
-    return
+    saveLocationFromQuery()
   }
-
-  if (event.key === 'ArrowUp' && locationSuggestions.value.length > 0) {
-    event.preventDefault()
-    activeSuggestionIndex.value = activeSuggestionIndex.value <= 0
-      ? locationSuggestions.value.length - 1
-      : activeSuggestionIndex.value - 1
-    return
-  }
-
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    const highlighted = activeSuggestionIndex.value >= 0
-      ? locationSuggestions.value[activeSuggestionIndex.value]
-      : undefined
-    if (highlighted) {
-      selectLocationSuggestion(highlighted)
-    }
-    else {
-      saveLocationFromQuery()
-    }
-  }
-}
-
-function saveLocation() {
-  const nextName = locationNameDraft.value.trim()
-  const nextAddress = locationAddressDraft.value.trim()
-  if (!nextName && !nextAddress) return
-  if (nextAddress !== locationAddress.value) {
-    locationCoords.value = null
-  }
-  locationName.value = nextName || locationName.value
-  locationAddress.value = nextAddress
-  cancelLocationEdit()
-  toast.success('Ort aktualisiert')
 }
 
 const mapsUrl = computed(() => {
@@ -294,7 +243,13 @@ const {
   createWorkgroup,
   updateWorkgroup,
   deleteWorkgroup,
+  restoreWorkgroup,
 } = useActionWorkgroups()
+
+// "Nicht zugeteilt" nur anzeigen, wenn tatsächlich Personen darin liegen
+const visibleWorkgroups = computed(() =>
+  orderedWorkgroups.value.filter(group => group.kind !== 'other' || group.memberIds.length > 0),
+)
 
 // Personen aus AK entfernen (sofort, ohne Modal-Reibung) oder per Rechtsklick aus gesamter Aktion
 function executeRemovePersonFromAction(personId: string, personName: string) {
@@ -302,9 +257,15 @@ function executeRemovePersonFromAction(personId: string, personName: string) {
   toast.success(`${personName} wurde aus der Aktion entfernt`)
 }
 
-// AK erstellen (oben rechts) & AK bearbeiten (direkt am jeweiligen ⋯-Button)
+// AK erstellen (oben rechts) & inline bearbeiten (Icon-Picker + unsichtbares Inline-Input)
 const createAkPopoverOpen = ref(false)
-const editAkPopoverId = ref<string | null>(null)
+const iconPickerAkId = ref<string | null>(null)
+const editingAkNameId = ref<string | null>(null)
+const editingAkNameDraft = ref('')
+
+function getAkNameValue(group: ActionWorkgroup) {
+  return editingAkNameId.value === group.id ? editingAkNameDraft.value : group.name
+}
 
 function handleCreateAk(payload: { name: string, icon: AkIconKey }) {
   createWorkgroup(payload.name, payload.icon)
@@ -312,34 +273,56 @@ function handleCreateAk(payload: { name: string, icon: AkIconKey }) {
   toast.success(`${payload.name} angelegt`)
 }
 
-function handleEditAk(groupId: string, payload: { name: string, icon: AkIconKey }) {
-  updateWorkgroup(groupId, payload.name, payload.icon)
-  editAkPopoverId.value = null
-  toast.success(`${payload.name} aktualisiert`)
+function handleSelectAkIcon(group: ActionWorkgroup, icon: AkIconKey) {
+  updateWorkgroup(group.id, group.name, icon)
+  iconPickerAkId.value = null
 }
 
-function openEditAkPopover(group: ActionWorkgroup) {
-  editAkPopoverId.value = group.id
+function handleAkNameFocus(group: ActionWorkgroup) {
+  editingAkNameId.value = group.id
+  editingAkNameDraft.value = group.name
 }
 
-// AK löschen (Personen werden automatisch nach "Sonstige" verschoben)
-const pendingDeleteAk = ref<ActionWorkgroup | null>(null)
+function handleAkNameInput(group: ActionWorkgroup, value: string | number) {
+  if (editingAkNameId.value !== group.id) {
+    editingAkNameId.value = group.id
+  }
+  editingAkNameDraft.value = String(value)
+}
 
+function commitEditAkName(group: ActionWorkgroup) {
+  if (editingAkNameId.value !== group.id) return
+  const trimmed = editingAkNameDraft.value.trim()
+  editingAkNameId.value = null
+  if (trimmed && trimmed !== group.name) {
+    updateWorkgroup(group.id, trimmed, group.icon)
+  }
+}
+
+function handleAkNameEnter(event: KeyboardEvent) {
+  if (event.target instanceof HTMLInputElement) {
+    event.target.blur()
+  }
+}
+
+function cancelEditAkName(event: KeyboardEvent) {
+  editingAkNameId.value = null
+  if (event.target instanceof HTMLInputElement) {
+    event.target.blur()
+  }
+}
+
+// AK löschen (sofort, ohne Dialog, mit Rückgängig-Toast)
 function requestDeleteAk(group: ActionWorkgroup) {
   if (group.isProtected) return
-  if (group.memberIds.length > 0) {
-    pendingDeleteAk.value = group
-    return
-  }
-  executeDeleteAk(group.id)
-}
-
-function executeDeleteAk(groupId: string) {
-  const deletedName = deleteWorkgroup(groupId)
-  pendingDeleteAk.value = null
-  if (deletedName) {
-    toast.success(`${deletedName} gelöscht`)
-  }
+  const snapshot = deleteWorkgroup(group.id)
+  if (!snapshot) return
+  toast.success(`${snapshot.group.name} gelöscht`, {
+    action: {
+      label: 'Rückgängig',
+      onClick: () => restoreWorkgroup(snapshot),
+    },
+  })
 }
 
 // Inline Person hinzufügen Popover pro AK (exakt wie im PlanerBlockDrawer via usePlanerPeoplePicker)
@@ -429,6 +412,7 @@ function computeInsertIndex(groupId: string, clientX: number, clientY: number): 
 
   for (let i = 0; i < chips.length; i++) {
     const rect = chips[i]!.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) continue
     const inSameRow = clientY >= rect.top - 8 && clientY <= rect.bottom + 8
     if (inSameRow && clientX < rect.left + rect.width / 2) {
       return i
@@ -750,12 +734,12 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-6 pb-4 lg:flex-row lg:items-stretch lg:gap-0 lg:overflow-hidden lg:pb-0">
+  <div class="flex min-h-0 flex-1 flex-col gap-6 pb-4 lg:-ml-4 lg:flex-row lg:items-stretch lg:gap-0 lg:overflow-hidden lg:pb-0">
     <!-- Linke Spalte: eigene ScrollArea auf Desktop + zentrierter max-w-Container -->
     <div class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
-      <ScrollArea class="min-h-0 flex-1 lg:pr-4">
-        <div class="flex w-full flex-col items-center lg:pt-4 lg:pb-0">
-          <div class="flex w-full max-w-[860px] flex-col gap-6">
+      <ScrollArea class="min-h-0 flex-1">
+        <div class="flex w-full flex-col items-center lg:px-10 lg:pt-6 lg:pb-10 xl:px-16">
+          <div class="flex w-full max-w-[740px] flex-col gap-8">
         <!-- 1. Notizen -->
         <section :class="cn('flex flex-col gap-2.5', dragState && 'pointer-events-none select-none')">
           <div class="flex min-h-8 items-center">
@@ -815,82 +799,107 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           </div>
 
           <!-- Kompakte AK-Zeilen in fester Reihenfolge -->
-          <div class="flex flex-col gap-2">
+          <div class="flex flex-col divide-y divide-border/70 border-t border-border/70">
             <div
-              v-for="group in orderedWorkgroups"
+              v-for="group in visibleWorkgroups"
               :key="group.id"
               :data-ak-drop-id="group.id"
-              :class="cn(
-                'group/ak flex flex-col gap-2 rounded-[10px] bg-muted/55 px-3 py-2.5 transition-colors sm:flex-row sm:items-start sm:gap-3',
-                dragOverGroupId === group.id && 'bg-brand-indigo/35 ring-1 ring-inset ring-brand-indigo-ring/50',
-              )"
+              class="group/ak flex flex-col gap-2 px-1 py-3.5 sm:flex-row sm:items-start sm:gap-4"
             >
-              <!-- AK Label links -->
-              <div class="flex shrink-0 items-center justify-between gap-2 sm:w-36 sm:pt-1.5">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <component
-                    :is="getAkIcon(group.icon)"
-                    :class="cn(
-                      'size-3.5 shrink-0',
-                      group.kind === 'other' ? 'text-muted-foreground' : 'text-foreground/80',
-                    )"
-                    aria-hidden="true"
-                  />
+              <!-- AK Label links (Icon & Name inline editierbar) -->
+              <div class="flex shrink-0 items-center justify-between gap-2 sm:w-44 sm:pt-0.5">
+                <div class="flex min-w-0 flex-1 items-center gap-2.5">
+                  <ResponsivePopover
+                    v-if="!group.isProtected"
+                    :open="iconPickerAkId === group.id"
+                    title="AK-Icon wählen"
+                    align="start"
+                    :side-offset="6"
+                    content-class="w-[248px] rounded-xl p-3"
+                    @update:open="(open) => { if (!open && iconPickerAkId === group.id) iconPickerAkId = null; else if (open) iconPickerAkId = group.id }"
+                  >
+                    <template #trigger>
+                      <button
+                        type="button"
+                        :aria-label="`Icon für ${group.name} ändern`"
+                        class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-secondary text-foreground transition-colors hover:bg-secondary/70"
+                      >
+                        <component
+                          :is="getAkIcon(group.icon)"
+                          class="size-3.5"
+                        />
+                      </button>
+                    </template>
+
+                    <IconGridPicker
+                      :model-value="group.icon"
+                      :options="AK_ICON_OPTIONS"
+                      aria-label="AK-Icon wählen"
+                      @update:model-value="(icon) => handleSelectAkIcon(group, icon as AkIconKey)"
+                    />
+                  </ResponsivePopover>
                   <span
-                    :class="cn(
-                      'truncate text-xs font-semibold leading-4',
-                      group.kind === 'other' ? 'text-muted-foreground' : 'text-foreground',
-                    )"
+                    v-else
+                    class="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground"
+                    aria-hidden="true"
+                  >
+                    <component
+                      :is="getAkIcon(group.icon)"
+                      class="size-3.5"
+                    />
+                  </span>
+
+                  <div
+                    v-if="!group.isProtected"
+                    class="inline-grid max-w-full min-w-0 items-center"
+                  >
+                    <span
+                      aria-hidden="true"
+                      class="invisible col-start-1 row-start-1 truncate pr-1.5 text-sm font-semibold leading-5 whitespace-pre"
+                    >{{ getAkNameValue(group) || 'AK-Name …' }}</span>
+                    <Input
+                      :model-value="getAkNameValue(group)"
+                      size="1"
+                      :aria-label="`Name für ${group.name}`"
+                      placeholder="AK-Name …"
+                      class="col-start-1 row-start-1 -ml-1.5 h-7 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 text-sm font-semibold leading-5 text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-7 md:border-transparent dark:bg-transparent dark:focus-visible:bg-input/30"
+                      @focus="handleAkNameFocus(group)"
+                      @update:model-value="(val) => handleAkNameInput(group, val)"
+                      @blur="commitEditAkName(group)"
+                      @keydown.enter.prevent="handleAkNameEnter"
+                      @keydown.esc.prevent="cancelEditAkName"
+                    />
+                  </div>
+                  <span
+                    v-else
+                    class="truncate text-sm font-semibold leading-5 text-muted-foreground"
                   >
                     {{ group.name }}
                   </span>
-                  <span class="text-[11px] font-medium text-muted-foreground/70 tabular-nums">
+
+                  <span class="shrink-0 text-xs font-medium text-muted-foreground/70 tabular-nums">
                     {{ group.memberIds.length }}
                   </span>
                 </div>
 
-                <!-- Mobile AK-Aktionen -->
-                <div class="flex items-center gap-0.5 sm:hidden">
-                  <DropdownMenu v-if="!group.isProtected">
-                    <DropdownMenuTrigger as-child>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        :aria-label="`Optionen für ${group.name}`"
-                      >
-                        <MoreHorizontal class="size-3.5" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      class="w-48"
-                    >
-                      <DropdownMenuItem @click="openEditAkPopover(group)">
-                        <Pencil class="size-3.5" />
-                        AK bearbeiten
-                      </DropdownMenuItem>
-                      <DropdownMenuItem @click="setPersonPopoverOpen(group.id, true)">
-                        <UserPlus class="size-3.5" />
-                        Person hinzufügen
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        class="text-destructive focus:text-destructive"
-                        @click="requestDeleteAk(group)"
-                      >
-                        <Trash2 class="size-3.5" />
-                        AK löschen
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+                <!-- Mobile AK löschen -->
+                <Button
+                  v-if="!group.isProtected"
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  class="text-muted-foreground hover:text-destructive sm:hidden"
+                  :aria-label="`${group.name} löschen`"
+                  @click="requestDeleteAk(group)"
+                >
+                  <Trash2 class="size-3.5" />
+                </Button>
               </div>
 
-              <!-- Kompakte, ziehbare Mini-Cards (rounded-lg) -->
+              <!-- Ziehbare PersonTags (identisch zum PlanerBlockDrawer) -->
               <div
                 data-person-chips
-                class="flex min-h-[30px] min-w-0 flex-1 flex-wrap items-center gap-1.5"
+                class="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2"
               >
                 <template
                   v-for="(person, personIndex) in getMembers(group)"
@@ -899,55 +908,35 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   <!-- Live Drop-Platzhalter an der genauen Einfügeposition -->
                   <div
                     v-if="shouldShowPlaceholder(group, personIndex)"
-                    class="pointer-events-none shrink-0 rounded-lg bg-foreground/10 transition-all duration-150"
+                    class="pointer-events-none shrink-0 rounded-full bg-foreground/10 transition-all duration-150"
                     :style="{ width: `${dragState!.width}px`, height: `${dragState!.height}px` }"
                     aria-hidden="true"
                   />
 
                   <ContextMenu>
                     <ContextMenuTrigger as-child>
-                      <div
+                      <PersonTag
+                        v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
                         data-person-chip
-                        :class="cn(
-                          'group/person flex cursor-grab touch-none select-none items-center gap-1.5 rounded-lg border border-border/60 bg-background py-1 pr-2 pl-1.5 transition-[box-shadow,border-color,opacity] hover:border-border hover:shadow-xs active:cursor-grabbing',
-                          dragState?.person.id === person.id && dragState?.sourceGroupId === group.id && 'border-dashed border-border bg-foreground/10 opacity-40 shadow-none',
-                        )"
+                        :name="person.name"
+                        :avatar="person.avatar"
+                        :initials="person.initials"
+                        :avatar-class="person.avatarClass"
+                        variant="outline"
+                        removable
+                        class="cursor-grab touch-none select-none transition-[box-shadow,border-color,opacity] hover:shadow-xs active:cursor-grabbing"
                         @pointerdown="handlePersonPointerDown($event, person, group.id)"
-                      >
-                        <Avatar class="size-5 shrink-0 border-0">
-                          <AvatarImage
-                            :src="person.avatar"
-                            :alt="person.name"
-                          />
-                          <AvatarFallback :class="cn('text-[9px]', person.avatarClass)">
-                            {{ person.initials }}
-                          </AvatarFallback>
-                        </Avatar>
-                        <span class="text-xs font-medium leading-4 text-foreground">
-                          {{ person.name }}
-                        </span>
-
-                        <button
-                          type="button"
-                          :aria-label="`${person.name} aus ${group.name} entfernen`"
-                          :class="cn(
-                            '-mr-1 ml-0.5 flex size-4.5 items-center justify-center rounded-sm text-muted-foreground opacity-0 transition-opacity hover:bg-secondary hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                            dragState ? 'pointer-events-none opacity-0' : 'group-hover/person:opacity-100',
-                          )"
-                          @click.stop="removePersonFromWorkgroup(person.id, group.id)"
-                        >
-                          <X class="size-3" />
-                        </button>
-                      </div>
+                        @remove="removePersonFromWorkgroup(person.id, group.id)"
+                      />
                     </ContextMenuTrigger>
                     <ContextMenuContent class="w-52">
                       <ContextMenuItem @click="removePersonFromWorkgroup(person.id, group.id)">
                         <UserMinus class="size-3.5" />
-                        Aus {{ group.name }} entfernen
+                        Aus AK entfernen
                       </ContextMenuItem>
                       <ContextMenuSeparator />
                       <ContextMenuItem
-                        class="text-destructive focus:text-destructive"
+                        variant="destructive"
                         @click="executeRemovePersonFromAction(person.id, person.name)"
                       >
                         <Trash2 class="size-3.5" />
@@ -960,7 +949,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                 <!-- Live Drop-Platzhalter am Ende der AK-Zeile -->
                 <div
                   v-if="shouldShowEndPlaceholder(group)"
-                  class="pointer-events-none shrink-0 rounded-lg bg-foreground/10 transition-all duration-150"
+                  class="pointer-events-none shrink-0 rounded-full bg-foreground/10 transition-all duration-150"
                   :style="{ width: `${dragState!.width}px`, height: `${dragState!.height}px` }"
                   aria-hidden="true"
                 />
@@ -1042,67 +1031,24 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                 </ResponsivePopover>
               </div>
 
-              <!-- Desktop AK-Aktionen rechts (⋯ Menü + direkt verankertes Bearbeiten-Popover) -->
+              <!-- Desktop AK löschen -->
               <div
                 v-if="!group.isProtected"
                 :class="cn(
-                  'hidden shrink-0 items-center gap-0.5 pt-0.5 sm:flex',
+                  'hidden shrink-0 items-center pt-0.5 sm:flex',
                   dragState && 'pointer-events-none opacity-0',
                 )"
               >
-                <ResponsivePopover
-                  :open="editAkPopoverId === group.id"
-                  title="AK bearbeiten"
-                  align="end"
-                  :side-offset="6"
-                  content-class="w-[272px] rounded-xl p-3"
-                  @update:open="(open) => { if (!open && editAkPopoverId === group.id) editAkPopoverId = null }"
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  class="text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/ak:opacity-100 focus-visible:opacity-100"
+                  :aria-label="`${group.name} löschen`"
+                  @click="requestDeleteAk(group)"
                 >
-                  <template #trigger>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger as-child>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          class="text-muted-foreground opacity-0 transition-opacity group-hover/ak:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
-                          :aria-label="`Optionen für ${group.name}`"
-                        >
-                          <MoreHorizontal class="size-3.5" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="end"
-                        class="w-48"
-                      >
-                        <DropdownMenuItem @click="openEditAkPopover(group)">
-                          <Pencil class="size-3.5" />
-                          AK bearbeiten
-                        </DropdownMenuItem>
-                        <DropdownMenuItem @click="setPersonPopoverOpen(group.id, true)">
-                          <UserPlus class="size-3.5" />
-                          Person hinzufügen
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          class="text-destructive focus:text-destructive"
-                          @click="requestDeleteAk(group)"
-                        >
-                          <Trash2 class="size-3.5" />
-                          AK löschen
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </template>
-
-                  <ActionWorkgroupForm
-                    :initial-name="group.name"
-                    :initial-icon="group.icon"
-                    submit-label="Speichern"
-                    @submit="(payload) => handleEditAk(group.id, payload)"
-                    @cancel="editAkPopoverId = null"
-                  />
-                </ResponsivePopover>
+                  <Trash2 class="size-3.5" />
+                </Button>
               </div>
             </div>
           </div>
@@ -1123,16 +1069,16 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
       </ScrollArea>
     </div>
 
-    <!-- Vertikaler Separator (Desktop, volle Höhe fixiert) -->
+    <!-- Vertikaler Separator (Desktop, mit vertikalem Abstand) -->
     <Separator
       orientation="vertical"
-      class="hidden lg:block lg:self-stretch lg:data-[orientation=vertical]:h-auto"
+      class="hidden lg:my-6 lg:block lg:self-stretch lg:data-[orientation=vertical]:h-auto"
     />
 
     <!-- Rechte Spalte: eigene ScrollArea auf Desktop (Ort & ToDos immer im Blick) -->
-    <aside :class="cn('flex min-h-0 w-full shrink-0 flex-col lg:w-[394px] lg:overflow-hidden', dragState && 'pointer-events-none select-none')">
+    <aside :class="cn('flex min-h-0 w-full shrink-0 flex-col lg:w-[360px] lg:overflow-hidden', dragState && 'pointer-events-none select-none')">
       <ScrollArea class="min-h-0 flex-1 lg:-mr-4">
-        <div class="flex flex-col gap-6 lg:pt-4 lg:pr-4 lg:pl-4">
+        <div class="flex flex-col gap-8 lg:pt-6 lg:pr-4 lg:pb-10 lg:pl-6">
       <!-- Ort (kompakt mit 72x72 Mini-Map + Inline-Autocomplete) -->
       <section class="flex flex-col gap-2.5">
         <div class="flex min-h-8 items-center justify-between gap-2">
@@ -1145,7 +1091,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
             type="button"
             variant="ghost"
             size="sm"
-            @click="startLocationEdit(false)"
+            @click="startLocationEdit"
           >
             <Pencil class="size-3.5" />
             Bearbeiten
@@ -1161,13 +1107,19 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           </Button>
         </div>
 
-        <!-- Inline Edit Mode (Autocomplete oder manuell) -->
+        <!-- Inline Edit Mode (Autocomplete) -->
         <div
           v-if="isEditingLocation"
+          ref="locationEditRef"
           class="flex flex-col gap-2.5 rounded-xl border border-border bg-background p-3"
         >
-          <template v-if="!isManualLocationMode">
-            <div class="relative flex items-center">
+          <Combobox
+            v-model:open="isLocationDropdownOpen"
+            :ignore-filter="true"
+            :reset-search-term-on-blur="false"
+            :reset-search-term-on-select="false"
+          >
+            <ComboboxAnchor class="relative flex items-center">
               <Loader2
                 v-if="isSearchingLocation"
                 class="pointer-events-none absolute left-2.5 size-4 animate-spin text-muted-foreground"
@@ -1176,14 +1128,10 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                 v-else
                 class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground"
               />
-              <Input
+              <ComboboxInput
                 ref="locationSearchInputRef"
                 :model-value="locationQuery"
-                type="text"
-                role="combobox"
                 aria-label="Ort oder Adresse suchen"
-                aria-autocomplete="list"
-                :aria-expanded="locationSuggestions.length > 0"
                 placeholder="Ort oder Adresse suchen…"
                 class="pr-8 pl-8"
                 @update:model-value="handleLocationQueryInput"
@@ -1198,125 +1146,54 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               >
                 <X class="size-3.5" />
               </button>
-            </div>
+            </ComboboxAnchor>
 
-            <div
-              v-if="locationSuggestions.length > 0"
-              role="listbox"
-              aria-label="Ortsvorschläge"
-              class="flex flex-col gap-0.5 rounded-lg border border-border bg-muted/30 p-1"
-            >
-              <button
-                v-for="(suggestion, index) in locationSuggestions"
-                :key="suggestion.id"
-                type="button"
-                role="option"
-                :aria-selected="index === activeSuggestionIndex"
-                :class="cn(
-                  'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors',
-                  index === activeSuggestionIndex
-                    ? 'bg-accent text-accent-foreground'
-                    : 'hover:bg-accent/70',
-                )"
-                @mouseenter="activeSuggestionIndex = index"
-                @mousedown.prevent="selectLocationSuggestion(suggestion)"
+            <ComboboxList>
+              <ComboboxGroup
+                v-if="locationSuggestions.length > 0"
+                aria-label="Ortsvorschläge"
               >
-                <MapPin class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                <span class="flex min-w-0 flex-1 flex-col">
-                  <span class="truncate text-sm font-medium leading-4 text-foreground">
-                    {{ suggestion.name }}
+                <ComboboxItem
+                  v-for="suggestion in locationSuggestions"
+                  :key="suggestion.id"
+                  :value="suggestion"
+                  @select.prevent="selectLocationSuggestion(suggestion)"
+                >
+                  <MapPin class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate text-sm font-medium leading-4 text-foreground">
+                      {{ suggestion.name }}
+                    </span>
+                    <span
+                      v-if="suggestion.address"
+                      class="truncate text-xs leading-4 text-muted-foreground"
+                    >
+                      {{ suggestion.address }}
+                    </span>
                   </span>
-                  <span
-                    v-if="suggestion.address"
-                    class="truncate text-xs leading-4 text-muted-foreground"
-                  >
-                    {{ suggestion.address }}
-                  </span>
-                </span>
-              </button>
-            </div>
+                </ComboboxItem>
+              </ComboboxGroup>
+              <ComboboxEmpty v-else-if="locationSearchError">
+                {{ locationSearchError }}
+              </ComboboxEmpty>
+              <ComboboxEmpty v-else-if="hasSearchedLocation && !isSearchingLocation && locationQuery.trim().length >= 2">
+                Keine Treffer gefunden.
+              </ComboboxEmpty>
+            </ComboboxList>
+          </Combobox>
 
-            <p
-              v-else-if="locationSearchError"
-              class="px-0.5 text-xs text-muted-foreground"
-            >
-              {{ locationSearchError }}
-            </p>
-            <p
-              v-else-if="hasSearchedLocation && !isSearchingLocation && locationQuery.trim().length >= 2"
-              class="px-0.5 text-xs text-muted-foreground"
-            >
-              Keine Treffer gefunden.
-            </p>
-
-            <div class="flex items-center justify-between gap-2 pt-0.5">
-              <button
-                type="button"
-                class="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                @click="toggleManualLocationMode(true)"
-              >
-                Manuell bearbeiten
-              </button>
-              <Button
-                v-if="locationQuery.trim() && locationQuery.trim() !== locationName"
-                type="button"
-                size="sm"
-                @click="saveLocationFromQuery"
-              >
-                Übernehmen
-              </Button>
-            </div>
-          </template>
-
-          <form
-            v-else
-            class="flex flex-col gap-2.5"
-            @submit.prevent="saveLocation"
-            @keydown.escape.prevent="cancelLocationEdit"
+          <div
+            v-if="locationQuery.trim() && locationQuery.trim() !== locationName"
+            class="flex items-center justify-end pt-0.5"
           >
-            <div class="flex flex-col gap-1">
-              <label
-                for="overview-location-name"
-                class="text-xs font-medium text-muted-foreground"
-              >
-                Name
-              </label>
-              <Input
-                id="overview-location-name"
-                ref="locationNameInputRef"
-                v-model="locationNameDraft"
-                placeholder="z. B. Zeltplatz Fuchsbau"
-              />
-            </div>
-            <div class="flex flex-col gap-1">
-              <label
-                for="overview-location-address"
-                class="text-xs font-medium text-muted-foreground"
-              >
-                Adresse
-              </label>
-              <Input
-                id="overview-location-address"
-                v-model="locationAddressDraft"
-                placeholder="Straße, PLZ Ort"
-              />
-            </div>
-            <div class="flex items-center justify-between gap-2 pt-0.5">
-              <button
-                type="button"
-                class="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                @click="toggleManualLocationMode(false)"
-              >
-                Zur Suche
-              </button>
-              <Button
-                type="submit"
-                size="sm"
-              >
-                Speichern
-              </Button>
-            </div>
-          </form>
+            <Button
+              type="button"
+              size="sm"
+              @click="saveLocationFromQuery"
+            >
+              Übernehmen
+            </Button>
+          </div>
         </div>
 
         <!-- View Mode -->
@@ -1329,7 +1206,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               type="button"
               aria-label="Ort bearbeiten"
               class="group -mx-1 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
-              @click="startLocationEdit(false)"
+              @click="startLocationEdit"
             >
               <span class="truncate text-sm font-semibold leading-5 text-foreground">
                 {{ locationName }}
@@ -1495,52 +1372,20 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
 
     <!-- Floating Wiggle Drag-Preview (wie in ActionPlaner & DraggableRowList) -->
     <Teleport to="body">
-      <div
+      <PersonTag
         v-if="dragState"
+        :name="dragState.person.name"
+        :avatar="dragState.person.avatar"
+        :initials="dragState.person.initials"
+        :avatar-class="dragState.person.avatarClass"
+        variant="outline"
+        removable
         :class="cn(
-          'pointer-events-none fixed z-50 flex items-center gap-1.5 rounded-lg border border-border bg-background py-1 pr-2 pl-1.5 shadow-lg',
+          'pointer-events-none fixed z-50 shadow-lg',
           dragWiggle.transitionClass.value,
         )"
         :style="floatingCardStyle"
-      >
-        <Avatar class="size-5 shrink-0 border-0">
-          <AvatarImage
-            :src="dragState.person.avatar"
-            :alt="dragState.person.name"
-          />
-          <AvatarFallback :class="cn('text-[9px]', dragState.person.avatarClass)">
-            {{ dragState.person.initials }}
-          </AvatarFallback>
-        </Avatar>
-        <span class="text-xs font-medium leading-4 text-foreground">
-          {{ dragState.person.name }}
-        </span>
-      </div>
+      />
     </Teleport>
-
-    <!-- Bestätigung: AK löschen (Personen -> Sonstige) -->
-    <AlertDialog
-      :open="Boolean(pendingDeleteAk)"
-      @update:open="(open) => { if (!open) pendingDeleteAk = null }"
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{{ pendingDeleteAk?.name }} löschen?</AlertDialogTitle>
-          <AlertDialogDescription v-if="pendingDeleteAk">
-            Die {{ pendingDeleteAk.memberIds.length }} zugeordneten Personen bleiben in der Aktion und werden bei Bedarf automatisch nach <strong>Sonstige</strong> verschoben.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-          <AlertDialogAction
-            v-if="pendingDeleteAk"
-            class="bg-destructive text-white hover:bg-destructive/90"
-            @click="executeDeleteAk(pendingDeleteAk.id)"
-          >
-            AK löschen
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   </div>
 </template>

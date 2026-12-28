@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
 import { X } from '@lucide/vue'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
@@ -22,6 +23,15 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   remove: []
 }>()
+
+const avatarLoadError = ref(false)
+
+watch(
+  () => props.avatar,
+  () => {
+    avatarLoadError.value = false
+  },
+)
 </script>
 
 <template>
@@ -42,12 +52,15 @@ const emit = defineEmits<{
         props.size === 'md' ? 'size-6' : 'size-5',
       )"
     >
-      <AvatarImage
-        v-if="props.avatar"
+      <img
+        v-if="props.avatar && !avatarLoadError"
         :src="props.avatar"
         :alt="props.name"
-      />
+        class="aspect-square size-full object-cover"
+        @error="avatarLoadError = true"
+      >
       <AvatarFallback
+        v-else
         :class="cn('text-[10px] font-semibold border-0', props.avatarClass)"
       >
         {{ props.initials ?? props.name.slice(0, 2).toUpperCase() }}

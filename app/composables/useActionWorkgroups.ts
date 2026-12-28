@@ -11,6 +11,12 @@ export interface ActionWorkgroup {
   kind?: 'lead' | 'custom' | 'other'
 }
 
+export interface DeletedWorkgroupSnapshot {
+  group: ActionWorkgroup
+  index: number
+  movedToOtherIds: string[]
+}
+
 const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
   {
     id: 'ak-leitung',
@@ -42,7 +48,7 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
   },
   {
     id: 'ak-sonstige',
-    name: 'Sonstige',
+    name: 'Nicht zugeteilt',
     icon: 'users',
     memberIds: [],
     isProtected: true,
@@ -69,7 +75,7 @@ export function useActionWorkgroups() {
     return map
   })
 
-  /** Feste Reihenfolge: AK Leitung zuerst -> eigene AKs in Erstellungsreihenfolge -> Sonstige immer zuletzt */
+  /** Feste Reihenfolge: AK Leitung zuerst -> eigene AKs in Erstellungsreihenfolge -> Nicht zugeteilt immer zuletzt */
   const orderedWorkgroups = computed(() => {
     const lead = workgroups.value.filter(group => group.kind === 'lead')
     const custom = workgroups.value.filter(group => group.kind !== 'lead' && group.kind !== 'other')
@@ -154,9 +160,16 @@ export function useActionWorkgroups() {
     target.icon = icon
   }
 
-  function deleteWorkgroup(groupId: string): string | null {
-    const target = workgroups.value.find(group => group.id === groupId)
+  function deleteWorkgroup(groupId: string): DeletedWorkgroupSnapshot | null {
+    const index = workgroups.value.findIndex(group => group.id === groupId)
+    const target = index >= 0 ? workgroups.value[index] : undefined
     if (!target || target.isProtected) return null
+
+    const snapshot: ActionWorkgroup = {
+      ...target,
+      memberIds: [...target.memberIds],
+    }
+    const movedToOtherIds: string[] = []
 
     const sonstige = workgroups.value.find(group => group.kind === 'other')
     if (sonstige && target.memberIds.length > 0) {
@@ -166,12 +179,30 @@ export function useActionWorkgroups() {
         )
         if (!existsAnywhereElse && !sonstige.memberIds.includes(memberId)) {
           sonstige.memberIds.push(memberId)
+          movedToOtherIds.push(memberId)
         }
       }
     }
 
     workgroups.value = workgroups.value.filter(group => group.id !== groupId)
-    return target.name
+    return { group: snapshot, index, movedToOtherIds }
+  }
+
+  function restoreWorkgroup(snapshot: DeletedWorkgroupSnapshot) {
+    if (workgroups.value.some(group => group.id === snapshot.group.id)) return
+
+    if (snapshot.movedToOtherIds.length > 0) {
+      const sonstige = workgroups.value.find(group => group.kind === 'other')
+      if (sonstige) {
+        sonstige.memberIds = sonstige.memberIds.filter(id => !snapshot.movedToOtherIds.includes(id))
+      }
+    }
+
+    const insertAt = Math.min(Math.max(0, snapshot.index), workgroups.value.length)
+    workgroups.value.splice(insertAt, 0, {
+      ...snapshot.group,
+      memberIds: [...snapshot.group.memberIds],
+    })
   }
 
   return {
@@ -189,5 +220,6 @@ export function useActionWorkgroups() {
     createWorkgroup,
     updateWorkgroup,
     deleteWorkgroup,
+    restoreWorkgroup,
   }
 }

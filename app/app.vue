@@ -175,5 +175,5 @@ const pageTransition = computed(() => {
   <NuxtLayout>
     <NuxtPage :transition="pageTransition" />
   </NuxtLayout>
-  <Toaster position="bottom-left" />
+  <Toaster position="bottom-center" />
 </template>

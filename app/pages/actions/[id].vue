@@ -334,7 +334,7 @@ watch(activeTab, (tab) => {
       </template>
 
       <!-- Übersicht -->
-      <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:overflow-hidden lg:pt-0 lg:pb-0">
+      <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mb-4 lg:overflow-hidden lg:pt-0 lg:pb-0">
         <ActionOverview
           :action-title="actionTitle"
           :initial-location="matchedAction?.location"

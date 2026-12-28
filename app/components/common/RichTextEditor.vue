@@ -30,6 +30,8 @@ const props = withDefaults(defineProps<{
 })
 
 const modelValue = defineModel<string>({ default: '' })
+// Initialen Inhalt schon beim SSR rendern, danach bleibt er nicht-reaktiv (Cursor bleibt erhalten)
+const initialHtml = modelValue.value ?? ''
 
 const editorRef = ref<HTMLDivElement | null>(null)
 const linkPopoverOpen = ref(false)
@@ -277,6 +279,7 @@ onBeforeUnmount(() => {
           props.minHeightClass,
           props.disabled && 'cursor-not-allowed opacity-60',
         )"
+        v-html="initialHtml"
         @input="handleInput"
         @keydown="handleKeydown"
         @keyup="syncFormats"
