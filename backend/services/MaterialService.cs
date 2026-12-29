@@ -62,6 +62,18 @@ public sealed class MaterialService(
   public Task DeleteAsync(ulong userId, ulong organizationId, uint materialId, CancellationToken ct) =>
     materials.DeleteAsync(userId, organizationId, materialId, ct);
 
+  public Task<MaterialGroupsDto> GetGroupsAsync(ulong userId, ulong organizationId, CancellationToken ct) =>
+    materials.GetGroupsAsync(userId, organizationId, ct);
+
+  public Task<uint> CreateGroupAsync(ulong userId, ulong organizationId, MaterialGroupWriteRequest request, CancellationToken ct) =>
+    materials.CreateGroupAsync(userId, organizationId, request.Validate(false), ct);
+
+  public Task UpdateGroupAsync(ulong userId, ulong organizationId, uint groupId, MaterialGroupWriteRequest request, CancellationToken ct) =>
+    materials.UpdateGroupAsync(userId, organizationId, groupId, request.Validate(true), ct);
+
+  public Task ArchiveGroupAsync(ulong userId, ulong organizationId, uint groupId, uint revision, CancellationToken ct) =>
+    materials.ArchiveGroupAsync(userId, organizationId, groupId, revision, ct);
+
   // --------------------------------------------------
   // Verschachtelte Materialstruktur erstellen
   // --------------------------------------------------

@@ -42,6 +42,7 @@ export function createMaterialWriteSession(
   getKey: () => string | null,
   reload: () => Promise<void>,
   publishBusy: (busy: boolean) => void,
+  describeError: (error: unknown) => string = materialWriteError,
 ) {
   let revision = 0
   let busy = false
@@ -58,7 +59,7 @@ export function createMaterialWriteSession(
       await operation()
       result = { status: 'success' }
     } catch (error) {
-      result = { status: 'error', message: materialWriteError(error) }
+      result = { status: 'error', message: describeError(error) }
     }
     try {
       if (!current()) return { status: 'stale' }

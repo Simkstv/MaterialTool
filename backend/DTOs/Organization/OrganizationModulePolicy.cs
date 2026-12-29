@@ -6,12 +6,13 @@ namespace Backend.DTOs.Organization;
 internal static class OrganizationModulePolicy
 {
   public const int Material = 4;
+  public const int MaterialGroups = 8;
   private static readonly Dictionary<string, int> Flags = new(StringComparer.Ordinal)
   {
     ["actions"] = 1,
     ["cookbook"] = 2,
     ["material"] = Material,
-    ["materialGroups"] = 8,
+    ["materialGroups"] = MaterialGroups,
     ["scanner"] = 16,
     ["damages"] = 32,
   };

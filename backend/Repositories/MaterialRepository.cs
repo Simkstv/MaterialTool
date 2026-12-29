@@ -11,7 +11,7 @@ using MySqlConnector;
 
 namespace Backend.Repositories;
 
-public sealed class MaterialRepository(
+public sealed partial class MaterialRepository(
   DatabaseService databaseService
 )
 {
@@ -76,7 +76,8 @@ public sealed class MaterialRepository(
   // All material writes for an organization take the same organization lock.
   // The permission check, mutation and audit record are in one transaction.
   private async Task<T> WriteMaterial<T>(ulong actorId, ulong orgId, string permission,
-    Func<MySqlConnection, MySqlTransaction, HashSet<string>, Task<T>> write, CancellationToken ct)
+    Func<MySqlConnection, MySqlTransaction, HashSet<string>, Task<T>> write, CancellationToken ct,
+    int module = OrganizationModulePolicy.Material)
   {
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -86,7 +87,7 @@ public sealed class MaterialRepository(
       """, ("@org", orgId)))
     {
       var mask = await cmd.ExecuteScalarAsync(ct);
-      if (mask is null || mask is DBNull || (Convert.ToInt32(mask) & OrganizationModulePolicy.Material) != 0)
+      if (mask is null || mask is DBNull || (Convert.ToInt32(mask) & module) != 0)
         throw new AppException(403, "MODULE_DISABLED", "Dieses Modul ist für die Organisation nicht verfügbar.");
     }
     var granted = new HashSet<string>(StringComparer.Ordinal);
