@@ -6,6 +6,8 @@ import { materialApi } from '@/services/materialApi'
 import { createMaterialReadSession, emptyMaterialReadState } from '@/lib/materialRead'
 import { createMaterialWriteSession, type MaterialWritePayload, type MaterialWriteResult } from '@/lib/materialWrite'
 
+import type { MaterialPresetWritePayload } from '@/lib/materialPreset'
+
 export function useMaterialInventory() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
   const { hasPermission } = usePermissions()
@@ -49,6 +51,7 @@ export function useMaterialInventory() {
   return {
     state, reload: session.load, frontendOnly, saving,
     create: (payload: MaterialWritePayload) => write(id => materialApi.create(id, payload)),
+    createFromPreset: (payload: MaterialPresetWritePayload) => write(id => materialApi.createFromPreset(id, payload)),
     update: (materialId: number, payload: MaterialWritePayload) => write(id => materialApi.update(id, materialId, payload)),
     remove: (materialId: number) => write(id => materialApi.remove(id, materialId)),
   }

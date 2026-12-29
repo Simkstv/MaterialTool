@@ -9,6 +9,7 @@ import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { usePermissions } from '@/composables/usePermissions'
 import { validMaterialWrite } from '@/lib/materialWrite'
+import { validMaterialPreset, type MaterialPresetWritePayload } from '@/lib/materialPreset'
 import { findInventoryMaterial } from '@/lib/materialHierarchy'
 import MaterialCreateModal, {
   type MaterialCreatePayload,
@@ -84,7 +85,7 @@ const createModalOpen = ref(false)
 const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
-const { state: inventory, reload, frontendOnly, saving, create, update, remove } = useMaterialInventory()
+const { state: inventory, reload, frontendOnly, saving, create, update, remove, createFromPreset } = useMaterialInventory()
 const { hasPermission } = usePermissions()
 const canCreate = computed(() => frontendOnly || hasPermission('Material.create'))
 const canEdit = computed(() => frontendOnly || hasPermission('Material.edit'))
@@ -256,8 +257,26 @@ async function handleDeleteMaterial(material: Material) {
   else if (result.status === 'error') toast.error(result.message)
 }
 
-function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
-  if (!frontendOnly) return
+async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
+  if (!frontendOnly) {
+    if (!canCreate.value || saving.value || inventory.value.status !== 'ready') return
+    const request: MaterialPresetWritePayload = {
+      name: payload.preset.name, category: payload.preset.category, count: payload.count,
+      location: payload.location, createGroups: payload.createGroups, items: payload.items,
+    }
+    if (!validMaterialPreset(request)) {
+      toast.error('Bitte prüfe Vorlage, Mengen und Lagerort.')
+      return
+    }
+    const result = await createFromPreset(request)
+    if (result.status === 'success') {
+      presetModalOpen.value = false
+      toast.success('Material aus Vorlage angelegt.')
+    } else if (result.status === 'error') {
+      toast.error(result.message)
+    }
+    return
+  }
   const table = materialTableRef.value
   const existingInventoryNumbers = table?.getExistingInventoryNumbers() ?? []
   let nextId = table?.getNextId() ?? Date.now()
@@ -362,6 +381,10 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
         <Button variant="outline" size="sm" :disabled="saving || inventory.status === 'loading'" @click="reload">
           Aktualisieren
         </Button>
+        <Button v-if="mode === 'items' && canCreate" variant="outline" size="sm" :disabled="saving || inventory.status !== 'ready'" @click="presetModalOpen = true">
+          <Layers class="size-4" />
+          Aus Vorlage
+        </Button>
         <Button v-if="mode === 'items' && canCreate" size="sm" :disabled="saving || inventory.status !== 'ready'" @click="handleCreateClick">
           <Plus class="size-4" />
           {{ addLabel }}
@@ -429,7 +452,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
                flex-col overflow-hidden"
       >
         <p v-if="!frontendOnly" class="py-2 text-sm text-muted-foreground">
-          Materialbestand aus der Datenbank. Vorlagen und Logbuch sind noch nicht angebunden.
+          Materialbestand aus der Datenbank. Das Logbuch ist noch nicht angebunden.
         </p>
         <p v-if="!frontendOnly && (inventory.status === 'idle' || inventory.status === 'loading')" role="status" class="py-4 text-sm text-muted-foreground">
           Materialien werden geladen …
@@ -471,8 +494,10 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     />
 
     <MaterialPresetModal
-      v-if="frontendOnly && mode === 'items'"
+      v-if="mode === 'items'"
       v-model:open="presetModalOpen"
+      :controlled-save="!frontendOnly"
+      :loading="saving"
       :default-location="defaultCreateLocation"
       @save="handleCreateFromPreset"
     />

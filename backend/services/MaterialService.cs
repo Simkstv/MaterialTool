@@ -42,6 +42,9 @@ public sealed class MaterialService(
   public Task<uint> CreateAsync(ulong userId, ulong organizationId, MaterialWriteRequest request, CancellationToken ct) =>
     materials.CreateAsync(userId, organizationId, request.Validate(), ct);
 
+  public Task<List<uint>> CreateFromPresetAsync(ulong userId, ulong organizationId, MaterialPresetRequest request, CancellationToken ct) =>
+    materials.CreateFromPresetAsync(userId, organizationId, request.Validate(), ct);
+
   public Task UpdateAsync(ulong userId, ulong organizationId, uint materialId, MaterialWriteRequest request, CancellationToken ct) =>
     materials.UpdateAsync(userId, organizationId, materialId, request.Validate(), ct);
 

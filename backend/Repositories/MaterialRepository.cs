@@ -164,25 +164,71 @@ public sealed class MaterialRepository(
     {
       if (values.ParentId.HasValue)
         await ValidateHierarchyAsync(c, t, orgId, null, values.ParentId, values.IsContainer ?? false, ct);
-      await using var cmd = Command(c, t, """
-        INSERT INTO materials (organization_id, name, category, location, quantity, status, parent_id, is_container)
-        VALUES (@org, @name, @category, @location, @quantity, @status, @parent, @container);
-        """, ("@org", orgId), ("@name", values.Name), ("@category", values.Category),
-        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status),
-        ("@parent", (object?)values.ParentId ?? DBNull.Value), ("@container", values.IsContainer ?? false));
-      await cmd.ExecuteNonQueryAsync(ct);
-      var id = checked((uint)cmd.LastInsertedId);
-      // The public inventory number is stable across renames and moves. It is
-      // assigned before commit, using the same format as migration 006.
-      await using (var number = Command(c, t, """
-        UPDATE materials SET inventory_number = CONCAT('VP-', organization_id, '-', id)
-        WHERE organization_id = @org AND id = @id;
-        """, ("@org", orgId), ("@id", id)))
+      return await InsertMaterialAsync(c, t, actorId, orgId, values, ct);
+    }, ct);
+
+  private static async Task<uint> InsertMaterialAsync(MySqlConnection c, MySqlTransaction t,
+    ulong actorId, ulong orgId, MaterialWriteValues values, CancellationToken ct)
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO materials (organization_id, name, category, location, quantity, status, parent_id, is_container)
+      VALUES (@org, @name, @category, @location, @quantity, @status, @parent, @container);
+      """, ("@org", orgId), ("@name", values.Name), ("@category", values.Category),
+      ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status),
+      ("@parent", (object?)values.ParentId ?? DBNull.Value), ("@container", values.IsContainer ?? false));
+    await cmd.ExecuteNonQueryAsync(ct);
+    var id = checked((uint)cmd.LastInsertedId);
+    // The public inventory number is stable across renames and moves. It is
+    // assigned before commit, using the same format as migration 006.
+    await using (var number = Command(c, t, """
+      UPDATE materials SET inventory_number = CONCAT('VP-', organization_id, '-', id)
+      WHERE organization_id = @org AND id = @id;
+      """, ("@org", orgId), ("@id", id)))
+    {
+      await number.ExecuteNonQueryAsync(ct);
+    }
+    await AuditMaterial(c, t, actorId, orgId, id, "Material.create", ct);
+    return id;
+  }
+
+  // One transaction and the existing organization lock cover the entire batch.
+  // Every parent ID is created here; the client cannot reference existing or foreign IDs.
+  public Task<List<uint>> CreateFromPresetAsync(ulong actorId, ulong orgId, MaterialPresetValues preset, CancellationToken ct) =>
+    WriteMaterial<List<uint>>(actorId, orgId, "Material.create", async (c, t, granted) =>
+    {
+      var ids = new List<uint>();
+      var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+      if (preset.CreateGroups)
       {
-        await number.ExecuteNonQueryAsync(ct);
+        await using var cmd = Command(c, t, """
+          SELECT name FROM materials WHERE organization_id = @org AND is_container = TRUE;
+          """, ("@org", orgId));
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct)) names.Add(reader.GetString(0));
       }
-      await AuditMaterial(c, t, actorId, orgId, id, "Material.create", ct);
-      return id;
+      long sequence = 1;
+      for (var set = 0; set < preset.Count; set++)
+      {
+        uint? parentId = null;
+        if (preset.CreateGroups)
+        {
+          string name;
+          do { name = $"{preset.Group.Name} {(sequence++).ToString(CultureInfo.InvariantCulture)}"; }
+          while (!names.Add(name));
+          parentId = await InsertMaterialAsync(c, t, actorId, orgId, preset.Group with { Name = name }, ct);
+          ids.Add(parentId.Value);
+        }
+        foreach (var line in preset.Items.Where(line => !line.IsPool))
+          ids.Add(await InsertMaterialAsync(c, t, actorId, orgId,
+            line.Material with { ParentId = parentId }, ct));
+      }
+      foreach (var line in preset.Items.Where(line => line.IsPool))
+      {
+        var quantity = checked(line.Material.Quantity * (uint)preset.Count);
+        ids.Add(await InsertMaterialAsync(c, t, actorId, orgId,
+          line.Material with { Quantity = quantity }, ct));
+      }
+      return ids;
     }, ct);
 
   public Task UpdateAsync(ulong actorId, ulong orgId, uint id, MaterialWriteValues values, CancellationToken ct) =>

@@ -53,6 +53,16 @@ public sealed class MaterialController(
     return StatusCode(StatusCodes.Status201Created, new { id });
   }
 
+  [HttpPost("from-preset")]
+  [RequestSizeLimit(64_000)]
+  public async Task<IActionResult> CreateFromPreset(ulong organizationId, [FromBody] MaterialPresetRequest request, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == 0)
+      return Unauthorized();
+    var ids = await materialService.CreateFromPresetAsync(userId, organizationId, request, ct);
+    return StatusCode(StatusCodes.Status201Created, new { ids });
+  }
+
   // PUT replaces the five editable fields, not the complete database record.
   [HttpPut("{materialId}")]
   [RequestSizeLimit(16_000)]

@@ -1,6 +1,7 @@
 import type { MaterialDto } from '@/types/dto'
 import { materialListPath } from '@/lib/materialRead'
 import type { MaterialWritePayload } from '@/lib/materialWrite'
+import type { MaterialPresetWritePayload } from '@/lib/materialPreset'
 
 const writeOptions = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000 } as const
 
@@ -15,6 +16,11 @@ export const materialApi = {
   async create(organizationId: string, payload: MaterialWritePayload): Promise<{ id: number }> {
     return await $fetch<{ id: number }>(materialListPath(organizationId), {
       ...writeOptions, method: 'POST', body: payload,
+    })
+  },
+  async createFromPreset(organizationId: string, payload: MaterialPresetWritePayload): Promise<{ ids: number[] }> {
+    return await $fetch<{ ids: number[] }>(`${materialListPath(organizationId)}/from-preset`, {
+      ...writeOptions, method: 'POST', body: payload, timeout: 60_000,
     })
   },
   async update(organizationId: string, materialId: number, payload: MaterialWritePayload): Promise<void> {
