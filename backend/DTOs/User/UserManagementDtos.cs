@@ -4,57 +4,30 @@ namespace Backend.DTOs.User;
 
 public sealed class CreateUserRequest
 {
-  [Required, StringLength(100)]
-  public string FirstName { get; init; } = string.Empty;
-
-  [Required, StringLength(100)]
-  public string LastName { get; init; } = string.Empty;
-
-  [Required, EmailAddress, StringLength(254)]
-  public string Email { get; init; } = string.Empty;
-
-  // Optional: Ohne initiales Passwort ist keine Anmeldung möglich.
-  [StringLength(1024, MinimumLength = 15)]
-  public string? InitialPassword { get; init; }
+  [Required, StringLength(100)] public string FirstName { get; init; } = "";
+  [Required, StringLength(100)] public string LastName { get; init; } = "";
+  [Required, EmailAddress, StringLength(254)] public string Email { get; init; } = "";
+  [Required, StringLength(1024, MinimumLength = 15)] public string InitialPassword { get; init; } = "";
+  [System.Text.Json.Serialization.JsonNumberHandling(System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString)]
+  public ulong? OrganizationId { get; init; }
+  public bool OrganizationAdmin { get; init; }
+  public bool PlatformAdmin { get; init; }
 }
 
 public sealed class UpdateUserRequest
 {
-  [Required, StringLength(100)]
-  public string FirstName { get; init; } = string.Empty;
-
-  [Required, StringLength(100)]
-  public string LastName { get; init; } = string.Empty;
-
-  [Required, EmailAddress, StringLength(254)]
-  public string Email { get; init; } = string.Empty;
+  [Required, StringLength(100)] public string FirstName { get; init; } = "";
+  [Required, StringLength(100)] public string LastName { get; init; } = "";
+  [Required, EmailAddress, StringLength(254)] public string Email { get; init; } = "";
 }
 
-public sealed class SetUserStatusRequest
-{
-  // Nullable, damit ein fehlendes JSON-Feld nicht als false gilt.
-  [Required]
-  public bool? IsActive { get; init; }
-}
-
-// IDs werden als Strings übertragen, damit JavaScript keine Präzision verliert.
-// Passwort-Hash und AuthSubject gehören nie in die API-Antwort.
+public sealed class SetUserStatusRequest { [Required] public bool? IsActive { get; init; } }
+public sealed class SetAdminRequest { [Required] public bool? IsAdmin { get; init; } }
+public sealed record ManagedOrganizationDto(string Id, string Name);
 public sealed record UserManagementDto(
-  string Id,
-  string FirstName,
-  string LastName,
-  string Email,
-  string? AvatarKey,
-  bool IsActive,
-  bool HasPassword,
-  bool HasPlatformRole,
-  DateTime? EmailVerifiedAt,
-  DateTime? LastLoginAt,
-  DateTime CreatedAt,
-  DateTime UpdatedAt
+  string Id, string FirstName, string LastName, string Email, string? AvatarKey,
+  bool IsActive, bool HasPassword, bool HasPlatformRole, bool IsPlatformAdmin,
+  bool IsOrganizationAdmin, string? MembershipStatus, string Organizations,
+  DateTime? EmailVerifiedAt, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt
 );
-
-public sealed record UserPageDto(
-  IReadOnlyList<UserManagementDto> Items,
-  string? NextCursor
-);
+public sealed record UserPageDto(IReadOnlyList<UserManagementDto> Items, string? NextCursor);
