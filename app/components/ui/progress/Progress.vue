@@ -11,7 +11,7 @@ import {
 const props = withDefaults(
   defineProps<ProgressRootProps & {
     variant?: "default" | "success"
-    size?: "default" | "sm"
+    size?: "default" | "sm" | "xs"
     class?: HTMLAttributes["class"]
   }>(),
   {
@@ -31,7 +31,7 @@ const delegatedProps = reactiveOmit(props, "class", "variant", "size")
     :class="
       cn(
         'relative w-full overflow-hidden rounded-full',
-        props.size === 'sm' ? 'h-1.5' : 'h-2',
+        props.size === 'xs' ? 'h-1' : props.size === 'sm' ? 'h-1.5' : 'h-2',
         props.variant === 'success' ? 'bg-foreground/10' : 'bg-primary/20',
         props.class,
       )

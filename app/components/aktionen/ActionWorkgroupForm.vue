@@ -102,7 +102,7 @@ onMounted(() => {
   >
     <div class="flex items-center gap-2">
       <div
-        class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground ring-1 ring-inset ring-current/20"
+        class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground"
         aria-hidden="true"
       >
         <component

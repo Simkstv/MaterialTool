@@ -4,10 +4,9 @@ import { onClickOutside } from '@vueuse/core'
 import {
   ArrowRight,
   Compass,
-  Copy,
-  ExternalLink,
   Loader2,
   MapPin,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -31,6 +30,7 @@ import { useLocationAutocomplete, type LocationSuggestion } from '@/composables/
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Combobox,
@@ -48,7 +48,19 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
@@ -77,6 +89,9 @@ interface ActionTodoItem {
   targetTab?: string
   targetLabel?: string
 }
+
+// Temporär ausgeblendet — bei Bedarf wieder auf true setzen
+const showDescription = false
 
 // ---------------------------------------------------------------------------
 // Notizen (RichTextEditor)
@@ -214,18 +229,6 @@ const mapsUrl = computed(() => {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
 })
 
-async function copyAddress() {
-  const text = [locationName.value, locationAddress.value].filter(Boolean).join(', ')
-  if (!text) return
-  try {
-    await navigator.clipboard.writeText(text)
-    toast.success('Adresse kopiert')
-  }
-  catch {
-    toast.error('Adresse konnte nicht kopiert werden')
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Verantwortliche & AKs (Single Source of Truth via useActionWorkgroups)
 // ---------------------------------------------------------------------------
@@ -251,10 +254,27 @@ const visibleWorkgroups = computed(() =>
   orderedWorkgroups.value.filter(group => group.kind !== 'other' || group.memberIds.length > 0),
 )
 
-// Personen aus AK entfernen (sofort, ohne Modal-Reibung) oder per Rechtsklick aus gesamter Aktion
+// Personen-Aktionen per Klick-Popover (ruhige Chips, auch auf Touch sofort auffindbar)
+const openPersonMenuKey = ref<string | null>(null)
+
+function getPersonChipKey(groupId: string, personId: string) {
+  return `${groupId}-${personId}`
+}
+
+function closePersonMenu() {
+  openPersonMenuKey.value = null
+}
+
+// Personen aus AK entfernen (sofort, ohne Modal-Reibung) oder per Menü aus gesamter Aktion
 function executeRemovePersonFromAction(personId: string, personName: string) {
+  closePersonMenu()
   removePersonFromAction(personId)
   toast.success(`${personName} wurde aus der Aktion entfernt`)
+}
+
+function executeRemovePersonFromWorkgroup(personId: string, groupId: string) {
+  closePersonMenu()
+  removePersonFromWorkgroup(personId, groupId)
 }
 
 // AK erstellen (oben rechts) & inline bearbeiten (Icon-Picker + unsichtbares Inline-Input)
@@ -366,6 +386,16 @@ function setPersonPopoverOpen(groupId: string, open: boolean) {
   }
 }
 
+function startEditAkName(group: ActionWorkgroup) {
+  if (group.isProtected) return
+  nextTick(() => {
+    const input = document.querySelector<HTMLInputElement>(`[data-ak-drop-id="${group.id}"] input`)
+    if (!input) return
+    input.focus()
+    input.select()
+  })
+}
+
 function getSelectedNamesForGroup(group: ActionWorkgroup): string[] {
   return group.memberIds
     .map(id => peopleById.value.get(id)?.name)
@@ -475,6 +505,7 @@ function handleWindowPointerMove(event: PointerEvent) {
     if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
 
     candidate.hasMoved = true
+    openPersonMenuKey.value = null
     pendingPointerDrag.value = null
     dragState.value = candidate
     document.body.style.userSelect = 'none'
@@ -517,6 +548,7 @@ function handleWindowPointerCancel() {
 
 function handleWindowPointerUp(event: PointerEvent) {
   cleanupPointerListeners()
+  const clicked = pendingPointerDrag.value
   const active = dragState.value
   const targetGroupId = active ? findDropGroupId(event.clientX, event.clientY) : null
   const insertAt = targetGroupId ? computeInsertIndex(targetGroupId, event.clientX, event.clientY) : 0
@@ -526,6 +558,13 @@ function handleWindowPointerUp(event: PointerEvent) {
   dragOverGroupId.value = null
   dragInsertIndex.value = null
   dragWiggle.reset()
+
+  // Kurzer Klick ohne Drag -> Aktions-Popover für den Chip umschalten
+  if (!active && clicked) {
+    const key = getPersonChipKey(clicked.sourceGroupId, clicked.person.id)
+    openPersonMenuKey.value = openPersonMenuKey.value === key ? null : key
+    return
+  }
 
   if (!active || !targetGroupId) return
 
@@ -734,33 +773,34 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-6 pb-4 lg:-ml-4 lg:flex-row lg:items-stretch lg:gap-0 lg:overflow-hidden lg:pb-0">
-    <!-- Linke Spalte: eigene ScrollArea auf Desktop + zentrierter max-w-Container -->
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col lg:overflow-hidden">
-      <ScrollArea class="min-h-0 flex-1">
-        <div class="flex w-full flex-col items-center lg:px-10 lg:pt-6 lg:pb-10 xl:px-16">
-          <div class="flex w-full max-w-[740px] flex-col gap-8">
-        <!-- 1. Notizen -->
-        <section :class="cn('flex flex-col gap-2.5', dragState && 'pointer-events-none select-none')">
-          <div class="flex min-h-8 items-center">
-            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-              Notizen
-            </h2>
-          </div>
+  <ScrollArea class="min-h-0 flex-1 lg:-mx-4">
+    <div class="flex flex-col gap-6 pb-4 lg:flex-row lg:items-start lg:gap-0 lg:pr-4 lg:pb-10">
+      <!-- Linke Spalte: zentrierter max-w-Container -->
+      <div class="flex min-w-0 flex-1 flex-col items-center lg:px-10 lg:pt-6 xl:px-16">
+        <div class="flex w-full max-w-[740px] flex-col gap-8">
+        <!-- 1. Beschreibung (temporär ausgeblendet) -->
+        <section
+          v-if="showDescription"
+          :class="cn('flex flex-col gap-2.5', dragState && 'pointer-events-none select-none')"
+        >
+          <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+            Beschreibung
+          </h2>
           <RichTextEditor
             v-model="notesHtml"
-            placeholder="Kurze Beschreibung oder Notizen zur Aktion …"
-            aria-label="Notizen"
-            min-height-class="min-h-28"
+            placeholder="Kurze Beschreibung zur Aktion …"
+            aria-label="Beschreibung"
+            min-height-class="min-h-6"
+            compact
           />
         </section>
 
-        <!-- 2. Verantwortliche & AKs -->
+        <!-- 2. Leitende & Helfende (AKs) -->
         <section class="flex flex-col gap-2.5">
           <div :class="cn('flex flex-wrap items-center justify-between gap-2', dragState && 'pointer-events-none select-none')">
             <div class="flex items-center gap-2">
               <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-                Verantwortliche
+                Leitende &amp; Helfende
               </h2>
               <Badge
                 variant="secondary"
@@ -798,17 +838,17 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
             </div>
           </div>
 
-          <!-- Kompakte AK-Zeilen in fester Reihenfolge -->
+          <!-- Ruhige AK-Blöcke: Heading oben, Chips mit voller Breite darunter -->
           <div class="flex flex-col divide-y divide-border/70 border-t border-border/70">
             <div
               v-for="group in visibleWorkgroups"
               :key="group.id"
               :data-ak-drop-id="group.id"
-              class="group/ak flex flex-col gap-2 px-1 py-3.5 sm:flex-row sm:items-start sm:gap-4"
+              class="group/ak flex flex-col gap-2.5 py-4"
             >
-              <!-- AK Label links (Icon & Name inline editierbar) -->
-              <div class="flex shrink-0 items-center justify-between gap-2 sm:w-44 sm:pt-0.5">
-                <div class="flex min-w-0 flex-1 items-center gap-2.5">
+              <!-- AK Header (ruhiger: Icon ohne Box & Name links; Löschen + Zahl rechts) -->
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex min-w-0 flex-1 items-center gap-2">
                   <ResponsivePopover
                     v-if="!group.isProtected"
                     :open="iconPickerAkId === group.id"
@@ -822,11 +862,11 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                       <button
                         type="button"
                         :aria-label="`Icon für ${group.name} ändern`"
-                        class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-secondary text-foreground transition-colors hover:bg-secondary/70"
+                        class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
                       >
                         <component
                           :is="getAkIcon(group.icon)"
-                          class="size-3.5"
+                          class="size-4"
                         />
                       </button>
                     </template>
@@ -840,12 +880,12 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   </ResponsivePopover>
                   <span
                     v-else
-                    class="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground"
+                    class="flex size-6 shrink-0 items-center justify-center text-muted-foreground"
                     aria-hidden="true"
                   >
                     <component
                       :is="getAkIcon(group.icon)"
-                      class="size-3.5"
+                      class="size-4"
                     />
                   </span>
 
@@ -855,14 +895,14 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   >
                     <span
                       aria-hidden="true"
-                      class="invisible col-start-1 row-start-1 truncate pr-1.5 text-sm font-semibold leading-5 whitespace-pre"
+                      class="invisible col-start-1 row-start-1 px-1.5 text-[13px] font-medium leading-5 whitespace-pre"
                     >{{ getAkNameValue(group) || 'AK-Name …' }}</span>
                     <Input
                       :model-value="getAkNameValue(group)"
                       size="1"
                       :aria-label="`Name für ${group.name}`"
                       placeholder="AK-Name …"
-                      class="col-start-1 row-start-1 -ml-1.5 h-7 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 text-sm font-semibold leading-5 text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-7 md:border-transparent dark:bg-transparent dark:focus-visible:bg-input/30"
+                      class="col-start-1 row-start-1 -ml-1.5 h-7 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 text-[13px] font-medium leading-5 text-muted-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border hover:text-foreground focus-visible:border-ring focus-visible:bg-background focus-visible:text-foreground focus-visible:shadow-xs md:h-7 md:border-transparent md:text-[13px] dark:bg-transparent dark:focus-visible:bg-input/30"
                       @focus="handleAkNameFocus(group)"
                       @update:model-value="(val) => handleAkNameInput(group, val)"
                       @blur="commitEditAkName(group)"
@@ -872,34 +912,128 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   </div>
                   <span
                     v-else
-                    class="truncate text-sm font-semibold leading-5 text-muted-foreground"
+                    class="truncate text-[13px] font-medium leading-5 text-muted-foreground"
                   >
                     {{ group.name }}
                   </span>
-
-                  <span class="shrink-0 text-xs font-medium text-muted-foreground/70 tabular-nums">
-                    {{ group.memberIds.length }}
-                  </span>
                 </div>
 
-                <!-- Mobile AK löschen -->
-                <Button
-                  v-if="!group.isProtected"
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  class="text-muted-foreground hover:text-destructive sm:hidden"
-                  :aria-label="`${group.name} löschen`"
-                  @click="requestDeleteAk(group)"
-                >
-                  <Trash2 class="size-3.5" />
-                </Button>
+                <!-- Rechts: schneller + Button (Person hinzufügen) + ruhiges 3-Punkte-Menü (Bearbeiten / AK löschen) -->
+                <div class="flex shrink-0 items-center gap-1">
+                  <ResponsivePopover
+                    :open="openPersonPopoverAkId === group.id"
+                    :title="`Person zu ${group.name}`"
+                    description="Suche und wähle eine oder mehrere Personen aus."
+                    align="end"
+                    :side-offset="6"
+                    content-class="w-76 overflow-hidden p-0"
+                    drawer-content-class="h-[75dvh]"
+                    @update:open="(open) => setPersonPopoverOpen(group.id, open)"
+                  >
+                    <template #trigger>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        roundness="rounded"
+                        :aria-label="`Person zu ${group.name} hinzufügen`"
+                        :class="cn(
+                          'text-muted-foreground hover:text-foreground',
+                          dragState && 'pointer-events-none opacity-0',
+                        )"
+                      >
+                        <Plus class="size-3.5" />
+                      </Button>
+                    </template>
+
+                    <template #drawer-subheader>
+                      <SearchInput
+                        v-model="personSearch"
+                        type="search"
+                        enterkeyhint="search"
+                        clearable
+                        placeholder="Person suchen …"
+                        aria-label="Person suchen"
+                        @keydown="handlePersonSearchKeydown"
+                      />
+                    </template>
+
+                    <template #default="{ isMobile }">
+                      <PlanerPeopleList
+                        v-if="isMobile"
+                        variant="sheet"
+                        :people="filteredPeople"
+                        :selected="getSelectedNamesForGroup(group)"
+                        @toggle="(person) => togglePersonInWorkgroup(person.id, group.id)"
+                      />
+                      <div
+                        v-else
+                        class="flex flex-col"
+                      >
+                        <div class="border-b border-border p-1.5">
+                          <SearchInput
+                            v-model="personSearch"
+                            variant="subtle"
+                            :completion-suffix="personCompletionSuffix"
+                            :show-enter-hint="Boolean(personCompletionSuffix) || highlightedPersonIndex >= 0"
+                            placeholder="Person suchen …"
+                            aria-label="Person suchen"
+                            @keydown="handlePersonSearchKeydown"
+                          />
+                        </div>
+                        <PlanerPeopleList
+                          :people="filteredPeople"
+                          :selected="getSelectedNamesForGroup(group)"
+                          :highlighted-index="highlightedPersonIndex"
+                          max-height="220px"
+                          @highlight="highlightedPersonIndex = $event"
+                          @toggle="(person) => togglePersonInWorkgroup(person.id, group.id)"
+                        />
+                      </div>
+                    </template>
+                  </ResponsivePopover>
+
+                  <DropdownMenu v-if="!group.isProtected">
+                    <DropdownMenuTrigger as-child>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        roundness="rounded"
+                        :aria-label="`Optionen für ${group.name}`"
+                        :class="cn(
+                          'text-muted-foreground hover:text-foreground',
+                          dragState && 'pointer-events-none opacity-0',
+                        )"
+                      >
+                        <MoreHorizontal class="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      class="w-44"
+                    >
+                      <DropdownMenuItem @select="startEditAkName(group)">
+                        <Pencil class="size-3.5" />
+                        Bearbeiten
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        @select="requestDeleteAk(group)"
+                      >
+                        <Trash2 class="size-3.5" />
+                        AK löschen
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
 
-              <!-- Ziehbare PersonTags (identisch zum PlanerBlockDrawer) -->
+              <!-- Ziehbare PersonTags (volle Breite, mehr Whitespace) -->
               <div
                 data-person-chips
-                class="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-2"
+                class="flex min-h-8 min-w-0 flex-wrap items-center gap-2.5"
               >
                 <template
                   v-for="(person, personIndex) in getMembers(group)"
@@ -913,37 +1047,68 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                     aria-hidden="true"
                   />
 
-                  <ContextMenu>
-                    <ContextMenuTrigger as-child>
-                      <PersonTag
-                        v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
-                        data-person-chip
-                        :name="person.name"
-                        :avatar="person.avatar"
-                        :initials="person.initials"
-                        :avatar-class="person.avatarClass"
-                        variant="outline"
-                        removable
-                        class="cursor-grab touch-none select-none transition-[box-shadow,border-color,opacity] hover:shadow-xs active:cursor-grabbing"
-                        @pointerdown="handlePersonPointerDown($event, person, group.id)"
-                        @remove="removePersonFromWorkgroup(person.id, group.id)"
-                      />
-                    </ContextMenuTrigger>
-                    <ContextMenuContent class="w-52">
-                      <ContextMenuItem @click="removePersonFromWorkgroup(person.id, group.id)">
-                        <UserMinus class="size-3.5" />
-                        Aus AK entfernen
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem
-                        variant="destructive"
-                        @click="executeRemovePersonFromAction(person.id, person.name)"
-                      >
-                        <Trash2 class="size-3.5" />
-                        Aus Aktion entfernen
-                      </ContextMenuItem>
-                    </ContextMenuContent>
-                  </ContextMenu>
+                  <Popover
+                    :open="openPersonMenuKey === getPersonChipKey(group.id, person.id)"
+                    @update:open="(open) => { if (!open && openPersonMenuKey === getPersonChipKey(group.id, person.id)) openPersonMenuKey = null }"
+                  >
+                    <ContextMenu>
+                      <ContextMenuTrigger as-child>
+                        <PopoverAnchor as-child>
+                          <PersonTag
+                            v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
+                            data-person-chip
+                            :name="person.name"
+                            :avatar="person.avatar"
+                            :initials="person.initials"
+                            :avatar-class="person.avatarClass"
+                            variant="outline"
+                            class="cursor-pointer touch-none select-none transition-[box-shadow,border-color,opacity] hover:border-foreground/25 hover:shadow-xs active:cursor-grabbing"
+                            @pointerdown="handlePersonPointerDown($event, person, group.id)"
+                          />
+                        </PopoverAnchor>
+                      </ContextMenuTrigger>
+                      <ContextMenuContent class="w-44">
+                        <ContextMenuItem @click="executeRemovePersonFromWorkgroup(person.id, group.id)">
+                          <UserMinus class="size-3.5" />
+                          Aus AK lösen
+                        </ContextMenuItem>
+                        <ContextMenuSeparator />
+                        <ContextMenuItem
+                          variant="destructive"
+                          @click="executeRemovePersonFromAction(person.id, person.name)"
+                        >
+                          <Trash2 class="size-3.5" />
+                          Entfernen
+                        </ContextMenuItem>
+                      </ContextMenuContent>
+                    </ContextMenu>
+
+                    <PopoverContent
+                      align="start"
+                      :side-offset="6"
+                      class="w-44 p-1"
+                    >
+                      <div class="flex flex-col">
+                        <button
+                          type="button"
+                          class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:outline-none"
+                          @click="executeRemovePersonFromWorkgroup(person.id, group.id)"
+                        >
+                          <UserMinus class="size-3.5 shrink-0 text-muted-foreground" />
+                          Aus AK lösen
+                        </button>
+                        <Separator class="my-1" />
+                        <button
+                          type="button"
+                          class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-destructive transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10 focus-visible:outline-none"
+                          @click="executeRemovePersonFromAction(person.id, person.name)"
+                        >
+                          <Trash2 class="size-3.5 shrink-0" />
+                          Entfernen
+                        </button>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
                 </template>
 
                 <!-- Live Drop-Platzhalter am Ende der AK-Zeile -->
@@ -954,101 +1119,12 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   aria-hidden="true"
                 />
 
-                <!-- Inline + Button direkt neben den Personenchips (wie im PlanerBlockDrawer) -->
-                <ResponsivePopover
-                  :open="openPersonPopoverAkId === group.id"
-                  :title="`Person zu ${group.name}`"
-                  description="Suche und wähle eine oder mehrere Personen aus."
-                  align="start"
-                  :side-offset="6"
-                  content-class="w-76 overflow-hidden p-0"
-                  drawer-content-class="h-[75dvh]"
-                  @update:open="(open) => setPersonPopoverOpen(group.id, open)"
+                <span
+                  v-if="group.memberIds.length === 0 && !dragState"
+                  class="text-xs text-muted-foreground"
                 >
-                  <template #trigger>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      :size="group.memberIds.length === 0 ? 'xs' : 'icon-xs'"
-                      roundness="rounded"
-                      :aria-label="group.memberIds.length > 0 ? `Person zu ${group.name} hinzufügen` : undefined"
-                      :class="dragState
-                        ? 'pointer-events-none opacity-0'
-                        : group.memberIds.length === 0
-                          ? 'text-muted-foreground hover:text-foreground'
-                          : 'text-muted-foreground opacity-100 transition-opacity hover:text-foreground sm:opacity-0 sm:group-hover/ak:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100'"
-                    >
-                      <Plus class="size-3.5" />
-                      <span v-if="group.memberIds.length === 0">Person hinzufügen</span>
-                    </Button>
-                  </template>
-
-                  <template #drawer-subheader>
-                    <SearchInput
-                      v-model="personSearch"
-                      type="search"
-                      enterkeyhint="search"
-                      clearable
-                      placeholder="Person suchen …"
-                      aria-label="Person suchen"
-                      @keydown="handlePersonSearchKeydown"
-                    />
-                  </template>
-
-                  <template #default="{ isMobile }">
-                    <PlanerPeopleList
-                      v-if="isMobile"
-                      variant="sheet"
-                      :people="filteredPeople"
-                      :selected="getSelectedNamesForGroup(group)"
-                      @toggle="(person) => togglePersonInWorkgroup(person.id, group.id)"
-                    />
-                    <div
-                      v-else
-                      class="flex flex-col"
-                    >
-                      <div class="border-b border-border p-1.5">
-                        <SearchInput
-                          v-model="personSearch"
-                          variant="subtle"
-                          :completion-suffix="personCompletionSuffix"
-                          :show-enter-hint="Boolean(personCompletionSuffix) || highlightedPersonIndex >= 0"
-                          placeholder="Person suchen …"
-                          aria-label="Person suchen"
-                          @keydown="handlePersonSearchKeydown"
-                        />
-                      </div>
-                      <PlanerPeopleList
-                        :people="filteredPeople"
-                        :selected="getSelectedNamesForGroup(group)"
-                        :highlighted-index="highlightedPersonIndex"
-                        max-height="220px"
-                        @highlight="highlightedPersonIndex = $event"
-                        @toggle="(person) => togglePersonInWorkgroup(person.id, group.id)"
-                      />
-                    </div>
-                  </template>
-                </ResponsivePopover>
-              </div>
-
-              <!-- Desktop AK löschen -->
-              <div
-                v-if="!group.isProtected"
-                :class="cn(
-                  'hidden shrink-0 items-center pt-0.5 sm:flex',
-                  dragState && 'pointer-events-none opacity-0',
-                )"
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  class="text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover/ak:opacity-100 focus-visible:opacity-100"
-                  :aria-label="`${group.name} löschen`"
-                  @click="requestDeleteAk(group)"
-                >
-                  <Trash2 class="size-3.5" />
-                </Button>
+                  Noch keine Personen zugeteilt
+                </span>
               </div>
             </div>
           </div>
@@ -1065,54 +1141,37 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
             />
           </div>
           </div>
-        </div>
-      </ScrollArea>
-    </div>
+      </div>
 
-    <!-- Vertikaler Separator (Desktop, mit vertikalem Abstand) -->
-    <Separator
-      orientation="vertical"
-      class="hidden lg:my-6 lg:block lg:self-stretch lg:data-[orientation=vertical]:h-auto"
-    />
-
-    <!-- Rechte Spalte: eigene ScrollArea auf Desktop (Ort & ToDos immer im Blick) -->
-    <aside :class="cn('flex min-h-0 w-full shrink-0 flex-col lg:w-[360px] lg:overflow-hidden', dragState && 'pointer-events-none select-none')">
-      <ScrollArea class="min-h-0 flex-1 lg:-mr-4">
-        <div class="flex flex-col gap-8 lg:pt-6 lg:pr-4 lg:pb-10 lg:pl-6">
+    <!-- Rechte Spalte: sticky auf Desktop, scrollt über die gemeinsame Scrollbar ganz rechts -->
+    <aside :class="cn('flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-6 lg:mt-6 lg:w-[360px] lg:pl-4', dragState && 'pointer-events-none select-none')">
       <!-- Ort (kompakt mit 72x72 Mini-Map + Inline-Autocomplete) -->
-      <section class="flex flex-col gap-2.5">
-        <div class="flex min-h-8 items-center justify-between gap-2">
-          <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-            Ort
-          </h2>
-
-          <Button
-            v-if="!isEditingLocation"
-            type="button"
-            variant="ghost"
-            size="sm"
-            @click="startLocationEdit"
-          >
-            <Pencil class="size-3.5" />
-            Bearbeiten
-          </Button>
-          <Button
-            v-else
-            type="button"
-            variant="ghost"
-            size="sm"
-            @click="cancelLocationEdit"
-          >
-            Abbrechen
-          </Button>
-        </div>
-
+      <Card
+        variant="tonal"
+        class="gap-2.5 p-4"
+      >
+        <section class="flex flex-col gap-2.5">
         <!-- Inline Edit Mode (Autocomplete) -->
-        <div
-          v-if="isEditingLocation"
-          ref="locationEditRef"
-          class="flex flex-col gap-2.5 rounded-xl border border-border bg-background p-3"
-        >
+        <template v-if="isEditingLocation">
+          <div class="flex min-h-8 items-center justify-between gap-2">
+            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+              Ort
+            </h2>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              @click="cancelLocationEdit"
+            >
+              Abbrechen
+            </Button>
+          </div>
+
+          <div
+            ref="locationEditRef"
+            class="flex flex-col gap-2.5"
+          >
           <Combobox
             v-model:open="isLocationDropdownOpen"
             :ignore-filter="true"
@@ -1194,50 +1253,40 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               Übernehmen
             </Button>
           </div>
-        </div>
+          </div>
+        </template>
 
         <!-- View Mode -->
         <div
           v-else
-          class="flex items-center justify-between gap-3 rounded-xl border border-border bg-background py-2.5 pr-2.5 pl-3.5"
+          class="flex items-center justify-between gap-3"
         >
-          <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+              Ort
+            </h2>
             <button
               type="button"
               aria-label="Ort bearbeiten"
-              class="group -mx-1 flex min-w-0 flex-col gap-0.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
+              class="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               @click="startLocationEdit"
             >
-              <span class="truncate text-sm font-semibold leading-5 text-foreground">
-                {{ locationName }}
+              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span class="truncate text-sm font-semibold leading-5 text-foreground">
+                  {{ locationName }}
+                </span>
+                <span
+                  v-if="locationAddress"
+                  class="truncate text-xs leading-4 text-muted-foreground"
+                >
+                  {{ locationAddress }}
+                </span>
               </span>
-              <span
-                v-if="locationAddress"
-                class="truncate text-xs leading-4 text-muted-foreground"
-              >
-                {{ locationAddress }}
-              </span>
+              <Pencil
+                aria-hidden="true"
+                class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+              />
             </button>
-
-            <div class="flex items-center gap-3">
-              <a
-                :href="mapsUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Route
-                <ExternalLink class="size-3" />
-              </a>
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                @click="copyAddress"
-              >
-                <Copy class="size-3" />
-                Kopieren
-              </button>
-            </div>
           </div>
 
           <!-- Kompaktes abstraktes Karten-Thumbnail (Link zu Google Maps) -->
@@ -1246,7 +1295,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
             target="_blank"
             rel="noopener noreferrer"
             :aria-label="`Route zu ${locationName} auf Karte öffnen`"
-            class="group relative flex size-18 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-muted/60 transition-colors hover:bg-muted"
+            class="group relative flex size-18 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-background/80 transition-colors hover:bg-background"
           >
             <span
               aria-hidden="true"
@@ -1261,113 +1310,118 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
             </span>
           </a>
         </div>
-      </section>
+        </section>
+      </Card>
 
       <!-- ToDos -->
-      <section class="flex flex-col gap-3">
-        <div class="flex flex-col gap-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-              ToDos
-            </h2>
-            <Badge
-              variant="secondary"
-              size="sm"
-              class="bg-brand-mint text-brand-mint-foreground tabular-nums"
-            >
-              {{ completedTodoCount }} / {{ todos.length }} erledigt
-            </Badge>
-          </div>
+      <Card
+        variant="tonal"
+        class="gap-3 p-4"
+      >
+        <section class="flex flex-col gap-3">
+        <div class="flex items-center gap-3">
+          <h2 class="shrink-0 text-sm font-medium leading-5 text-muted-foreground">
+            ToDos
+          </h2>
 
           <Progress
             :model-value="todoProgressPercent"
             variant="success"
-            size="sm"
-            aria-label="Fortschritt der Aufgaben"
+            size="xs"
+            class="min-w-0 flex-1"
+            :aria-label="`${completedTodoCount} von ${todos.length} ToDos erledigt`"
           />
+
+          <span class="shrink-0 text-xs font-medium leading-4 text-muted-foreground tabular-nums">
+            {{ completedTodoCount }}/{{ todos.length }}
+          </span>
         </div>
 
-        <div class="flex flex-col gap-1.5">
-          <div
-            v-for="todo in todos"
-            :key="todo.id"
-            :class="cn(
-              'group/todo flex h-10 items-center justify-between gap-3 rounded-[10px] px-3 transition-colors',
-              todo.done ? 'bg-muted/35' : 'bg-muted/60',
-            )"
-          >
-            <label
-              :for="`overview-todo-${todo.id}`"
-              class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
+        <div class="flex flex-col">
+          <div class="flex flex-col divide-y divide-border/70">
+            <div
+              v-for="todo in todos"
+              :key="todo.id"
+              class="group/todo flex h-10 items-center justify-between gap-3"
             >
-              <Checkbox
-                :id="`overview-todo-${todo.id}`"
-                :model-value="todo.done"
-                @update:model-value="(val) => toggleTodo(todo.id, val)"
-              />
-              <span
-                :class="cn(
-                  'truncate text-[13px] font-medium leading-4.5',
-                  todo.done ? 'text-muted-foreground line-through' : 'text-foreground',
-                )"
+              <label
+                :for="`overview-todo-${todo.id}`"
+                class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
               >
-                {{ todo.title }}
-              </span>
-            </label>
+                <Checkbox
+                  :id="`overview-todo-${todo.id}`"
+                  :model-value="todo.done"
+                  @update:model-value="(val) => toggleTodo(todo.id, val)"
+                />
+                <span
+                  :class="cn(
+                    'truncate text-[13px] font-medium leading-4.5',
+                    todo.done ? 'text-muted-foreground line-through' : 'text-foreground',
+                  )"
+                >
+                  {{ todo.title }}
+                </span>
+              </label>
 
-            <button
-              v-if="todo.targetTab && todo.targetLabel"
-              type="button"
-              class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              @click="emit('navigateTab', todo.targetTab)"
-            >
-              {{ todo.targetLabel }}
-              <ArrowRight class="size-3" />
-            </button>
+              <button
+                v-if="todo.targetTab && todo.targetLabel"
+                type="button"
+                class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                @click="emit('navigateTab', todo.targetTab)"
+              >
+                {{ todo.targetLabel }}
+                <ArrowRight class="size-3" />
+              </button>
 
-            <Button
-              v-else-if="!todo.isModule"
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              class="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/todo:opacity-100 hover:text-destructive focus-visible:opacity-100"
-              :aria-label="`${todo.title} löschen`"
-              @click="removeTodo(todo.id)"
+              <Button
+                v-else-if="!todo.isModule"
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                class="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/todo:opacity-100 hover:text-destructive focus-visible:opacity-100"
+                :aria-label="`${todo.title} löschen`"
+                @click="removeTodo(todo.id)"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </div>
+
+            <!-- Inline neues ToDo eingeben (Enter oder Blur speichert, Escape bricht ab) -->
+            <form
+              v-if="isAddingTodo"
+              class="flex h-10 items-center gap-2"
+              @submit.prevent="submitNewTodo"
             >
-              <Trash2 class="size-3.5" />
-            </Button>
+              <Input
+                ref="newTodoInputRef"
+                v-model="newTodoDraft"
+                placeholder="Aufgabe eingeben …"
+                aria-label="Neue Aufgabe"
+                class="h-full flex-1 rounded-none border-transparent bg-transparent px-0 py-0 text-[13px] font-medium shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+                @blur="submitNewTodo"
+                @keydown.esc.prevent="cancelAddTodo"
+              />
+            </form>
           </div>
 
-          <!-- Inline neues ToDo eingeben (Enter oder Blur speichert, Escape bricht ab) -->
-          <form
-            v-if="isAddingTodo"
-            class="flex h-10 items-center gap-2 rounded-[10px] bg-muted/60 px-3"
-            @submit.prevent="submitNewTodo"
+          <div
+            v-if="!isAddingTodo"
+            class="mt-1.5"
           >
-            <Input
-              ref="newTodoInputRef"
-              v-model="newTodoDraft"
-              placeholder="Aufgabe eingeben …"
-              aria-label="Neue Aufgabe"
-              class="h-full flex-1 rounded-none border-transparent bg-transparent px-0 py-0 text-[13px] font-medium shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
-              @blur="submitNewTodo"
-              @keydown.esc.prevent="cancelAddTodo"
-            />
-          </form>
-
-          <button
-            v-else
-            type="button"
-            class="flex h-10 items-center gap-2 rounded-[10px] border border-dashed border-border px-3 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            @click="startAddTodo"
-          >
-            <Plus class="size-3.5" />
-            ToDo hinzufügen
-          </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="w-fit"
+              @click="startAddTodo"
+            >
+              <Plus class="size-4" />
+              ToDo hinzufügen
+            </Button>
+          </div>
         </div>
-      </section>
-        </div>
-      </ScrollArea>
+        </section>
+      </Card>
     </aside>
 
     <!-- Floating Wiggle Drag-Preview (wie in ActionPlaner & DraggableRowList) -->
@@ -1379,7 +1433,6 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
         :initials="dragState.person.initials"
         :avatar-class="dragState.person.avatarClass"
         variant="outline"
-        removable
         :class="cn(
           'pointer-events-none fixed z-50 shadow-lg',
           dragWiggle.transitionClass.value,
@@ -1387,5 +1440,6 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
         :style="floatingCardStyle"
       />
     </Teleport>
-  </div>
+    </div>
+  </ScrollArea>
 </template>

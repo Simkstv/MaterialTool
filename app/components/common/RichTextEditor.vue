@@ -21,11 +21,13 @@ const props = withDefaults(defineProps<{
   placeholder?: string
   ariaLabel?: string
   minHeightClass?: string
+  compact?: boolean
   disabled?: boolean
 }>(), {
   placeholder: 'Notizen hinzufügen …',
   ariaLabel: 'Notizen',
   minHeightClass: 'min-h-40',
+  compact: false,
   disabled: false,
 })
 
@@ -260,7 +262,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="group flex flex-col gap-4 rounded-lg border border-border bg-background px-4 pt-3.5 pb-3 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20">
+  <div
+    :class="cn(
+      'group flex flex-col rounded-lg border border-border bg-background transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20',
+      props.compact ? 'px-4 py-2.5' : 'gap-4 px-4 pt-3.5 pb-3',
+    )"
+  >
     <div :class="cn('relative', props.minHeightClass)">
       <span
         v-if="isEmpty"
@@ -290,12 +297,27 @@ onBeforeUnmount(() => {
 
     <div
       :class="cn(
-        'flex items-center gap-0.5 transition-opacity duration-150',
-        linkPopoverOpen
-          ? 'pointer-events-auto opacity-100'
-          : 'pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
+        'transition-all duration-150',
+        props.compact
+          ? cn(
+              'grid',
+              linkPopoverOpen
+                ? 'pointer-events-auto mt-2 grid-rows-[1fr] opacity-100'
+                : 'pointer-events-none mt-0 grid-rows-[0fr] opacity-0 group-focus-within:pointer-events-auto group-focus-within:mt-2 group-focus-within:grid-rows-[1fr] group-focus-within:opacity-100',
+            )
+          : cn(
+              linkPopoverOpen
+                ? 'pointer-events-auto opacity-100'
+                : 'pointer-events-none opacity-0 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
+            ),
       )"
     >
+      <div
+        :class="cn(
+          'flex items-center gap-0.5',
+          props.compact && 'overflow-hidden',
+        )"
+      >
       <Button
         type="button"
         variant="ghost"
@@ -428,6 +450,7 @@ onBeforeUnmount(() => {
           </form>
         </PopoverContent>
       </Popover>
+      </div>
     </div>
   </div>
 </template>

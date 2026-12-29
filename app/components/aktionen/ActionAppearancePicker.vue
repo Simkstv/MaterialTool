@@ -98,9 +98,7 @@ function selectColor(nextColor: ActionColorKey) {
             :class="cn(
               'flex size-9 items-center justify-center rounded-lg transition-[transform,box-shadow,opacity] duration-150 ease-out hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover active:scale-95',
               option.badgeClass,
-              color === option.key
-                ? 'ring-2 ring-inset ring-current/45'
-                : 'ring-1 ring-inset ring-current/10 hover:ring-current/25',
+              color === option.key && 'ring-2 ring-inset ring-current/45',
             )"
             @click="selectColor(option.key)"
           >
