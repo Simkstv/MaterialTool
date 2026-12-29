@@ -19,12 +19,14 @@ import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/use
 
 const props = defineProps<{ scope: 'platform' | 'organization' }>()
 const { user } = useCurrentUser()
+const route = useRoute()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
 const organizations = ref<ManagedOrganization[]>([])
 const selectedOrg = ref('')
 const organizationId = computed(() => platform.value ? undefined : selectedOrg.value || undefined)
-const canManage = computed(() => platform.value ? platformAdmin.value : !!selectedOrg.value)
+const canManage = computed(() => platform.value ? platformAdmin.value : organizations.value.some(org => org.id === selectedOrg.value))
+const backPath = computed(() => platform.value ? '/toolverwaltung' : '/toolverwaltung/StammAdministration')
 const rows = ref<ManagedUser[]>([])
 const cursor = ref<string | null>(null)
 const search = ref('')
@@ -32,6 +34,7 @@ const appliedSearch = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
+const organizationError = ref('')
 const modalError = ref('')
 const ready = ref(false)
 let loadVersion = 0
@@ -83,18 +86,32 @@ async function load(append = false) {
   finally { if (version === loadVersion) loading.value = false }
 }
 async function initialize() {
+  if (loading.value || saving.value) return
   ready.value = false
-  loading.value = true; error.value = ''
+  loading.value = true; error.value = ''; organizationError.value = ''
   try {
     organizations.value = await api.organizations()
-    if (!platform.value) selectedOrg.value = organizations.value[0]?.id ?? ''
+    if (!platform.value) {
+      const requested = route.query.organizationId
+      if (typeof requested === 'string') {
+        selectedOrg.value = organizations.value.some(org => org.id === requested) ? requested : ''
+        if (!selectedOrg.value) organizationError.value = 'Die ausgewählte Organisation ist nicht verfügbar. Bitte wähle eine freigegebene Organisation.'
+      } else {
+        selectedOrg.value = organizations.value[0]?.id ?? ''
+      }
+    }
+  } catch (e) {
+    organizations.value = []
+    organizationError.value = message(e)
+    if (!platform.value) selectedOrg.value = ''
+  }
+  try {
     await load()
     ready.value = true
-  } catch (e) { error.value = message(e) }
-  finally { loading.value = false }
+  } finally { loading.value = false }
 }
 onMounted(initialize)
-watch(selectedOrg, () => { if (ready.value) { search.value = ''; appliedSearch.value = ''; void load() } })
+watch(selectedOrg, () => { if (ready.value) { organizationError.value = ''; search.value = ''; appliedSearch.value = ''; void load() } })
 watch(modalOpen, open => { if (!open) { form.value.initialPassword = ''; modalError.value = '' } })
 function runSearch() { appliedSearch.value = search.value.trim(); void load() }
 function openCreate() { mode.value = 'create'; editing.value = null; form.value = blankForm(); form.value.organizationId = organizationId.value ?? ''; modalError.value = ''; modalOpen.value = true }
@@ -128,7 +145,13 @@ async function confirm() {
 </script>
 
 <template>
-  <PageHeader :title="platform ? 'Globale Benutzerverwaltung' : 'Benutzerverwaltung'">
+  <PageHeader
+    :title="platform ? 'Globale Benutzerverwaltung' : 'Benutzerverwaltung'"
+    :show-back="platform || platformAdmin"
+    :parent-label="platform ? 'Administration' : 'Organisationsverwaltung'"
+    :parent-to="backPath"
+    @back="navigateTo(backPath)"
+  >
     <template #actions>
       <Button v-if="canManage" :disabled="loading || saving" @click="openCreate"><Plus class="size-4" /> Benutzer anlegen</Button>
     </template>
@@ -145,10 +168,13 @@ async function confirm() {
           <SearchInput v-model="search" placeholder="Name oder E-Mail suchen …" :disabled="loading || saving" @keydown.enter="runSearch" />
           <Button variant="outline" :disabled="loading || saving" @click="runSearch">Suchen</Button>
         </div>
-        <Button v-if="platform && platformAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/admin/UserManagement">Organisationen verwalten</NuxtLink></Button>
+        <Button v-if="platform && platformAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/toolverwaltung/StammAdministration">Organisationen verwalten</NuxtLink></Button>
       </div>
-      <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }} <Button variant="outline" size="sm" @click="initialize">Erneut versuchen</Button></p>
-      <p v-if="!platform && ready && !organizations.length" class="text-sm text-muted-foreground">Du verwaltest derzeit keine aktive Organisation.</p>
+      <p v-if="organizationError" role="alert" class="text-sm text-destructive">
+        {{ organizationError }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button>
+      </p>
+      <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button></p>
+      <p v-if="!platform && ready && !organizationError && !organizations.length" class="text-sm text-muted-foreground">Du verwaltest derzeit keine aktive Organisation.</p>
       <p v-if="loading && !rows.length" role="status" class="text-sm text-muted-foreground">Benutzer werden geladen …</p>
       <DataTable v-if="platform || selectedOrg" :columns="columns" :empty="!rows.length" table-class="min-w-[640px]">
         <template #empty>
