@@ -1,6 +1,6 @@
 import type { MaterialDto } from '@/types/dto'
 import { materialListPath } from '@/lib/materialRead'
-import type { MaterialWritePayload } from '@/lib/materialWrite'
+import { materialRevisionQuery, type MaterialWritePayload } from '@/lib/materialWrite'
 import type { MaterialPresetWritePayload } from '@/lib/materialPreset'
 
 const writeOptions = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000 } as const
@@ -31,14 +31,14 @@ export const materialApi = {
       ...writeOptions, method: 'POST', body: payload, timeout: 60_000,
     })
   },
-  async update(organizationId: string, materialId: number, payload: MaterialWritePayload): Promise<void> {
+  async update(organizationId: string, materialId: number, revision: number, payload: MaterialWritePayload): Promise<void> {
     await $fetch(`${materialListPath(organizationId)}/${materialId}`, {
-      ...writeOptions, method: 'PUT', body: payload,
+      ...writeOptions, method: 'PUT', query: materialRevisionQuery(revision), body: payload,
     })
   },
-  async remove(organizationId: string, materialId: number): Promise<void> {
+  async remove(organizationId: string, materialId: number, revision: number): Promise<void> {
     await $fetch(`${materialListPath(organizationId)}/${materialId}`, {
-      ...writeOptions, method: 'DELETE',
+      ...writeOptions, method: 'DELETE', query: materialRevisionQuery(revision),
     })
   },
 }

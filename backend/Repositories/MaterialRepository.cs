@@ -42,6 +42,7 @@ public sealed partial class MaterialRepository(
         status,
         material_condition,
         inventory_number,
+        revision,
         is_container,
         created_at,
         updated_at,
@@ -122,15 +123,17 @@ public sealed partial class MaterialRepository(
   }
 
   private static async Task<MaterialWriteValues> LockMaterial(MySqlConnection c, MySqlTransaction t,
-    ulong orgId, uint id, CancellationToken ct)
+    ulong orgId, uint id, uint revision, CancellationToken ct)
   {
     await using var cmd = Command(c, t, """
-      SELECT name, category, location, quantity, status, is_container, parent_id FROM materials
+      SELECT name, category, location, quantity, status, is_container, parent_id, revision FROM materials
       WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
       """, ("@org", orgId), ("@id", id));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
       throw new AppException(404, "MATERIAL_NOT_FOUND", "Das Material wurde nicht gefunden.");
+    if (reader.GetUInt32(7) != revision)
+      throw new AppException(409, "MATERIAL_REVISION_CONFLICT", "Das Material wurde zwischenzeitlich geändert. Öffne es erneut.");
     return new MaterialWriteValues(reader.GetString(0), reader.GetString(1), reader.GetString(2),
       reader.GetUInt32(3), reader.GetString(4), reader.GetBoolean(5),
       reader.IsDBNull(6) ? null : reader.GetUInt32(6));
@@ -280,10 +283,10 @@ public sealed partial class MaterialRepository(
       return ids;
     }, ct);
 
-  public Task UpdateAsync(ulong actorId, ulong orgId, uint id, MaterialWriteValues values, CancellationToken ct) =>
+  public Task UpdateAsync(ulong actorId, ulong orgId, uint id, uint revision, MaterialWriteValues values, CancellationToken ct) =>
     WriteMaterial<bool>(actorId, orgId, "Material.edit", async (c, t, granted) =>
     {
-      var before = await LockMaterial(c, t, orgId, id, ct);
+      var before = await LockMaterial(c, t, orgId, id, revision, ct);
       if (before.Quantity != values.Quantity) RequireMaterialPermission(granted, "Material.stock");
       if (values.IsContainer.HasValue)
         await ValidateHierarchyAsync(c, t, orgId, id, values.ParentId, values.IsContainer.Value, ct);
@@ -292,7 +295,8 @@ public sealed partial class MaterialRepository(
           quantity = @quantity, status = @status,
           parent_id = CASE WHEN @hierarchy THEN @parent ELSE parent_id END,
           is_container = CASE WHEN @hierarchy THEN @container ELSE is_container END,
-          inventory_number = COALESCE(inventory_number, CONCAT('VP-', organization_id, '-', id))
+          inventory_number = COALESCE(inventory_number, CONCAT('VP-', organization_id, '-', id)),
+          revision = revision + 1
         WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
         """, ("@org", orgId), ("@id", id), ("@name", values.Name), ("@category", values.Category),
         ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status),
@@ -303,10 +307,10 @@ public sealed partial class MaterialRepository(
       return true;
     }, ct);
 
-  public Task DeleteAsync(ulong actorId, ulong orgId, uint id, CancellationToken ct) =>
+  public Task DeleteAsync(ulong actorId, ulong orgId, uint id, uint revision, CancellationToken ct) =>
     WriteMaterial<bool>(actorId, orgId, "Material.delete", async (c, t, granted) =>
     {
-      await LockMaterial(c, t, orgId, id, ct);
+      await LockMaterial(c, t, orgId, id, revision, ct);
       await using (var children = Command(c, t, """
         SELECT id FROM materials WHERE organization_id = @org AND parent_id = @id
           AND archived_at IS NULL LIMIT 1 FOR UPDATE;
@@ -316,7 +320,7 @@ public sealed partial class MaterialRepository(
           throw new AppException(409, "MATERIAL_HAS_CHILDREN", "Der Container enthält noch aktive Materialien.");
       }
       await using var cmd = Command(c, t, """
-        UPDATE materials SET archived_at = UTC_TIMESTAMP(6)
+        UPDATE materials SET archived_at = UTC_TIMESTAMP(6), revision = revision + 1
         WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
         """, ("@org", orgId), ("@id", id));
       await cmd.ExecuteNonQueryAsync(ct);
@@ -337,6 +341,8 @@ public sealed partial class MaterialRepository(
       Id = reader.GetUInt32(
         reader.GetOrdinal("id")
       ),
+
+      Revision = reader.GetUInt32(reader.GetOrdinal("revision")),
 
       OrganizationId = reader.GetUInt64(
         reader.GetOrdinal("organization_id")

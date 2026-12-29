@@ -13,7 +13,7 @@ const { outputText, diagnostics } = ts.transpileModule(readFileSync(new URL('../
 assert.equal(diagnostics?.filter(item => item.category === ts.DiagnosticCategory.Error).length, 0)
 const module = { exports: {} }
 runInNewContext(outputText, { module, exports: module.exports })
-const { validMaterialWrite, createMaterialWriteSession } = module.exports
+const { validMaterialWrite, createMaterialWriteSession, materialRevisionQuery, isMaterialRevision, materialWriteError } = module.exports
 const valid = { name: 'Kochtopf', category: 'kueche', location: 'Regal 2', quantity: 0, status: 'Leer' }
 function fixture() {
   let key = 'user1/org1', reloads = 0
@@ -73,4 +73,28 @@ test('denied and uncertain writes reload but never retry', async () => {
 test('no organization means no write', async () => {
   const f = fixture(); f.setKey(null)
   assert.equal((await f.run(() => { assert.fail('unauthorized write') })).status, 'stale')
+})
+
+
+test('revision query requires an exact positive uint revision', () => {
+  for (const revision of [1, 17, 4294967295]) {
+    assert.equal(isMaterialRevision(revision), true)
+    assert.equal(materialRevisionQuery(revision).revision, revision)
+  }
+  for (const revision of [undefined, null, 0, -1, 1.1, '1', 4294967296, NaN]) {
+    assert.equal(isMaterialRevision(revision), false)
+    assert.throws(() => materialRevisionQuery(revision))
+  }
+})
+test('revision conflicts remain distinct from container validation conflicts', () => {
+  assert.match(materialWriteError({ statusCode: 409, data: { errorCode: 'MATERIAL_REVISION_CONFLICT' } }), /zwischenzeitlich/)
+  assert.match(materialWriteError({ statusCode: 409, data: { errorCode: 'MATERIAL_HAS_CHILDREN' } }), /Containerzuordnung/)
+})
+test('a revision conflict reloads once without retrying the stale write', async () => {
+  const f = fixture(); let requests = 0
+  const result = await f.run(async () => { requests++; throw { statusCode: 409, data: { errorCode: 'MATERIAL_REVISION_CONFLICT' } } })
+  assert.equal(result.status, 'error')
+  assert.match(result.message, /zwischenzeitlich/)
+  assert.equal(requests, 1)
+  assert.equal(f.reloads(), 1)
 })

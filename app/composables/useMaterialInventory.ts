@@ -31,7 +31,7 @@ export function useMaterialInventory() {
     session.load, value => { saving.value = value })
   function write(operation: (organizationId: string) => Promise<unknown>): Promise<MaterialWriteResult> {
     const id = context.value?.organizationId
-    if (!id) return Promise.resolve({ status: 'stale' })
+    if (!id || state.value.status !== 'ready') return Promise.resolve({ status: 'stale' })
     return writer.run(() => operation(id))
   }
   watch(contextKey, () => {
@@ -52,7 +52,7 @@ export function useMaterialInventory() {
     state, reload: session.load, frontendOnly, saving,
     create: (payload: MaterialWritePayload) => write(id => materialApi.create(id, payload)),
     createFromPreset: (payload: MaterialPresetWritePayload) => write(id => materialApi.createFromPreset(id, payload)),
-    update: (materialId: number, payload: MaterialWritePayload) => write(id => materialApi.update(id, materialId, payload)),
-    remove: (materialId: number) => write(id => materialApi.remove(id, materialId)),
+    update: (materialId: number, revision: number, payload: MaterialWritePayload) => write(id => materialApi.update(id, materialId, revision, payload)),
+    remove: (materialId: number, revision: number) => write(id => materialApi.remove(id, materialId, revision)),
   }
 }

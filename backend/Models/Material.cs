@@ -3,6 +3,7 @@ namespace Backend.Models;
 public sealed class Material
 {
   public uint Id { get; set; }
+  public uint Revision { get; set; } = 1;
   public ulong OrganizationId { get; set; }
   public uint? ParentId { get; set; }
 

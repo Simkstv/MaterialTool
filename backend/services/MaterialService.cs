@@ -56,11 +56,11 @@ public sealed class MaterialService(
   public Task<List<uint>> CreateFromPresetAsync(ulong userId, ulong organizationId, MaterialPresetRequest request, CancellationToken ct) =>
     materials.CreateFromPresetAsync(userId, organizationId, request.Validate(), ct);
 
-  public Task UpdateAsync(ulong userId, ulong organizationId, uint materialId, MaterialWriteRequest request, CancellationToken ct) =>
-    materials.UpdateAsync(userId, organizationId, materialId, request.Validate(), ct);
+  public Task UpdateAsync(ulong userId, ulong organizationId, uint materialId, uint revision, MaterialWriteRequest request, CancellationToken ct) =>
+    materials.UpdateAsync(userId, organizationId, materialId, revision, request.Validate(), ct);
 
-  public Task DeleteAsync(ulong userId, ulong organizationId, uint materialId, CancellationToken ct) =>
-    materials.DeleteAsync(userId, organizationId, materialId, ct);
+  public Task DeleteAsync(ulong userId, ulong organizationId, uint materialId, uint revision, CancellationToken ct) =>
+    materials.DeleteAsync(userId, organizationId, materialId, revision, ct);
 
   public Task<MaterialGroupsDto> GetGroupsAsync(ulong userId, ulong organizationId, CancellationToken ct) =>
     materials.GetGroupsAsync(userId, organizationId, ct);

@@ -69,6 +69,8 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
     const id = uint(item.id)
     if (!id || ids.has(id)) invalidResponse()
     ids.add(id)
+    const revision = uint(item.revision)
+    if (!revision) invalidResponse()
     if ((item.parentId ?? null) !== parentId) invalidResponse()
     const name = text(item.name)
     const category = text(item.category) as MaterialCategory
@@ -77,6 +79,7 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
     if (item.archivedAt != null || !Array.isArray(item.children)) invalidResponse()
     return {
       id,
+      revision,
       name,
       parentId,
       belongsTo: parentName,
