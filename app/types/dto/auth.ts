@@ -1,3 +1,5 @@
+import type { OrganizationModuleSettings } from '@/lib/organizationModules'
+
 export interface OrganizationMembershipDto {
   id: string
   slug: string
@@ -6,6 +8,7 @@ export interface OrganizationMembershipDto {
   logoKey: string | null
   roles: string[]
   permissions: string[]
+  modules: OrganizationModuleSettings
 }
 
 /**

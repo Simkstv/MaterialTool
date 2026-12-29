@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Building2, ImagePlus, Plus, RefreshCw } from '@lucide/vue'
+import { ArrowRight, Building2, ImagePlus, Plus, RefreshCw, Settings2 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
@@ -16,15 +16,13 @@ import {
   Card, CardHeader, CardTitle, CardDescription, CardContent,
 } from '@/components/ui/card'
 import { getOrganizationLogo } from '@/lib/commonVariables'
-import { organizationModules } from '@/lib/organizationModules'
+import { organizationModules, isModuleSettings, type OrganizationModuleKey, type OrganizationModuleSettings } from '@/lib/organizationModules'
 import { userManagementApi } from '@/services/userManagementApi'
 import { organizationApi } from '@/services/organizationApi'
 import type { ManagedOrganization } from '@/types/dto/userManagement'
 
-const { hasPermission } = usePermissions()
 const { user } = useCurrentUser()
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
-const canEdit = computed(() => hasPermission('Organization.edit', 'platform'))
 const organizations = ref<ManagedOrganization[]>([])
 const search = ref('')
 const loading = ref(false)
@@ -211,10 +209,94 @@ async function loadOrganizations() {
 
 onMounted(loadOrganizations)
 
-// Der bestehende Modulzustand ist nur eine lokale Vorschau, keine DB-Konfiguration.
-const { modules, activeModuleCount, totalModuleCount, setModuleEnabled } = useOrganizationModules()
+const modulesOpen = ref(false)
+const moduleTarget = ref<ManagedOrganization | null>(null)
+const moduleDraft = ref<OrganizationModuleSettings | null>(null)
+const moduleBaseline = ref<OrganizationModuleSettings | null>(null)
+const modulesLoading = ref(false)
+const modulesSaving = ref(false)
+const moduleError = ref('')
+const moduleNotice = ref('')
+let moduleRequest = 0
 const groups = computed(() => [...new Set(organizationModules.map(module => module.group))]
   .map(group => ({ title: group, items: organizationModules.filter(module => module.group === group) })))
+const activeModuleCount = computed(() => Object.values(moduleDraft.value ?? {}).filter(Boolean).length)
+const modulesDirty = computed(() => !!moduleDraft.value && !!moduleBaseline.value &&
+  organizationModules.some(({ key }) => moduleDraft.value?.[key] !== moduleBaseline.value?.[key]))
+const canSaveModules = computed(() => platformAdmin.value && !!moduleTarget.value && !!moduleDraft.value &&
+  modulesDirty.value && !modulesLoading.value && !modulesSaving.value)
+
+watch(modulesOpen, open => {
+  if (!open) {
+    moduleRequest++
+    moduleTarget.value = null
+    moduleDraft.value = null
+    moduleBaseline.value = null
+    modulesLoading.value = false
+    moduleError.value = ''
+  }
+})
+
+async function loadModules() {
+  const target = moduleTarget.value
+  if (!target || !platformAdmin.value || modulesSaving.value) return
+  const actor = user.value.id
+  const request = ++moduleRequest
+  modulesLoading.value = true
+  moduleError.value = ''
+  moduleDraft.value = null
+  moduleBaseline.value = null
+  try {
+    const result = await organizationApi.getModules(target.id)
+    if (request !== moduleRequest || !modulesOpen.value || actor !== user.value.id) return
+    if (!isModuleSettings(result)) throw new Error('Unerwartete API-Antwort')
+    moduleDraft.value = { ...result }
+    moduleBaseline.value = { ...result }
+  } catch (e) {
+    if (request !== moduleRequest) return
+    const response = e as { data?: { detail?: string } }
+    moduleError.value = response.data?.detail || 'Die Moduleinstellungen konnten nicht geladen werden.'
+  } finally {
+    if (request === moduleRequest) modulesLoading.value = false
+  }
+}
+
+function openModules(org: ManagedOrganization) {
+  if (!platformAdmin.value || loading.value || saving.value || modulesSaving.value) return
+  moduleNotice.value = ''
+  moduleTarget.value = org
+  modulesOpen.value = true
+  void loadModules()
+}
+
+function setModuleEnabled(key: OrganizationModuleKey, value: boolean) {
+  if (!platformAdmin.value || modulesLoading.value || modulesSaving.value || !moduleDraft.value) return
+  moduleDraft.value[key] = value
+}
+
+async function saveModules() {
+  const target = moduleTarget.value
+  const draft = moduleDraft.value
+  if (!canSaveModules.value || !target || !draft) return
+  const actor = user.value.id
+  modulesSaving.value = true
+  moduleError.value = ''
+  try {
+    const result = await organizationApi.updateModules(target.id, { ...draft })
+    if (actor !== user.value.id || !platformAdmin.value) return
+    if (!isModuleSettings(result)) throw new Error('Unerwartete API-Antwort')
+    // Update only the matching member context after the server confirms the save.
+    const membership = user.value.organizations.find(item => item.id === target.id)
+    if (membership) membership.modules = { ...result }
+    modulesOpen.value = false
+    moduleNotice.value = `Moduleinstellungen für „${target.name}“ gespeichert.`
+  } catch (e) {
+    const response = e as { data?: { detail?: string } }
+    moduleError.value = response.data?.detail || 'Die Moduleinstellungen konnten nicht gespeichert werden. Prüfe sie vor einem erneuten Versuch.'
+  } finally {
+    modulesSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -233,6 +315,7 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
     </template>
     <div class="flex flex-col gap-4 py-4">
       <p v-if="logoNotice" role="status" class="text-sm text-muted-foreground">{{ logoNotice }}</p>
+      <p v-if="moduleNotice" role="status" class="text-sm text-muted-foreground">{{ moduleNotice }}</p>
       <Card v-if="created && platformAdmin" variant="tonal">
         <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
           <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
@@ -281,6 +364,9 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
                   <Button variant="outline" size="sm" :disabled="saving || loading" @click="openLogo(org)">
                     <ImagePlus class="size-4" aria-hidden="true" /> {{ org.logoKey ? 'Bild ändern' : 'Bild hochladen' }}
                   </Button>
+                  <Button variant="outline" size="sm" :disabled="saving || loading || modulesSaving" @click="openModules(org)">
+                    <Settings2 class="size-4" aria-hidden="true" /> Module
+                  </Button>
                   <Button as-child variant="outline" size="sm">
                     <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: org.id } }">
                       Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
@@ -293,19 +379,28 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
         </CardContent>
       </Card>
 
-      <Card variant="tonal">
-        <CardHeader>
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex flex-col gap-1">
-              <CardTitle>Modulvorschau</CardTitle>
-              <CardDescription>
-                Die Schalter wirken nur im aktuellen Frontend-Zustand (Sidebar), nicht dauerhaft oder organisationsbezogen. Eine Speicher-API fehlt noch.
-              </CardDescription>
-            </div>
-            <Badge variant="secondary" class="shrink-0">{{ activeModuleCount }} / {{ totalModuleCount }} aktiv</Badge>
+    </div>
+    <AppModal
+      v-if="platformAdmin"
+      v-model:open="modulesOpen"
+      title="Module verwalten"
+      :description="moduleTarget?.name ?? ''"
+      save-label="Module speichern"
+      :loading="modulesSaving"
+      :disabled="!canSaveModules"
+      @save="saveModules"
+    >
+      <div class="flex flex-col gap-4">
+        <p v-if="modulesLoading" role="status" class="text-sm text-muted-foreground">Moduleinstellungen werden geladen …</p>
+        <div v-if="moduleError" role="alert" class="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          {{ moduleError }}
+          <Button v-if="!moduleDraft" variant="outline" size="sm" :disabled="modulesLoading" @click="loadModules">Erneut versuchen</Button>
+        </div>
+        <template v-if="moduleDraft">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-sm text-muted-foreground">Die Einstellungen gelten für diesen Stamm. Berechtigungen bleiben zusätzlich erforderlich.</p>
+            <Badge variant="secondary">{{ activeModuleCount }} / {{ organizationModules.length }} aktiv</Badge>
           </div>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-6">
           <section v-for="group in groups" :key="group.title" class="flex flex-col gap-2">
             <h3 class="text-sm font-medium text-muted-foreground">{{ group.title }}</h3>
             <div class="rounded-lg border">
@@ -319,19 +414,15 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
                     <span class="text-sm font-medium">{{ module.title }}</span>
                     <span class="text-xs text-muted-foreground">{{ module.description }}</span>
                   </div>
-                  <Switch
-                    :model-value="modules[module.key]"
-                    :disabled="!canEdit"
-                    :aria-label="`${module.title} in der Vorschau aktivieren`"
-                    @update:model-value="setModuleEnabled(module.key, $event)"
-                  />
+                  <Switch :model-value="moduleDraft[module.key]" :disabled="modulesSaving"
+                    :aria-label="`${module.title} aktivieren`" @update:model-value="setModuleEnabled(module.key, $event)" />
                 </div>
               </template>
             </div>
           </section>
-        </CardContent>
-      </Card>
-    </div>
+        </template>
+      </div>
+    </AppModal>
     <AppModal
       v-if="platformAdmin"
       v-model:open="createOpen"

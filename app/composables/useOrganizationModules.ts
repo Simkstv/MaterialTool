@@ -1,69 +1,33 @@
 import { computed } from 'vue'
-
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import {
   organizationModules,
+  createModuleSettings,
+  getModuleForPath,
+  isModuleSettings,
   type OrganizationModuleKey,
-  type OrganizationModuleSettings,
 } from '@/lib/organizationModules'
 
 export function useOrganizationModules() {
-  const modules = useState<OrganizationModuleSettings>(
-    'organization-modules',
-    () => ({
-      actions: true,
-      cookbook: true,
-      material: true,
-      materialGroups: true,
-      scanner: true,
-      damages: true,
-    }),
-  )
+  const { activeOrganization } = useCurrentUser()
+  // Use only server-confirmed settings for the current membership. Missing or
+  // invalid settings fail closed, not to the defaults of a different Stamm.
+  const modules = computed(() => {
+    const settings = activeOrganization.value?.modules
+    return isModuleSettings(settings) ? settings : createModuleSettings(false)
+  })
 
-  // Modulstatus überprüfen
-  function isModuleEnabled(
-    key: OrganizationModuleKey,
-  ): boolean {
+  function isModuleEnabled(key: OrganizationModuleKey): boolean {
     return modules.value[key] === true
   }
 
-  // Modul aktivieren oder deaktivieren
-  function setModuleEnabled(
-    key: OrganizationModuleKey,
-    enabled: boolean,
-  ) {
-    modules.value[key] = enabled
-  }
-
-  // Navigationseintrag überprüfen
   function isNavigationEnabled(path: string): boolean {
-    const module = organizationModules.find(
-      item => item.url === path,
-    )
-
-    // Nicht konfigurierbare Navigationseinträge
-    // bleiben von der Modulverwaltung unberührt.
-    if (!module) return true
-
-    return isModuleEnabled(module.key)
+    const key = getModuleForPath(path)
+    return !key || isModuleEnabled(key)
   }
 
-  // Anzahl aktiver Module
-  const activeModuleCount = computed(() =>
-    Object.values(modules.value)
-      .filter(Boolean)
-      .length,
-  )
-
+  const activeModuleCount = computed(() => Object.values(modules.value).filter(Boolean).length)
   const totalModuleCount = organizationModules.length
 
-  return {
-    modules,
-
-    activeModuleCount,
-    totalModuleCount,
-
-    isModuleEnabled,
-    setModuleEnabled,
-    isNavigationEnabled,
-  }
+  return { modules, activeModuleCount, totalModuleCount, isModuleEnabled, isNavigationEnabled }
 }

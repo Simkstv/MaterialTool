@@ -9,6 +9,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     canAccessRoute,
   } = usePermissions()
 
+  const { isNavigationEnabled } = useOrganizationModules()
+
   const publicRoutes = [
     '/auth/login',
     '/auth/2fa',
@@ -52,7 +54,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   if (
     authenticated &&
     isProtectedPath(to.path) &&
-    !canAccessRoute(to.path)
+    (!canAccessRoute(to.path) || !isNavigationEnabled(to.path))
   ) {
     throw createError({
       statusCode: 403,

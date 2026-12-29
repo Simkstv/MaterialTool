@@ -1,6 +1,7 @@
 
 import type { ApiUser } from '@/composables/useCurrentUser'
 import { defaultOrganizations } from '@/lib/commonVariables'
+import { createModuleSettings } from '@/lib/organizationModules'
 
 export const mockCurrentUser: ApiUser = {
   id: 'dev-user',
@@ -15,6 +16,7 @@ export const mockCurrentUser: ApiUser = {
       logoKey: 'don-bosco-square',
       roles: ['OrganizationAdmin'],
       permissions: [...this.organizationPermissions],
+      modules: createModuleSettings(true),
     }))
   },
 

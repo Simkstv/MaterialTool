@@ -67,3 +67,22 @@ export type OrganizationModuleKey =
 
 export type OrganizationModuleSettings =
   Record<OrganizationModuleKey, boolean>
+
+// Resolve the most specific module so material groups remain independently configurable.
+export function getModuleForPath(path: string): OrganizationModuleKey | undefined {
+  const normalized = path.toLowerCase().replace(/\/+$/, '')
+  return [...organizationModules]
+    .sort((a, b) => b.url.length - a.url.length)
+    .find(item => normalized === item.url || normalized.startsWith(`${item.url}/`))?.key
+}
+
+export function createModuleSettings(enabled: boolean): OrganizationModuleSettings {
+  return Object.fromEntries(organizationModules.map(item => [item.key, enabled])) as OrganizationModuleSettings
+}
+
+export function isModuleSettings(value: unknown): value is OrganizationModuleSettings {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length === organizationModules.length
+    && organizationModules.every(item => Object.hasOwn(value, item.key)
+      && typeof (value as Record<string, unknown>)[item.key] === 'boolean')
+}

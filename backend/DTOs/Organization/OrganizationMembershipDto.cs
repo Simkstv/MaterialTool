@@ -8,5 +8,6 @@ public sealed record OrganizationMembershipDto(
   string? Description,
   string? LogoKey,
   string[] Roles,
-  string[] Permissions
+  string[] Permissions,
+  Dictionary<string, bool> Modules
 );

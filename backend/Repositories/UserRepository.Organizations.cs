@@ -14,7 +14,7 @@ public sealed partial class UserRepository
   {
     await using var connection = await _databaseService.OpenConnectionAsync(ct);
     const string sql = """
-      SELECT o.id, o.slug, o.name, o.description, o.logo_key,
+      SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules,
              r.role_key, p.permission_key
       FROM organization_members m
       JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
@@ -41,7 +41,8 @@ public sealed partial class UserRepository
           reader.GetString("slug"), reader.GetString("name"),
           reader.IsDBNull(reader.GetOrdinal("description")) ? null : reader.GetString("description"),
           reader.IsDBNull(reader.GetOrdinal("logo_key")) ? null : reader.GetString("logo_key"),
-          Array.Empty<string>(), Array.Empty<string>()
+          Array.Empty<string>(), Array.Empty<string>(),
+          OrganizationModulePolicy.Decode(reader.GetInt32("disabled_modules"))
         ), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         memberships.Add(id, item);
       }

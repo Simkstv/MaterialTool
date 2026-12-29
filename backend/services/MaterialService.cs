@@ -1,3 +1,4 @@
+using Backend.DTOs.Organization;
 using Backend.Models;
 using Backend.Repositories;
 using Backend.Exceptions;
@@ -6,7 +7,8 @@ namespace Backend.Services;
 
 public sealed class MaterialService(
   MaterialRepository materials,
-  PermissionService permissions
+  PermissionService permissions,
+  UserRepository users
 )
 {
   // --------------------------------------------------
@@ -25,6 +27,8 @@ public sealed class MaterialService(
       "Material.view",
       ct
     );
+
+    await users.RequireOrganizationModuleEnabledAsync(organizationId, OrganizationModulePolicy.Material, ct);
 
     var result = await materials.GetAllAsync(
       organizationId,

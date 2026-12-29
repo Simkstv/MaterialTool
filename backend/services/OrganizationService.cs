@@ -48,6 +48,13 @@ public sealed class OrganizationService(UserRepository users)
   public Task<byte[]?> GetLogoAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
     users.GetOrganizationLogoAsync(actorId, organizationId, ct);
 
+  public Task<Dictionary<string, bool>> GetModulesAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
+    users.GetOrganizationModulesAsync(actorId, organizationId, ct);
+
+  public Task<Dictionary<string, bool>> UpdateModulesAsync(ulong actorId, ulong organizationId,
+    Dictionary<string, bool> settings, CancellationToken ct) =>
+    users.UpdateOrganizationModulesAsync(actorId, organizationId, settings, ct);
+
   private static AppException Invalid(string message) =>
     new(400, "INVALID_ORGANIZATION_INPUT", message);
 }

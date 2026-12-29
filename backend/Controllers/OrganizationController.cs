@@ -39,6 +39,24 @@ public sealed class OrganizationController(OrganizationService organizations) : 
     return Ok(new { logoKey });
   }
 
+  [HttpGet("{organizationId}/modules")]
+  public async Task<IActionResult> GetModules(ulong organizationId, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+    return Ok(await organizations.GetModulesAsync(actorId, organizationId, ct));
+  }
+
+  [HttpPut("{organizationId}/modules")]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> UpdateModules(ulong organizationId,
+    [FromBody] Dictionary<string, bool> settings, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+    return Ok(await organizations.UpdateModulesAsync(actorId, organizationId, settings, ct));
+  }
+
   [HttpGet("~/api/organizations/{organizationId}/logo")]
   public async Task<IActionResult> GetLogo(ulong organizationId, CancellationToken ct)
   {
