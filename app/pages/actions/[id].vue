@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   LayoutGrid,
   CalendarDays,
@@ -13,11 +13,13 @@ import {
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
-import ActionOverview from '@/components/aktionen/ActionOverview.vue'
-import ActionPlaner from '@/components/aktionen/ActionPlaner.vue'
-import ActionRecipesPrintModal from '@/components/aktionen/ActionRecipesPrintModal.vue'
-import ActionShoppingList from '@/components/aktionen/ActionShoppingList.vue'
 import { useRecentActions } from '@/composables/useRecentActions'
+
+// Lazy-load heavy tab bodies so opening /actions/[id] starts the hero card expand instantly
+const ActionOverview = defineAsyncComponent(() => import('@/components/aktionen/ActionOverview.vue'))
+const ActionPlaner = defineAsyncComponent(() => import('@/components/aktionen/ActionPlaner.vue'))
+const ActionRecipesPrintModal = defineAsyncComponent(() => import('@/components/aktionen/ActionRecipesPrintModal.vue'))
+const ActionShoppingList = defineAsyncComponent(() => import('@/components/aktionen/ActionShoppingList.vue'))
 import {
   formatDateRange,
   getActionYear,
@@ -183,6 +185,25 @@ function resolveTabFromQuery(value: unknown): string | null {
 }
 
 const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
+const isBodyMounted = ref(false)
+const isBodyVisible = ref(false)
+
+let bodyReadyTimer: ReturnType<typeof setTimeout> | null = null
+
+onMounted(() => {
+  // Mount right away so the real content scales & reveals directly inside the expanding clip-path mask
+  isBodyMounted.value = true
+  requestAnimationFrame(() => {
+    isBodyVisible.value = true
+  })
+})
+
+onBeforeUnmount(() => {
+  if (bodyReadyTimer) {
+    clearTimeout(bodyReadyTimer)
+    bodyReadyTimer = null
+  }
+})
 
 watch(
   () => route.query.tab,
@@ -342,11 +363,19 @@ watch(activeTab, (tab) => {
 
       <!-- Übersicht -->
       <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mb-4 lg:overflow-hidden lg:pt-0 lg:pb-0">
-        <ActionOverview
-          :action-title="actionTitle"
-          :initial-location="matchedAction?.location"
-          @navigate-tab="activeTab = $event"
-        />
+        <div
+          :class="cn(
+            'flex min-h-0 flex-1 origin-center flex-col transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]',
+            isBodyVisible ? 'scale-100 opacity-100' : 'scale-[0.94] opacity-0',
+          )"
+        >
+          <ActionOverview
+            v-if="isBodyMounted"
+            :action-title="actionTitle"
+            :initial-location="matchedAction?.location"
+            @navigate-tab="activeTab = $event"
+          />
+        </div>
       </TabsContent>
 
       <!-- Planer -->

@@ -304,6 +304,22 @@ export function getActionSurfaceColor(color: ActionColorKey): string {
   }
 }
 
+export function getActionCardClass(color: ActionColorKey): string {
+  switch (color) {
+    case 'mint':
+      return 'bg-brand-mint text-brand-mint-foreground'
+    case 'amber':
+      return 'bg-brand-amber text-brand-amber-foreground'
+    case 'blue':
+      return 'bg-status-out text-status-out-foreground'
+    case 'rose':
+      return 'bg-status-empty text-status-empty-foreground'
+    case 'indigo':
+    default:
+      return 'bg-brand-indigo text-brand-indigo-foreground'
+  }
+}
+
 export function getAgendaBarClass(color: ActionColorKey): string {
   switch (color) {
     case 'mint':

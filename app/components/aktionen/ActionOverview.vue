@@ -22,7 +22,6 @@ import { type PersonOption } from '@/components/aktionen/planerConfig'
 import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
-import RichTextEditor from '@/components/common/RichTextEditor.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { useDragWiggle } from '@/composables/useDragWiggle'
@@ -89,17 +88,6 @@ interface ActionTodoItem {
   targetTab?: string
   targetLabel?: string
 }
-
-// Temporär ausgeblendet — bei Bedarf wieder auf true setzen
-const showDescription = false
-
-// ---------------------------------------------------------------------------
-// Notizen (RichTextEditor)
-// ---------------------------------------------------------------------------
-// TODO(backend): Notizen, Ort, AKs, Anhänge und ToDos über Aktions-API laden & speichern
-const notesHtml = ref(
-  '<p>Unser 14-tägiges Stammes-Sommerlager im Westerwald für rund 42 Teilnehmende (Wölflinge bis Rover). Schwerpunkt ist dieses Jahr ein gemeinsames Geländespiel mit drei Tageswanderungen, Lagerbauten und einem bunten Abend am zweiten Wochenende.</p>',
-)
 
 // ---------------------------------------------------------------------------
 // Ort (Inline-Editor mit Autocomplete)
@@ -778,23 +766,6 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
       <!-- Linke Spalte: zentrierter max-w-Container -->
       <div class="flex min-w-0 flex-1 flex-col items-center lg:px-10 lg:pt-6 xl:px-16">
         <div class="flex w-full max-w-[740px] flex-col gap-8">
-        <!-- 1. Beschreibung (temporär ausgeblendet) -->
-        <section
-          v-if="showDescription"
-          :class="cn('flex flex-col gap-2.5', dragState && 'pointer-events-none select-none')"
-        >
-          <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-            Beschreibung
-          </h2>
-          <RichTextEditor
-            v-model="notesHtml"
-            placeholder="Kurze Beschreibung zur Aktion …"
-            aria-label="Beschreibung"
-            min-height-class="min-h-6"
-            compact
-          />
-        </section>
-
         <!-- 2. Leitende & Helfende (AKs) -->
         <section class="flex flex-col gap-2.5">
           <div :class="cn('flex flex-wrap items-center justify-between gap-2', dragState && 'pointer-events-none select-none')">

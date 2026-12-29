@@ -665,7 +665,7 @@
     object-fit: cover;
     object-position: top left;
     backface-visibility: hidden;
-    animation: action-vt-fade-in 150ms cubic-bezier(0.32, 0.72, 0, 1) 65ms both;
+    animation: action-vt-fade-in 150ms cubic-bezier(0.32, 0.72, 0, 1) 0ms both;
   }
 
   html[data-action-transition="out"]::view-transition-new(action-hero-card) {

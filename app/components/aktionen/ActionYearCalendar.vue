@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Plus, X } from '@lucide/vue'
+import { ExternalLink, Plus, Sticker, X } from '@lucide/vue'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionYearHeading from '@/components/aktionen/ActionYearHeading.vue'
 import { Button } from '@/components/ui/button'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   GERMAN_MONTHS,
   getActionMonthIndex,
@@ -39,6 +46,19 @@ const emit = defineEmits<{
 }>()
 
 const activeYear = defineModel<number>('year', { required: true })
+
+// Sticker editor modal state (opened via right-click context menu on ActionCard)
+const stickerModalOpen = ref(false)
+const stickerModalAction = ref<ActionItem | null>(null)
+
+function openStickerModal(action: ActionItem) {
+  stickerModalAction.value = action
+  stickerModalOpen.value = true
+}
+
+function openActionDetail(action: ActionItem) {
+  navigateTo(`/actions/${action.id}`)
+}
 
 const yearGroups = computed<CalendarYearGroup[]>(() => {
   const byKey = new Map<string, ActionItem[]>()
@@ -544,17 +564,31 @@ function getStackLayerClass(index: number, total: number): string {
             </button>
           </div>
 
-          <!-- Single Action: flat straight compact B1 card -->
+          <!-- Single Action: flat straight compact B1 card with right-click context menu -->
           <div
             v-else-if="cell.actions.length === 1"
             class="flex flex-1 items-end"
           >
-            <div class="aspect-[1.68/1] w-full">
-              <ActionCard
-                :action="cell.actions[0]!"
-                size="compact"
-              />
-            </div>
+            <ContextMenu>
+              <ContextMenuTrigger as-child>
+                <div class="aspect-[1.68/1] w-full">
+                  <ActionCard
+                    :action="cell.actions[0]!"
+                    size="compact"
+                  />
+                </div>
+              </ContextMenuTrigger>
+              <ContextMenuContent class="w-48">
+                <ContextMenuItem @select="openActionDetail(cell.actions[0]!)">
+                  <ExternalLink class="size-4" />
+                  Aktion öffnen
+                </ContextMenuItem>
+                <ContextMenuItem @select="openStickerModal(cell.actions[0]!)">
+                  <Sticker class="size-4" />
+                  Sticker gestalten
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
           </div>
 
           <!-- Multiple Actions: clean capped 3-card stack -->
@@ -572,17 +606,18 @@ function getStackLayerClass(index: number, total: number): string {
                 :key="item.id"
                 :ref="(el) => setStackLayerRef(cell.key, idx, el)"
                 :class="cn(
-                  'pointer-events-none absolute inset-0 rounded-xl bg-background ring-1 ring-background transition-transform duration-200 ease-out',
+                  'pointer-events-none absolute inset-0 rounded-xl bg-background ring-1 ring-background transition-[transform,box-shadow] duration-250 ease-out',
                   getStackLayerClass(idx, cell.stackPreview.length),
-                  !isClosing && openMonthKey === null && idx === 0 && 'group-hover/stack:translate-y-2',
-                  !isClosing && openMonthKey === null && idx === 1 && 'group-hover/stack:-translate-x-2 group-hover/stack:-rotate-[5deg]',
-                  !isClosing && openMonthKey === null && idx === 2 && 'group-hover/stack:translate-x-2.5 group-hover/stack:rotate-[6deg]',
+                  !isClosing && openMonthKey === null && idx === 0 && 'group-hover/stack:translate-y-1.5 group-hover/stack:shadow-[0_10px_22px_-10px_rgb(0_0_0/18%)]',
+                  !isClosing && openMonthKey === null && idx === 1 && 'group-hover/stack:-translate-x-4 group-hover/stack:-translate-y-2.5 group-hover/stack:-rotate-[7deg] group-hover/stack:shadow-[0_10px_20px_-10px_rgb(0_0_0/16%)]',
+                  !isClosing && openMonthKey === null && idx === 2 && 'group-hover/stack:translate-x-4 group-hover/stack:-translate-y-2 group-hover/stack:rotate-[8deg] group-hover/stack:shadow-[0_10px_20px_-10px_rgb(0_0_0/16%)]',
                 )"
               >
                 <ActionCard
                   :action="item"
                   size="compact"
                   disable-transition
+                  :enable-tilt="false"
                 />
               </div>
             </div>
@@ -654,8 +689,10 @@ function getStackLayerClass(index: number, total: number): string {
           <!-- Cards glide out of the month stack at exact 1:1 size (zero scaling) -->
           <div
             :class="cn(
-              'relative z-10 flex min-h-0 flex-wrap justify-center gap-4',
-              isFlying ? 'overflow-visible' : 'overflow-y-auto scrollbar-subtle',
+              'relative z-10 -m-2 flex min-h-0 flex-wrap justify-center gap-4 p-2',
+              isFlying || openMonth.actions.length <= 4
+                ? 'overflow-visible'
+                : 'overflow-y-auto scrollbar-subtle',
             )"
           >
             <div
@@ -668,14 +705,35 @@ function getStackLayerClass(index: number, total: number): string {
               }"
               class="relative flex aspect-[1.68/1] w-full max-w-full flex-col rounded-xl bg-background"
             >
-              <ActionCard
-                :action="action"
-                size="compact"
-              />
+              <ContextMenu>
+                <ContextMenuTrigger as-child>
+                  <div class="h-full w-full">
+                    <ActionCard
+                      :action="action"
+                      size="compact"
+                    />
+                  </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent class="w-48">
+                  <ContextMenuItem @select="openActionDetail(action)">
+                    <ExternalLink class="size-4" />
+                    Aktion öffnen
+                  </ContextMenuItem>
+                  <ContextMenuItem @select="openStickerModal(action)">
+                    <Sticker class="size-4" />
+                    Sticker gestalten
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             </div>
           </div>
         </div>
       </div>
     </Teleport>
+
+    <ActionStickerModal
+      v-model:open="stickerModalOpen"
+      :action="stickerModalAction"
+    />
   </div>
 </template>

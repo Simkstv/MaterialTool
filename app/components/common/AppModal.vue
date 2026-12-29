@@ -37,6 +37,7 @@ const props = withDefaults(defineProps<{
   saveLabel?: string
   cancelLabel?: string
   showHeader?: boolean
+  showHeaderSeparator?: boolean
   showFooter?: boolean
   showCloseButton?: boolean
   showOverlay?: boolean
@@ -54,6 +55,7 @@ const props = withDefaults(defineProps<{
   saveLabel: 'Speichern',
   cancelLabel: 'Abbrechen',
   showHeader: true,
+  showHeaderSeparator: true,
   showFooter: true,
   showCloseButton: true,
   showOverlay: true,
@@ -290,7 +292,7 @@ function save() {
         />
       </div>
 
-      <Separator v-if="!useDrawerOnMobile" />
+      <Separator v-if="showHeaderSeparator && !useDrawerOnMobile" />
     </template>
 
     <!-- Accessible Header -->
