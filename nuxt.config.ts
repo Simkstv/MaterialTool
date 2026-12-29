@@ -60,7 +60,7 @@ export default defineNuxtConfig({
   // Security Configuration
   security: {
     nonce: true,
-    contentSecurityPolicyReportOnly: true,
+    contentSecurityPolicyReportOnly: false,
 
     headers: {
       contentSecurityPolicy: {
