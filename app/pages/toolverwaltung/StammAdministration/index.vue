@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { ArrowRight, Building2, RefreshCw } from '@lucide/vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ArrowRight, Building2, Plus, RefreshCw } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
+import AppModal from '@/components/common/AppModal.vue'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,6 +17,7 @@ import {
 } from '@/components/ui/card'
 import { organizationModules } from '@/lib/organizationModules'
 import { userManagementApi } from '@/services/userManagementApi'
+import { organizationApi } from '@/services/organizationApi'
 import type { ManagedOrganization } from '@/types/dto/userManagement'
 
 const { hasPermission } = usePermissions()
@@ -24,6 +29,66 @@ const search = ref('')
 const loading = ref(false)
 const error = ref('')
 const loaded = ref(false)
+const createOpen = ref(false)
+const saving = ref(false)
+const createError = ref('')
+const created = ref<ManagedOrganization | null>(null)
+const name = ref('')
+const slug = ref('')
+const description = ref('')
+const slugEdited = ref(false)
+
+function suggestSlug(value: string) {
+  return value.trim().toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 100).replace(/-+$/g, '')
+}
+
+watch(name, value => {
+  if (!slugEdited.value) slug.value = suggestSlug(value)
+})
+
+const validCreate = computed(() => {
+  const trimmedName = name.value.trim()
+  return platformAdmin.value && trimmedName.length > 0 && trimmedName.length <= 150
+    && !/[\x00-\x1f\x7f-\x9f]/.test(trimmedName)
+    && slug.value.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value)
+    && description.value.trim().length <= 2000
+})
+
+function openCreate() {
+  if (!platformAdmin.value || saving.value) return
+  name.value = ''
+  slug.value = ''
+  slugEdited.value = false
+  description.value = ''
+  createError.value = ''
+  createOpen.value = true
+}
+
+async function createOrganization() {
+  if (!validCreate.value || saving.value) return
+  saving.value = true
+  createError.value = ''
+  try {
+    const result = await organizationApi.create({
+      name: name.value.trim(), slug: slug.value, description: description.value.trim() || null,
+    })
+    created.value = { id: result.id, name: result.name }
+    createOpen.value = false
+    search.value = ''
+    await loadOrganizations()
+  } catch (e) {
+    const response = e as { statusCode?: number; data?: { detail?: string } }
+    createError.value = response.data?.detail || (response.statusCode === 403
+      ? 'Nur Plattformadministratoren dürfen Organisationen anlegen.'
+      : 'Die Organisation konnte nicht angelegt werden. Prüfe vor einem erneuten Versuch die Organisationsliste.')
+  } finally {
+    saving.value = false
+  }
+}
 
 const filteredOrganizations = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('de-DE')
@@ -65,7 +130,22 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
     parent-to="/toolverwaltung"
     @back="navigateTo('/toolverwaltung')"
   >
+    <template #actions>
+      <Button v-if="platformAdmin" :disabled="saving || loading" @click="openCreate">
+        <Plus class="size-4" aria-hidden="true" /> Organisation anlegen
+      </Button>
+    </template>
     <div class="flex flex-col gap-4 py-4">
+      <Card v-if="created && platformAdmin" variant="tonal">
+        <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
+          <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
+          <Button as-child variant="outline" size="sm">
+            <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: created.id } }">
+              Mitglieder verwalten <ArrowRight class="size-4" aria-hidden="true" />
+            </NuxtLink>
+          </Button>
+        </CardContent>
+      </Card>
       <Card variant="tonal">
         <CardHeader>
           <div class="flex flex-wrap items-start justify-between gap-3">
@@ -83,7 +163,7 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
           <template v-else>
             <div class="flex flex-wrap items-center gap-2">
               <SearchInput v-model="search" placeholder="Organisation suchen …" clearable wrapper-class="min-w-0 flex-1" />
-              <Button variant="outline" :disabled="loading" @click="loadOrganizations">
+              <Button variant="outline" :disabled="loading || saving" @click="loadOrganizations">
                 <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
               </Button>
             </div>
@@ -149,5 +229,40 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
         </CardContent>
       </Card>
     </div>
+    <AppModal
+      v-if="platformAdmin"
+      v-model:open="createOpen"
+      title="Organisation anlegen"
+      description="Erstelle einen neuen Stamm mit den vorhandenen Standardrollen."
+      save-label="Organisation anlegen"
+      :loading="saving"
+      :disabled="!validCreate"
+      @save="createOrganization"
+    >
+      <div class="flex flex-col gap-4">
+        <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
+        <div class="flex flex-col gap-2">
+          <Label for="org-name">Name der Organisation</Label>
+          <Input id="org-name" v-model="name" placeholder="DPSG Stamm Don Bosco" maxlength="150" required :disabled="saving" />
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="org-slug">Eindeutige Kennung</Label>
+          <Input id="org-slug" :model-value="slug" placeholder="dpsg-stamm-don-bosco" maxlength="100"
+            required :disabled="saving" aria-describedby="org-slug-help"
+            @update:model-value="value => { slugEdited = true; slug = String(value) }" />
+          <p id="org-slug-help" class="text-xs text-muted-foreground">
+            Kleinbuchstaben, Zahlen und Bindestriche. Die Kennung wird aus dem Namen vorgeschlagen.
+          </p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="org-description">Beschreibung (optional)</Label>
+          <Textarea id="org-description" v-model="description" maxlength="2000" :disabled="saving" />
+        </div>
+        <p class="text-sm text-muted-foreground">
+          Der Stamm wird aktiv angelegt. Standardrollen und ihre Berechtigungen werden automatisch übernommen.
+          Anschließend kannst du Mitglieder und Organisationsadministratoren zuordnen.
+        </p>
+      </div>
+    </AppModal>
   </PageHeader>
 </template>
