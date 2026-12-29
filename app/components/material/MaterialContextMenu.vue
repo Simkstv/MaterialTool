@@ -9,6 +9,8 @@ import {
   ContextMenuSeparator,
 } from '@/components/ui/context-menu'
 
+defineProps<{ readOnly?: boolean }>()
+
 const emit = defineEmits<{
   changeStatus: []
   reportDamage: []
@@ -26,12 +28,12 @@ const emit = defineEmits<{
 
     <!-- Context menu -->
     <ContextMenuContent>
-      <ContextMenuItem @select="emit('changeStatus')">
+      <ContextMenuItem v-if="!readOnly" @select="emit('changeStatus')">
         <RefreshCw />
         Status ändern
       </ContextMenuItem>
 
-      <ContextMenuItem @select="emit('reportDamage')">
+      <ContextMenuItem v-if="!readOnly" @select="emit('reportDamage')">
         <TriangleAlert />
         Schaden melden
       </ContextMenuItem>
@@ -41,10 +43,11 @@ const emit = defineEmits<{
         Details
       </ContextMenuItem>
 
-      <ContextMenuSeparator />
+      <ContextMenuSeparator v-if="!readOnly" />
 
       <!-- Destructive action -->
       <ContextMenuItem
+        v-if="!readOnly"
         variant="destructive"
         @select="emit('delete')"
       >

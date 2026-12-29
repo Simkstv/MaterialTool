@@ -6,6 +6,7 @@ import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
+import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import MaterialCreateModal, {
   type MaterialCreatePayload,
 } from '@/components/material/MaterialCreateModal.vue'
@@ -80,6 +81,18 @@ const createModalOpen = ref(false)
 const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
+const { state: inventory, reload, frontendOnly } = useMaterialInventory()
+const actualLocations = computed(() => {
+  const locations = new Set<string>()
+  function collect(items: Material[]) {
+    for (const item of items) {
+      if (item.location) locations.add(item.location)
+      collect(item.children ?? [])
+    }
+  }
+  collect(inventory.value.items)
+  return [...locations].sort((a, b) => a.localeCompare(b, 'de')).map(value => ({ value, label: value }))
+})
 
 const allowedLocations = ['Gruppenraum', ...materialkellerLocations.map(l => l.value)]
 const allowedStatuses = statusOptions.map(s => s.label)
@@ -90,7 +103,7 @@ useUrlFilterSync(
     status: statusFilter,
   },
   {
-    location: allowedLocations,
+    ...(frontendOnly ? { location: allowedLocations } : {}),
     status: allowedStatuses,
   },
 )
@@ -112,14 +125,14 @@ const filterGroups = computed<FilterMenuGroup[]>(() => [
     label: 'Lagerort',
     icon: MapPin,
     values: locationFilter.value,
-    options: [
+    options: frontendOnly ? [
       { value: 'Gruppenraum', label: 'Gruppenraum' },
       {
         value: 'Materialkeller',
         label: 'Materialkeller',
         children: materialkellerLocations,
       },
-    ],
+    ] : actualLocations.value,
   },
   {
     key: 'status',
@@ -154,6 +167,7 @@ function resetFilters() {
 }
 
 function handleCreateClick() {
+  if (!frontendOnly) return
   if (props.mode === 'groups') {
     // TODO(backend): Erstellung von Materialgruppe anbinden
     return
@@ -163,6 +177,7 @@ function handleCreateClick() {
 }
 
 function handleEditMaterial(material: Material) {
+  if (!frontendOnly) return
   if (props.mode === 'groups') {
     // TODO(backend): Bearbeitung von Materialgruppe anbinden
     return
@@ -172,6 +187,7 @@ function handleEditMaterial(material: Material) {
 }
 
 function handleSaveMaterial(payload: MaterialCreatePayload) {
+  if (!frontendOnly) return
   const table = materialTableRef.value
 
   if (editingMaterial.value) {
@@ -210,6 +226,7 @@ function handleSaveMaterial(payload: MaterialCreatePayload) {
 }
 
 function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
+  if (!frontendOnly) return
   const table = materialTableRef.value
   const existingInventoryNumbers = table?.getExistingInventoryNumbers() ?? []
   let nextId = table?.getNextId() ?? Date.now()
@@ -310,8 +327,11 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
   >
     <!-- Header Actions -->
     <template #actions>
+      <Button v-if="!frontendOnly" variant="outline" size="sm" :disabled="inventory.status === 'loading'" @click="reload">
+        Aktualisieren
+      </Button>
       <div
-        v-if="mode === 'items'"
+        v-else-if="mode === 'items'"
         class="flex items-center gap-2"
       >
         <Button
@@ -371,13 +391,26 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
         class="flex min-h-0 min-w-0 flex-1
                flex-col overflow-hidden"
       >
+        <p v-if="!frontendOnly" class="py-2 text-sm text-muted-foreground">
+          Materialbestand aus der Datenbank. Bearbeitung und Logbuch folgen mit der Schreib-API.
+        </p>
+        <p v-if="!frontendOnly && (inventory.status === 'idle' || inventory.status === 'loading')" role="status" class="py-4 text-sm text-muted-foreground">
+          Materialien werden geladen …
+        </p>
+        <div v-else-if="!frontendOnly && inventory.status === 'error'" role="alert" class="flex flex-wrap items-center gap-3 py-4">
+          <p class="text-sm text-destructive">{{ inventory.error }}</p>
+          <Button variant="outline" size="sm" @click="reload">Erneut versuchen</Button>
+        </div>
         <MaterialTable
+          v-else
           ref="materialTableRef"
+          :items="frontendOnly ? undefined : inventory.items"
+          :read-only="!frontendOnly"
           :active-tab="activeTab"
           :search="search"
           :location-filter="locationFilter"
           :status-filter="statusFilter"
-          :view-mode="mode"
+          :view-mode="frontendOnly ? mode : 'all'"
           hide-toolbar
           @edit="handleEditMaterial"
         />
@@ -385,7 +418,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     </div>
 
     <MaterialCreateModal
-      v-if="mode === 'items'"
+      v-if="frontendOnly && mode === 'items'"
       v-model:open="createModalOpen"
       :material="editingMaterial"
       :default-category="defaultCreateCategory"
@@ -394,7 +427,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     />
 
     <MaterialPresetModal
-      v-if="mode === 'items'"
+      v-if="frontendOnly && mode === 'items'"
       v-model:open="presetModalOpen"
       :default-location="defaultCreateLocation"
       @save="handleCreateFromPreset"

@@ -54,6 +54,7 @@ import {
 
 const props = defineProps<{
   material: Material | null
+  readOnly?: boolean
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -90,14 +91,14 @@ const localLogsByMaterialId = reactive<Record<number, MaterialLogEntry[]>>({})
 const hasChildren = computed(() => Boolean(props.material?.children?.length))
 
 const inventoryNumber = computed(() =>
-  props.material?.inventoryNumber ?? 'DB-K-8059-E7C5-C200',
+  props.material?.inventoryNumber ?? (props.readOnly ? '—' : 'DB-K-8059-E7C5-C200'),
 )
 
 const lastCheckedText = computed(() => {
   const checked = props.material?.lastChecked
   if (checked) return `${checked.date} · ${checked.by}`
   // TODO(backend): Echten letzten Inventur-/Prüfzeitpunkt liefern
-  return '12. Mai · Benjamin'
+  return props.readOnly ? 'Nicht verfügbar' : '12. Mai · Benjamin'
 })
 
 function buildFallbackLog(material: Material): MaterialLogEntry[] {
@@ -160,7 +161,7 @@ watch(
       .map(child => child.id)
     expandedIds.value = firstChildIds
 
-    if (id !== undefined && props.material && !(id in localLogsByMaterialId)) {
+    if (!props.readOnly && id !== undefined && props.material && !(id in localLogsByMaterialId)) {
       localLogsByMaterialId[id] = props.material.logEntries?.length
         ? props.material.logEntries.map(entry => ({ ...entry }))
         : buildFallbackLog(props.material)
@@ -183,7 +184,7 @@ function formatShortDateDe(isoString: string): string {
 
 const currentLogEntries = computed<MaterialLogEntry[]>(() => {
   const material = props.material
-  if (!material) return []
+  if (!material || props.readOnly) return []
 
   const returnEntries: MaterialLogEntry[] = getRecordsForMaterial(material).map(record => ({
     id: `log-ret-${record.id}`,
@@ -423,7 +424,7 @@ const belongsToIcon = computed(() => {
         <ScrollArea class="min-h-0 flex-1 overflow-hidden">
           <!-- Klare Materialgruppen-Zuordnung als Card -->
           <div
-            v-if="material.belongsTo"
+            v-if="material.belongsTo && !readOnly"
             class="px-5 pt-4 md:px-6"
           >
             <Card
@@ -507,6 +508,7 @@ const belongsToIcon = computed(() => {
                     size="icon-xs"
                     class="shrink-0 text-muted-foreground hover:text-foreground"
                     aria-label="Inventarnummer kopieren"
+                    :disabled="readOnly && !material.inventoryNumber"
                     @click="copyInventoryNumber"
                   >
                     <Check
@@ -527,9 +529,9 @@ const belongsToIcon = computed(() => {
                 </span>
                 <span
                   class="truncate text-sm font-medium leading-5 text-foreground"
-                  :title="material.damageLock ?? 'Keine Sperre'"
+                  :title="material.damageLock ?? (readOnly ? 'Nicht verfügbar' : 'Keine Sperre')"
                 >
-                  {{ material.damageLock ?? 'Keine Sperre' }}
+                  {{ material.damageLock ?? (readOnly ? 'Nicht verfügbar' : 'Keine Sperre') }}
                 </span>
               </div>
 
@@ -612,13 +614,15 @@ const belongsToIcon = computed(() => {
                   v-else
                   class="text-sm text-muted-foreground"
                 >
-                  Aktuell nicht verplant.
+                  {{ readOnly ? 'Buchungsdaten sind noch nicht angebunden.' : 'Aktuell nicht verplant.' }}
                 </p>
               </section>
 
               <!-- 2. Einheitliches Logbuch -->
               <section class="pt-1">
+                <p v-if="readOnly" class="text-sm text-muted-foreground">Das Logbuch ist noch nicht an die Material-API angebunden.</p>
                 <MaterialTimelineLog
+                  v-else
                   ref="timelineLogRef"
                   title="Logbuch"
                   :entries="currentLogEntries"
@@ -691,7 +695,7 @@ const belongsToIcon = computed(() => {
         </ScrollArea>
 
         <!-- Footer -->
-        <SheetFooter class="flex-row items-center justify-end gap-2 border-t border-border bg-secondary/50 px-5 py-3 md:px-6">
+        <SheetFooter v-if="!readOnly" class="flex-row items-center justify-end gap-2 border-t border-border bg-secondary/50 px-5 py-3 md:px-6">
           <Button
             variant="ghost"
             size="sm"

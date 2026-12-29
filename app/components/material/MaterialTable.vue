@@ -197,12 +197,13 @@ const props = withDefaults(defineProps<{
   locationFilter?: string | string[]
   statusFilter?: MaterialStatus | 'all' | MaterialStatus[]
   hideToolbar?: boolean
+  readOnly?: boolean
   viewMode?: 'all' | 'items' | 'groups'
 }>(), {
   viewMode: 'all',
 })
 
-const localMaterials = useScopedFeatureState<Material[]>('materials', () => structuredClone(exampleMaterials))
+const localMaterials = props.readOnly ? ref<Material[]>([]) : useScopedFeatureState<Material[]>('materials', () => structuredClone(exampleMaterials))
 const materials = computed(() => props.items ?? localMaterials.value)
 
 // Expand / collapse
@@ -434,7 +435,7 @@ function getNextMaterialId(items: Material[]): number {
 }
 
 function addMaterials(newItems: Material[]) {
-  if (newItems.length === 0) return
+  if (props.readOnly || newItems.length === 0) return
 
   const topLevel: Material[] = []
   for (const item of newItems) {
@@ -470,6 +471,7 @@ function findMaterialById(items: Material[], id: number): Material | null {
 }
 
 function updateMaterial(id: number, updates: Partial<Material>): Material | null {
+  if (props.readOnly) return null
   const target = findMaterialById(localMaterials.value, id)
   if (!target) return null
 
@@ -522,6 +524,7 @@ const deleteDialogOpen = computed({
 })
 
 function requestDelete(material: Material) {
+  if (props.readOnly) return
   deleteTarget.value = material
 }
 
@@ -536,6 +539,7 @@ function removeMaterialById(items: Material[], targetId: number): Material[] {
 }
 
 function confirmDelete() {
+  if (props.readOnly) return
   const target = deleteTarget.value
   if (!target) return
 
@@ -624,7 +628,7 @@ function isRowExpanded(material: Material) {
           :image="currentEmptyImage.src"
           :image-size="208"
           :title="search.trim() ? `Kein Treffer für '${search.trim()}' gefunden!` : 'Keine Materialien gefunden!'"
-          description="Füge Material hinzu, um eine Materialliste zu starten oder suche nach etwas Sinnvollem."
+          :description="props.readOnly ? 'Es sind keine passenden Materialien im geladenen Bestand vorhanden.' : 'Füge Material hinzu, um eine Materialliste zu starten oder suche nach etwas Sinnvollem.'"
         />
       </template>
 
@@ -633,6 +637,7 @@ function isRowExpanded(material: Material) {
           <MaterialContextMenu
             v-for="(row, rowIndex) in visibleRows"
             :key="row.material.id"
+            :read-only="props.readOnly"
             @change-status="emit('changeStatus', row.material)"
             @report-damage="emit('reportDamage', row.material)"
             @details="requestDetails(row.material)"
@@ -771,6 +776,7 @@ function isRowExpanded(material: Material) {
                           variant="ghost"
                           size="icon-sm"
                           aria-label="Bearbeiten"
+                          :disabled="props.readOnly"
                           @click="emit('edit', row.material)"
                         >
                           <Pencil class="size-4" />
@@ -787,6 +793,7 @@ function isRowExpanded(material: Material) {
                           variant="ghost-destructive"
                           size="icon-sm"
                           aria-label="Löschen"
+                          :disabled="props.readOnly"
                           @click="requestDelete(row.material)"
                         >
                           <Trash2 class="size-4" />
@@ -815,6 +822,7 @@ function isRowExpanded(material: Material) {
     <MaterialDetailsDrawer
       v-model:open="detailsDrawerOpen"
       :material="detailsTarget"
+      :read-only="props.readOnly"
       @select-belongs-to="openBelongsToMaterial"
       @propose-change="material => emit('edit', material)"
       @report-damage="material => emit('reportDamage', material)"

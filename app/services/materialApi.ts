@@ -4,18 +4,14 @@ import type {
   UpdateMaterialRequestDto,
 } from '@/types/dto'
 
-/**
- * Vorbereiteter API-Service für Materialien.
- * Bewusst noch nicht in UI-Komponenten eingebunden und noch nicht mit dem Backend verbunden.
- *
- * Sobald das Backend angebunden werden soll, können hier die auskommentierten
- * `$fetch`-Aufrufe gegen `MaterialController.cs` aktiviert werden.
- */
+import { materialListPath } from '@/lib/materialRead'
+
+/** Read endpoint is live; write endpoints still require backend implementation. */
 export const materialApi = {
-  async getAll(_organizationId: number): Promise<MaterialDto[]> {
-    // TODO(backend):
-    // return await $fetch<MaterialDto[]>(`/api/organizations/${_organizationId}/materials`)
-    throw new Error('materialApi.getAll ist noch nicht mit dem Backend verbunden.')
+  async getAll(organizationId: string, signal?: AbortSignal): Promise<MaterialDto[]> {
+    return await $fetch<MaterialDto[]>(materialListPath(organizationId), {
+      signal, credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000,
+    })
   },
 
   async create(
