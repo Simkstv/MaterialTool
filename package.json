@@ -17,6 +17,7 @@
     "cn": "^0.5.2",
     "jsqr": "^1.4.0",
     "nuxt": "^4.0.0",
+    "nuxt-security": "2.7.0",
     "pdfjs-dist": "^6.5.438",
     "reka-ui": "^2.12.0",
     "shadcn-vue": "^2.9.0",
