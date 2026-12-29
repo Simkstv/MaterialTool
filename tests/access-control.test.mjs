@@ -1,0 +1,124 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+
+// Exercise the real access map and composable without starting Nuxt.
+function loadTs(relativePath, imports) {
+  const source = readFileSync(new URL(relativePath, import.meta.url), 'utf8')
+  const { outputText, diagnostics } = ts.transpileModule(source, {
+    fileName: relativePath,
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, strict: true },
+    reportDiagnostics: true,
+  })
+  assert.equal(diagnostics?.filter(item => item.category === ts.DiagnosticCategory.Error).length, 0)
+  const module = { exports: {} }
+  runInNewContext(outputText, {
+    module, exports: module.exports,
+    require: name => {
+      if (!Object.hasOwn(imports, name)) throw new Error(`Unexpected import: ${name}`)
+      return imports[name]
+    },
+  }, { filename: relativePath })
+  return module.exports
+}
+
+const accessMap = loadTs('../app/lib/accessMap.ts', {
+  '@lucide/vue': { LayoutGrid: {}, Shield: {}, Users: {} },
+})
+
+function context({ signedIn = true, platformRoles = [], platformPermissions = [], organization = null } = {}) {
+  const currentUser = {
+    authenticated: { value: signedIn },
+    user: { value: { platformRoles, platformPermissions, organizationPermissions: ['Material.all'] } },
+    activeOrganization: { value: organization },
+  }
+  const { usePermissions } = loadTs('../app/composables/usePermissions.ts', {
+    '@/composables/useCurrentUser': { useCurrentUser: () => currentUser },
+    '@/lib/accessMap': accessMap,
+  })
+  return { ...usePermissions(), currentUser }
+}
+const member = (...permissions) => ({ id: '1', roles: ['Mitglied'], permissions })
+const admin = (...permissions) => ({ id: '2', roles: ['OrganizationAdmin'], permissions })
+
+const routes = ['/material', '/material/gruppen', '/cookbook', '/cookbook/123/print',
+  '/scanner', '/damages', '/actions', '/actions/123', '/inventur', '/stammdata',
+  '/admin', '/admin/UserManagement', '/admin/OrganisationsManagement']
+
+test('unauthenticated accounts cannot access application routes', () => {
+  const access = context({ signedIn: false, organization: admin('Material.all') })
+  for (const route of ['/dashboard', '/user', ...routes]) assert.equal(access.canAccessRoute(route), false, route)
+})
+
+test('authenticated accounts without a membership retain dashboard and profile access', () => {
+  const access = context()
+  assert.equal(access.canAccessRoute('/dashboard'), true)
+  assert.equal(access.canAccessRoute('/user'), true)
+  for (const route of routes) assert.equal(access.canAccessRoute(route), false, route)
+})
+
+test('exact permissions and first-segment wildcards match backend semantics', () => {
+  const access = context({ organization: member('Material.all', 'Damage.edit.own', 'Cookbook.view') })
+  assert.equal(access.hasPermission('Material.view'), true)
+  assert.equal(access.hasPermission('Material.history'), true)
+  assert.equal(access.hasPermission('Damage.edit.own'), true)
+  assert.equal(access.hasPermission('Damage.edit'), false)
+  assert.equal(access.hasPermission('material.view'), false)
+  assert.equal(access.hasPermission('Material.view', 'platform'), false)
+  assert.equal(access.canAccessRoute('/Material/Gruppen/'), true)
+  assert.equal(access.canAccessRoute('/cookbook'), true)
+  assert.equal(access.canAccessRoute('/cookbook/123/print'), false)
+})
+
+test('platform wildcard is scoped and does not grant organization permissions', () => {
+  const access = context({ platformPermissions: ['Platform.all'] })
+  assert.equal(access.hasPermission('Platform.settings.view', 'platform'), true)
+  assert.equal(access.hasPermission('Organization.view', 'platform'), false)
+  assert.equal(access.canAccessRoute('/toolverwaltung/ToolAdministration'), true)
+  assert.equal(access.canAccessRoute('/toolverwaltung/StammAdministration'), false)
+  assert.equal(access.canAccessRoute('/material'), false)
+})
+
+test('organization admin routes require actual role or global platform admin', () => {
+  assert.equal(context({ organization: member('User.all') }).canAccessRoute('/admin/UserManagement'), false)
+  assert.equal(context({ organization: admin('User.view') }).canAccessRoute('/admin/UserManagement'), true)
+  const access = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.users.view'] })
+  assert.equal(access.canAccessRoute('/admin/UserManagement'), true)
+  assert.equal(access.canAccessRoute('/toolverwaltung/UserAdministration'), true)
+  assert.equal(access.canAccessRoute('/material'), false)
+})
+
+test('scanner and print routes require all necessary permissions', () => {
+  assert.equal(context({ organization: member('QRCode.scan') }).canAccessRoute('/scanner'), false)
+  const access = context({ organization: member('Material.view', 'QRCode.scan', 'Cookbook.all') })
+  assert.equal(access.canAccessRoute('/scanner'), true)
+  assert.equal(access.canAccessRoute('/cookbook/abc/print'), true)
+})
+
+test('changing membership changes route permissions immediately; stale flattened rights are ignored', () => {
+  const access = context({ organization: admin('Material.view', 'Damage.view') })
+  assert.equal(access.canAccessRoute('/admin/UserManagement'), true)
+  assert.equal(access.canAccessRoute('/damages'), true)
+  access.currentUser.activeOrganization.value = member('Cookbook.view')
+  assert.equal(access.canAccessRoute('/admin/UserManagement'), false)
+  assert.equal(access.canAccessRoute('/damages'), false)
+  assert.equal(access.canAccessRoute('/material'), false)
+  assert.equal(access.canAccessRoute('/cookbook'), true)
+  access.currentUser.activeOrganization.value = null
+  assert.equal(access.canAccessRoute('/cookbook'), false)
+})
+
+test('action detail requires a membership and unknown protected subroutes fail closed', () => {
+  const access = context({ organization: member() })
+  assert.equal(access.canAccessRoute('/actions/123'), true)
+  assert.equal(access.canAccessRoute('/actions/123/unknown'), false)
+  assert.equal(access.canAccessRoute('/admin/unknown'), false)
+  assert.equal(access.canAccessRoute('/material/unknown'), false)
+  assert.equal(access.canAccessRoute('/toolverwaltung/unknown'), false)
+  assert.equal(accessMap.isProtectedPath('/admin-other'), false)
+})

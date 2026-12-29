@@ -18,14 +18,16 @@ import { userManagementApi as api } from '@/services/userManagementApi'
 import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/userManagement'
 
 const props = defineProps<{ scope: 'platform' | 'organization' }>()
-const { user } = useCurrentUser()
+const { user, activeOrganizationId } = useCurrentUser()
 const route = useRoute()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
 const organizations = ref<ManagedOrganization[]>([])
 const selectedOrg = ref('')
 const organizationId = computed(() => platform.value ? undefined : selectedOrg.value || undefined)
-const canManage = computed(() => platform.value ? platformAdmin.value : organizations.value.some(org => org.id === selectedOrg.value))
+const canManage = computed(() => platform.value ? platformAdmin.value :
+  organizations.value.some(org => org.id === selectedOrg.value) &&
+  (platformAdmin.value || selectedOrg.value === activeOrganizationId.value))
 const backPath = computed(() => platform.value ? '/toolverwaltung' : '/toolverwaltung/StammAdministration')
 const rows = ref<ManagedUser[]>([])
 const cursor = ref<string | null>(null)
@@ -90,14 +92,20 @@ async function initialize() {
   ready.value = false
   loading.value = true; error.value = ''; organizationError.value = ''
   try {
-    organizations.value = await api.organizations()
+    const available = await api.organizations()
+    // Platform admins intentionally manage any organization via the global
+    // administration. Organization admins work only in the current context.
+    organizations.value = platform.value || platformAdmin.value
+      ? available
+      : available.filter(org => org.id === activeOrganizationId.value)
     if (!platform.value) {
       const requested = route.query.organizationId
       if (typeof requested === 'string') {
         selectedOrg.value = organizations.value.some(org => org.id === requested) ? requested : ''
         if (!selectedOrg.value) organizationError.value = 'Die ausgewählte Organisation ist nicht verfügbar. Bitte wähle eine freigegebene Organisation.'
       } else {
-        selectedOrg.value = organizations.value[0]?.id ?? ''
+        selectedOrg.value = organizations.value.find(org => org.id === activeOrganizationId.value)?.id
+          ?? organizations.value[0]?.id ?? ''
       }
     }
   } catch (e) {

@@ -3,6 +3,7 @@ import type { Component } from 'vue'
 import {
   LayoutGrid,
   Shield,
+  Users,
 } from '@lucide/vue'
 
 export type PermissionScope = 'platform' | 'organization'
@@ -11,6 +12,8 @@ export interface AccessRule {
   scope: PermissionScope
   permissions: string[]
   mode?: 'all' | 'any'
+  requiredOrganizationRole?: 'OrganizationAdmin'
+  allowPlatformAdmin?: boolean
 }
 
 export interface NavigationMeta {
@@ -29,6 +32,22 @@ export type AccessMapEntry = {
   }
 )
 
+// The organization user-management API authorizes the actual system admin
+// role, not just User.view. Platform admins can manage organizations globally.
+const organizationAdminRule: AccessRule = {
+  scope: 'organization',
+  permissions: [],
+  requiredOrganizationRole: 'OrganizationAdmin',
+  allowPlatformAdmin: true,
+}
+
+// The current schema has no Action.* permissions. Until the actions API and
+// its permission model exist, action routes require active membership only.
+const actionMembershipRule: AccessRule = {
+  scope: 'organization',
+  permissions: [],
+}
+
 export const accessMap: Partial<Record<string, AccessMapEntry>> = {
 
   // Übersicht
@@ -38,6 +57,27 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
       title: 'Übersicht',
       group: 'Allgemein',
       icon: LayoutGrid,
+    },
+  },
+
+  // Organization-scoped feature routes.
+  '/actions': actionMembershipRule,
+  '/cookbook': { scope: 'organization', permissions: ['Cookbook.view'] },
+  '/material': { scope: 'organization', permissions: ['Material.view'] },
+  '/material/gruppen': { scope: 'organization', permissions: ['Material.view'] },
+  '/scanner': { scope: 'organization', permissions: ['Material.view', 'QRCode.scan'] },
+  '/damages': { scope: 'organization', permissions: ['Damage.view'] },
+  '/inventur': { scope: 'organization', permissions: ['Inventory.view'] },
+  '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
+
+  '/admin': organizationAdminRule,
+  '/admin/OrganisationsManagement': organizationAdminRule,
+  '/admin/UserManagement': {
+    ...organizationAdminRule,
+    navigation: {
+      title: 'Stammes-Benutzerverwaltung',
+      group: 'Verwaltung',
+      icon: Users,
     },
   },
 
@@ -87,20 +127,33 @@ const normalizedAccessMap = new Map(
   ] as const),
 )
 
+// Dynamic routes must use the same permission policy as their parent feature.
+// A print route additionally requires the dedicated Cookbook.print permission.
+const dynamicAccessRules: { pattern: RegExp; rule: AccessRule }[] = [
+  { pattern: /^\/actions\/[^/]+$/, rule: actionMembershipRule },
+  {
+    pattern: /^\/cookbook\/[^/]+\/print$/,
+    rule: { scope: 'organization', permissions: ['Cookbook.view', 'Cookbook.print'] },
+  },
+]
+
 export function getAccessRule(path: string): AccessRule | undefined {
-  const entry = normalizedAccessMap.get(normalizePath(path))
-
-  if (!entry?.scope) return undefined
-
-  return entry
+  const normalizedPath = normalizePath(path)
+  const entry = normalizedAccessMap.get(normalizedPath)
+  if (entry?.scope) return entry
+  return dynamicAccessRules.find(item => item.pattern.test(normalizedPath))?.rule
 }
+
+// Unregistered routes below these roots are denied rather than accidentally
+// becoming public to every signed-in user when a new page is introduced.
+const protectedRoots = [
+  '/actions', '/cookbook', '/material', '/scanner', '/damages',
+  '/inventur', '/stammdata', '/admin', '/toolverwaltung',
+]
 
 export function isProtectedPath(path: string): boolean {
   const normalizedPath = normalizePath(path)
-
-  return (
-    !!getAccessRule(normalizedPath) ||
-    normalizedPath === '/toolverwaltung' ||
-    normalizedPath.startsWith('/toolverwaltung/')
+  return !!getAccessRule(normalizedPath) || protectedRoots.some(root =>
+    normalizedPath === root || normalizedPath.startsWith(`${root}/`),
   )
 }
