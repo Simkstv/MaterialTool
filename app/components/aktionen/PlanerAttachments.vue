@@ -615,7 +615,7 @@ function maxFileSizeLabel(): string {
             {{ att.name }}
           </span>
 
-          <div class="flex shrink-0 items-center gap-0.5">
+          <div class="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity duration-150 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
             <Button
               v-if="isDownloadable(att)"
               as="a"

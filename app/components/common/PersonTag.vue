@@ -12,11 +12,13 @@ const props = withDefaults(defineProps<{
   variant?: 'secondary' | 'outline'
   bordered?: boolean
   removable?: boolean
+  removeOnHover?: boolean
   size?: 'sm' | 'md'
 }>(), {
   variant: 'secondary',
   bordered: false,
   removable: false,
+  removeOnHover: false,
   size: 'md',
 })
 
@@ -37,13 +39,14 @@ watch(
 <template>
   <span
     :class="cn(
-      'inline-flex shrink-0 items-center rounded-full font-medium text-foreground',
+      'group/tag inline-flex shrink-0 items-center rounded-full font-medium text-foreground',
+      props.removable && props.removeOnHover && 'relative',
       props.variant === 'outline'
         ? 'border border-border bg-background'
         : 'bg-secondary',
       props.size === 'md' ? 'h-8 gap-1.5 pl-1 pr-2.5 text-sm' : 'h-6 gap-1 pl-0.5 pr-2 text-xs',
       props.variant !== 'outline' && props.bordered && 'border border-border',
-      props.removable && (props.size === 'md' ? 'pr-1' : 'pr-0.5'),
+      props.removable && !props.removeOnHover && (props.size === 'md' ? 'pr-1' : 'pr-0.5'),
     )"
   >
     <Avatar
@@ -69,8 +72,34 @@ watch(
 
     <span class="truncate">{{ props.name }}</span>
 
+    <template v-if="props.removable && props.removeOnHover">
+      <!-- Sanfter Hintergrund-Verlauf + Overlay-X: kein Layout-Shift, kein fixer Weißraum -->
+      <span
+        aria-hidden="true"
+        :class="cn(
+          'pointer-events-none absolute inset-y-0 right-0 rounded-r-full opacity-0 transition-opacity duration-150 group-hover/tag:opacity-100 group-focus-within/tag:opacity-100',
+          props.size === 'md' ? 'w-12' : 'w-9',
+          props.variant === 'outline'
+            ? 'bg-gradient-to-l from-background from-55% to-transparent'
+            : 'bg-gradient-to-l from-secondary from-55% to-transparent',
+        )"
+      />
+      <button
+        type="button"
+        :aria-label="`${props.name} entfernen`"
+        :class="cn(
+          'pointer-events-none absolute right-0.5 top-1/2 inline-flex -translate-y-1/2 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-[opacity,color,background-color] duration-150 hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/tag:pointer-events-auto group-hover/tag:opacity-100 group-focus-within/tag:pointer-events-auto group-focus-within/tag:opacity-100',
+          props.variant === 'outline' ? 'hover:bg-secondary' : 'hover:bg-foreground/10',
+          props.size === 'md' ? 'size-6' : 'size-5',
+        )"
+        @click.stop="emit('remove')"
+      >
+        <X class="size-3" />
+      </button>
+    </template>
+
     <button
-      v-if="props.removable"
+      v-else-if="props.removable"
       type="button"
       :aria-label="`${props.name} entfernen`"
       :class="cn(

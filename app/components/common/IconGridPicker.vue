@@ -50,7 +50,7 @@ function selectOption(key: T) {
         :class="cn(
           'flex size-9 items-center justify-center rounded-lg transition-[color,background-color,box-shadow,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
           modelValue === option.key
-            ? cn(props.activeClass, 'ring-1 ring-inset ring-current/20')
+            ? props.activeClass
             : 'text-muted-foreground hover:bg-muted hover:text-foreground',
         )"
         @click="selectOption(option.key)"
