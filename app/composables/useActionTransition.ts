@@ -1,12 +1,35 @@
+import type { ActionColorKey } from '@/lib/actionAppearance'
+import { getActionSurfaceColor } from '@/lib/actionsData'
+
 export function useActionTransition() {
   const transitionActionId = useState<string | null>('action-transition-id', () => null)
+  const transitionActionColor = useState<ActionColorKey | null>('action-transition-color', () => null)
 
-  function setTransitionActionId(id: string | null) {
+  function applySurfaceColor(color: ActionColorKey | null) {
+    if (!import.meta.client) return
+    if (color) {
+      document.documentElement.style.setProperty(
+        '--action-transition-color',
+        getActionSurfaceColor(color),
+      )
+    }
+    else {
+      document.documentElement.style.removeProperty('--action-transition-color')
+    }
+  }
+
+  function setTransitionActionId(id: string | null, color?: ActionColorKey | null) {
     transitionActionId.value = id
+    if (color !== undefined) {
+      transitionActionColor.value = color
+      applySurfaceColor(color)
+    }
   }
 
   function clearTransitionActionId() {
     transitionActionId.value = null
+    transitionActionColor.value = null
+    applySurfaceColor(null)
   }
 
   function getCardContainerTransitionStyle(id: string) {
@@ -29,6 +52,7 @@ export function useActionTransition() {
 
   return {
     transitionActionId,
+    transitionActionColor,
     setTransitionActionId,
     clearTransitionActionId,
     getCardContainerTransitionStyle,

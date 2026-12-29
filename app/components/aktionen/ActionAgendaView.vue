@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
-import { ChevronRight, Plus, Users } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 
 import { useActionTransition } from '@/composables/useActionTransition'
+import ActionYearHeading from '@/components/aktionen/ActionYearHeading.vue'
 
 import {
   formatAgendaDayRange,
-  formatAgendaSummary,
   formatAgendaWeekdayRange,
+  formatDurationLabel,
   GERMAN_MONTHS,
   getActionMonthIndex,
   getActionYear,
@@ -30,10 +31,16 @@ interface MonthBlock {
   entries: MonthEntry[]
 }
 
+interface YearGroup {
+  year: number
+  months: MonthBlock[]
+}
+
 const props = defineProps<{
   actions: ActionItem[]
   years: number[]
   initialYear?: number
+  skipInitialScroll?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -56,7 +63,7 @@ const todayWeekday = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][today.getDay()] 
 const todayDayLabel = `${todayWeekday}, ${today.getDate()}.`
 const todayAriaLabel = `Heute, ${today.getDate()}. ${GERMAN_MONTHS[todayMonthIndex]} ${todayYear}`
 
-const monthBlocks = computed<MonthBlock[]>(() => {
+const yearGroups = computed<YearGroup[]>(() => {
   const byKey = new Map<string, ActionItem[]>()
   for (const action of props.actions) {
     const key = `${getActionYear(action)}-${getActionMonthIndex(action)}`
@@ -65,8 +72,8 @@ const monthBlocks = computed<MonthBlock[]>(() => {
     byKey.set(key, list)
   }
 
-  const blocks: MonthBlock[] = []
-  for (const year of props.years) {
+  return props.years.map((year) => {
+    const months: MonthBlock[] = []
     for (let monthIndex = 0; monthIndex < 12; monthIndex++) {
       const key = `${year}-${monthIndex}`
       const items = (byKey.get(key) ?? []).slice().sort((a, b) => a.startDate.localeCompare(b.startDate))
@@ -87,7 +94,7 @@ const monthBlocks = computed<MonthBlock[]>(() => {
       if (todayInsertIndex === items.length) {
         entries.push({ kind: 'today', key: `${key}-today` })
       }
-      blocks.push({
+      months.push({
         key,
         year,
         monthIndex,
@@ -95,14 +102,26 @@ const monthBlocks = computed<MonthBlock[]>(() => {
         entries,
       })
     }
-  }
-  return blocks
+    return { year, months }
+  })
 })
 
+const yearRefs = new Map<number, HTMLElement>()
 const monthRefs = new Map<string, HTMLElement>()
 const actionRefs = new Map<string, HTMLElement>()
 let observer: IntersectionObserver | null = null
 let lastEmittedYear: number | null = null
+
+function setYearRef(year: number, el: unknown) {
+  if (el instanceof HTMLElement) {
+    if (yearRefs.get(year) !== el) {
+      yearRefs.set(year, el)
+    }
+  }
+  else {
+    yearRefs.delete(year)
+  }
+}
 
 function setMonthRef(key: string, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -164,7 +183,7 @@ function setupObserver() {
 }
 
 function scrollToYear(year: number, behavior: ScrollBehavior = 'smooth') {
-  const target = monthRefs.get(`${year}-0`)
+  const target = yearRefs.get(year) ?? monthRefs.get(`${year}-0`)
   if (target) {
     lastEmittedYear = year
     target.scrollIntoView({ behavior, block: 'start' })
@@ -182,10 +201,12 @@ defineExpose({ scrollToYear, scrollToAction })
 
 onMounted(() => {
   nextTick(() => {
-    if (props.initialYear !== undefined) {
-      scrollToYear(props.initialYear, 'instant')
-    }
-    setupObserver()
+    requestAnimationFrame(() => {
+      if (props.initialYear !== undefined && !props.skipInitialScroll) {
+        scrollToYear(props.initialYear, 'instant')
+      }
+      setupObserver()
+    })
   })
 })
 
@@ -200,143 +221,139 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-6xl flex-col gap-2 pb-12">
-    <section
-      v-for="block in monthBlocks"
-      :key="block.key"
-      :ref="(el) => setMonthRef(block.key, el)"
-      :data-month-key="block.key"
-      :data-year="block.year"
-      :class="cn(
-        'group/month flex scroll-mt-28 flex-col gap-2.5 md:scroll-mt-0',
-        block.monthIndex === 0 ? 'pt-6' : 'pt-2.5',
-      )"
+  <div class="flex w-full flex-col gap-6 pb-12">
+    <div
+      v-for="group in yearGroups"
+      :key="group.year"
+      :ref="(el) => setYearRef(group.year, el)"
+      :data-year-group="group.year"
+      class="flex scroll-mt-[var(--page-header-sticky-offset,3.0625rem)] flex-col gap-2 md:scroll-mt-0"
     >
-      <!-- Large Year Divider when a new year begins -->
-      <h2
-        v-if="block.monthIndex === 0"
-        class="pb-1 text-xl font-semibold tracking-tight text-foreground/85 tabular-nums md:text-2xl"
-      >
-        {{ block.year }}
-      </h2>
+      <!-- Sticky Year Divider that stays pinned while scrolling through its months -->
+      <ActionYearHeading :year="group.year" />
 
-      <!-- Uniform uppercase month row with centered inline hairline; + Termin appears only on hover -->
-      <div class="flex min-h-6 items-center gap-3">
-        <span class="shrink-0 text-[11px] font-semibold leading-4 tracking-[0.06em] text-muted-foreground/75">
-          {{ block.label }}
-        </span>
-        <div class="h-px flex-1 bg-border/80" aria-hidden="true" />
-        <button
-          type="button"
-          class="hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/month:inline-flex"
-          :aria-label="`Termin in ${block.label} ${block.year} vormerken`"
-          @click="emit('add-in-month', { year: block.year, monthIndex: block.monthIndex })"
-        >
-          <Plus class="size-3" />
-          Termin
-        </button>
-      </div>
-
-      <!-- Event rows & optional "Heute" marker -->
-      <template
-        v-for="entry in block.entries"
-        :key="entry.key"
+      <section
+        v-for="block in group.months"
+        :key="block.key"
+        :ref="(el) => setMonthRef(block.key, el)"
+        :data-month-key="block.key"
+        :data-year="block.year"
+        :class="cn(
+          'group/month flex scroll-mt-40 flex-col gap-2.5 md:scroll-mt-14',
+          block.monthIndex === 0 ? 'pt-1' : 'pt-2.5',
+        )"
       >
-        <div
-          v-if="entry.kind === 'today'"
-          class="flex items-center gap-3 py-1 md:gap-4"
-          role="separator"
-          :aria-label="todayAriaLabel"
-        >
-          <div class="flex w-[68px] shrink-0 flex-col justify-center">
-            <span class="text-[10px] font-semibold uppercase leading-[13px] tracking-[0.04em] text-primary">
-              Heute
-            </span>
-            <span class="text-[13px] font-semibold leading-[17px] text-primary tabular-nums">
-              {{ todayDayLabel }}
-            </span>
-          </div>
-          <div class="flex flex-1 items-center" aria-hidden="true">
-            <span class="size-2 shrink-0 rounded-full bg-primary" />
-            <div class="h-[1.5px] flex-1 bg-primary" />
-          </div>
+
+        <!-- Uniform uppercase month row with centered inline hairline; + Termin appears only on hover -->
+        <div class="flex min-h-6 items-center gap-3">
+          <span class="shrink-0 text-[11px] font-semibold leading-4 tracking-[0.06em] text-muted-foreground/75">
+            {{ block.label }}
+          </span>
+          <div class="h-px flex-1 bg-border/80" aria-hidden="true" />
+          <button
+            type="button"
+            class="hidden shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/month:inline-flex"
+            :aria-label="`Termin in ${block.label} ${block.year} vormerken`"
+            @click="emit('add-in-month', { year: block.year, monthIndex: block.monthIndex })"
+          >
+            <Plus class="size-3" />
+            Termin
+          </button>
         </div>
 
-        <div
-          v-else
-          :ref="(el) => setActionRef(entry.action.id, el)"
-          class="flex scroll-mt-32 items-center gap-3 md:gap-4"
+        <!-- Event rows & optional "Heute" marker -->
+        <template
+          v-for="entry in block.entries"
+          :key="entry.key"
         >
-          <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
-          <div class="flex w-[68px] shrink-0 flex-col justify-center">
-            <template v-if="entry.showDate">
-              <span class="text-[10px] font-medium leading-[13px] text-muted-foreground/75">
-                {{ formatAgendaWeekdayRange(entry.action) }}
+          <div
+            v-if="entry.kind === 'today'"
+            class="flex items-center gap-3 py-1 md:gap-4"
+            role="separator"
+            :aria-label="todayAriaLabel"
+          >
+            <div class="flex w-[68px] shrink-0 flex-col justify-center">
+              <span class="text-[10px] font-semibold uppercase leading-[13px] tracking-[0.04em] text-primary">
+                Heute
               </span>
-              <span class="text-[13px] font-semibold leading-[17px] text-foreground/80">
-                {{ formatAgendaDayRange(entry.action) }}
+              <span class="text-[13px] font-semibold leading-[17px] text-primary tabular-nums">
+                {{ todayDayLabel }}
               </span>
-            </template>
+            </div>
+            <div class="flex flex-1 items-center" aria-hidden="true">
+              <span class="size-2 shrink-0 rounded-full bg-primary" />
+              <div class="h-[1.5px] flex-1 bg-primary" />
+            </div>
           </div>
 
-          <!-- Borderless pastel event bar -->
-          <NuxtLink
-            :to="`/actions/${entry.action.id}`"
-            :class="cn(
-              'group/bar flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              getAgendaBarClass(entry.action.color),
-            )"
-            :style="getCardContainerTransitionStyle(entry.action.id)"
-            @click="setTransitionActionId(entry.action.id)"
+          <div
+            v-else
+            :ref="(el) => setActionRef(entry.action.id, el)"
+            class="flex scroll-mt-44 items-center gap-3 md:scroll-mt-16 md:gap-4"
           >
-            <div class="flex min-w-0 items-center gap-3">
-              <span
-                class="flex shrink-0 items-center justify-center"
-                :style="getCardIconTransitionStyle(entry.action.id)"
-                aria-hidden="true"
-              >
-                <component
-                  :is="getActionIconComponent(entry.action.icon)"
-                  class="size-5 shrink-0"
-                />
-              </span>
-              <div class="min-w-0">
-                <div
-                  class="truncate text-sm font-semibold leading-5"
-                  :style="getCardTitleTransitionStyle(entry.action.id)"
+            <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
+            <div class="flex w-[68px] shrink-0 flex-col justify-center">
+              <template v-if="entry.showDate">
+                <span class="text-[10px] font-medium leading-[13px] text-muted-foreground/75">
+                  {{ formatAgendaWeekdayRange(entry.action) }}
+                </span>
+                <span class="text-[13px] font-semibold leading-[17px] text-foreground/80">
+                  {{ formatAgendaDayRange(entry.action) }}
+                </span>
+              </template>
+            </div>
+
+            <!-- Borderless pastel event bar -->
+            <NuxtLink
+              :to="`/actions/${entry.action.id}`"
+              :class="cn(
+                'group/bar flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                getAgendaBarClass(entry.action.color),
+              )"
+              :style="getCardContainerTransitionStyle(entry.action.id)"
+              @click="setTransitionActionId(entry.action.id, entry.action.color)"
+            >
+              <div class="flex min-w-0 items-center gap-3">
+                <span
+                  class="flex shrink-0 items-center justify-center"
+                  :style="getCardIconTransitionStyle(entry.action.id)"
+                  aria-hidden="true"
                 >
-                  {{ entry.action.title }}
-                </div>
-                <div class="truncate text-xs font-medium leading-4 opacity-80">
-                  {{ formatAgendaSummary(entry.action) }} · {{ entry.action.location }}
+                  <component
+                    :is="getActionIconComponent(entry.action.icon)"
+                    class="size-5 shrink-0"
+                  />
+                </span>
+                <div class="min-w-0">
+                  <div
+                    class="truncate text-[15px] font-semibold leading-5 tracking-tight"
+                    :style="getCardTitleTransitionStyle(entry.action.id)"
+                  >
+                    {{ entry.action.title }}
+                  </div>
+                  <div class="truncate text-xs font-medium leading-4 opacity-75">
+                    {{ entry.action.location }} · {{ formatDurationLabel(entry.action) }}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <!-- Status chip sits LEFT of scope/TN so the right edge never jumps -->
-            <div class="hidden shrink-0 items-center gap-3.5 sm:flex">
-              <span
-                v-if="isActionInPlanning(entry.action)"
-                class="inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
-              >
-                <span class="size-1.5 rounded-full bg-status-out-dot" aria-hidden="true" />
-                In Planung
-              </span>
-              <span class="text-xs font-medium opacity-80">
-                {{ entry.action.scope }}
-              </span>
-              <span class="inline-flex items-center gap-1.5 text-xs font-medium">
-                <Users class="size-3.5 shrink-0" />
-                {{ entry.action.participantsLabel }}
-              </span>
-              <ChevronRight
-                class="size-4 shrink-0 opacity-45 transition-all duration-150 group-hover/bar:translate-x-0.5 group-hover/bar:opacity-90"
-                aria-hidden="true"
-              />
-            </div>
-          </NuxtLink>
-        </div>
-      </template>
-    </section>
+              <!-- Status chip sits LEFT of scope/TN so the right edge never jumps -->
+              <div class="hidden shrink-0 items-center gap-3 sm:flex">
+                <span
+                  v-if="isActionInPlanning(entry.action)"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground"
+                >
+                  <span class="size-1.5 rounded-full bg-status-out-dot" aria-hidden="true" />
+                  In Planung
+                </span>
+                <span class="text-xs font-semibold opacity-80 tabular-nums">
+                  {{ entry.action.scope }} · {{ entry.action.participantsLabel }}
+                </span>
+              </div>
+            </NuxtLink>
+          </div>
+        </template>
+      </section>
+    </div>
   </div>
 </template>

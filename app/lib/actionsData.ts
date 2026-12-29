@@ -288,6 +288,22 @@ export function formatAgendaSummary(action: ActionItem, now: Date = new Date()):
   return `${formatDurationLabel(action)} · ${formatCountdown(action, now)}`
 }
 
+export function getActionSurfaceColor(color: ActionColorKey): string {
+  switch (color) {
+    case 'mint':
+      return 'color-mix(in srgb, var(--brand-mint) 90%, var(--background))'
+    case 'amber':
+      return 'color-mix(in srgb, var(--brand-amber) 85%, var(--background))'
+    case 'blue':
+      return 'var(--status-out)'
+    case 'rose':
+      return 'color-mix(in srgb, var(--status-empty) 90%, var(--background))'
+    case 'indigo':
+    default:
+      return 'color-mix(in srgb, var(--brand-indigo) 90%, var(--background))'
+  }
+}
+
 export function getAgendaBarClass(color: ActionColorKey): string {
   switch (color) {
     case 'mint':

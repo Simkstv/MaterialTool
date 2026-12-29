@@ -4,13 +4,14 @@ import { useColorMode } from '@vueuse/core'
 import 'vue-sonner/style.css'
 import { Toaster } from '@/components/ui/sonner'
 import { useActionTransition } from '@/composables/useActionTransition'
+import { MOCK_ACTIONS } from '@/lib/actionsData'
 
 useColorMode({
   emitAuto: true,
 })
 
 const router = useRouter()
-const { setTransitionActionId, clearTransitionActionId } = useActionTransition()
+const { transitionActionColor, setTransitionActionId, clearTransitionActionId } = useActionTransition()
 
 type TransitionName =
   | 'action-drawer-in'
@@ -56,10 +57,18 @@ onMounted(() => {
     }
 
     if (goingIn) {
-      setTransitionActionId(extractActionId(to.path))
+      const targetId = extractActionId(to.path)
+      const fallbackColor = targetId
+        ? MOCK_ACTIONS.find(action => action.id === targetId)?.color ?? null
+        : null
+      setTransitionActionId(targetId, transitionActionColor.value ?? fallbackColor)
     }
     else if (goingOut) {
-      setTransitionActionId(extractActionId(from.path))
+      const sourceId = extractActionId(from.path)
+      const fallbackColor = sourceId
+        ? MOCK_ACTIONS.find(action => action.id === sourceId)?.color ?? null
+        : null
+      setTransitionActionId(sourceId, transitionActionColor.value ?? fallbackColor)
     }
 
     if (isMobile) {
@@ -117,7 +126,7 @@ onMounted(() => {
           .finally(() => {
             delete document.documentElement.dataset.actionTransition
             if (direction === 'out') {
-              clearTransitionActionId()
+              requestAnimationFrame(() => clearTransitionActionId())
             }
           })
       }
@@ -132,11 +141,12 @@ onMounted(() => {
     if (resolveViewUpdate) {
       const done = resolveViewUpdate
       resolveViewUpdate = null
-      // Wait for child onMounted + nextTick (e.g. ActionAgendaView scrollToYear)
+      // Wait for child onMounted + nextTick on /actions (e.g. ActionAgendaView scrollToYear)
       // before letting View Transitions capture the new snapshot.
-      nextTick()
-        .then(() => nextTick())
-        .then(() => done())
+      const wait = isActionsIndex(to.path)
+        ? nextTick().then(() => nextTick())
+        : nextTick()
+      wait.then(() => done())
     }
     else if (isActionDetail(from.path) && isActionsIndex(to.path)) {
       // Fallback cleanup when View Transitions API wasn't used
@@ -144,7 +154,7 @@ onMounted(() => {
         if (isActionsIndex(router.currentRoute.value.path)) {
           clearTransitionActionId()
         }
-      }, 260)
+      }, 400)
     }
   })
 })

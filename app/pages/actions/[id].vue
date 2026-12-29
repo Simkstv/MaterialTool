@@ -76,6 +76,13 @@ const currentActionShortcut = computed(() => ({
 
 const isCurrentFavorite = computed(() => isFavoriteAction(actionId.value))
 const recipesPrintOpen = ref(false)
+const recipesPrintMounted = ref(false)
+
+watch(recipesPrintOpen, (open) => {
+  if (open) {
+    recipesPrintMounted.value = true
+  }
+})
 
 function handleTitleFocus() {
   titleBeforeEdit.value = actionTitle.value
@@ -372,6 +379,7 @@ watch(activeTab, (tab) => {
     </PageHeader>
 
     <ActionRecipesPrintModal
+      v-if="recipesPrintMounted"
       v-model:open="recipesPrintOpen"
       :action-title="actionTitle"
       @open-planer="activeTab = 'calendar'"

@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   CalendarDays,
-  ChevronDown,
   CircleDot,
   Copy,
   Layers,
@@ -11,7 +10,7 @@ import {
 } from '@lucide/vue'
 
 import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
-import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionYearCalendar from '@/components/aktionen/ActionYearCalendar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -20,12 +19,6 @@ import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { TabsContent } from '@/components/ui/tabs'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
   ACTION_SCOPES,
   getActionYear,
   isActionInPlanning,
@@ -33,7 +26,6 @@ import {
   type ActionScope,
 } from '@/lib/actionsData'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
-import { cn } from '@/lib/utils'
 
 type ViewMode = 'cards' | 'agenda'
 
@@ -52,7 +44,16 @@ function readStoredViewMode(): ViewMode | null {
 
 const nuxtApp = useNuxtApp()
 const availableYears = [2026, 2027, 2028]
-const selectedYear = ref(2027)
+const defaultYear = computed(() => {
+  const planningAction = MOCK_ACTIONS.find(action => isActionInPlanning(action))
+  if (planningAction) {
+    const year = getActionYear(planningAction)
+    if (availableYears.includes(year)) return year
+  }
+  const currentYear = new Date().getFullYear()
+  return availableYears.includes(currentYear) ? currentYear : availableYears[0]!
+})
+const selectedYear = ref(defaultYear.value)
 // Hydration-safe: initial SSR load stays 'cards' and syncs in onMounted;
 // client-side SPA returns read localStorage synchronously so View Transitions
 // immediately capture the active view ('cards' or 'agenda').
@@ -62,14 +63,84 @@ const viewMode = ref<ViewMode>(
     : 'cards',
 )
 
-watch(viewMode, (mode) => {
+const savedScrollPositions = useState<Record<ViewMode, number | null>>(
+  'actions-scroll-positions',
+  () => ({ cards: null, agenda: null }),
+)
+const scrollAreaRef = ref<HTMLElement | null>(null)
+const restoredCardsScroll = ref(
+  viewMode.value === 'cards' && savedScrollPositions.value.cards !== null,
+)
+const restoredAgendaScroll = ref(
+  viewMode.value === 'agenda' && savedScrollPositions.value.agenda !== null,
+)
+
+function getActiveScrollContainer(): HTMLElement | null {
+  const el = scrollAreaRef.value
+  if (!el) return null
+  if (el.scrollHeight > el.clientHeight + 1) {
+    const oy = getComputedStyle(el).overflowY
+    if (oy === 'auto' || oy === 'scroll') return el
+  }
+  let parent = el.parentElement
+  while (parent) {
+    const oy = getComputedStyle(parent).overflowY
+    if (oy === 'auto' || oy === 'scroll') return parent
+    parent = parent.parentElement
+  }
+  return el
+}
+
+function saveCurrentScrollPosition(mode: ViewMode = viewMode.value) {
   if (!import.meta.client) return
+  const scroller = getActiveScrollContainer()
+  if (scroller) {
+    savedScrollPositions.value[mode] = scroller.scrollTop
+  }
+}
+
+function restoreScrollPosition(mode: ViewMode = viewMode.value) {
+  if (!import.meta.client) return
+  const saved = savedScrollPositions.value[mode]
+  if (saved === null) return
+  const scroller = getActiveScrollContainer()
+  if (scroller) {
+    scroller.scrollTop = saved
+  }
+}
+
+watch(viewMode, (mode, prevMode) => {
+  if (!import.meta.client) return
+  if (prevMode) {
+    saveCurrentScrollPosition(prevMode)
+  }
   try {
     window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode)
   }
   catch {
     // ignore storage errors
   }
+  if (mode === 'agenda') {
+    const saved = savedScrollPositions.value.agenda
+    if (saved !== null) {
+      restoredAgendaScroll.value = true
+      nextTick(() => {
+        restoreScrollPosition('agenda')
+      })
+    }
+    else {
+      restoredAgendaScroll.value = false
+      nextTick(() => {
+        requestAnimationFrame(() => {
+          agendaRef.value?.scrollToYear(selectedYear.value, 'instant')
+        })
+      })
+    }
+  }
+})
+
+onBeforeRouteLeave(() => {
+  saveCurrentScrollPosition()
 })
 
 onMounted(() => {
@@ -78,6 +149,19 @@ onMounted(() => {
     if (stored && stored !== viewMode.value) {
       viewMode.value = stored
     }
+  }
+  if (savedScrollPositions.value[viewMode.value] !== null) {
+    if (viewMode.value === 'cards') {
+      restoredCardsScroll.value = true
+    }
+    else if (viewMode.value === 'agenda') {
+      restoredAgendaScroll.value = true
+    }
+    // Synchron in onMounted (vor dem View-Transition-Snapshot) wiederherstellen
+    restoreScrollPosition()
+    nextTick(() => {
+      restoreScrollPosition()
+    })
   }
 })
 const viewTabs = [
@@ -165,27 +249,6 @@ const filteredAllActions = computed(() => {
     .sort((a, b) => a.startDate.localeCompare(b.startDate))
 })
 
-const yearActions = computed(() =>
-  filteredAllActions.value.filter(action => getActionYear(action) === selectedYear.value),
-)
-
-const planningActions = computed(() =>
-  yearActions.value.filter(action => isActionInPlanning(action)),
-)
-
-const otherActions = computed(() =>
-  yearActions.value.filter(action => !isActionInPlanning(action)),
-)
-
-function selectYear(year: number) {
-  selectedYear.value = year
-  if (viewMode.value === 'agenda') {
-    nextTick(() => {
-      agendaRef.value?.scrollToYear(year)
-    })
-  }
-}
-
 function handleActiveYearChange(year: number) {
   if (viewMode.value === 'agenda' && availableYears.includes(year)) {
     selectedYear.value = year
@@ -260,31 +323,6 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
     title="Aktionen/Lager"
     :tabs="viewTabs"
   >
-    <template #title-suffix>
-      <DropdownMenu>
-        <DropdownMenuTrigger as-child>
-          <button
-            type="button"
-            class="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-1.5 text-xl font-semibold leading-7 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:text-2xl md:leading-8"
-            :aria-label="`Jahr wechseln, aktuell ${selectedYear}`"
-          >
-            {{ selectedYear }}
-            <ChevronDown class="size-4.5" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuItem
-            v-for="year in availableYears"
-            :key="year"
-            :class="cn(year === selectedYear && 'bg-accent font-semibold')"
-            @click="selectYear(year)"
-          >
-            {{ year }}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </template>
-
     <template #actions>
       <Button
         variant="outline"
@@ -324,56 +362,27 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
     </template>
 
     <!-- Scrollable content area on desktop (keeps scrollbar along edge, aligned with header) -->
-    <div class="md:-mr-4 md:-mb-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:pr-4 md:scrollbar-subtle">
-      <!-- Content: Cards View (Prototyp C8) -->
-      <TabsContent value="cards" class="m-0 flex flex-col gap-8 pt-6 pb-10">
+    <div
+      ref="scrollAreaRef"
+      class="md:-mr-4 md:-mb-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:pr-4 md:scrollbar-subtle"
+    >
+      <!-- Content: Yearly Calendar View with Month Stacks (Prototyp E10 + E11) -->
+      <TabsContent value="cards" class="m-0">
         <EmptyState
-          v-if="yearActions.length === 0"
+          v-if="filteredAllActions.length === 0 && (activeFilterCount > 0 || searchQuery)"
           title="Keine Aktionen gefunden"
-          :description="activeFilterCount > 0 || searchQuery ? 'Passe Suche oder Filter an, um Aktionen zu sehen.' : `Für ${selectedYear} sind noch keine Aktionen angelegt.`"
-          :action-label="activeFilterCount > 0 || searchQuery ? 'Filter zurücksetzen' : undefined"
+          description="Passe Suche oder Filter an, um Aktionen im Jahreskalender zu sehen."
+          action-label="Filter zurücksetzen"
           @action="resetFilters"
         />
-
-        <template v-else>
-          <section v-if="planningActions.length > 0" class="flex flex-col gap-3">
-            <div class="flex items-center gap-2">
-              <h2 class="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground/75">
-                In Planung
-              </h2>
-              <span class="text-[11px] font-medium leading-4 text-muted-foreground/60">
-                {{ planningActions.length }}
-              </span>
-            </div>
-
-            <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
-              <ActionCard
-                v-for="action in planningActions"
-                :key="action.id"
-                :action="action"
-              />
-            </div>
-          </section>
-
-          <section v-if="otherActions.length > 0" class="flex flex-col gap-3">
-            <div class="flex items-center gap-2">
-              <h2 class="text-[11px] font-semibold uppercase leading-4 tracking-[0.06em] text-muted-foreground/75">
-                Weitere Termine {{ selectedYear }}
-              </h2>
-              <span class="text-[11px] font-medium leading-4 text-muted-foreground/60">
-                {{ otherActions.length }}
-              </span>
-            </div>
-
-            <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
-              <ActionCard
-                v-for="action in otherActions"
-                :key="action.id"
-                :action="action"
-              />
-            </div>
-          </section>
-        </template>
+        <ActionYearCalendar
+          v-else
+          v-model:year="selectedYear"
+          :actions="filteredAllActions"
+          :years="availableYears"
+          :skip-initial-scroll="restoredCardsScroll"
+          @add-in-month="handleAddInMonth"
+        />
       </TabsContent>
 
       <!-- Content: Continuous Multi-Year Agenda View (Prototyp D14) -->
@@ -391,6 +400,7 @@ function handleAddInMonth(_payload: { year: number, monthIndex: number }) {
           :actions="filteredAllActions"
           :years="availableYears"
           :initial-year="selectedYear"
+          :skip-initial-scroll="restoredAgendaScroll"
           @active-year-change="handleActiveYearChange"
           @add-in-month="handleAddInMonth"
         />
