@@ -8,7 +8,7 @@ namespace Backend.Services;
 
 public sealed class OrganizationService(UserRepository users)
 {
-  public Task<CreatedOrganizationDto> CreateAsync(
+  public async Task<CreatedOrganizationDto> CreateAsync(
     ulong actorId,
     CreateOrganizationRequest request,
     CancellationToken ct = default
@@ -28,9 +28,16 @@ public sealed class OrganizationService(UserRepository users)
     if (description?.Length > 2000)
       throw Invalid("Die Beschreibung darf höchstens 2000 Zeichen enthalten.");
 
-    return users.CreateOrganizationAsync(actorId, name, slug,
-      string.IsNullOrEmpty(description) ? null : description, ct);
+    // Reject non-admin callers before processing image data; the repository
+    // repeats authorization inside the actual write transaction.
+    await users.ValidateAdminScopeAsync(actorId, null, ct);
+    var logo = OrganizationLogo.Decode(request.LogoPngBase64);
+    return await users.CreateOrganizationAsync(actorId, name, slug,
+      string.IsNullOrEmpty(description) ? null : description, logo, ct);
   }
+
+  public Task<byte[]?> GetLogoAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
+    users.GetOrganizationLogoAsync(actorId, organizationId, ct);
 
   private static AppException Invalid(string message) =>
     new(400, "INVALID_ORGANIZATION_INPUT", message);

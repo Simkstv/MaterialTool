@@ -10,7 +10,7 @@ public sealed partial class UserRepository
   // as the existing global user-management mutations. A null scope requires
   // the active system role PlatformAdmin; organization roles are not sufficient.
   public Task<CreatedOrganizationDto> CreateOrganizationAsync(
-    ulong actorId, string name, string slug, string? description,
+    ulong actorId, string name, string slug, string? description, byte[]? logo,
     CancellationToken ct = default
   ) => WriteAdmin<CreatedOrganizationDto>(actorId, null, async (c, t) =>
   {
@@ -30,6 +30,16 @@ public sealed partial class UserRepository
           "Diese Organisationskennung ist bereits vergeben.");
       }
       id = checked((ulong)command.LastInsertedId);
+    }
+
+    string? logoKey = null;
+    if (logo is not null)
+    {
+      logoKey = $"upload-{IdText(id)}";
+      await Exec(c, t, "INSERT INTO organization_logos (organization_id, png_data) VALUES (@org, @png);",
+        ct, ("@org", id), ("@png", logo));
+      await Exec(c, t, "UPDATE organizations SET logo_key = @key WHERE id = @org;",
+        ct, ("@key", logoKey), ("@org", id));
     }
 
     // Equivalent to seed_organization_roles in the schema. Keep the statements
@@ -71,6 +81,6 @@ public sealed partial class UserRepository
       VALUES (@org, @actor, 'Organization.create', 'organization', @target);
       """, ct, ("@org", id), ("@actor", actorId), ("@target", IdText(id)));
 
-    return new CreatedOrganizationDto(IdText(id), name, slug, description, "active");
+    return new CreatedOrganizationDto(IdText(id), name, slug, description, "active", logoKey);
   }, ct);
 }

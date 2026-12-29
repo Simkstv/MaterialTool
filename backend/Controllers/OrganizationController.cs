@@ -14,6 +14,7 @@ namespace Backend.Controllers;
 public sealed class OrganizationController(OrganizationService organizations) : ControllerBase
 {
   [HttpPost]
+  [RequestSizeLimit(600_000)]
   public async Task<IActionResult> Create(
     [FromBody] CreateOrganizationRequest request,
     CancellationToken ct
@@ -24,5 +25,17 @@ public sealed class OrganizationController(OrganizationService organizations) : 
 
     var result = await organizations.CreateAsync(actorId, request, ct);
     return StatusCode(StatusCodes.Status201Created, result);
+  }
+
+  [HttpGet("~/api/organizations/{organizationId}/logo")]
+  public async Task<IActionResult> GetLogo(ulong organizationId, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+
+    var image = await organizations.GetLogoAsync(actorId, organizationId, ct);
+    if (image is null) return NotFound();
+    Response.Headers["X-Content-Type-Options"] = "nosniff";
+    return File(image, "image/png");
   }
 }

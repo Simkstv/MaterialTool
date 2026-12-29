@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Building2, Plus, RefreshCw } from '@lucide/vue'
+import { ArrowRight, Building2, ImagePlus, Plus, RefreshCw } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
@@ -37,6 +37,61 @@ const name = ref('')
 const slug = ref('')
 const description = ref('')
 const slugEdited = ref(false)
+const logoInput = ref<HTMLInputElement | null>(null)
+const logoPreview = ref('')
+const logoError = ref('')
+const logoProcessing = ref(false)
+let logoSelection = 0
+
+function clearLogo() {
+  logoSelection++
+  logoPreview.value = ''
+  logoError.value = ''
+  logoProcessing.value = false
+  if (logoInput.value) logoInput.value.value = ''
+}
+
+async function selectLogo(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  clearLogo()
+  const selection = logoSelection
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    logoError.value = 'Bitte wähle ein PNG-, JPG- oder WebP-Bild mit maximal 5 MB.'
+    return
+  }
+  logoProcessing.value = true
+  let bitmap: ImageBitmap | undefined
+  try {
+    bitmap = await createImageBitmap(file)
+    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 20_000_000) {
+      throw new Error('Das Bild darf höchstens 20 Megapixel groß sein.')
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Das Bild konnte nicht verarbeitet werden.')
+    const scale = Math.min(256 / bitmap.width, 256 / bitmap.height)
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    context.drawImage(bitmap, Math.floor((256 - width) / 2), Math.floor((256 - height) / 2), width, height)
+    const preview = canvas.toDataURL('image/png')
+    if (!preview.startsWith('data:image/png;base64,') || preview.length > 400_022) {
+      throw new Error('Das Bild konnte nicht als kompaktes PNG gespeichert werden.')
+    }
+    if (selection === logoSelection) logoPreview.value = preview
+  } catch (e) {
+    if (selection === logoSelection) {
+      logoError.value = e instanceof Error ? e.message : 'Das Bild konnte nicht geöffnet werden.'
+    }
+  } finally {
+    bitmap?.close()
+    if (selection === logoSelection) logoProcessing.value = false
+  }
+}
+
+watch(createOpen, open => { if (!open) clearLogo() })
 
 function suggestSlug(value: string) {
   return value.trim().toLowerCase()
@@ -56,6 +111,7 @@ const validCreate = computed(() => {
     && !/[\x00-\x1f\x7f-\x9f]/.test(trimmedName)
     && slug.value.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value)
     && description.value.trim().length <= 2000
+    && !logoProcessing.value && !logoError.value
 })
 
 function openCreate() {
@@ -64,6 +120,7 @@ function openCreate() {
   slug.value = ''
   slugEdited.value = false
   description.value = ''
+  clearLogo()
   createError.value = ''
   createOpen.value = true
 }
@@ -75,6 +132,7 @@ async function createOrganization() {
   try {
     const result = await organizationApi.create({
       name: name.value.trim(), slug: slug.value, description: description.value.trim() || null,
+      logoPngBase64: logoPreview.value ? logoPreview.value.split(',')[1] : null,
     })
     created.value = { id: result.id, name: result.name }
     createOpen.value = false
@@ -241,6 +299,28 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
     >
       <div class="flex flex-col gap-4">
         <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
+        <div class="flex flex-col gap-2">
+          <Label for="org-logo-picker">Organisationsbild (optional)</Label>
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
+              <img v-if="logoPreview" :src="logoPreview" alt="Vorschau des Organisationsbildes" class="size-full object-contain" />
+              <Building2 v-else class="size-8 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <div class="flex flex-1 flex-col items-start gap-2">
+              <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" tabindex="-1"
+                :disabled="saving || logoProcessing" @change="selectLogo" />
+              <Button id="org-logo-picker" type="button" variant="outline" :disabled="saving || logoProcessing" @click="logoInput?.click()">
+                <ImagePlus class="size-4" aria-hidden="true" /> {{ logoPreview ? 'Bild ändern' : 'Bild auswählen' }}
+              </Button>
+              <Button v-if="logoPreview || logoError || logoProcessing" type="button" size="sm" variant="ghost" :disabled="saving" @click="clearLogo">
+                Bild entfernen
+              </Button>
+            </div>
+          </div>
+          <p class="text-xs text-muted-foreground">PNG, JPG oder WebP, maximal 5 MB. Das Bild wird ohne Zuschnitt quadratisch aufbereitet.</p>
+          <p v-if="logoProcessing" role="status" class="text-sm text-muted-foreground">Bild wird vorbereitet …</p>
+          <p v-if="logoError" role="alert" class="text-sm text-destructive">{{ logoError }}</p>
+        </div>
         <div class="flex flex-col gap-2">
           <Label for="org-name">Name der Organisation</Label>
           <Input id="org-name" v-model="name" placeholder="DPSG Stamm Don Bosco" maxlength="150" required :disabled="saving" />

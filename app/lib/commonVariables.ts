@@ -12,8 +12,10 @@ export const programData = {
   programDeveloper: 'DPSG Stamm Don Bosco Berlin'
 } as const
 
-// Only resolve explicitly allowed local assets, never arbitrary database URLs.
+// Resolve only known local assets and server-generated organization logo keys.
 export function getOrganizationLogo(logoKey: string | null | undefined): string | null {
+  const uploaded = logoKey?.match(/^upload-([1-9][0-9]{0,19})$/)
+  if (uploaded) return `/api/organizations/${uploaded[1]}/logo`
   return logoKey === 'don-bosco-square' || logoKey === 'don-bosco-square.svg'
     ? donBoscoSquareLogo
     : null

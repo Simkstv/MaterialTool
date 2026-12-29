@@ -12,6 +12,9 @@ public sealed class CreateOrganizationRequest
 
   [StringLength(2000)]
   public string? Description { get; init; }
+
+  [StringLength(400_000)]
+  public string? LogoPngBase64 { get; init; }
 }
 
 public sealed record CreatedOrganizationDto(
@@ -19,5 +22,6 @@ public sealed record CreatedOrganizationDto(
   string Name,
   string Slug,
   string? Description,
-  string Status
+  string Status,
+  string? LogoKey
 );
