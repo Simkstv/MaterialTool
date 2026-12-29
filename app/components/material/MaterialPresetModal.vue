@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { validMaterialPreset, materialPresetRecordCount } from '@/lib/materialPreset'
 import { Layers, X } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -7,6 +8,8 @@ import QuantityStepper from '@/components/common/QuantityStepper.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -35,6 +38,8 @@ export interface MaterialPresetCreatePayload {
 const props = withDefaults(defineProps<{
   defaultLocation?: string
   presets?: MaterialSetPreset[]
+  controlledSave?: boolean
+  loading?: boolean
 }>(), {
   defaultLocation: 'Materialkeller / vorne',
   presets: () => INITIAL_MATERIAL_PRESETS,
@@ -54,9 +59,28 @@ const activePreset = computed<MaterialSetPreset | null>(() =>
   props.presets.find(p => p.id === selectedPresetId.value) ?? null,
 )
 
-const groupPreviewLabel = computed(() =>
-  `Erzeugt Gruppe „${activePreset.value?.name ?? 'Set'} 1“`,
-)
+const count = ref(1)
+const location = ref(props.defaultLocation)
+const groupPreviewLabel = computed(() => props.controlledSave
+  ? `${count.value} Container mit fortlaufenden Namen; Pool-Material bleibt separat.`
+  : `Erzeugt Gruppe „${activePreset.value?.name ?? 'Set'} 1“`)
+const payload = computed<MaterialPresetCreatePayload | null>(() => {
+  const preset = activePreset.value
+  if (!preset) return null
+  return {
+    preset, count: props.controlledSave ? count.value : 1,
+    location: props.controlledSave ? location.value : props.defaultLocation,
+    createGroups: createGroups.value,
+    items: preset.items.map(item => ({
+      name: item.name, amount: itemAmounts.value[item.id] ?? item.amount, isPool: item.isPool,
+    })),
+  }
+})
+const writePayload = computed(() => payload.value ? {
+  ...payload.value, name: payload.value.preset.name, category: payload.value.preset.category,
+} : null)
+const canSave = computed(() => !!writePayload.value && validMaterialPreset(writePayload.value))
+const recordCount = computed(() => writePayload.value && canSave.value ? materialPresetRecordCount(writePayload.value) : null)
 
 function syncAmountsFromPreset(preset: MaterialSetPreset | null) {
   const next: Record<string, number> = {}
@@ -70,6 +94,8 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   selectedPresetId.value = ''
   createGroups.value = true
+  count.value = 1
+  location.value = props.defaultLocation
   syncAmountsFromPreset(null)
 }, { immediate: true })
 
@@ -85,19 +111,9 @@ function updateItemAmount(itemId: string, val: number) {
 }
 
 function handleSave() {
-  if (!activePreset.value) return
-  emit('save', {
-    preset: activePreset.value,
-    count: 1,
-    location: props.defaultLocation,
-    createGroups: createGroups.value,
-    items: activePreset.value.items.map(item => ({
-      name: item.name,
-      amount: Math.max(1, itemAmounts.value[item.id] ?? item.amount),
-      isPool: item.isPool,
-    })),
-  })
-  open.value = false
+  if (!payload.value || !canSave.value || props.loading) return
+  emit('save', payload.value)
+  if (!props.controlledSave) open.value = false
 }
 </script>
 
@@ -107,7 +123,8 @@ function handleSave() {
     title="Aus Vorlage anlegen"
     :show-header="false"
     save-label="Set anlegen"
-    :disabled="!activePreset"
+    :disabled="!canSave"
+    :loading="loading"
     size="md"
     content-class="p-0 md:p-0"
     @save="handleSave"
@@ -152,6 +169,7 @@ function handleSave() {
           size="icon"
           class="size-9 shrink-0 rounded-lg"
           aria-label="Schließen"
+          :disabled="loading"
           @click="open = false"
         >
           <X class="size-4" />
@@ -161,6 +179,16 @@ function handleSave() {
       <!-- Inhalt & Gruppen-Option -->
       <div class="flex flex-col gap-5 px-5 py-5 md:px-4">
         <template v-if="activePreset">
+          <div v-if="controlledSave" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div class="flex flex-col gap-2">
+              <Label for="preset-location">Lagerort</Label>
+              <Input id="preset-location" v-model="location" :disabled="loading" maxlength="255" placeholder="Lagerort eingeben" />
+            </div>
+            <div class="flex flex-col gap-2">
+              <Label for="preset-count">Anzahl der Sets</Label>
+              <QuantityStepper id="preset-count" v-model="count" :min="1" :max="20" aria-label="Anzahl der Sets" full-width />
+            </div>
+          </div>
           <div class="flex flex-col gap-2">
             <h3 class="text-sm font-medium leading-5 text-muted-foreground">
               Inhalt
@@ -187,6 +215,7 @@ function handleSave() {
                 <QuantityStepper
                   :model-value="itemAmounts[item.id] ?? item.amount"
                   :min="1"
+                  :max="4294967295"
                   :aria-label="`Menge für ${item.name}`"
                   @update:model-value="(val) => updateItemAmount(item.id, val)"
                 />
@@ -202,13 +231,16 @@ function handleSave() {
             />
             <span class="flex flex-col gap-0.5">
               <span class="text-sm font-medium leading-5 text-foreground">
-                Direkt als Materialgruppe anlegen
+                {{ controlledSave ? 'Direkt als Container anlegen' : 'Direkt als Materialgruppe anlegen' }}
               </span>
               <span class="text-xs leading-4 text-muted-foreground">
                 {{ groupPreviewLabel }}
               </span>
             </span>
           </label>
+          <p v-if="controlledSave" class="text-xs text-muted-foreground" role="status">
+            {{ recordCount !== null ? `${recordCount} neue Materialdatensätze` : 'Bitte prüfe die Eingaben (maximal 250 Datensätze).' }}
+          </p>
         </template>
 
         <EmptyState

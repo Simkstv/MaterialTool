@@ -1,4 +1,5 @@
 using Backend.DTOs.Organization;
+using Backend.DTOs.Material;
 using Backend.Models;
 using Backend.Repositories;
 using Backend.Exceptions;
@@ -37,6 +38,29 @@ public sealed class MaterialService(
 
     return BuildMaterialTree(result);
   }
+
+  public async Task<MaterialHistoryPage> GetHistoryAsync(ulong userId, ulong organizationId,
+    uint materialId, ulong? beforeId, CancellationToken ct)
+  {
+    await permissions.RequireOrganizationPermissionAsync(userId, organizationId, "Material.view", ct);
+    await permissions.RequireOrganizationPermissionAsync(userId, organizationId, "Material.history", ct);
+    await users.RequireOrganizationModuleEnabledAsync(organizationId, OrganizationModulePolicy.Material, ct);
+    if (materialId == 0 || beforeId == 0)
+      throw new AppException(400, "INVALID_MATERIAL_HISTORY", "Ungültige Logbuch-Anfrage.");
+    return await materials.GetHistoryAsync(organizationId, materialId, beforeId, ct);
+  }
+
+  public Task<uint> CreateAsync(ulong userId, ulong organizationId, MaterialWriteRequest request, CancellationToken ct) =>
+    materials.CreateAsync(userId, organizationId, request.Validate(), ct);
+
+  public Task<List<uint>> CreateFromPresetAsync(ulong userId, ulong organizationId, MaterialPresetRequest request, CancellationToken ct) =>
+    materials.CreateFromPresetAsync(userId, organizationId, request.Validate(), ct);
+
+  public Task UpdateAsync(ulong userId, ulong organizationId, uint materialId, MaterialWriteRequest request, CancellationToken ct) =>
+    materials.UpdateAsync(userId, organizationId, materialId, request.Validate(), ct);
+
+  public Task DeleteAsync(ulong userId, ulong organizationId, uint materialId, CancellationToken ct) =>
+    materials.DeleteAsync(userId, organizationId, materialId, ct);
 
   // --------------------------------------------------
   // Verschachtelte Materialstruktur erstellen

@@ -54,6 +54,7 @@ export interface Material {
   name: string
   quantity: number
   targetQuantity?: number
+  parentId?: number | null
   belongsTo?: string
   category: MaterialCategory
   subCategory?: string

@@ -63,20 +63,23 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
   materialListPath(organizationId)
   if (!Array.isArray(payload)) invalidResponse()
   const ids = new Set<number>()
-  function map(value: unknown, parentId?: number): Material {
+  function map(value: unknown, parentId: number | null = null, parentName?: string): Material {
     const item = asObject(value)
     if (organizationIdFromResponse(item.organizationId) !== organizationId) invalidResponse()
     const id = uint(item.id)
     if (!id || ids.has(id)) invalidResponse()
     ids.add(id)
-    if (parentId !== undefined && item.parentId !== parentId) invalidResponse()
+    if ((item.parentId ?? null) !== parentId) invalidResponse()
+    const name = text(item.name)
     const category = text(item.category) as MaterialCategory
     const status = text(item.status) as MaterialStatus
     if (!categories.has(category) || !statuses.has(status) || typeof item.isContainer !== 'boolean') invalidResponse()
     if (item.archivedAt != null || !Array.isArray(item.children)) invalidResponse()
     return {
       id,
-      name: text(item.name),
+      name,
+      parentId,
+      belongsTo: parentName,
       quantity: uint(item.quantity),
       targetQuantity: item.targetQuantity == null ? undefined : uint(item.targetQuantity),
       category,
@@ -85,7 +88,7 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
       status,
       inventoryNumber: optionalText(item.inventoryNumber),
       isContainer: item.isContainer,
-      children: item.children.map(child => map(child, id)),
+      children: item.children.map(child => map(child, id, name)),
     }
   }
   return payload.map(item => map(item))

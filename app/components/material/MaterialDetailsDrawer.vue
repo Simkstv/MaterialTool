@@ -38,6 +38,7 @@ import DataTable, { type DataTableColumn } from '@/components/common/DataTable.v
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialReturn } from '@/composables/useMaterialReturn'
+import MaterialAuditHistory from './MaterialAuditHistory.vue'
 import MaterialIconWrapper from './MaterialIconWrapper.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
@@ -461,6 +462,14 @@ const belongsToIcon = computed(() => {
           <!-- Offenes Stammdaten-Raster ohne Rahmen-Kasten -->
           <div class="px-5 md:px-6">
             <div class="grid grid-cols-2 gap-x-4 gap-y-4 border-b border-border py-4 sm:grid-cols-3">
+              <div v-if="readOnly" class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-xs font-medium leading-4 text-muted-foreground">Materialtyp</span>
+                <span class="text-sm font-medium text-foreground">{{ material.isContainer ? 'Container' : 'Einzelmaterial' }}</span>
+              </div>
+              <div v-if="readOnly && material.belongsTo" class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-xs font-medium leading-4 text-muted-foreground">Übergeordneter Container</span>
+                <span class="truncate text-sm font-medium text-foreground" :title="material.belongsTo">{{ material.belongsTo }}</span>
+              </div>
               <div class="flex min-w-0 flex-col gap-0.5">
                 <span class="text-xs font-medium leading-4 text-muted-foreground">
                   Menge
@@ -620,9 +629,9 @@ const belongsToIcon = computed(() => {
 
               <!-- 2. Einheitliches Logbuch -->
               <section class="pt-1">
-                <p v-if="readOnly" class="text-sm text-muted-foreground">Das Logbuch ist noch nicht an die Material-API angebunden.</p>
+                <MaterialAuditHistory v-if="readOnly && open && material" :material-id="material.id" />
                 <MaterialTimelineLog
-                  v-else
+                  v-else-if="!readOnly"
                   ref="timelineLogRef"
                   title="Logbuch"
                   :entries="currentLogEntries"

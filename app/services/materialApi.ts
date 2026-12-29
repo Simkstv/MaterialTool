@@ -1,12 +1,11 @@
-import type {
-  CreateMaterialRequestDto,
-  MaterialDto,
-  UpdateMaterialRequestDto,
-} from '@/types/dto'
-
+import type { MaterialDto } from '@/types/dto'
 import { materialListPath } from '@/lib/materialRead'
+import type { MaterialWritePayload } from '@/lib/materialWrite'
+import type { MaterialPresetWritePayload } from '@/lib/materialPreset'
 
-/** Read endpoint is live; write endpoints still require backend implementation. */
+const writeOptions = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000 } as const
+
+/** Organization-scoped material inventory. */
 export const materialApi = {
   async getAll(organizationId: string, signal?: AbortSignal): Promise<MaterialDto[]> {
     return await $fetch<MaterialDto[]>(materialListPath(organizationId), {
@@ -14,39 +13,32 @@ export const materialApi = {
     })
   },
 
-  async create(
-    _organizationId: number,
-    _payload: CreateMaterialRequestDto,
-  ): Promise<MaterialDto> {
-    // TODO(backend):
-    // return await $fetch<MaterialDto>(`/api/organizations/${_organizationId}/materials`, {
-    //   method: 'POST',
-    //   body: _payload,
-    // })
-    throw new Error('materialApi.create ist noch nicht mit dem Backend verbunden.')
+  async getHistory(organizationId: string, materialId: number, beforeId: string | null, signal?: AbortSignal): Promise<unknown> {
+    if (!Number.isInteger(materialId) || materialId < 1 || materialId > 4294967295) throw new Error('Ungültige Material-ID.')
+    return await $fetch(`${materialListPath(organizationId)}/${materialId}/history`, {
+      signal, credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000,
+      query: beforeId ? { beforeId } : undefined,
+    })
   },
 
-  async update(
-    _organizationId: number,
-    _materialId: number,
-    _payload: UpdateMaterialRequestDto,
-  ): Promise<MaterialDto> {
-    // TODO(backend):
-    // return await $fetch<MaterialDto>(`/api/organizations/${_organizationId}/materials/${_materialId}`, {
-    //   method: 'PATCH',
-    //   body: _payload,
-    // })
-    throw new Error('materialApi.update ist noch nicht mit dem Backend verbunden.')
+  async create(organizationId: string, payload: MaterialWritePayload): Promise<{ id: number }> {
+    return await $fetch<{ id: number }>(materialListPath(organizationId), {
+      ...writeOptions, method: 'POST', body: payload,
+    })
   },
-
-  async remove(
-    _organizationId: number,
-    _materialId: number,
-  ): Promise<void> {
-    // TODO(backend):
-    // await $fetch(`/api/organizations/${_organizationId}/materials/${_materialId}`, {
-    //   method: 'DELETE',
-    // })
-    throw new Error('materialApi.remove ist noch nicht mit dem Backend verbunden.')
+  async createFromPreset(organizationId: string, payload: MaterialPresetWritePayload): Promise<{ ids: number[] }> {
+    return await $fetch<{ ids: number[] }>(`${materialListPath(organizationId)}/from-preset`, {
+      ...writeOptions, method: 'POST', body: payload, timeout: 60_000,
+    })
+  },
+  async update(organizationId: string, materialId: number, payload: MaterialWritePayload): Promise<void> {
+    await $fetch(`${materialListPath(organizationId)}/${materialId}`, {
+      ...writeOptions, method: 'PUT', body: payload,
+    })
+  },
+  async remove(organizationId: string, materialId: number): Promise<void> {
+    await $fetch(`${materialListPath(organizationId)}/${materialId}`, {
+      ...writeOptions, method: 'DELETE',
+    })
   },
 }
