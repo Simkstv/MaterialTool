@@ -1,0 +1,112 @@
+## P0 – Berechtigungen und Organisationskontext
+- [x] AccessMap um sämtliche organisationsbezogenen Routen erweitern
+- [x] Wildcard-Berechtigungen (*.all) zwischen Frontend und Backend vereinheitlichen
+- [x] Organisationsadministration in der Sidebar für berechtigte Benutzer anzeigen
+- [x] Modulkonfiguration pro Organisation speichern und serverseitig durchsetzen
+- [x] Fachmodule an activeOrganizationId anbinden
+- [x] Lokale Fachmoduldaten beim Organisations- und Benutzerwechsel sauber trennen
+- [x] Organisationsübergreifende Zugriffs- und Berechtigungstests durchführen
+
+## P1 – Benutzerprofil und Authentifizierung
+- [ ] Vor- und Nachname dauerhaft speichern
+- [ ] E-Mail-Adresse ändern und verifizieren
+- [ ] Ausgewählten Avatar dauerhaft speichern
+- [ ] Passwortänderung implementieren
+- [ ] Passwort-zurücksetzen-Funktion inklusive E-Mail-Versand implementieren
+- [ ] Account-Anfragen bzw. Registrierung implementieren
+- [ ] Registrierung mit tatsächlichen Organisationen verbinden
+- [ ] Zwei-Faktor-Authentifizierung implementieren
+- [ ] Recovery-Codes implementieren
+- [ ] Passwortanforderungen im Frontend und Backend vereinheitlichen
+
+## P1 – Materialverwaltung
+- [ ] Materialliste aus MariaDB laden
+- [ ] Material erstellen
+- [ ] Material bearbeiten
+- [ ] Material löschen
+- [ ] Materialstatus und Lagerbestand speichern
+- [ ] Materialcontainer und verschachtelte Materialien anbinden
+- [ ] Materialvorlagen aus der Datenbank laden
+- [ ] Materialien aus Vorlagen dauerhaft erstellen
+- [ ] Materiallogbuch aus der API laden
+- [ ] Logbucheinträge erstellen, bearbeiten und löschen
+- [ ] Angeheftete Notizen und erledigte Einträge speichern
+- [ ] Letzten Inventur- und Prüfzeitpunkt aus der Datenbank laden
+
+## P1 – Materialgruppen
+- [ ] Materialkatalog aus der API laden
+- [ ] Materialgruppen aus der Datenbank laden
+- [ ] Materialgruppen erstellen, bearbeiten und löschen
+- [ ] Materialzuordnungen und Mengen speichern
+- [ ] Sperrstatus und Sperrgrund speichern
+- [ ] Buchungen und Materialverfügbarkeit anbinden
+- [ ] Gruppenlogbuch dauerhaft speichern
+- [ ] Automatisches Speichern an die API anbinden
+
+## P2 – Aktionen
+- [ ] Aktionsliste aus der API laden
+- [ ] Aktionen erstellen, bearbeiten und löschen
+- [ ] Anlegen-Dialog mit vorausgewähltem Kalendermonat umsetzen
+- [ ] Aktionsname, Zeitraum und Erscheinungsbild speichern
+- [ ] Aktionsort dauerhaft speichern
+- [ ] Teilnehmende und Helfende laden
+- [ ] Arbeitskreise anlegen und Mitglieder zuordnen
+- [ ] Aktionsnotizen speichern
+- [ ] Aufgaben und ToDos speichern
+- [ ] Dateianhänge dauerhaft speichern
+- [ ] Aktionsbezogene Materialliste anbinden
+
+## P2 – Aktionsplaner
+- [ ] Planertage aus dem Aktionszeitraum generieren
+- [ ] Planerblöcke aus der API laden
+- [ ] Planerblöcke erstellen, bearbeiten, verschieben und löschen
+- [ ] Echte Benutzer im Personen-Picker anzeigen
+- [ ] Arbeitskreiszuordnungen übernehmen
+- [ ] Teilnehmer- und Helfendenanzahl ermitteln
+- [ ] Materialbuchungen pro Planerblock speichern
+- [ ] Materialverfügbarkeit über den gesamten Aktionszeitraum prüfen
+- [ ] Rezepte dauerhaft mit Planerblöcken verknüpfen
+
+## P2 – Kochbuch und Einkaufslisten
+- [ ] Rezeptliste aus der Datenbank laden
+- [ ] Rezepte erstellen, bearbeiten und löschen
+- [ ] Rezeptbilder speichern
+- [ ] Zutaten und Zubereitungsschritte speichern
+- [ ] Zutatenkatalog an das Backend anbinden
+- [ ] Benutzerdefinierte Zutaten dauerhaft speichern
+- [ ] Rezept-Einsatzhistorie aus vergangenen Aktionen laden
+- [ ] Einkaufslisten erstellen und speichern
+- [ ] Portionsanpassungen und zusätzliche Einkaufsartikel speichern
+- [ ] Abgehakte Einkaufsartikel organisationsweit synchronisieren
+- [ ] Einkaufs-Schnellzugriff mit echten Aktionsdaten verbinden
+
+## P2 – QR-Scanner und Schäden
+- [ ] Material über QR-Code aus der Datenbank abrufen
+- [ ] QR-Codes Materialien eindeutig zuordnen
+- [ ] Materialrückgabe dauerhaft speichern
+- [ ] Materialstatus bei Rückgabe aktualisieren
+- [ ] Schadensfotos dauerhaft speichern
+- [ ] Schadensmeldungen organisationsbezogen laden
+- [ ] Reparaturstatus speichern
+- [ ] Aktionsbezogene Materialrückgabe anbinden
+- [ ] Rückgabeverlauf laden und fehlerhafte Einträge korrigieren
+- [ ] Demo-Daten und Simulationsfunktionen aus dem Produktivmodus entfernen
+
+## P3 – Administration und Stammdaten
+- [ ] Organisationsdaten nachträglich bearbeiten
+- [ ] Organisationen archivieren bzw. sperren
+- [ ] Individuelle Organisationsrollen verwalten
+- [ ] Rollenberechtigungen verwalten
+- [ ] Globale Systemeinstellungen speichern
+- [ ] Audit-Log im Frontend anzeigen
+- [ ] Organisationsadministrations-Startseite fertigstellen
+- [ ] Stammdatenverwaltung fertigstellen
+
+## P3 – Inventur und Dashboard
+- [ ] Inventurübersicht implementieren
+- [ ] Inventursitzungen starten und abschließen
+- [ ] Materialbestände prüfen und abgleichen
+- [ ] Inventurhistorie speichern
+- [ ] Dashboard mit tatsächlichen Kennzahlen füllen
+- [ ] Kommende Aktionen auf dem Dashboard anzeigen
+- [ ] Offene Schäden und Materialengpässe anzeigen
