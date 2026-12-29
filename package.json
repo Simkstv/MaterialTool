@@ -36,5 +36,10 @@
   },
   "allowScripts": {
     "esbuild@0.28.2": true
+  },
+  "overrides": {
+    "readdir-glob": {
+      "minimatch": "11.0.30"
+    }
   }
 }
