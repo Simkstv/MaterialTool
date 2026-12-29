@@ -461,6 +461,14 @@ const belongsToIcon = computed(() => {
           <!-- Offenes Stammdaten-Raster ohne Rahmen-Kasten -->
           <div class="px-5 md:px-6">
             <div class="grid grid-cols-2 gap-x-4 gap-y-4 border-b border-border py-4 sm:grid-cols-3">
+              <div v-if="readOnly" class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-xs font-medium leading-4 text-muted-foreground">Materialtyp</span>
+                <span class="text-sm font-medium text-foreground">{{ material.isContainer ? 'Container' : 'Einzelmaterial' }}</span>
+              </div>
+              <div v-if="readOnly && material.belongsTo" class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-xs font-medium leading-4 text-muted-foreground">Übergeordneter Container</span>
+                <span class="truncate text-sm font-medium text-foreground" :title="material.belongsTo">{{ material.belongsTo }}</span>
+              </div>
               <div class="flex min-w-0 flex-col gap-0.5">
                 <span class="text-xs font-medium leading-4 text-muted-foreground">
                   Menge

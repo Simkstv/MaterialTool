@@ -40,6 +40,7 @@ public sealed class MaterialRepository(
         location,
         status,
         material_condition,
+        inventory_number,
         is_container,
         created_at,
         updated_at,
@@ -142,16 +143,44 @@ public sealed class MaterialRepository(
     await cmd.ExecuteNonQueryAsync(ct);
   }
 
+  // Called only inside WriteMaterial after acquiring the organization's row lock.
+  private static async Task ValidateHierarchyAsync(MySqlConnection c, MySqlTransaction t,
+    ulong orgId, uint? targetId, uint? parentId, bool isContainer, CancellationToken ct)
+  {
+    var nodes = new Dictionary<uint, MaterialHierarchyNode>();
+    await using var cmd = Command(c, t, """
+      SELECT id, parent_id, is_container FROM materials
+      WHERE organization_id = @org AND archived_at IS NULL;
+      """, ("@org", orgId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      nodes.Add(reader.GetUInt32(0), new MaterialHierarchyNode(
+        reader.IsDBNull(1) ? null : reader.GetUInt32(1), reader.GetBoolean(2)));
+    MaterialHierarchyPolicy.Validate(nodes, targetId, parentId, isContainer);
+  }
+
   public Task<uint> CreateAsync(ulong actorId, ulong orgId, MaterialWriteValues values, CancellationToken ct) =>
     WriteMaterial<uint>(actorId, orgId, "Material.create", async (c, t, granted) =>
     {
+      if (values.ParentId.HasValue)
+        await ValidateHierarchyAsync(c, t, orgId, null, values.ParentId, values.IsContainer ?? false, ct);
       await using var cmd = Command(c, t, """
-        INSERT INTO materials (organization_id, name, category, location, quantity, status)
-        VALUES (@org, @name, @category, @location, @quantity, @status);
+        INSERT INTO materials (organization_id, name, category, location, quantity, status, parent_id, is_container)
+        VALUES (@org, @name, @category, @location, @quantity, @status, @parent, @container);
         """, ("@org", orgId), ("@name", values.Name), ("@category", values.Category),
-        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status));
+        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status),
+        ("@parent", (object?)values.ParentId ?? DBNull.Value), ("@container", values.IsContainer ?? false));
       await cmd.ExecuteNonQueryAsync(ct);
       var id = checked((uint)cmd.LastInsertedId);
+      // The public inventory number is stable across renames and moves. It is
+      // assigned before commit, using the same format as migration 006.
+      await using (var number = Command(c, t, """
+        UPDATE materials SET inventory_number = CONCAT('VP-', organization_id, '-', id)
+        WHERE organization_id = @org AND id = @id;
+        """, ("@org", orgId), ("@id", id)))
+      {
+        await number.ExecuteNonQueryAsync(ct);
+      }
       await AuditMaterial(c, t, actorId, orgId, id, "Material.create", ct);
       return id;
     }, ct);
@@ -161,12 +190,19 @@ public sealed class MaterialRepository(
     {
       var quantity = await LockMaterial(c, t, orgId, id, ct);
       if (quantity != values.Quantity) RequireMaterialPermission(granted, "Material.stock");
+      if (values.IsContainer.HasValue)
+        await ValidateHierarchyAsync(c, t, orgId, id, values.ParentId, values.IsContainer.Value, ct);
       await using var cmd = Command(c, t, """
         UPDATE materials SET name = @name, category = @category, location = @location,
-          quantity = @quantity, status = @status
+          quantity = @quantity, status = @status,
+          parent_id = CASE WHEN @hierarchy THEN @parent ELSE parent_id END,
+          is_container = CASE WHEN @hierarchy THEN @container ELSE is_container END,
+          inventory_number = COALESCE(inventory_number, CONCAT('VP-', organization_id, '-', id))
         WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
         """, ("@org", orgId), ("@id", id), ("@name", values.Name), ("@category", values.Category),
-        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status));
+        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status),
+        ("@hierarchy", values.IsContainer.HasValue), ("@parent", (object?)values.ParentId ?? DBNull.Value),
+        ("@container", values.IsContainer ?? false));
       await cmd.ExecuteNonQueryAsync(ct);
       await AuditMaterial(c, t, actorId, orgId, id, "Material.edit", ct);
       return true;
@@ -254,6 +290,10 @@ public sealed class MaterialRepository(
       Condition = reader.GetString(
         "material_condition"
       ),
+
+      InventoryNumber = reader.IsDBNull(reader.GetOrdinal("inventory_number"))
+        ? null
+        : reader.GetString("inventory_number"),
 
       IsContainer = reader.GetBoolean(
         "is_container"

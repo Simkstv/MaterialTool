@@ -231,6 +231,7 @@ function toggleExpanded(id: number) {
 function matchesFilters(material: Material) {
   const searchableFields = [
     material.name,
+    material.inventoryNumber,
     material.belongsTo,
     material.location,
     categories[material.category].label,
@@ -505,8 +506,9 @@ function openBelongsToMaterial(belongsTo: string) {
 }
 
 function requestDetails(material: Material) {
-  detailsTarget.value = material
-  emit('details', material)
+  const source = props.readOnly ? findMaterialById(materials.value, material.id) ?? material : material
+  detailsTarget.value = source
+  emit('details', source)
 }
 
 function handleRowDoubleClick(material: Material, event: MouseEvent) {

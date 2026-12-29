@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { validMaterialWrite } from '@/lib/materialWrite'
+import { validMaterialWrite, type MaterialWritePayload } from '@/lib/materialWrite'
+import { getContainerOptions } from '@/lib/materialHierarchy'
 import { Check, ChevronDown, X } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import QuantityStepper from '@/components/common/QuantityStepper.vue'
@@ -31,13 +32,7 @@ import {
   getGroupCategoryMeta,
 } from './materialGroupsConfig'
 
-export interface MaterialCreatePayload {
-  name: string
-  category: MaterialCategory
-  location: string
-  quantity: number
-  status: MaterialStatus
-}
+export type MaterialCreatePayload = MaterialWritePayload
 
 const props = withDefaults(defineProps<{
   material?: Material | null
@@ -46,6 +41,7 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   controlledSave?: boolean
   lockQuantity?: boolean
+  inventory?: Material[]
 }>(), {
   material: null,
   defaultCategory: 'zelt',
@@ -81,6 +77,10 @@ const category = ref<MaterialCategory>(props.defaultCategory)
 const location = ref(props.defaultLocation)
 const quantity = ref(1)
 const status = ref<MaterialStatus>('Im Lager')
+const materialKind = ref<'item' | 'container'>('item')
+const parentSelection = ref('root')
+const containerOptions = computed(() => getContainerOptions(props.inventory ?? [], props.material?.id))
+const hasContents = computed(() => Boolean(props.material?.children?.length))
 const nameInputRef = ref<{ $el?: HTMLElement } | HTMLInputElement | null>(null)
 
 const activeCategoryMeta = computed(() => getGroupCategoryMeta(category.value))
@@ -95,9 +95,18 @@ const locationOptions = computed(() => {
   return LOCATION_OPTIONS
 })
 
-const canSave = computed(() => validMaterialWrite({
+function hierarchyPayload(): Pick<MaterialWritePayload, 'isContainer' | 'parentId'> {
+  if (!props.controlledSave) return {}
+  return { isContainer: materialKind.value === 'container',
+    parentId: parentSelection.value === 'root' ? null : Number(parentSelection.value) }
+}
+
+const canSave = computed(() => (!props.controlledSave || (
+  (!hasContents.value || materialKind.value === 'container') &&
+  (parentSelection.value === 'root' || containerOptions.value.some(option => String(option.id) === parentSelection.value))
+)) && validMaterialWrite({
   name: name.value, category: category.value, location: location.value,
-  quantity: quantity.value, status: status.value,
+  quantity: quantity.value, status: status.value, ...hierarchyPayload(),
 }))
 
 function focusNameInput() {
@@ -114,6 +123,8 @@ function focusNameInput() {
 
 watch(open, (isOpen) => {
   if (!isOpen) return
+  materialKind.value = props.material?.isContainer || hasContents.value ? 'container' : 'item'
+  parentSelection.value = props.material?.parentId != null ? String(props.material.parentId) : 'root'
   if (props.material) {
     name.value = props.material.name
     category.value = props.material.category
@@ -142,6 +153,7 @@ function handleSave() {
     location: location.value,
     quantity: quantity.value,
     status: status.value,
+    ...hierarchyPayload(),
   })
   if (!props.controlledSave) open.value = false
 }
@@ -153,7 +165,7 @@ function handleSave() {
     :title="isEditMode ? 'Material bearbeiten' : 'Neues Material anlegen'"
     :description="isEditMode
       ? 'Bearbeite Name, Kategorie, Menge, Lagerort und Status des Materials.'
-      : 'Lege ein neues Einzelmaterial mit Menge, Lagerort und Status an.'"
+      : 'Lege ein neues Material mit Menge, Lagerort und Status an.'"
     :show-header="false"
     :save-label="isEditMode ? 'Speichern' : 'Anlegen'"
     :disabled="!canSave"
@@ -293,6 +305,40 @@ function handleSave() {
                 </SelectItem>
               </SelectContent>
             </Select>
+          </div>
+        </div>
+
+        <div v-if="controlledSave" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div class="flex flex-col gap-2">
+            <Label for="material-kind">Materialtyp</Label>
+            <Select v-model="materialKind" :disabled="loading || hasContents">
+              <SelectTrigger id="material-kind" class="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="item">Einzelmaterial</SelectItem>
+                <SelectItem value="container">Container</SelectItem>
+              </SelectContent>
+            </Select>
+            <p v-if="hasContents" class="text-xs text-muted-foreground">Der Container enthält noch Materialien.</p>
+          </div>
+          <div class="flex flex-col gap-2">
+            <Label for="material-parent">Übergeordneter Container</Label>
+            <Select v-model="parentSelection" :disabled="loading">
+              <SelectTrigger id="material-parent" class="w-full">
+                <SelectValue placeholder="Container auswählen" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="root">Kein Container (oberste Ebene)</SelectItem>
+                <SelectItem v-for="option in containerOptions" :key="option.id" :value="String(option.id)">
+                  {{ option.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div class="flex flex-col gap-1 sm:col-span-2">
+            <span class="text-sm font-medium">Inventarnummer</span>
+            <p class="text-sm text-muted-foreground">{{ material?.inventoryNumber ?? 'Wird beim Speichern automatisch vergeben.' }}</p>
           </div>
         </div>
       </div>

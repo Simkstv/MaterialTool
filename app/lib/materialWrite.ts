@@ -6,6 +6,8 @@ export interface MaterialWritePayload {
   location: string
   quantity: number
   status: MaterialStatus
+  isContainer?: boolean
+  parentId?: number | null
 }
 
 export function validMaterialWrite(payload: MaterialWritePayload): boolean {
@@ -14,6 +16,9 @@ export function validMaterialWrite(payload: MaterialWritePayload): boolean {
   return name.length > 0 && name.length <= 150 && !/[\u0000-\u001f\u007f-\u009f]/.test(name)
     && location.length > 0 && location.length <= 255 && !/[\u0000-\u001f\u007f-\u009f]/.test(location)
     && Number.isInteger(payload.quantity) && payload.quantity >= 0 && payload.quantity <= 4294967295
+    && (payload.isContainer === undefined || typeof payload.isContainer === 'boolean')
+    && (payload.parentId == null || (typeof payload.isContainer === 'boolean'
+      && Number.isInteger(payload.parentId) && payload.parentId > 0 && payload.parentId <= 4294967295))
     && ['zelt', 'kueche', 'tools', 'hygiene', 'sonstiges'].includes(payload.category)
     && ['Im Lager', 'Außer Haus', 'In Reparatur', 'Überprüfen', 'Beschädigt', 'Defekt', 'Verbraucht', 'Leer'].includes(payload.status)
 }
@@ -25,7 +30,7 @@ export function materialWriteError(error: unknown): string {
     case 401: return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'
     case 403: return 'Du hast keine Berechtigung für diese Änderung.'
     case 404: return 'Das Material ist nicht mehr verfügbar.'
-    case 409: return 'Der Container enthält noch aktive Materialien.'
+    case 409: return 'Die Containerzuordnung ist nicht möglich. Prüfe den Inhalt, die Verschachtelung und den ausgewählten Container.'
     default: return 'Speicherstatus unklar. Prüfe den aktualisierten Bestand vor einem erneuten Versuch.'
   }
 }

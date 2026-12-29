@@ -9,6 +9,7 @@ import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { usePermissions } from '@/composables/usePermissions'
 import { validMaterialWrite } from '@/lib/materialWrite'
+import { findInventoryMaterial } from '@/lib/materialHierarchy'
 import MaterialCreateModal, {
   type MaterialCreatePayload,
 } from '@/components/material/MaterialCreateModal.vue'
@@ -189,7 +190,10 @@ function handleEditMaterial(material: Material) {
     // TODO(backend): Bearbeitung von Materialgruppe anbinden
     return
   }
-  editingMaterial.value = material
+  // The table's filter can remove children from a row; use the complete tree.
+  const source = frontendOnly ? material : findInventoryMaterial(inventory.value.items, material.id)
+  if (!source) return
+  editingMaterial.value = source
   createModalOpen.value = true
 }
 
@@ -457,6 +461,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
       v-if="mode === 'items'"
       v-model:open="createModalOpen"
       :material="editingMaterial"
+      :inventory="inventory.items"
       :controlled-save="!frontendOnly"
       :loading="saving"
       :lock-quantity="!!editingMaterial && !canChangeQuantity"
