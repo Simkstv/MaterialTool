@@ -23,14 +23,26 @@ export function validMaterialWrite(payload: MaterialWritePayload): boolean {
     && ['Im Lager', 'Außer Haus', 'In Reparatur', 'Überprüfen', 'Beschädigt', 'Defekt', 'Verbraucht', 'Leer'].includes(payload.status)
 }
 
+export function isMaterialRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 4294967295
+}
+
+export function materialRevisionQuery(revision: number): { revision: number } {
+  if (!isMaterialRevision(revision)) throw new Error('Ungültige Materialversion.')
+  return { revision }
+}
+
 export function materialWriteError(error: unknown): string {
-  const failure = error as { statusCode?: number; status?: number } | null
+  const failure = error as { statusCode?: number; status?: number; data?: { errorCode?: string } } | null
   switch (failure?.statusCode ?? failure?.status) {
     case 400: return 'Bitte prüfe die Materialdaten.'
     case 401: return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'
     case 403: return 'Du hast keine Berechtigung für diese Änderung.'
     case 404: return 'Das Material ist nicht mehr verfügbar.'
-    case 409: return 'Die Containerzuordnung ist nicht möglich. Prüfe den Inhalt, die Verschachtelung und den ausgewählten Container.'
+    case 409:
+      if (failure?.data?.errorCode === 'MATERIAL_REVISION_CONFLICT')
+        return 'Das Material wurde zwischenzeitlich geändert. Schließe den Dialog und öffne das Material erneut.'
+      return 'Die Containerzuordnung ist nicht möglich. Prüfe den Inhalt, die Verschachtelung und den ausgewählten Container.'
     default: return 'Speicherstatus unklar. Prüfe den aktualisierten Bestand vor einem erneuten Versuch.'
   }
 }

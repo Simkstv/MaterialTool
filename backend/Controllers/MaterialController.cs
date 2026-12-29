@@ -2,6 +2,7 @@ using System.Security.Claims;
 
 using Backend.Services;
 using Backend.DTOs.Material;
+using Backend.Exceptions;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -40,7 +41,7 @@ public sealed class MaterialController(
       ct
     );
 
-    return Ok(materials);
+    return new JsonResult(materials, MaterialInventoryJson.Options);
   }
 
   [HttpGet("{materialId}/history")]
@@ -73,23 +74,31 @@ public sealed class MaterialController(
     return StatusCode(StatusCodes.Status201Created, new { ids });
   }
 
-  // PUT replaces the five editable fields, not the complete database record.
+  // PUT and DELETE require the revision captured when the client read the material.
   [HttpPut("{materialId}")]
   [RequestSizeLimit(16_000)]
-  public async Task<IActionResult> Update(ulong organizationId, uint materialId, [FromBody] MaterialWriteRequest request, CancellationToken ct)
+  public async Task<IActionResult> Update(ulong organizationId, uint materialId, [FromQuery] uint revision, [FromBody] MaterialWriteRequest request, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == 0)
       return Unauthorized();
-    await materialService.UpdateAsync(userId, organizationId, materialId, request, ct);
+    RequireRevision(materialId, revision);
+    await materialService.UpdateAsync(userId, organizationId, materialId, revision, request, ct);
     return NoContent();
   }
 
   [HttpDelete("{materialId}")]
-  public async Task<IActionResult> Delete(ulong organizationId, uint materialId, CancellationToken ct)
+  public async Task<IActionResult> Delete(ulong organizationId, uint materialId, [FromQuery] uint revision, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == 0)
       return Unauthorized();
-    await materialService.DeleteAsync(userId, organizationId, materialId, ct);
+    RequireRevision(materialId, revision);
+    await materialService.DeleteAsync(userId, organizationId, materialId, revision, ct);
     return NoContent();
+  }
+
+  private static void RequireRevision(uint materialId, uint revision)
+  {
+    if (materialId == 0 || revision == 0)
+      throw new AppException(400, "INVALID_MATERIAL_REVISION", "Material-ID und Version sind erforderlich.");
   }
 }

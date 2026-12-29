@@ -8,7 +8,7 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { usePermissions } from '@/composables/usePermissions'
-import { validMaterialWrite } from '@/lib/materialWrite'
+import { isMaterialRevision, validMaterialWrite } from '@/lib/materialWrite'
 import { validMaterialPreset, type MaterialPresetWritePayload } from '@/lib/materialPreset'
 import { findInventoryMaterial } from '@/lib/materialHierarchy'
 import MaterialCreateModal, {
@@ -91,6 +91,14 @@ const canCreate = computed(() => frontendOnly || hasPermission('Material.create'
 const canEdit = computed(() => frontendOnly || hasPermission('Material.edit'))
 const canDelete = computed(() => frontendOnly || hasPermission('Material.delete'))
 const canChangeQuantity = computed(() => frontendOnly || hasPermission('Material.stock'))
+const editBlocked = computed(() => {
+  if (frontendOnly) return false
+  if (inventory.value.status !== 'ready') return true
+  const target = editingMaterial.value
+  if (!target) return false
+  const latest = findInventoryMaterial(inventory.value.items, target.id)
+  return !isMaterialRevision(target.revision) || latest?.revision !== target.revision
+})
 const actualLocations = computed(() => {
   const locations = new Set<string>()
   function collect(items: Material[]) {
@@ -202,8 +210,11 @@ async function handleSaveMaterial(payload: MaterialCreatePayload) {
   if (!validMaterialWrite(payload) || saving.value) return
   if (!frontendOnly) {
     const target = editingMaterial.value
-    if (target ? !canEdit.value : !canCreate.value) return
-    const result = target ? await update(target.id, payload) : await create(payload)
+    if (editBlocked.value || (target ? !canEdit.value : !canCreate.value)) return
+    const revision = target?.revision
+    if (target && !isMaterialRevision(revision)) return
+    const result = target && isMaterialRevision(revision)
+      ? await update(target.id, revision, payload) : await create(payload)
     if (result.status === 'success') {
       createModalOpen.value = false
       editingMaterial.value = null
@@ -251,8 +262,9 @@ async function handleSaveMaterial(payload: MaterialCreatePayload) {
 }
 
 async function handleDeleteMaterial(material: Material) {
-  if (frontendOnly || !canDelete.value || saving.value) return
-  const result = await remove(material.id)
+  if (frontendOnly || !canDelete.value || saving.value || inventory.value.status !== 'ready') return
+  if (!isMaterialRevision(material.revision)) { toast.error('Bitte aktualisiere die Materialliste.'); return }
+  const result = await remove(material.id, material.revision)
   if (result.status === 'success') toast.success('Material archiviert.')
   else if (result.status === 'error') toast.error(result.message)
 }
@@ -487,6 +499,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
       :inventory="inventory.items"
       :controlled-save="!frontendOnly"
       :loading="saving"
+      :blocked="editBlocked"
       :lock-quantity="!!editingMaterial && !canChangeQuantity"
       :default-category="defaultCreateCategory"
       :default-location="defaultCreateLocation"

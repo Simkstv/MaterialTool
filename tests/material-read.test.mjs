@@ -16,7 +16,7 @@ runInNewContext(outputText, { module, exports: module.exports, AbortController }
 const { materialListPath, mapMaterialInventory, createMaterialReadSession } = module.exports
 
 function material(organizationId = 10, extra = {}) {
-  return { id: 1, organizationId, parentId: null, name: 'Kothe', quantity: 1, targetQuantity: null,
+  return { id: 1, revision: 1, organizationId, parentId: null, name: 'Kothe', quantity: 1, targetQuantity: null,
     category: 'zelt', subCategory: null, location: 'Keller', status: 'Im Lager', isContainer: false,
     inventoryNumber: null, archivedAt: null, children: [], ...extra }
 }
@@ -84,4 +84,18 @@ test('unmount or scope invalidation aborts request and ignores its late response
   assert.equal(f.requests[0].signal.aborted, true)
   f.requests[0].resolve([material()]); await old
   assert.equal(f.state.status, 'idle'); assert.equal(f.state.items.length, 0)
+})
+
+
+test('maps the original revision for each material including nested children', () => {
+  const root = material(10, { revision: 7, isContainer: true, children: [material(10, { id: 2, parentId: 1, revision: 19 })] })
+  const result = mapMaterialInventory([root], '10')
+  assert.equal(result[0].revision, 7)
+  assert.equal(result[0].children[0].revision, 19)
+})
+test('rejects missing or invalid revisions rather than allowing unversioned writes', () => {
+  for (const revision of [undefined, null, 0, -1, 1.5, '1', 4294967296]) {
+    assert.throws(() => mapMaterialInventory([material(10, { revision })], '10'))
+    assert.throws(() => mapMaterialInventory([material(10, { isContainer: true, children: [material(10, { id: 2, parentId: 1, revision })] })], '10'))
+  }
 })

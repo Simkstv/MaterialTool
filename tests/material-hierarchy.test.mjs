@@ -28,7 +28,7 @@ const tree = [
 ]
 const valid = { name: 'Kiste', category: 'tools', location: 'Keller', quantity: 1, status: 'Im Lager' }
 function dto(id, extra = {}) {
-  return { id, organizationId: 10, parentId: null, name: `Material ${id}`, quantity: 1,
+  return { id, revision: 1, organizationId: 10, parentId: null, name: `Material ${id}`, quantity: 1,
     category: 'tools', location: 'Keller', status: 'Im Lager', isContainer: false,
     inventoryNumber: `VP-10-${id}`, children: [], ...extra }
 }

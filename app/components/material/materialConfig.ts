@@ -51,6 +51,8 @@ export interface MaterialLogEntry {
 
 export interface Material {
   id: number
+  /** Required for live records; frontend-only demo records have no revision. */
+  revision?: number
   name: string
   quantity: number
   targetQuantity?: number

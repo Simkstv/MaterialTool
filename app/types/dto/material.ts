@@ -6,6 +6,7 @@ import type { MaterialCategory, MaterialStatus } from '@/components/material/mat
  */
 export interface MaterialDto {
   id: number
+  revision: number
   organizationId: number
   parentId: number | null
   name: string

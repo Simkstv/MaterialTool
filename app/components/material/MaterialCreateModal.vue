@@ -40,6 +40,7 @@ const props = withDefaults(defineProps<{
   defaultLocation?: string
   loading?: boolean
   controlledSave?: boolean
+  blocked?: boolean
   lockQuantity?: boolean
   inventory?: Material[]
 }>(), {
@@ -101,7 +102,7 @@ function hierarchyPayload(): Pick<MaterialWritePayload, 'isContainer' | 'parentI
     parentId: parentSelection.value === 'root' ? null : Number(parentSelection.value) }
 }
 
-const canSave = computed(() => (!props.controlledSave || (
+const canSave = computed(() => !props.blocked && (!props.controlledSave || (
   (!hasContents.value || materialKind.value === 'container') &&
   (parentSelection.value === 'root' || containerOptions.value.some(option => String(option.id) === parentSelection.value))
 )) && validMaterialWrite({
@@ -308,6 +309,9 @@ function handleSave() {
           </div>
         </div>
 
+        <p v-if="blocked && !loading" role="alert" class="text-sm text-destructive">
+          Der aktuelle Stand konnte nicht bestätigt werden. Schließe den Dialog und öffne das Material nach einer Aktualisierung erneut.
+        </p>
         <div v-if="controlledSave" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div class="flex flex-col gap-2">
             <Label for="material-kind">Materialtyp</Label>
