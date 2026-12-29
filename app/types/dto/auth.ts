@@ -1,3 +1,13 @@
+export interface OrganizationMembershipDto {
+  id: string
+  slug: string
+  name: string
+  description: string | null
+  logoKey: string | null
+  roles: string[]
+  permissions: string[]
+}
+
 /**
  * Entspricht der JSON-Antwort von `GET /api/auth/me` (`AuthController.cs`).
  */
@@ -13,6 +23,8 @@ export interface AuthUserDto {
   platformRoles: string[]
   platformPermissions: string[]
   organizationPermissions: string[]
+  // Missing only with an older API. Never fall back to mock memberships in production.
+  organizations?: OrganizationMembershipDto[]
 }
 
 export type AuthMeResponseDto =

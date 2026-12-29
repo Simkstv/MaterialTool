@@ -1,8 +1,22 @@
 
 import type { ApiUser } from '@/composables/useCurrentUser'
+import { defaultOrganizations } from '@/lib/commonVariables'
 
 export const mockCurrentUser: ApiUser = {
   id: 'dev-user',
+
+  // This fixture is used only in frontend-only development mode.
+  get organizations() {
+    return defaultOrganizations.map(org => ({
+      id: org.id,
+      slug: org.id,
+      name: org.name,
+      description: org.subtitle,
+      logoKey: 'don-bosco-square',
+      roles: ['OrganizationAdmin'],
+      permissions: [...this.organizationPermissions],
+    }))
+  },
 
   firstName: 'Frontend',
   lastName: 'Developer',

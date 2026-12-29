@@ -12,7 +12,14 @@ export const programData = {
   programDeveloper: 'DPSG Stamm Don Bosco Berlin'
 } as const
 
-// TODO(backend): Aus der API geladene Stämme/Organisationen verwenden
+// Only resolve explicitly allowed local assets, never arbitrary database URLs.
+export function getOrganizationLogo(logoKey: string | null | undefined): string | null {
+  return logoKey === 'don-bosco-square' || logoKey === 'don-bosco-square.svg'
+    ? donBoscoSquareLogo
+    : null
+}
+
+// Development fixture only; production navigation uses useCurrentUser().organizations.
 export const defaultOrganizations = [
   {
     id: 'don-bosco',

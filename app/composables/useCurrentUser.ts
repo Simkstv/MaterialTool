@@ -5,7 +5,7 @@ import {
 } from '@/lib/profileImages'
 import { formatDateDe } from '@/lib/format'
 import { mockCurrentUser } from '@/mocks/currentUser'
-import type { AuthMeResponseDto, AuthUserDto } from '@/types/dto'
+import type { AuthMeResponseDto, AuthUserDto, OrganizationMembershipDto } from '@/types/dto'
 
 // Datenstruktur der API (Re-Export aus zentralen DTOs)
 export type ApiUser = AuthUserDto
@@ -15,6 +15,7 @@ export type AuthResponse = AuthMeResponseDto
 
 // Datenstruktur für das Frontend
 export interface CurrentUser extends ApiUser {
+  organizations: OrganizationMembershipDto[]
   group: string
   role: string
   organization: string
@@ -38,6 +39,7 @@ function createEmptyUser(): CurrentUser {
 
     platformRoles: [],
     platformPermissions: [],
+    organizations: [],
     organizationPermissions: [],
   }
 }
@@ -72,28 +74,47 @@ export function useCurrentUser() {
   )
 
   const authenticated = computed(() => !!user.value.id)
+  const activeOrganizationId = useState<string | null>('active-organization-id', () => null)
+  const organizations = computed(() => user.value.organizations)
+  const activeOrganization = computed(() =>
+    organizations.value.find(org => org.id === activeOrganizationId.value) ?? null,
+  )
 
-  // API-Daten übernehmen
+  function applyOrganization(organization: OrganizationMembershipDto | null) {
+    activeOrganizationId.value = organization?.id ?? null
+    user.value.organization = organization?.name ?? 'Keine Organisation ausgewählt'
+    user.value.organizationPermissions = [...(organization?.permissions ?? [])]
+    user.value.role = [...new Set([...user.value.platformRoles, ...(organization?.roles ?? [])])]
+      .map(role => roleLabels[role] ?? role)
+      .join(', ') || 'Keine Rolle'
+  }
+
+  function selectOrganization(id: string): boolean {
+    const organization = organizations.value.find(org => org.id === id)
+    if (!authenticated.value || !organization) return false
+    applyOrganization(organization)
+    return true
+  }
+
+  // API-Daten übernehmen; keep the selection only if the same account still has access.
   function setUser(data: ApiUser) {
+    const previousId = user.value.id === data.id ? activeOrganizationId.value : null
+    const memberships = Array.isArray(data.organizations) ? data.organizations : []
     user.value = {
       ...data,
-
+      organizations: memberships,
+      organizationPermissions: [],
       avatar: data.avatarKey ? getProfileAvatar(data.avatarKey) : defaultAvatar,
-
-      group: data.platformRoles.length
-        ? 'Plattform'
-        : 'Benutzer',
-
-      role: data.platformRoles
-        .map(role => roleLabels[role] ?? role)
-        .join(', ') || 'Keine Rolle',
-
-      organization: 'Keine Organisation ausgewählt',
+      group: data.platformRoles.length ? 'Plattform' : 'Benutzer',
+      role: '',
+      organization: '',
     }
+    applyOrganization(memberships.find(org => org.id === previousId) ?? memberships[0] ?? null)
   }
 
   // Benutzer zurücksetzen
   function clearUser() {
+    activeOrganizationId.value = null
     user.value = createEmptyUser()
   }
 
@@ -106,8 +127,6 @@ export function useCurrentUser() {
       if (frontendOnly) {
         if (user.value.id !== mockCurrentUser.id) {
           setUser(structuredClone(mockCurrentUser))
-
-          user.value.organization = 'Testorganisation'
         }
 
         return true
@@ -216,6 +235,10 @@ return {
   loading,
   authenticated,
   frontendOnly,
+  organizations,
+  activeOrganization,
+  activeOrganizationId,
+  selectOrganization,
 
   fullName,
   initials,
