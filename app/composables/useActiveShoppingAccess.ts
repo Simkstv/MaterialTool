@@ -51,7 +51,8 @@ export function isWithinShoppingWindow(
 }
 
 export function useActiveShoppingAccess() {
-  const { shoppingLists } = useShoppingLists()
+  const { shoppingLists: winterLists } = useShoppingLists('winterwochenende')
+  const { shoppingLists: summerLists } = useShoppingLists('sommerlager-2027')
   const { canAccessRoute } = usePermissions()
   const { isNavigationEnabled } = useOrganizationModules()
 
@@ -66,7 +67,8 @@ export function useActiveShoppingAccess() {
     const exampleEnd = currentDay.add({ days: 3 })
     const summerStart = new CalendarDate(2027, 5, 14)
     const summerEnd = new CalendarDate(2027, 5, 27)
-    const openListsCount = shoppingLists.value.filter(list => list.recipeEntryKeys.length > 0).length
+    const winterCount = winterLists.value.filter(list => list.recipeEntryKeys.length > 0).length
+    const summerCount = summerLists.value.filter(list => list.recipeEntryKeys.length > 0).length
 
     return [
       {
@@ -76,7 +78,7 @@ export function useActiveShoppingAccess() {
         endDate: exampleEnd,
         dateLabel: formatActionDateRange(exampleStart, exampleEnd),
         url: '/actions/winterwochenende?tab=shoppinglist',
-        openListsCount,
+        openListsCount: winterCount,
       },
       {
         id: 'sommerlager',
@@ -85,7 +87,7 @@ export function useActiveShoppingAccess() {
         endDate: summerEnd,
         dateLabel: formatActionDateRange(summerStart, summerEnd),
         url: '/actions/sommerlager-2027?tab=shoppinglist',
-        openListsCount,
+        openListsCount: summerCount,
       },
     ]
   })

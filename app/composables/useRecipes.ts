@@ -1,4 +1,5 @@
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import bologneseImg from '@/assets/img/recipes/bolognese.jpg'
 import lagerdoenerImg from '@/assets/img/recipes/lagerdoener.jpg'
 import linsencurryImg from '@/assets/img/recipes/linsencurry.jpg'
@@ -183,7 +184,7 @@ export function createRecipeFromModalData(
 }
 
 // TODO(backend): Platzhalter-Rezeptliste später über Kochbuch-API laden und speichern
-const sharedRecipes = ref<RecipeOption[]>([
+const INITIAL_RECIPES: RecipeOption[] = [
   {
     id: 'linsencurry',
     name: 'Linsencurry',
@@ -560,11 +561,11 @@ const sharedRecipes = ref<RecipeOption[]>([
       },
     ],
   },
-])
-
-const customRecipeTags = ref<string[]>([])
+]
 
 export function useRecipes() {
+  const sharedRecipes = useScopedFeatureState('recipes', () => structuredClone(INITIAL_RECIPES))
+  const customRecipeTags = useScopedFeatureState<string[]>('recipe-tags', () => [])
   const availableTags = computed(() => {
     const tagSet = new Set<string>([...DEFAULT_RECIPE_TAGS, ...customRecipeTags.value])
     for (const recipe of sharedRecipes.value) {

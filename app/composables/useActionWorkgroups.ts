@@ -1,4 +1,5 @@
 import { computed } from 'vue'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { PLANER_PEOPLE, type PersonOption } from '@/components/aktionen/planerConfig'
 import type { AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 
@@ -58,12 +59,8 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
 
 // TODO(backend): AKs & Zuordnungen pro Aktions-ID über die API laden und speichern
 export function useActionWorkgroups() {
-  const workgroups = useState<ActionWorkgroup[]>('action-workgroups', () =>
-    DEFAULT_WORKGROUPS.map(group => ({
-      ...group,
-      memberIds: [...group.memberIds],
-    })),
-  )
+  const workgroups = useScopedFeatureState<ActionWorkgroup[]>('action-workgroups',
+    () => structuredClone(DEFAULT_WORKGROUPS), { action: true })
 
   const allPeople = computed<PersonOption[]>(() => PLANER_PEOPLE)
 

@@ -1,4 +1,5 @@
 import type { Material, MaterialStatus } from '@/components/material/materialConfig'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 
 export type ReturnMode = 'single' | 'action'
 
@@ -230,19 +231,19 @@ export function composeReturnNote(
 }
 
 export function useMaterialReturn() {
-  const materials = useState<ReturnableMaterial[]>(
+  const materials = useScopedFeatureState<ReturnableMaterial[]>(
     'material-return:materials',
     () => structuredClone(INITIAL_MOCK_MATERIALS),
   )
 
-  const records = useState<MaterialReturnRecord[]>(
+  const records = useScopedFeatureState<MaterialReturnRecord[]>(
     'material-return:records',
     () => [],
   )
 
-  const activeAction = useState<ReturnActionSession>(
+  const activeAction = useScopedFeatureState<ReturnActionSession>(
     'material-return:active-action',
-    () => MOCK_ACTION_SESSION,
+    () => structuredClone(MOCK_ACTION_SESSION),
   )
 
   const isSubmitting = ref(false)

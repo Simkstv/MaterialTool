@@ -1,4 +1,5 @@
 import { computed } from 'vue'
+import { FEATURE_STATE_PREFIX } from '@/lib/featureScope'
 import {
   defaultAvatar,
   getProfileAvatar,
@@ -55,6 +56,7 @@ const roleLabels: Record<string, string> = {
 }
 
 export function useCurrentUser() {
+  const nuxtApp = useNuxtApp()
   const requestFetch = useRequestFetch()
   const config = useRuntimeConfig()
 
@@ -98,6 +100,9 @@ export function useCurrentUser() {
 
   // API-Daten übernehmen; keep the selection only if the same account still has access.
   function setUser(data: ApiUser) {
+    if (user.value.id && user.value.id !== data.id) {
+      nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(FEATURE_STATE_PREFIX)))
+    }
     const previousId = user.value.id === data.id ? activeOrganizationId.value : null
     const memberships = Array.isArray(data.organizations) ? data.organizations : []
     user.value = {
@@ -114,6 +119,7 @@ export function useCurrentUser() {
 
   // Benutzer zurücksetzen
   function clearUser() {
+    nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(FEATURE_STATE_PREFIX)))
     activeOrganizationId.value = null
     user.value = createEmptyUser()
   }

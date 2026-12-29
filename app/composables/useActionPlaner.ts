@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { CalendarDate } from '@internationalized/date'
 import type { PlanerBlockType } from '@/components/aktionen/PlanerBlock.vue'
 import type {
@@ -50,7 +50,7 @@ export const PLANER_DAYS: PlanerDay[] = [
   { id: 'd14', label: 'Donnerstag', shortLabel: 'Do', date: '27. Mai', dayNumber: 14, iso: new CalendarDate(2027, 5, 27) },
 ]
 
-const sharedEvents = ref<PlanerEvent[]>([
+const INITIAL_EVENTS: PlanerEvent[] = [
   // Tag 1 – Freitag
   {
     id: 'anreise',
@@ -513,7 +513,7 @@ const sharedEvents = ref<PlanerEvent[]>([
     type: 'Neutral',
     people: ['Jacob'],
   },
-])
+]
 
 export function getEventRecipeIds(event: Pick<PlanerEvent, 'recipeId' | 'recipeIds'>): string[] {
   const ids = event.recipeIds?.length
@@ -525,13 +525,13 @@ export function getEventRecipeIds(event: Pick<PlanerEvent, 'recipeId' | 'recipeI
 // TODO(backend): Platzhalter-Portionen (Teilnehmende + Helfende) später aus der Aktion laden
 export const DEFAULT_ACTION_PORTIONS = 35
 
-const sharedDefaultPortions = ref(DEFAULT_ACTION_PORTIONS)
-
 export function useActionPlaner() {
+  const events = useScopedFeatureState('planer-events', () => structuredClone(INITIAL_EVENTS), { action: true })
+  const defaultPortions = useScopedFeatureState('planer-portions', () => DEFAULT_ACTION_PORTIONS, { action: true })
   return {
-    days: PLANER_DAYS,
-    events: sharedEvents,
-    defaultPortions: sharedDefaultPortions,
+    days: PLANER_DAYS.map(day => ({ ...day })),
+    events,
+    defaultPortions,
     getEventRecipeIds,
   }
 }

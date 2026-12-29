@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 
 import {
   Tent,
@@ -201,7 +202,7 @@ const props = withDefaults(defineProps<{
   viewMode: 'all',
 })
 
-const localMaterials = ref<Material[]>(exampleMaterials)
+const localMaterials = useScopedFeatureState<Material[]>('materials', () => structuredClone(exampleMaterials))
 const materials = computed(() => props.items ?? localMaterials.value)
 
 // Expand / collapse

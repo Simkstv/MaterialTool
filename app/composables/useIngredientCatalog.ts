@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 
 export interface CatalogIngredient {
@@ -126,7 +126,7 @@ const BASE_INGREDIENTS: CatalogIngredient[] = [
 ]
 
 export function useIngredientCatalog() {
-  const customIngredients = useLocalStorage<CatalogIngredient[]>('materialtool:ingredient-catalog', [])
+  const customIngredients = useScopedFeatureStorage<CatalogIngredient[]>('ingredient-catalog', () => [])
 
   const catalog = computed<CatalogIngredient[]>(() => {
     const seen = new Set<string>()

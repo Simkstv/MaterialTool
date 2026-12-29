@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import {
   Check,
   ChevronDown,
@@ -79,17 +80,12 @@ import {
 
 type GroupFilter = 'all' | 'issues' | 'locked' | 'booked' | 'free'
 
-const catalog = ref<MaterialGroupCatalogItem[]>(
-  INITIAL_MATERIAL_CATALOG.map(item => ({ ...item })),
+const catalog = useScopedFeatureState<MaterialGroupCatalogItem[]>(
+  'material-group-catalog', () => structuredClone(INITIAL_MATERIAL_CATALOG),
 )
 
-const groups = ref<MaterialGroup[]>(
-  INITIAL_MATERIAL_GROUPS.map(g => ({
-    ...g,
-    logEntries: g.logEntries?.map(e => ({ ...e })) ?? [],
-    bookings: g.bookings.map(b => ({ ...b })),
-    items: g.items.map(i => ({ ...i })),
-  })),
+const groups = useScopedFeatureState<MaterialGroup[]>(
+  'material-groups', () => structuredClone(INITIAL_MATERIAL_GROUPS),
 )
 
 const { user: currentUser } = useCurrentUser()

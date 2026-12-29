@@ -1,4 +1,5 @@
-import { computed, onMounted } from 'vue'
+import { computed } from 'vue'
+import { useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
 import {
   DEFAULT_ACTION_APPEARANCE,
   isActionColorKey,
@@ -35,17 +36,11 @@ export interface RecordRecentActionInput {
   color?: ActionColorKey
 }
 
-const STORAGE_KEY = 'vpl-recent-actions'
-const FAVORITES_STORAGE_KEY = 'vpl-favorite-actions'
-const VISITS_STORAGE_KEY = 'vpl-action-visits'
-
 const MAX_SIDEBAR_ACTIONS = 5
 const MAX_STORED_VISITS = 20
 const MAX_TIMESTAMPS_PER_ACTION = 30
 const DAY_MS = 1000 * 60 * 60 * 24
 const FRECENCY_WINDOW_DAYS = 30
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 30 // 30 Tage
-const FAVORITES_COOKIE_MAX_AGE = 60 * 60 * 24 * 180 // 180 Tage
 
 function isValidRecentAction(value: unknown): value is RecentActionItem {
   if (!value || typeof value !== 'object') return false
@@ -144,81 +139,15 @@ function sortByFrecency(visits: StoredActionVisit[]): StoredActionVisit[] {
   })
 }
 
-function readLegacyStoredRecentActions(): RecentActionItem[] {
-  if (!import.meta.client) return []
-
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-
-    const parsed: unknown = JSON.parse(raw)
-    return sanitizeRecentActions(parsed)
-  }
-  catch {
-    return []
-  }
-}
-
-function removeLegacyStoredRecentActions() {
-  if (!import.meta.client) return
-
-  try {
-    window.localStorage.removeItem(STORAGE_KEY)
-  }
-  catch {
-    // localStorage kann im privaten Modus blockiert sein
-  }
-}
-
-function readStoredVisits(): StoredActionVisit[] {
-  if (!import.meta.client) return []
-
-  try {
-    const raw = window.localStorage.getItem(VISITS_STORAGE_KEY)
-    if (!raw) return []
-
-    const parsed: unknown = JSON.parse(raw)
-    return sanitizeStoredVisits(parsed)
-  }
-  catch {
-    return []
-  }
-}
-
-function writeStoredVisits(visits: StoredActionVisit[]) {
-  if (!import.meta.client) return
-
-  try {
-    window.localStorage.setItem(
-      VISITS_STORAGE_KEY,
-      JSON.stringify(visits.slice(0, MAX_STORED_VISITS)),
-    )
-  }
-  catch {
-    // localStorage kann im privaten Modus blockiert sein
-  }
-}
-
 export function useRecentActions() {
-  // Kompakter SSR-Snapshot für automatische Einträge (max. 5)
-  const recentActionsCookie = useCookie<RecentActionItem[]>(STORAGE_KEY, {
-    default: () => [],
-    maxAge: COOKIE_MAX_AGE,
-    path: '/',
-    sameSite: 'lax',
+  // Browser persistence is isolated by authenticated account and membership.
+  const recentActionsCookie = useScopedFeatureStorage<RecentActionItem[]>('recent-actions', () => [])
+  const favoriteActionsCookie = useScopedFeatureStorage<RecentActionItem[]>('favorite-actions', () => [])
+  const visitStorage = useScopedFeatureStorage<StoredActionVisit[]>('action-visits', () => [])
+  const storedVisits = computed({
+    get: () => sanitizeStoredVisits(visitStorage.value),
+    set: (visits: StoredActionVisit[]) => { visitStorage.value = sanitizeStoredVisits(visits) },
   })
-
-  // Fest angepinnte Favoriten (Reihenfolge bleibt stabil)
-  const favoriteActionsCookie = useCookie<RecentActionItem[]>(FAVORITES_STORAGE_KEY, {
-    default: () => [],
-    maxAge: FAVORITES_COOKIE_MAX_AGE,
-    path: '/',
-    sameSite: 'lax',
-  })
-
-  // Detaillierter Besuchsverlauf für Frecency (clientseitig in localStorage)
-  const storedVisits = useState<StoredActionVisit[]>('action-visits-history', () => [])
-  const hydrated = useState<boolean>('action-visits-hydrated', () => false)
 
   const favoriteActions = computed(() =>
     sanitizeFavorites(favoriteActionsCookie.value),
@@ -275,34 +204,6 @@ export function useRecentActions() {
       .map(({ visitTimestamps: _timestamps, ...item }) => item)
   }
 
-  // Hydration & einmalige Migration bestehender Einträge
-  onMounted(() => {
-    if (hydrated.value) return
-    hydrated.value = true
-
-    let visits = readStoredVisits()
-
-    // Migration aus bestehendem Cookie oder älterem localStorage-Key
-    if (visits.length === 0) {
-      const cookieItems = sanitizeRecentActions(recentActionsCookie.value)
-      const seedItems = cookieItems.length > 0
-        ? cookieItems
-        : readLegacyStoredRecentActions()
-
-      if (seedItems.length > 0) {
-        visits = seedItems.map(item => ({
-          ...item,
-          visitTimestamps: [item.openedAt],
-        }))
-        writeStoredVisits(visits)
-        syncRecentCookie(visits)
-      }
-    }
-
-    storedVisits.value = visits
-    removeLegacyStoredRecentActions()
-  })
-
   function isFavoriteAction(id: string): boolean {
     return favoriteIdSet.value.has(id)
   }
@@ -320,9 +221,7 @@ export function useRecentActions() {
     }
 
     // Besuchsverlauf aktualisieren (Basis für Frecency-Score)
-    const currentVisits = storedVisits.value.length > 0
-      ? storedVisits.value
-      : readStoredVisits()
+    const currentVisits = storedVisits.value
     const existing = currentVisits.find(item => item.id === input.id)
 
     const nextVisit: StoredActionVisit = {
@@ -339,9 +238,7 @@ export function useRecentActions() {
     ].slice(0, MAX_STORED_VISITS)
 
     storedVisits.value = updatedVisits
-    writeStoredVisits(updatedVisits)
     syncRecentCookie(updatedVisits)
-    removeLegacyStoredRecentActions()
 
     // Metadaten eines bereits gepinnten Favoriten synchron halten (Reihenfolge bleibt!)
     if (favoriteIdSet.value.has(input.id)) {
@@ -390,7 +287,6 @@ export function useRecentActions() {
 
     const updatedVisits = storedVisits.value.map(applyAppearance)
     storedVisits.value = updatedVisits
-    writeStoredVisits(updatedVisits)
     syncRecentCookie(updatedVisits)
 
     if (favoriteIdSet.value.has(id)) {
@@ -407,7 +303,6 @@ export function useRecentActions() {
 
     const updatedVisits = storedVisits.value.map(applyTitle)
     storedVisits.value = updatedVisits
-    writeStoredVisits(updatedVisits)
     syncRecentCookie(updatedVisits)
 
     if (favoriteIdSet.value.has(id)) {
@@ -418,7 +313,6 @@ export function useRecentActions() {
   function removeRecentAction(id: string) {
     const updatedVisits = storedVisits.value.filter(item => item.id !== id)
     storedVisits.value = updatedVisits
-    writeStoredVisits(updatedVisits)
     syncRecentCookie(updatedVisits)
 
     if (favoriteIdSet.value.has(id)) {

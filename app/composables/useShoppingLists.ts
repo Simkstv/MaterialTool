@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import type { PlanerDay } from '@/composables/useActionPlaner'
 import type { RecipeOption } from '@/composables/useRecipes'
 
@@ -37,7 +37,7 @@ export interface ShoppingListRecord {
 }
 
 // TODO(backend): Platzhalter-Einkaufslisten später durch API ersetzen
-const sharedShoppingLists = ref<ShoppingListRecord[]>([
+const INITIAL_SHOPPING_LISTS: ShoppingListRecord[] = [
   {
     id: 'shop-1',
     recipeEntryKeys: [
@@ -65,9 +65,12 @@ const sharedShoppingLists = ref<ShoppingListRecord[]>([
     checkedIngredientKeys: [],
     createdAt: '2027-05-13',
   },
-])
+]
 
-export function useShoppingLists() {
+export function useShoppingLists(actionId?: string) {
+  const sharedShoppingLists = useScopedFeatureState('shopping-lists',
+    () => structuredClone(INITIAL_SHOPPING_LISTS), { action: true, actionId })
+
   function addShoppingList(payload: {
     recipeEntryKeys: string[]
     recipePortionOverrides: Record<string, number>

@@ -10,6 +10,8 @@ useColorMode({
   emitAuto: true,
 })
 
+const { user, activeOrganization } = useCurrentUser()
+const featureContextKey = computed(() => JSON.stringify([user.value.id, activeOrganization.value?.id ?? null]))
 const router = useRouter()
 const { transitionActionColor, setTransitionActionId, clearTransitionActionId } = useActionTransition()
 
@@ -182,8 +184,8 @@ const pageTransition = computed(() => {
 </script>
 
 <template>
-  <NuxtLayout>
-    <NuxtPage :transition="pageTransition" />
+  <NuxtLayout :key="featureContextKey">
+    <NuxtPage :transition="pageTransition" :page-key="route => route.path" />
   </NuxtLayout>
   <Toaster position="bottom-center" />
 </template>
