@@ -1,4 +1,5 @@
 using Backend.DTOs.Organization;
+using Backend.DTOs.Material;
 using Backend.Models;
 using Backend.Repositories;
 using Backend.Exceptions;
@@ -37,6 +38,15 @@ public sealed class MaterialService(
 
     return BuildMaterialTree(result);
   }
+
+  public Task<uint> CreateAsync(ulong userId, ulong organizationId, MaterialWriteRequest request, CancellationToken ct) =>
+    materials.CreateAsync(userId, organizationId, request.Validate(), ct);
+
+  public Task UpdateAsync(ulong userId, ulong organizationId, uint materialId, MaterialWriteRequest request, CancellationToken ct) =>
+    materials.UpdateAsync(userId, organizationId, materialId, request.Validate(), ct);
+
+  public Task DeleteAsync(ulong userId, ulong organizationId, uint materialId, CancellationToken ct) =>
+    materials.DeleteAsync(userId, organizationId, materialId, ct);
 
   // --------------------------------------------------
   // Verschachtelte Materialstruktur erstellen

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { validMaterialWrite } from '@/lib/materialWrite'
 import { Check, ChevronDown, X } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import QuantityStepper from '@/components/common/QuantityStepper.vue'
@@ -42,6 +43,9 @@ const props = withDefaults(defineProps<{
   material?: Material | null
   defaultCategory?: MaterialCategory
   defaultLocation?: string
+  loading?: boolean
+  controlledSave?: boolean
+  lockQuantity?: boolean
 }>(), {
   material: null,
   defaultCategory: 'zelt',
@@ -91,7 +95,10 @@ const locationOptions = computed(() => {
   return LOCATION_OPTIONS
 })
 
-const canSave = computed(() => name.value.trim().length > 0)
+const canSave = computed(() => validMaterialWrite({
+  name: name.value, category: category.value, location: location.value,
+  quantity: quantity.value, status: status.value,
+}))
 
 function focusNameInput() {
   nextTick(() => {
@@ -110,16 +117,16 @@ watch(open, (isOpen) => {
   if (props.material) {
     name.value = props.material.name
     category.value = props.material.category
-    location.value = props.material.location || LOCATION_OPTIONS[0]!
-    quantity.value = Math.max(1, props.material.quantity || 1)
+    location.value = props.controlledSave ? props.material.location : (props.material.location || LOCATION_OPTIONS[0]!)
+    quantity.value = props.material.quantity
     status.value = props.material.status
   }
   else {
     name.value = ''
     category.value = props.defaultCategory
-    location.value = LOCATION_OPTIONS.includes(props.defaultLocation)
+    location.value = props.controlledSave ? props.defaultLocation : (LOCATION_OPTIONS.includes(props.defaultLocation)
       ? props.defaultLocation
-      : LOCATION_OPTIONS[0]!
+      : LOCATION_OPTIONS[0]!)
     quantity.value = 1
     status.value = 'Im Lager'
   }
@@ -127,16 +134,16 @@ watch(open, (isOpen) => {
 }, { immediate: true })
 
 function handleSave() {
-  if (!canSave.value) return
+  if (!canSave.value || props.loading) return
 
   emit('save', {
     name: name.value.trim(),
     category: category.value,
     location: location.value,
-    quantity: Math.max(1, Number.parseInt(String(quantity.value), 10) || 1),
+    quantity: quantity.value,
     status: status.value,
   })
-  open.value = false
+  if (!props.controlledSave) open.value = false
 }
 </script>
 
@@ -150,6 +157,7 @@ function handleSave() {
     :show-header="false"
     :save-label="isEditMode ? 'Speichern' : 'Anlegen'"
     :disabled="!canSave"
+    :loading="loading"
     size="md"
     content-class="p-0 md:p-0"
     @save="handleSave"
@@ -212,6 +220,7 @@ function handleSave() {
           size="icon"
           class="size-9 shrink-0 rounded-lg"
           aria-label="Schließen"
+          :disabled="loading"
           @click="open = false"
         >
           <X class="size-4" />
@@ -223,10 +232,13 @@ function handleSave() {
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div class="flex flex-col gap-2">
             <Label for="create-material-quantity">Menge</Label>
+            <p v-if="lockQuantity" class="text-sm text-muted-foreground">{{ quantity }} (keine Bestandsberechtigung)</p>
             <QuantityStepper
+              v-else
               id="create-material-quantity"
               v-model="quantity"
-              :min="1"
+              :min="controlledSave ? 0 : 1"
+              :max="4294967295"
               aria-label="Menge"
               full-width
             />
@@ -234,7 +246,8 @@ function handleSave() {
 
           <div class="flex flex-col gap-2">
             <Label for="create-material-location">Lagerort</Label>
-            <Select v-model="location">
+            <Input v-if="controlledSave" id="create-material-location" v-model="location" maxlength="255" placeholder="Lagerort eingeben" />
+            <Select v-else v-model="location">
               <SelectTrigger
                 id="create-material-location"
                 class="w-full"

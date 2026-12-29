@@ -198,6 +198,8 @@ const props = withDefaults(defineProps<{
   statusFilter?: MaterialStatus | 'all' | MaterialStatus[]
   hideToolbar?: boolean
   readOnly?: boolean
+  allowEdit?: boolean
+  allowDelete?: boolean
   viewMode?: 'all' | 'items' | 'groups'
 }>(), {
   viewMode: 'all',
@@ -205,6 +207,8 @@ const props = withDefaults(defineProps<{
 
 const localMaterials = props.readOnly ? ref<Material[]>([]) : useScopedFeatureState<Material[]>('materials', () => structuredClone(exampleMaterials))
 const materials = computed(() => props.items ?? localMaterials.value)
+const canEdit = computed(() => !props.readOnly || props.allowEdit === true)
+const canDelete = computed(() => !props.readOnly || props.allowDelete === true)
 
 // Expand / collapse
 
@@ -524,7 +528,7 @@ const deleteDialogOpen = computed({
 })
 
 function requestDelete(material: Material) {
-  if (props.readOnly) return
+  if (!canDelete.value) return
   deleteTarget.value = material
 }
 
@@ -539,11 +543,11 @@ function removeMaterialById(items: Material[], targetId: number): Material[] {
 }
 
 function confirmDelete() {
-  if (props.readOnly) return
+  if (!canDelete.value) return
   const target = deleteTarget.value
   if (!target) return
 
-  if (!props.items) {
+  if (!props.items && !props.readOnly) {
     localMaterials.value = removeMaterialById(localMaterials.value, target.id)
   }
   emit('delete', target)
@@ -638,6 +642,7 @@ function isRowExpanded(material: Material) {
             v-for="(row, rowIndex) in visibleRows"
             :key="row.material.id"
             :read-only="props.readOnly"
+            :allow-delete="canDelete"
             @change-status="emit('changeStatus', row.material)"
             @report-damage="emit('reportDamage', row.material)"
             @details="requestDetails(row.material)"
@@ -776,7 +781,7 @@ function isRowExpanded(material: Material) {
                           variant="ghost"
                           size="icon-sm"
                           aria-label="Bearbeiten"
-                          :disabled="props.readOnly"
+                          :disabled="!canEdit"
                           @click="emit('edit', row.material)"
                         >
                           <Pencil class="size-4" />
@@ -793,7 +798,7 @@ function isRowExpanded(material: Material) {
                           variant="ghost-destructive"
                           size="icon-sm"
                           aria-label="Löschen"
-                          :disabled="props.readOnly"
+                          :disabled="!canDelete"
                           @click="requestDelete(row.material)"
                         >
                           <Trash2 class="size-4" />
@@ -831,9 +836,11 @@ function isRowExpanded(material: Material) {
     <ConfirmDialog
       v-model:open="deleteDialogOpen"
       :title="`„${deleteTarget?.name}“ löschen?`"
-      :description="deleteTarget?.children?.length
-        ? 'Diese Gruppe und alle darin enthaltenen Materialien werden unwiderruflich gelöscht.'
-        : 'Dieses Material wird unwiderruflich aus der Materialliste entfernt.'"
+      :description="props.readOnly
+        ? 'Das Material wird archiviert. Container mit aktivem Inhalt können nicht gelöscht werden.'
+        : deleteTarget?.children?.length
+          ? 'Diese Gruppe und alle darin enthaltenen Materialien werden unwiderruflich gelöscht.'
+          : 'Dieses Material wird unwiderruflich aus der Materialliste entfernt.'"
       @confirm="confirmDelete"
     />
 

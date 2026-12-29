@@ -9,7 +9,7 @@ import {
   ContextMenuSeparator,
 } from '@/components/ui/context-menu'
 
-defineProps<{ readOnly?: boolean }>()
+defineProps<{ readOnly?: boolean; allowDelete?: boolean }>()
 
 const emit = defineEmits<{
   changeStatus: []
@@ -43,11 +43,11 @@ const emit = defineEmits<{
         Details
       </ContextMenuItem>
 
-      <ContextMenuSeparator v-if="!readOnly" />
+      <ContextMenuSeparator v-if="!readOnly || allowDelete" />
 
       <!-- Destructive action -->
       <ContextMenuItem
-        v-if="!readOnly"
+        v-if="!readOnly || allowDelete"
         variant="destructive"
         @select="emit('delete')"
       >

@@ -4,6 +4,7 @@ import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { materialApi } from '@/services/materialApi'
 import { createMaterialReadSession, emptyMaterialReadState } from '@/lib/materialRead'
+import { createMaterialWriteSession, type MaterialWritePayload, type MaterialWriteResult } from '@/lib/materialWrite'
 
 export function useMaterialInventory() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
@@ -23,7 +24,16 @@ export function useMaterialInventory() {
     next => { state.value = next },
   )
   let mounted = false
+  const saving = ref(false)
+  const writer = createMaterialWriteSession(() => mounted ? contextKey.value : null,
+    session.load, value => { saving.value = value })
+  function write(operation: (organizationId: string) => Promise<unknown>): Promise<MaterialWriteResult> {
+    const id = context.value?.organizationId
+    if (!id) return Promise.resolve({ status: 'stale' })
+    return writer.run(() => operation(id))
+  }
   watch(contextKey, () => {
+    writer.invalidate()
     session.invalidate()
     if (mounted && !frontendOnly) void session.load()
   }, { flush: 'sync' })
@@ -33,7 +43,13 @@ export function useMaterialInventory() {
   })
   onScopeDispose(() => {
     mounted = false
+    writer.invalidate()
     session.invalidate()
   })
-  return { state, reload: session.load, frontendOnly }
+  return {
+    state, reload: session.load, frontendOnly, saving,
+    create: (payload: MaterialWritePayload) => write(id => materialApi.create(id, payload)),
+    update: (materialId: number, payload: MaterialWritePayload) => write(id => materialApi.update(id, materialId, payload)),
+    remove: (materialId: number) => write(id => materialApi.remove(id, materialId)),
+  }
 }

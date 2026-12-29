@@ -7,6 +7,8 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
+import { usePermissions } from '@/composables/usePermissions'
+import { validMaterialWrite } from '@/lib/materialWrite'
 import MaterialCreateModal, {
   type MaterialCreatePayload,
 } from '@/components/material/MaterialCreateModal.vue'
@@ -81,7 +83,12 @@ const createModalOpen = ref(false)
 const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
-const { state: inventory, reload, frontendOnly } = useMaterialInventory()
+const { state: inventory, reload, frontendOnly, saving, create, update, remove } = useMaterialInventory()
+const { hasPermission } = usePermissions()
+const canCreate = computed(() => frontendOnly || hasPermission('Material.create'))
+const canEdit = computed(() => frontendOnly || hasPermission('Material.edit'))
+const canDelete = computed(() => frontendOnly || hasPermission('Material.delete'))
+const canChangeQuantity = computed(() => frontendOnly || hasPermission('Material.stock'))
 const actualLocations = computed(() => {
   const locations = new Set<string>()
   function collect(items: Material[]) {
@@ -116,7 +123,7 @@ const defaultCreateCategory = computed<MaterialCategory>(() => {
 })
 
 const defaultCreateLocation = computed(() =>
-  locationFilter.value[0] ?? 'Materialkeller / vorne',
+  locationFilter.value[0] ?? (frontendOnly ? 'Materialkeller / vorne' : (actualLocations.value[0]?.value ?? '')),
 )
 
 const filterGroups = computed<FilterMenuGroup[]>(() => [
@@ -167,7 +174,7 @@ function resetFilters() {
 }
 
 function handleCreateClick() {
-  if (!frontendOnly) return
+  if (!canCreate.value || saving.value || (!frontendOnly && inventory.value.status !== 'ready')) return
   if (props.mode === 'groups') {
     // TODO(backend): Erstellung von Materialgruppe anbinden
     return
@@ -177,7 +184,7 @@ function handleCreateClick() {
 }
 
 function handleEditMaterial(material: Material) {
-  if (!frontendOnly) return
+  if (!canEdit.value || saving.value) return
   if (props.mode === 'groups') {
     // TODO(backend): Bearbeitung von Materialgruppe anbinden
     return
@@ -186,8 +193,21 @@ function handleEditMaterial(material: Material) {
   createModalOpen.value = true
 }
 
-function handleSaveMaterial(payload: MaterialCreatePayload) {
-  if (!frontendOnly) return
+async function handleSaveMaterial(payload: MaterialCreatePayload) {
+  if (!validMaterialWrite(payload) || saving.value) return
+  if (!frontendOnly) {
+    const target = editingMaterial.value
+    if (target ? !canEdit.value : !canCreate.value) return
+    const result = target ? await update(target.id, payload) : await create(payload)
+    if (result.status === 'success') {
+      createModalOpen.value = false
+      editingMaterial.value = null
+      toast.success(target ? 'Material gespeichert.' : 'Material angelegt.')
+    } else if (result.status === 'error') {
+      toast.error(result.message)
+    }
+    return
+  }
   const table = materialTableRef.value
 
   if (editingMaterial.value) {
@@ -223,6 +243,13 @@ function handleSaveMaterial(payload: MaterialCreatePayload) {
 
   // TODO(backend): Neu erstelltes Material per API speichern
   toast.success(`Material „${created.name}“ angelegt.`)
+}
+
+async function handleDeleteMaterial(material: Material) {
+  if (frontendOnly || !canDelete.value || saving.value) return
+  const result = await remove(material.id)
+  if (result.status === 'success') toast.success('Material archiviert.')
+  else if (result.status === 'error') toast.error(result.message)
 }
 
 function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
@@ -327,9 +354,15 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
   >
     <!-- Header Actions -->
     <template #actions>
-      <Button v-if="!frontendOnly" variant="outline" size="sm" :disabled="inventory.status === 'loading'" @click="reload">
-        Aktualisieren
-      </Button>
+      <div v-if="!frontendOnly" class="flex items-center gap-2">
+        <Button variant="outline" size="sm" :disabled="saving || inventory.status === 'loading'" @click="reload">
+          Aktualisieren
+        </Button>
+        <Button v-if="mode === 'items' && canCreate" size="sm" :disabled="saving || inventory.status !== 'ready'" @click="handleCreateClick">
+          <Plus class="size-4" />
+          {{ addLabel }}
+        </Button>
+      </div>
       <div
         v-else-if="mode === 'items'"
         class="flex items-center gap-2"
@@ -392,7 +425,7 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
                flex-col overflow-hidden"
       >
         <p v-if="!frontendOnly" class="py-2 text-sm text-muted-foreground">
-          Materialbestand aus der Datenbank. Bearbeitung und Logbuch folgen mit der Schreib-API.
+          Materialbestand aus der Datenbank. Vorlagen und Logbuch sind noch nicht angebunden.
         </p>
         <p v-if="!frontendOnly && (inventory.status === 'idle' || inventory.status === 'loading')" role="status" class="py-4 text-sm text-muted-foreground">
           Materialien werden geladen …
@@ -406,6 +439,8 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
           ref="materialTableRef"
           :items="frontendOnly ? undefined : inventory.items"
           :read-only="!frontendOnly"
+          :allow-edit="canEdit && !saving"
+          :allow-delete="canDelete && !saving"
           :active-tab="activeTab"
           :search="search"
           :location-filter="locationFilter"
@@ -413,14 +448,18 @@ function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
           :view-mode="frontendOnly ? mode : 'all'"
           hide-toolbar
           @edit="handleEditMaterial"
+          @delete="handleDeleteMaterial"
         />
       </div>
     </div>
 
     <MaterialCreateModal
-      v-if="frontendOnly && mode === 'items'"
+      v-if="mode === 'items'"
       v-model:open="createModalOpen"
       :material="editingMaterial"
+      :controlled-save="!frontendOnly"
+      :loading="saving"
+      :lock-quantity="!!editingMaterial && !canChangeQuantity"
       :default-category="defaultCreateCategory"
       :default-location="defaultCreateLocation"
       @save="handleSaveMaterial"

@@ -1,4 +1,9 @@
 using Backend.Models;
+using Backend.DTOs.Material;
+using Backend.DTOs.Organization;
+using Backend.Exceptions;
+using System.Data;
+using System.Globalization;
 using Backend.Services;
 
 using MySqlConnector;
@@ -65,6 +70,128 @@ public sealed class MaterialRepository(
 
     return materials;
   }
+
+  // All material writes for an organization take the same organization lock.
+  // The permission check, mutation and audit record are in one transaction.
+  private async Task<T> WriteMaterial<T>(ulong actorId, ulong orgId, string permission,
+    Func<MySqlConnection, MySqlTransaction, HashSet<string>, Task<T>> write, CancellationToken ct)
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+    await using (var cmd = Command(c, t, """
+      SELECT disabled_modules FROM organizations
+      WHERE id = @org AND status = 'active' FOR UPDATE;
+      """, ("@org", orgId)))
+    {
+      var mask = await cmd.ExecuteScalarAsync(ct);
+      if (mask is null || mask is DBNull || (Convert.ToInt32(mask) & OrganizationModulePolicy.Material) != 0)
+        throw new AppException(403, "MODULE_DISABLED", "Dieses Modul ist für die Organisation nicht verfügbar.");
+    }
+    var granted = new HashSet<string>(StringComparer.Ordinal);
+    await using (var cmd = Command(c, t, """
+      SELECT p.permission_key FROM effective_organization_permissions p
+      JOIN users u ON u.id = p.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
+      WHERE p.organization_id = @org AND p.user_id = @actor;
+      """, ("@org", orgId), ("@actor", actorId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct)) granted.Add(reader.GetString(0));
+    }
+    RequireMaterialPermission(granted, "Material.view");
+    RequireMaterialPermission(granted, permission);
+    var result = await write(c, t, granted);
+    await t.CommitAsync(ct);
+    return result;
+  }
+
+  private static void RequireMaterialPermission(HashSet<string> granted, string permission)
+  {
+    if (!granted.Contains(permission) && !granted.Contains("Material.all"))
+      throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für diese Aktion.");
+  }
+
+  private static MySqlCommand Command(MySqlConnection c, MySqlTransaction t, string sql,
+    params (string Name, object Value)[] parameters)
+  {
+    var command = new MySqlCommand(sql, c, t);
+    foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+    return command;
+  }
+
+  private static async Task<uint> LockMaterial(MySqlConnection c, MySqlTransaction t,
+    ulong orgId, uint id, CancellationToken ct)
+  {
+    await using var cmd = Command(c, t, """
+      SELECT quantity FROM materials
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
+      """, ("@org", orgId), ("@id", id));
+    var quantity = await cmd.ExecuteScalarAsync(ct);
+    if (quantity is null || quantity is DBNull)
+      throw new AppException(404, "MATERIAL_NOT_FOUND", "Das Material wurde nicht gefunden.");
+    return Convert.ToUInt32(quantity);
+  }
+
+  private static async Task AuditMaterial(MySqlConnection c, MySqlTransaction t,
+    ulong actorId, ulong orgId, uint id, string action, CancellationToken ct)
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id)
+      VALUES (@org, @actor, @action, 'material', @id);
+      """, ("@org", orgId), ("@actor", actorId), ("@action", action),
+      ("@id", id.ToString(CultureInfo.InvariantCulture)));
+    await cmd.ExecuteNonQueryAsync(ct);
+  }
+
+  public Task<uint> CreateAsync(ulong actorId, ulong orgId, MaterialWriteValues values, CancellationToken ct) =>
+    WriteMaterial<uint>(actorId, orgId, "Material.create", async (c, t, granted) =>
+    {
+      await using var cmd = Command(c, t, """
+        INSERT INTO materials (organization_id, name, category, location, quantity, status)
+        VALUES (@org, @name, @category, @location, @quantity, @status);
+        """, ("@org", orgId), ("@name", values.Name), ("@category", values.Category),
+        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status));
+      await cmd.ExecuteNonQueryAsync(ct);
+      var id = checked((uint)cmd.LastInsertedId);
+      await AuditMaterial(c, t, actorId, orgId, id, "Material.create", ct);
+      return id;
+    }, ct);
+
+  public Task UpdateAsync(ulong actorId, ulong orgId, uint id, MaterialWriteValues values, CancellationToken ct) =>
+    WriteMaterial<bool>(actorId, orgId, "Material.edit", async (c, t, granted) =>
+    {
+      var quantity = await LockMaterial(c, t, orgId, id, ct);
+      if (quantity != values.Quantity) RequireMaterialPermission(granted, "Material.stock");
+      await using var cmd = Command(c, t, """
+        UPDATE materials SET name = @name, category = @category, location = @location,
+          quantity = @quantity, status = @status
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """, ("@org", orgId), ("@id", id), ("@name", values.Name), ("@category", values.Category),
+        ("@location", values.Location), ("@quantity", values.Quantity), ("@status", values.Status));
+      await cmd.ExecuteNonQueryAsync(ct);
+      await AuditMaterial(c, t, actorId, orgId, id, "Material.edit", ct);
+      return true;
+    }, ct);
+
+  public Task DeleteAsync(ulong actorId, ulong orgId, uint id, CancellationToken ct) =>
+    WriteMaterial<bool>(actorId, orgId, "Material.delete", async (c, t, granted) =>
+    {
+      await LockMaterial(c, t, orgId, id, ct);
+      await using (var children = Command(c, t, """
+        SELECT id FROM materials WHERE organization_id = @org AND parent_id = @id
+          AND archived_at IS NULL LIMIT 1 FOR UPDATE;
+        """, ("@org", orgId), ("@id", id)))
+      {
+        if (await children.ExecuteScalarAsync(ct) is not null)
+          throw new AppException(409, "MATERIAL_HAS_CHILDREN", "Der Container enthält noch aktive Materialien.");
+      }
+      await using var cmd = Command(c, t, """
+        UPDATE materials SET archived_at = UTC_TIMESTAMP(6)
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """, ("@org", orgId), ("@id", id));
+      await cmd.ExecuteNonQueryAsync(ct);
+      await AuditMaterial(c, t, actorId, orgId, id, "Material.delete", ct);
+      return true;
+    }, ct);
 
   // --------------------------------------------------
   // Datenbankeintrag in ein Material-Model umwandeln
