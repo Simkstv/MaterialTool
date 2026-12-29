@@ -44,6 +44,7 @@ builder.Services.AddScoped<MaterialService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AuthAuditService>();
 builder.Services.AddSingleton<LoginAttemptLimiter>();
+builder.Services.AddScoped<UserService>();
 
 // --------------------------------------------------
 // Password Hashing

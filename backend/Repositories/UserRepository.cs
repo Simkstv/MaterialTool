@@ -5,7 +5,7 @@ using MySqlConnector;
 
 namespace Backend.Repositories;
 
-public sealed class UserRepository
+public sealed partial class UserRepository
 {
   private readonly DatabaseService _databaseService;
 
