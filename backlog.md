@@ -1,3 +1,20 @@
+# Empfohlene Entwicklungsreihenfolge
+1. Berechtigungssystem und Organisationskontext
+   Grundlage für die sichere Nutzung durch mehrere Stämme.
+2. Benutzerprofil und Kontosicherheit
+   Passwortänderung, Avatar, Profildaten und Wiederherstellung.
+3. Materialverwaltung und Materialgruppen
+   Die zentrale fachliche Datenbasis des Tools.
+4. Aktionen und Aktionsplaner
+   Veranstaltungen, Teilnehmende, Arbeitskreise und Materialbuchungen.
+5. Kochbuch und Einkaufslisten
+   Rezepte und Verpflegungsplanung mit den Aktionen verbinden.
+6. QR-Scanner, Schäden und Inventur
+   Den gesamten Materialkreislauf vervollständigen.
+7. Dashboard und erweiterte Administration
+   Zusammenfassung und Verwaltung der tatsächlich verfügbaren Daten.
+
+
 ## P0 – Berechtigungen und Organisationskontext
 - [x] AccessMap um sämtliche organisationsbezogenen Routen erweitern
 - [x] Wildcard-Berechtigungen (*.all) zwischen Frontend und Backend vereinheitlichen
