@@ -405,10 +405,6 @@ function handleCardClick() {
   text-shadow: 0 1px 0 rgb(255 255 255 / 38%);
 }
 
-:global(.dark) .action-card-emboss {
-  text-shadow: 0 1px 2px rgb(0 0 0 / 28%);
-}
-
 .action-card-tape {
   top: clamp(13px, 5.8cqi, 22px);
   right: clamp(-42px, -14.5cqi, -32px);
@@ -472,38 +468,6 @@ function handleCardClick() {
   mix-blend-mode: overlay;
 }
 
-:global(.dark) .action-card-emboss {
-  text-shadow: 0 1px 2px rgb(0 0 0 / 28%);
-}
-
-:global(.dark) .action-card-sheen {
-  background: linear-gradient(
-    115deg,
-    rgb(255 255 255 / 0%) 20%,
-    rgb(255 255 255 / 14%) 40%,
-    rgb(255 255 255 / 36%) 50%,
-    rgb(255 255 255 / 14%) 60%,
-    rgb(255 255 255 / 0%) 78%
-  );
-  background-size: 260% 100%;
-  background-repeat: no-repeat;
-  mix-blend-mode: screen;
-}
-
-:global(.dark) .action-card-scratches {
-  background: linear-gradient(
-    115deg,
-    rgb(255 255 255 / 6%) 0%,
-    rgb(255 255 255 / 16%) 36%,
-    rgb(255 255 255 / 62%) 50%,
-    rgb(255 255 255 / 16%) 64%,
-    rgb(255 255 255 / 6%) 100%
-  );
-  background-size: 260% 100%;
-  background-repeat: no-repeat;
-  mix-blend-mode: screen;
-}
-
 .action-card-sticker-sheen {
   background: linear-gradient(
     115deg,
@@ -516,20 +480,6 @@ function handleCardClick() {
   background-size: 260% 100%;
   background-repeat: no-repeat;
   mix-blend-mode: soft-light;
-}
-
-:global(.dark) .action-card-sticker-sheen {
-  background: linear-gradient(
-    115deg,
-    rgb(255 255 255 / 0%) 0%,
-    rgb(255 255 255 / 4%) 34%,
-    rgb(255 255 255 / 7%) 50%,
-    rgb(255 255 255 / 4%) 66%,
-    rgb(255 255 255 / 0%) 100%
-  );
-  background-size: 260% 100%;
-  background-repeat: no-repeat;
-  mix-blend-mode: screen;
 }
 
 .sticker-soft-active img {
@@ -558,5 +508,61 @@ function handleCardClick() {
 
 .sticker-slap-in img {
   animation: sticker-slap 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+</style>
+
+<style>
+/* Unscoped dark-mode overrides so Vue/LightningCSS never strips the descendant selector down to bare `.dark` */
+.dark .action-card-emboss {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+}
+
+.dark .action-card-foil {
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0%) 20%,
+    rgb(255 140 205 / 9%) 36%,
+    rgb(255 228 130 / 7%) 46%,
+    rgb(120 235 195 / 8%) 54%,
+    rgb(135 185 255 / 9%) 64%,
+    rgb(210 145 255 / 7%) 74%,
+    rgb(255 255 255 / 0%) 86%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  mix-blend-mode: soft-light;
+}
+
+.dark .action-card-sheen {
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0%) 20%,
+    rgb(255 255 255 / 3%) 40%,
+    rgb(255 255 255 / 7%) 50%,
+    rgb(255 255 255 / 3%) 60%,
+    rgb(255 255 255 / 0%) 80%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  mix-blend-mode: soft-light;
+}
+
+.dark .action-card-scratches {
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0%) 0%,
+    rgb(255 255 255 / 2%) 36%,
+    rgb(255 255 255 / 8%) 50%,
+    rgb(255 255 255 / 2%) 64%,
+    rgb(255 255 255 / 0%) 100%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  mix-blend-mode: soft-light;
+}
+
+.dark .action-card-sticker-sheen {
+  background: none;
+  opacity: 0 !important;
 }
 </style>
