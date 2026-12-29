@@ -4,6 +4,11 @@ import { cn } from '@/lib/utils'
 import { Info, LoaderCircle } from '@lucide/vue'
 import AuthFooter from '@/components/auth/AuthFooter.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  isValidPassword,
+} from '@/lib/passwordPolicy'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -55,7 +60,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 
 // Password requirements
-const minPasswordLength = 12
+const minPasswordLength = PASSWORD_MIN_LENGTH
 
 // Groups
 const groups = [
@@ -71,7 +76,7 @@ const passwordsMatch = computed(() => {
 })
 
 const passwordValid = computed(() => {
-  return password.value.length >= minPasswordLength
+  return isValidPassword(password.value)
 })
 
 const formValid = computed(() => {
@@ -198,6 +203,7 @@ async function handleSignup() {
                 placeholder="Passwort eingeben"
                 autocomplete="new-password"
                 :minlength="minPasswordLength"
+                :maxlength="PASSWORD_MAX_LENGTH"
                 :disabled="loading || !!successMessage"
                 :aria-invalid="password !== '' && !passwordValid"
                 required

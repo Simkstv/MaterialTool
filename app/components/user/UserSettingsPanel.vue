@@ -38,6 +38,7 @@ import {
   profileImages,
   defaultAvatar,
 } from '@/lib/profileImages'
+import { accountApi, accountApiError } from '@/services/accountApi'
 import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
@@ -164,6 +165,8 @@ const profileForm = reactive({
 })
 
 const saving = ref(false)
+const avatarSaving = ref(false)
+const passwordSaving = ref(false)
 const profileSaved = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -180,17 +183,19 @@ watch(
 const isProfileDirty = computed(() =>
   profileForm.firstName.trim() !== user.value.firstName.trim() ||
   profileForm.lastName.trim() !== user.value.lastName.trim() ||
-  profileForm.email.trim() !== user.value.email.trim(),
+  (frontendOnly && profileForm.email.trim() !== user.value.email.trim()),
 )
 
 const isEmailValid = computed(() =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileForm.email.trim()),
+  !frontendOnly || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileForm.email.trim()),
 )
 
 const isProfileValid = computed(() =>
   Boolean(
     profileForm.firstName.trim() &&
+    profileForm.firstName.trim().length <= 100 &&
     profileForm.lastName.trim() &&
+    profileForm.lastName.trim().length <= 100 &&
     isEmailValid.value,
   ),
 )
@@ -202,15 +207,33 @@ function resetProfileForm() {
   profileSaved.value = false
 }
 
-function saveProfile() {
+async function saveProfile() {
   if (!isProfileDirty.value || !isProfileValid.value || saving.value) return
 
-  // TODO: Änderungen an das Backend senden
-  updateUser({
-    firstName: profileForm.firstName.trim(),
-    lastName: profileForm.lastName.trim(),
-    email: profileForm.email.trim(),
-  })
+  const firstName = profileForm.firstName.trim()
+  const lastName = profileForm.lastName.trim()
+
+  if (frontendOnly) {
+    updateUser({
+      firstName,
+      lastName,
+      email: profileForm.email.trim(),
+    })
+  } else {
+    saving.value = true
+    try {
+      const saved = await accountApi.updateProfile(firstName, lastName)
+      updateUser({
+        firstName: saved.firstName,
+        lastName: saved.lastName,
+      })
+    } catch (error) {
+      toast.error(accountApiError(error, 'Das Profil konnte nicht gespeichert werden.'))
+      return
+    } finally {
+      saving.value = false
+    }
+  }
 
   profileSaved.value = true
   clearTimeout(savedTimer)
@@ -230,9 +253,22 @@ onBeforeUnmount(() => {
 const passwordModalOpen = ref(false)
 const twoFactorModalOpen = ref(false)
 
-function savePassword(_data: PasswordData) {
-  // TODO: Passwortänderung über das Backend durchführen
-  toast.info('Die Passwortänderung ist noch nicht mit dem Backend verbunden.')
+async function savePassword(data: PasswordData) {
+  if (frontendOnly) {
+    toast.info('Im Frontend-Only-Modus wird kein Passwort geändert.')
+    return
+  }
+  if (passwordSaving.value) return
+  passwordSaving.value = true
+  try {
+    await accountApi.changePassword(data.currentPassword, data.newPassword)
+    passwordModalOpen.value = false
+    toast.success('Passwort wurde aktualisiert.')
+  } catch (error) {
+    toast.error(accountApiError(error, 'Das Passwort konnte nicht geändert werden.'))
+  } finally {
+    passwordSaving.value = false
+  }
 }
 
 function onTwoFactorEnabled() {
@@ -273,11 +309,25 @@ const sortedAvatars = computed(() =>
   ),
 )
 
-function selectAvatar(url: string) {
-  setAvatar(url)
-  avatarPopoverOpen.value = false
-  toast.success('Profilbild aktualisiert.')
-  // TODO: Profilbild im Backend speichern
+async function selectAvatar(avatarKey: string, url: string) {
+  if (avatarSaving.value) return
+  if (frontendOnly) {
+    setAvatar(url, avatarKey)
+    avatarPopoverOpen.value = false
+    toast.success('Profilbild aktualisiert.')
+    return
+  }
+  avatarSaving.value = true
+  try {
+    await accountApi.updateAvatar(avatarKey)
+    setAvatar(url, avatarKey)
+    avatarPopoverOpen.value = false
+    toast.success('Profilbild aktualisiert.')
+  } catch (error) {
+    toast.error(accountApiError(error, 'Das Profilbild konnte nicht gespeichert werden.'))
+  } finally {
+    avatarSaving.value = false
+  }
 }
 
 // --------------------------------------------------
@@ -606,7 +656,8 @@ async function handleLogout() {
                       class="group flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
                       :aria-pressed="user.avatar === avatar.url"
                       :aria-label="avatarLabels[avatar.name]"
-                      @click="selectAvatar(avatar.url)"
+                      :disabled="avatarSaving"
+                      @click="selectAvatar(avatar.name, avatar.url)"
                     >
                       <div class="relative size-14 shrink-0">
                         <img
@@ -675,6 +726,7 @@ async function handleLogout() {
                     id="profile-first-name"
                     v-model="profileForm.firstName"
                     autocomplete="given-name"
+                    maxlength="100"
                     :disabled="saving"
                   />
                 </div>
@@ -685,6 +737,7 @@ async function handleLogout() {
                     id="profile-last-name"
                     v-model="profileForm.lastName"
                     autocomplete="family-name"
+                    maxlength="100"
                     :disabled="saving"
                   />
                 </div>
@@ -697,10 +750,10 @@ async function handleLogout() {
                   v-model="profileForm.email"
                   type="email"
                   autocomplete="email"
-                  :disabled="saving"
+                  :disabled="saving || !frontendOnly"
                 />
                 <p
-                  v-if="profileForm.email.trim() && !isEmailValid"
+                  v-if="frontendOnly && profileForm.email.trim() && !isEmailValid"
                   role="alert"
                   class="text-xs text-destructive"
                 >
@@ -710,7 +763,9 @@ async function handleLogout() {
                   v-else
                   class="text-xs text-muted-foreground"
                 >
-                  Wird für die Anmeldung und Benachrichtigungen verwendet.
+                  {{ frontendOnly
+                    ? 'Wird für die Anmeldung und Benachrichtigungen verwendet.'
+                    : 'Wird für die Anmeldung verwendet. Änderungen mit Verifizierung folgen separat.' }}
                 </p>
               </div>
             </div>
@@ -959,7 +1014,7 @@ async function handleLogout() {
 
     <ChangePasswordModal
       v-model:open="passwordModalOpen"
-      :loading="saving"
+      :loading="passwordSaving"
       @save="savePassword"
     />
 

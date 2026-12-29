@@ -4,6 +4,12 @@ import AppModal from '@/components/common/AppModal.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_REQUIREMENT_HINT,
+  isValidPassword,
+} from '@/lib/passwordPolicy'
 
 const props = withDefaults(defineProps<{ loading?: boolean }>(), { loading: false })
 const open = defineModel<boolean>('open', { required: true })
@@ -20,7 +26,7 @@ const fields = [
 
 const matches = computed(() => form.newPassword === form.confirmPassword)
 const valid = computed(() => form.currentPassword.length > 0 &&
-  form.newPassword.length >= 12 && matches.value && form.currentPassword !== form.newPassword)
+  isValidPassword(form.newPassword) && matches.value && form.currentPassword !== form.newPassword)
 
 const modalOpen = computed({
   get: () => open.value,
@@ -58,6 +64,8 @@ function save() {
           :placeholder="field.placeholder"
           :autocomplete="field.autocomplete"
           input-class="md:h-9 md:rounded-[10px]"
+          :minlength="field.key === 'currentPassword' ? undefined : PASSWORD_MIN_LENGTH"
+          :maxlength="PASSWORD_MAX_LENGTH"
           :disabled="loading"
           required
         />
@@ -70,7 +78,7 @@ function save() {
         Das neue Passwort muss sich vom aktuellen unterscheiden.
       </p>
       <p class="text-[13px] leading-5 text-muted-foreground">
-        Empfehlung: Verwende mindestens 12 Zeichen und ein einzigartiges Passwort.
+        {{ PASSWORD_REQUIREMENT_HINT }}
       </p>
     </form>
     <template #footer>

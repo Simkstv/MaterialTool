@@ -10,9 +10,6 @@ namespace Backend.Services;
 
 public static class InitialPasswordCommand
 {
-  private const int MinPasswordLength = 15;
-  private const int MaxPasswordLength = 1024;
-
   // --------------------------------------------------
   // Initiales Passwort setzen
   // --------------------------------------------------
@@ -82,16 +79,15 @@ public static class InitialPasswordCommand
 
     // Passwort eingeben
     Console.Write(
-      $"Neues Passwort (mindestens {MinPasswordLength} Zeichen): "
+      $"Neues Passwort (mindestens {PasswordPolicy.MinLength} Zeichen): "
     );
 
     var password = ReadPassword();
 
-    if (password.Length < MinPasswordLength ||
-        string.IsNullOrWhiteSpace(password))
+    if (!PasswordPolicy.IsValid(password))
     {
       Console.Error.WriteLine(
-        "Das Passwort ist zu kurz oder ungültig."
+        PasswordPolicy.RequirementMessage
       );
 
       return 1;
@@ -179,7 +175,7 @@ public static class InitialPasswordCommand
 
       if (
         !char.IsControl(key.KeyChar) &&
-        password.Length < MaxPasswordLength
+        password.Length < PasswordPolicy.MaxLength
       )
       {
         password.Append(key.KeyChar);

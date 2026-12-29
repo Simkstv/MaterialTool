@@ -40,9 +40,11 @@ const props = withDefaults(defineProps<{
   presets?: MaterialSetPreset[]
   controlledSave?: boolean
   loading?: boolean
+  allowCreateGroups?: boolean
 }>(), {
   defaultLocation: 'Materialkeller / vorne',
   presets: () => INITIAL_MATERIAL_PRESETS,
+  allowCreateGroups: true,
 })
 
 const open = defineModel<boolean>('open', { default: false })
@@ -52,7 +54,7 @@ const emit = defineEmits<{
 }>()
 
 const selectedPresetId = ref<string>('')
-const createGroups = ref(true)
+const createGroups = ref(props.allowCreateGroups)
 const itemAmounts = ref<Record<string, number>>({})
 
 const activePreset = computed<MaterialSetPreset | null>(() =>
@@ -70,7 +72,7 @@ const payload = computed<MaterialPresetCreatePayload | null>(() => {
   return {
     preset, count: props.controlledSave ? count.value : 1,
     location: props.controlledSave ? location.value : props.defaultLocation,
-    createGroups: createGroups.value,
+    createGroups: props.allowCreateGroups ? createGroups.value : false,
     items: preset.items.map(item => ({
       name: item.name, amount: itemAmounts.value[item.id] ?? item.amount, isPool: item.isPool,
     })),
@@ -93,7 +95,7 @@ function syncAmountsFromPreset(preset: MaterialSetPreset | null) {
 watch(open, (isOpen) => {
   if (!isOpen) return
   selectedPresetId.value = ''
-  createGroups.value = true
+  createGroups.value = props.allowCreateGroups
   count.value = 1
   location.value = props.defaultLocation
   syncAmountsFromPreset(null)
@@ -224,7 +226,10 @@ function handleSave() {
           </div>
 
           <!-- Direkt als Materialgruppe anlegen (abgesetzte Info-Box) -->
-          <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 transition-colors hover:bg-muted/60">
+          <label
+            v-if="allowCreateGroups"
+            class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 transition-colors hover:bg-muted/60"
+          >
             <Checkbox
               v-model="createGroups"
               class="mt-0.5"

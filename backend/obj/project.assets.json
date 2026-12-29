@@ -126,26 +126,24 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\MrCatHat\\.nuget\\packages\\": {}
+    "/Users/benni/.nuget/packages/": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\Backend.csproj",
+      "projectUniqueName": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
       "projectName": "Backend",
-      "projectPath": "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\Backend.csproj",
-      "packagesPath": "C:\\Users\\MrCatHat\\.nuget\\packages\\",
-      "outputPath": "D:\\DonBoscoMaterialtool\\MaterialTool\\backend\\obj\\",
+      "projectPath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
+      "packagesPath": "/Users/benni/.nuget/packages/",
+      "outputPath": "/Users/benni/Documents/MaterialTool/backend/obj/",
       "projectStyle": "PackageReference",
       "configFilePaths": [
-        "C:\\Users\\MrCatHat\\AppData\\Roaming\\NuGet\\NuGet.Config",
-        "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        "/Users/benni/.nuget/NuGet/NuGet.Config"
       ],
       "originalTargetFrameworks": [
         "net10.0"
       ],
       "sources": {
-        "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
         "https://api.nuget.org/v3/index.json": {}
       },
       "frameworks": {
@@ -165,7 +163,7 @@
         "auditLevel": "low",
         "auditMode": "all"
       },
-      "SdkAnalysisLevel": "10.0.400"
+      "SdkAnalysisLevel": "11.0.100"
     },
     "frameworks": {
       "net10.0": {
@@ -200,7 +198,7 @@
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Users\\MrCatHat\\AppData\\Local\\Microsoft\\dotnet\\sdk\\10.0.405/PortableRuntimeIdentifierGraph.json",
+        "runtimeIdentifierGraphPath": "/usr/local/share/dotnet/sdk/11.0.101/PortableRuntimeIdentifierGraph.json",
         "packagesToPrune": {
           "Microsoft.AspNetCore": "(,10.0.32767]",
           "Microsoft.AspNetCore.Antiforgery": "(,10.0.32767]",

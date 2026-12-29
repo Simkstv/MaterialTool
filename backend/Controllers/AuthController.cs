@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 
+using Backend.DTOs.Auth;
 using Backend.Models;
 using Backend.Repositories;
 using Backend.Services;
@@ -48,6 +49,18 @@ public sealed class AuthController(
       });
     }
 
+    await SignInUserAsync(user);
+
+    // Erfolgreiche Anmeldung
+    return Ok(new
+    {
+      authenticated = true,
+      requiresTwoFactor = false
+    });
+  }
+
+  private async Task SignInUserAsync(AuthUser user)
+  {
     // Benutzer-Claims erstellen
     var claims = new[]
     {
@@ -82,13 +95,47 @@ public sealed class AuthController(
         IsPersistent = false
       }
     );
+  }
 
-    // Erfolgreiche Anmeldung
-    return Ok(new
-    {
-      authenticated = true,
-      requiresTwoFactor = false
-    });
+  private bool TryGetUserId(out ulong userId) =>
+    ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out userId) && userId != 0;
+
+  [HttpPut("profile")]
+  [Authorize]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> UpdateProfile(
+    [FromBody] UpdateProfileRequest request,
+    CancellationToken ct)
+  {
+    if (!TryGetUserId(out var userId)) return Unauthorized();
+    var (firstName, lastName) = await auth.UpdateProfileAsync(userId, request, ct);
+    return Ok(new { firstName, lastName });
+  }
+
+  [HttpPut("avatar")]
+  [Authorize]
+  [RequestSizeLimit(1024)]
+  public async Task<IActionResult> UpdateAvatar(
+    [FromBody] UpdateAvatarRequest request,
+    CancellationToken ct)
+  {
+    if (!TryGetUserId(out var userId)) return Unauthorized();
+    var avatarKey = await auth.UpdateAvatarAsync(userId, request, ct);
+    return Ok(new { avatarKey });
+  }
+
+  [HttpPost("change-password")]
+  [Authorize]
+  [EnableRateLimiting("login")]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> ChangePassword(
+    [FromBody] ChangePasswordRequest request,
+    CancellationToken ct)
+  {
+    if (!TryGetUserId(out var userId)) return Unauthorized();
+    var user = await auth.ChangePasswordAsync(userId, request, ct);
+    await SignInUserAsync(user);
+    return NoContent();
   }
 
   // --------------------------------------------------

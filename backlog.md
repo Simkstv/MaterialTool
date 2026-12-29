@@ -8,37 +8,37 @@
 - [x] Organisationsübergreifende Zugriffs- und Berechtigungstests durchführen
 
 ## P1 – Benutzerprofil und Authentifizierung
-- [ ] Vor- und Nachname dauerhaft speichern
+- [x] Vor- und Nachname dauerhaft speichern
 - [ ] E-Mail-Adresse ändern und verifizieren
-- [ ] Ausgewählten Avatar dauerhaft speichern
-- [ ] Passwortänderung implementieren
+- [x] Ausgewählten Avatar dauerhaft speichern
+- [x] Passwortänderung implementieren
 - [ ] Passwort-zurücksetzen-Funktion inklusive E-Mail-Versand implementieren
 - [ ] Account-Anfragen bzw. Registrierung implementieren
 - [ ] Registrierung mit tatsächlichen Organisationen verbinden
 - [ ] Zwei-Faktor-Authentifizierung implementieren
 - [ ] Recovery-Codes implementieren
-- [ ] Passwortanforderungen im Frontend und Backend vereinheitlichen
+- [x] Passwortanforderungen im Frontend und Backend vereinheitlichen
 
 ## P1 – Materialverwaltung
-- [ ] Materialliste aus MariaDB laden
-- [ ] Material erstellen
-- [ ] Material bearbeiten
-- [ ] Material löschen
-- [ ] Materialstatus und Lagerbestand speichern
-- [ ] Materialcontainer und verschachtelte Materialien anbinden
+- [x] Materialliste aus MariaDB laden
+- [x] Material erstellen
+- [x] Material bearbeiten
+- [x] Material löschen
+- [x] Materialstatus und Lagerbestand speichern
+- [ ] Materialcontainer und verschachtelte Materialien anbinden (DB/API-Basis vorhanden; in der Materialliste bewusst auf Einzelmaterial beschränkt, Gruppen nur auf `/material/gruppen`)
 - [ ] Materialvorlagen aus der Datenbank laden
-- [ ] Materialien aus Vorlagen dauerhaft erstellen
-- [ ] Materiallogbuch aus der API laden
+- [x] Materialien aus Vorlagen dauerhaft erstellen
+- [x] Materiallogbuch aus der API laden (automatische Audit-Historie)
 - [ ] Logbucheinträge erstellen, bearbeiten und löschen
 - [ ] Angeheftete Notizen und erledigte Einträge speichern
 - [ ] Letzten Inventur- und Prüfzeitpunkt aus der Datenbank laden
 
 ## P1 – Materialgruppen
-- [ ] Materialkatalog aus der API laden
-- [ ] Materialgruppen aus der Datenbank laden
-- [ ] Materialgruppen erstellen, bearbeiten und löschen
-- [ ] Materialzuordnungen und Mengen speichern
-- [ ] Sperrstatus und Sperrgrund speichern
+- [x] Materialkatalog aus der API laden
+- [x] Materialgruppen aus der Datenbank laden
+- [x] Materialgruppen erstellen, bearbeiten und löschen
+- [x] Materialzuordnungen und Mengen speichern
+- [x] Sperrstatus und Sperrgrund speichern
 - [ ] Buchungen und Materialverfügbarkeit anbinden
 - [ ] Gruppenlogbuch dauerhaft speichern
 - [ ] Automatisches Speichern an die API anbinden

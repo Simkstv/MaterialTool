@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { userManagementApi as api } from '@/services/userManagementApi'
+import { isValidPassword } from '@/lib/passwordPolicy'
 import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/userManagement'
 
 const props = defineProps<{ scope: 'platform' | 'organization' }>()
@@ -69,7 +70,7 @@ const confirmDescription = computed(() => {
   if (p.action === 'status') return p.row.isActive ? `${name} verliert den Zugriff auf alle Organisationen.` : `${name} kann sich wieder anmelden.`
   return `${name}: Die Administratorrechte werden ${platform.value ? 'plattformweit' : 'für diese Organisation'} geändert.`
 })
-const valid = computed(() => mode.value === 'add' ? !!form.value.organizationId : !!form.value.firstName.trim() && !!form.value.lastName.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.value.email.trim()) && (mode.value === 'edit' || (form.value.initialPassword.length >= 15 && form.value.initialPassword.length <= 1024 && !!form.value.initialPassword.trim())))
+const valid = computed(() => mode.value === 'add' ? !!form.value.organizationId : !!form.value.firstName.trim() && !!form.value.lastName.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.value.email.trim()) && (mode.value === 'edit' || isValidPassword(form.value.initialPassword)))
 function message(e: unknown) {
   const response = e as { data?: { detail?: string; title?: string }; statusCode?: number }
   return response.data?.detail || (response.statusCode === 403 ? 'Du hast keine Berechtigung für diese Aktion.' : 'Die Anfrage konnte nicht abgeschlossen werden.')

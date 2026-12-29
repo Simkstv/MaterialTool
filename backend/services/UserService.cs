@@ -25,7 +25,7 @@ public sealed class UserService(UserRepository users, IPasswordHasher<AuthUser> 
     if(organization==0 || (request.OrganizationAdmin && !organization.HasValue)) throw Invalid("Bitte wähle eine Organisation aus.");
     var (first,last,email)=Normalize(request.FirstName,request.LastName,request.Email);
     var password=request.InitialPassword;
-    if(string.IsNullOrWhiteSpace(password) || password.Length is <15 or >1024) throw Invalid("Das Passwort muss 15 bis 1024 Zeichen lang sein.");
+    if(!PasswordPolicy.IsValid(password)) throw Invalid(PasswordPolicy.RequirementMessage);
     await users.ValidateAdminScopeAsync(actor, org, ct);
     var hash=passwordHasher.HashPassword(new AuthUser{FirstName=first,LastName=last,Email=email},password);
     return await TranslateConflict(()=>users.CreateAdminUserAsync(actor,org,organization,first,last,email,hash,request.OrganizationAdmin,request.PlatformAdmin,ct));

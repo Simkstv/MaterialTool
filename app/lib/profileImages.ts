@@ -14,6 +14,8 @@ export const profileImages = Object.entries(images).map(
   })
 )
 
+export const AVATAR_KEYS = profileImages.map(image => image.name)
+
 export const defaultAvatar = profileImages.find(image => image.name === 'Default')?.url ?? ''
 
 export function getProfileAvatar(name: string): string {

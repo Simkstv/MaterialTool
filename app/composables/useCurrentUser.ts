@@ -210,11 +210,10 @@ export function useCurrentUser() {
     avatar: user.value.avatar || defaultAvatar,
   }))
 
-  // Profilinformationen lokal aktualisieren
-  // TODO: An Profil-API anbinden
+  // Profilinformationen im State aktualisieren
   function updateUser(
     data: Partial<
-      Pick<CurrentUser, 'firstName' | 'lastName' | 'email'>
+      Pick<CurrentUser, 'firstName' | 'lastName' | 'email' | 'avatarKey'>
     >,
   ) {
     if (!authenticated.value) return
@@ -222,12 +221,14 @@ export function useCurrentUser() {
     Object.assign(user.value, data)
   }
 
-  // Profilbild lokal aktualisieren
-  // TODO: An Avatar-API anbinden
-  function setAvatar(avatar: string) {
+  // Profilbild im State aktualisieren
+  function setAvatar(avatar: string, avatarKey?: string) {
     if (!authenticated.value) return
 
     user.value.avatar = avatar
+    if (avatarKey !== undefined) {
+      user.value.avatarKey = avatarKey
+    }
   }
 
   // 2FA darf erst nach serverseitiger Bestätigung

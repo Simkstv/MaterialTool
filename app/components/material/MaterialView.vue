@@ -270,11 +270,12 @@ async function handleDeleteMaterial(material: Material) {
 }
 
 async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
+  const createGroups = props.mode === 'items' ? false : payload.createGroups
   if (!frontendOnly) {
     if (!canCreate.value || saving.value || inventory.value.status !== 'ready') return
     const request: MaterialPresetWritePayload = {
       name: payload.preset.name, category: payload.preset.category, count: payload.count,
-      location: payload.location, createGroups: payload.createGroups, items: payload.items,
+      location: payload.location, createGroups, items: payload.items,
     }
     if (!validMaterialPreset(request)) {
       toast.error('Bitte prüfe Vorlage, Mengen und Lagerort.')
@@ -300,7 +301,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
   for (let setIdx = 1; setIdx <= payload.count; setIdx += 1) {
     const groupName = `${payload.preset.name} ${setIdx}`
 
-    if (payload.createGroups) {
+    if (createGroups) {
       const children: Material[] = []
       for (const item of individualItems) {
         const inv = generateInventoryNumber(item.name, existingInventoryNumbers)
@@ -365,14 +366,14 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
   // TODO(backend): Aus Vorlage erzeugte Materialien & Gruppen per API speichern
   if (payload.count === 1) {
     toast.success(
-      payload.createGroups
+      createGroups
         ? `Vorlage „${payload.preset.name} 1“ inkl. Materialgruppe angelegt.`
         : `Einzelteile aus Vorlage „${payload.preset.name}“ angelegt.`,
     )
   }
   else {
     toast.success(
-      payload.createGroups
+      createGroups
         ? `${payload.count}× „${payload.preset.name}“ inkl. Materialgruppen angelegt.`
         : `${payload.count} Sets aus Vorlage „${payload.preset.name}“ angelegt.`,
     )
@@ -484,7 +485,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
           :search="search"
           :location-filter="locationFilter"
           :status-filter="statusFilter"
-          :view-mode="frontendOnly ? mode : 'all'"
+          :view-mode="mode"
           hide-toolbar
           @edit="handleEditMaterial"
           @delete="handleDeleteMaterial"
@@ -511,6 +512,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
       v-model:open="presetModalOpen"
       :controlled-save="!frontendOnly"
       :loading="saving"
+      :allow-create-groups="false"
       :default-location="defaultCreateLocation"
       @save="handleCreateFromPreset"
     />
