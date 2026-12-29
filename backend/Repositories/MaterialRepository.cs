@@ -4,6 +4,7 @@ using Backend.DTOs.Organization;
 using Backend.Exceptions;
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Backend.Services;
 
 using MySqlConnector;
@@ -119,28 +120,75 @@ public sealed class MaterialRepository(
     return command;
   }
 
-  private static async Task<uint> LockMaterial(MySqlConnection c, MySqlTransaction t,
+  private static async Task<MaterialWriteValues> LockMaterial(MySqlConnection c, MySqlTransaction t,
     ulong orgId, uint id, CancellationToken ct)
   {
     await using var cmd = Command(c, t, """
-      SELECT quantity FROM materials
+      SELECT name, category, location, quantity, status, is_container, parent_id FROM materials
       WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
       """, ("@org", orgId), ("@id", id));
-    var quantity = await cmd.ExecuteScalarAsync(ct);
-    if (quantity is null || quantity is DBNull)
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    if (!await reader.ReadAsync(ct))
       throw new AppException(404, "MATERIAL_NOT_FOUND", "Das Material wurde nicht gefunden.");
-    return Convert.ToUInt32(quantity);
+    return new MaterialWriteValues(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+      reader.GetUInt32(3), reader.GetString(4), reader.GetBoolean(5),
+      reader.IsDBNull(6) ? null : reader.GetUInt32(6));
   }
 
   private static async Task AuditMaterial(MySqlConnection c, MySqlTransaction t,
-    ulong actorId, ulong orgId, uint id, string action, CancellationToken ct)
+    ulong actorId, ulong orgId, uint id, string action, CancellationToken ct,
+    IReadOnlyList<MaterialHistoryChange>? changes = null)
   {
     await using var cmd = Command(c, t, """
-      INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id)
-      VALUES (@org, @actor, @action, 'material', @id);
+      INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id, details)
+      VALUES (@org, @actor, @action, 'material', @id, @details);
       """, ("@org", orgId), ("@actor", actorId), ("@action", action),
-      ("@id", id.ToString(CultureInfo.InvariantCulture)));
+      ("@id", id.ToString(CultureInfo.InvariantCulture)),
+      ("@details", changes is null ? (object)DBNull.Value : JsonSerializer.Serialize(changes)));
     await cmd.ExecuteNonQueryAsync(ct);
+  }
+
+  public async Task<MaterialHistoryPage> GetHistoryAsync(ulong orgId, uint materialId, ulong? beforeId,
+    CancellationToken ct)
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    // Archived materials are deliberately retained for authorized history reads.
+    await using (var exists = new MySqlCommand("SELECT 1 FROM materials WHERE organization_id = @org AND id = @id;", c))
+    {
+      exists.Parameters.AddWithValue("@org", orgId);
+      exists.Parameters.AddWithValue("@id", materialId);
+      if (await exists.ExecuteScalarAsync(ct) is null)
+        throw new AppException(404, "MATERIAL_NOT_FOUND", "Das Material wurde nicht gefunden.");
+    }
+    const int pageSize = 100;
+    await using var cmd = new MySqlCommand("""
+      SELECT a.id, a.action, CONCAT_WS(' ', u.firstname, u.lastname), a.created_at, a.details
+      FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
+      WHERE a.organization_id = @org AND a.target_type = 'material' AND a.target_id = @target
+        AND a.action IN ('Material.create', 'Material.edit', 'Material.delete')
+        AND (@before IS NULL OR a.id < @before)
+      ORDER BY a.id DESC LIMIT 101;
+      """, c);
+    cmd.Parameters.AddWithValue("@org", orgId);
+    cmd.Parameters.AddWithValue("@target", materialId.ToString(CultureInfo.InvariantCulture));
+    cmd.Parameters.AddWithValue("@before", (object?)beforeId ?? DBNull.Value);
+    var entries = new List<MaterialHistoryEntry>();
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+    {
+      var action = reader.GetString(1);
+      var actor = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
+      var details = action == "Material.edit" && !reader.IsDBNull(4) ? reader.GetString(4) : null;
+      entries.Add(new MaterialHistoryEntry(reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+        action, actor.Length == 0 ? "Unbekannt" : actor,
+        // DATETIME has no zone. Preserve the stored wall-clock time, not an invented UTC offset.
+        reader.GetDateTime(3).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff", CultureInfo.InvariantCulture),
+        MaterialHistoryChanges.Read(details)));
+    }
+    var hasMore = entries.Count > pageSize;
+    if (hasMore) entries.RemoveAt(pageSize);
+    return new MaterialHistoryPage(orgId.ToString(CultureInfo.InvariantCulture), materialId, entries,
+      hasMore ? entries[^1].Id : null);
   }
 
   // Called only inside WriteMaterial after acquiring the organization's row lock.
@@ -234,8 +282,8 @@ public sealed class MaterialRepository(
   public Task UpdateAsync(ulong actorId, ulong orgId, uint id, MaterialWriteValues values, CancellationToken ct) =>
     WriteMaterial<bool>(actorId, orgId, "Material.edit", async (c, t, granted) =>
     {
-      var quantity = await LockMaterial(c, t, orgId, id, ct);
-      if (quantity != values.Quantity) RequireMaterialPermission(granted, "Material.stock");
+      var before = await LockMaterial(c, t, orgId, id, ct);
+      if (before.Quantity != values.Quantity) RequireMaterialPermission(granted, "Material.stock");
       if (values.IsContainer.HasValue)
         await ValidateHierarchyAsync(c, t, orgId, id, values.ParentId, values.IsContainer.Value, ct);
       await using var cmd = Command(c, t, """
@@ -250,7 +298,7 @@ public sealed class MaterialRepository(
         ("@hierarchy", values.IsContainer.HasValue), ("@parent", (object?)values.ParentId ?? DBNull.Value),
         ("@container", values.IsContainer ?? false));
       await cmd.ExecuteNonQueryAsync(ct);
-      await AuditMaterial(c, t, actorId, orgId, id, "Material.edit", ct);
+      await AuditMaterial(c, t, actorId, orgId, id, "Material.edit", ct, MaterialHistoryChanges.Between(before, values));
       return true;
     }, ct);
 

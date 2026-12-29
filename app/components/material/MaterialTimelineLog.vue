@@ -73,6 +73,7 @@ const props = withDefaults(defineProps<{
   showFilters?: boolean
   showPinned?: boolean
   clickableSources?: boolean
+  auditMode?: boolean
 }>(), {
   title: undefined,
   composerPlaceholder: 'Notiz hinzufügen …',
@@ -251,14 +252,14 @@ const timelineRows = computed(() => {
 })
 
 function displayTitle(entry: MaterialLogEntry): string {
-  if (entry.type === 'note' && entry.text) {
+  if (!props.auditMode && entry.type === 'note' && entry.text) {
     return entry.text
   }
   return entry.title.replace(/^Status:\s*/i, '')
 }
 
 function displayBody(entry: MaterialLogEntry): string | null {
-  if (entry.type === 'note' && entry.text) {
+  if (!props.auditMode && entry.type === 'note' && entry.text) {
     return null
   }
   return entry.text || null
@@ -824,7 +825,7 @@ defineExpose({ resetState })
 
                 <!-- Hover-Aktionen (größere Klickfläche, durch Zeilen-Hover klar zugeordnet) -->
                 <div
-                  v-if="editingEntryId !== entry.id"
+                  v-if="!auditMode && editingEntryId !== entry.id"
                   class="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
                 >
                   <Button

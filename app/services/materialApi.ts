@@ -13,6 +13,14 @@ export const materialApi = {
     })
   },
 
+  async getHistory(organizationId: string, materialId: number, beforeId: string | null, signal?: AbortSignal): Promise<unknown> {
+    if (!Number.isInteger(materialId) || materialId < 1 || materialId > 4294967295) throw new Error('Ungültige Material-ID.')
+    return await $fetch(`${materialListPath(organizationId)}/${materialId}/history`, {
+      signal, credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000,
+      query: beforeId ? { beforeId } : undefined,
+    })
+  },
+
   async create(organizationId: string, payload: MaterialWritePayload): Promise<{ id: number }> {
     return await $fetch<{ id: number }>(materialListPath(organizationId), {
       ...writeOptions, method: 'POST', body: payload,

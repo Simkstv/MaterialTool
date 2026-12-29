@@ -38,6 +38,7 @@ import DataTable, { type DataTableColumn } from '@/components/common/DataTable.v
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialReturn } from '@/composables/useMaterialReturn'
+import MaterialAuditHistory from './MaterialAuditHistory.vue'
 import MaterialIconWrapper from './MaterialIconWrapper.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
@@ -628,9 +629,9 @@ const belongsToIcon = computed(() => {
 
               <!-- 2. Einheitliches Logbuch -->
               <section class="pt-1">
-                <p v-if="readOnly" class="text-sm text-muted-foreground">Das Logbuch ist noch nicht an die Material-API angebunden.</p>
+                <MaterialAuditHistory v-if="readOnly && open && material" :material-id="material.id" />
                 <MaterialTimelineLog
-                  v-else
+                  v-else-if="!readOnly"
                   ref="timelineLogRef"
                   title="Logbuch"
                   :entries="currentLogEntries"

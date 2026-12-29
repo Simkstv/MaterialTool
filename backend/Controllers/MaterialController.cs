@@ -43,6 +43,16 @@ public sealed class MaterialController(
     return Ok(materials);
   }
 
+  [HttpGet("{materialId}/history")]
+  public async Task<IActionResult> GetHistory(ulong organizationId, uint materialId,
+    [FromQuery] ulong? beforeId, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == 0)
+      return Unauthorized();
+    var page = await materialService.GetHistoryAsync(userId, organizationId, materialId, beforeId, ct);
+    return Ok(page);
+  }
+
   [HttpPost]
   [RequestSizeLimit(16_000)]
   public async Task<IActionResult> Create(ulong organizationId, [FromBody] MaterialWriteRequest request, CancellationToken ct)

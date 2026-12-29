@@ -452,7 +452,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
                flex-col overflow-hidden"
       >
         <p v-if="!frontendOnly" class="py-2 text-sm text-muted-foreground">
-          Materialbestand aus der Datenbank. Das Logbuch ist noch nicht angebunden.
+          Materialbestand aus der Datenbank.
         </p>
         <p v-if="!frontendOnly && (inventory.status === 'idle' || inventory.status === 'loading')" role="status" class="py-4 text-sm text-muted-foreground">
           Materialien werden geladen …

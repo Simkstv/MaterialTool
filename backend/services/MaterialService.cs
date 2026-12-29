@@ -39,6 +39,17 @@ public sealed class MaterialService(
     return BuildMaterialTree(result);
   }
 
+  public async Task<MaterialHistoryPage> GetHistoryAsync(ulong userId, ulong organizationId,
+    uint materialId, ulong? beforeId, CancellationToken ct)
+  {
+    await permissions.RequireOrganizationPermissionAsync(userId, organizationId, "Material.view", ct);
+    await permissions.RequireOrganizationPermissionAsync(userId, organizationId, "Material.history", ct);
+    await users.RequireOrganizationModuleEnabledAsync(organizationId, OrganizationModulePolicy.Material, ct);
+    if (materialId == 0 || beforeId == 0)
+      throw new AppException(400, "INVALID_MATERIAL_HISTORY", "Ungültige Logbuch-Anfrage.");
+    return await materials.GetHistoryAsync(organizationId, materialId, beforeId, ct);
+  }
+
   public Task<uint> CreateAsync(ulong userId, ulong organizationId, MaterialWriteRequest request, CancellationToken ct) =>
     materials.CreateAsync(userId, organizationId, request.Validate(), ct);
 
