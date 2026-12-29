@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { computed } from 'vue'
+import { Building2, Check, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 
-import { defaultOrganizations } from '@/lib/commonVariables'
+import { getOrganizationLogo } from '@/lib/commonVariables'
 
 import {
   DropdownMenu,
@@ -21,18 +21,8 @@ import {
 } from '@/components/ui/sidebar'
 
 const { isMobile, open } = useSidebar()
-
-// TODO(backend): Aktiven Stamm und Liste der verfügbaren Stämme aus der API beziehen
-const organizations = defaultOrganizations
-const activeOrganizationId = ref<string>(organizations[0].id)
-
-const activeOrganization = computed(() =>
-  organizations.find(org => org.id === activeOrganizationId.value) ?? organizations[0],
-)
-
-function selectOrganization(id: string) {
-  activeOrganizationId.value = id
-}
+const { organizations, activeOrganization, selectOrganization } = useCurrentUser()
+const activeOrganizationLogo = computed(() => getOrganizationLogo(activeOrganization.value?.logoKey))
 </script>
 
 <template>
@@ -45,7 +35,7 @@ function selectOrganization(id: string) {
           <DropdownMenuTrigger as-child>
             <SidebarMenuButton
               size="lg"
-              :tooltip="activeOrganization.name"
+              :tooltip="activeOrganization?.name ?? 'Keine Organisation'"
               class="h-10 min-w-0 flex-1 gap-2.5 rounded-lg px-1.5 hover:bg-muted/70 data-[state=open]:bg-muted/70 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0!"
               aria-label="Stamm wechseln"
             >
@@ -53,20 +43,22 @@ function selectOrganization(id: string) {
                 class="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/40 bg-background"
               >
                 <img
-                  :src="activeOrganization.logo"
-                  :alt="activeOrganization.name"
+                  v-if="activeOrganizationLogo"
+                  :src="activeOrganizationLogo"
+                  alt=""
                   class="size-full object-cover"
                 />
+                <Building2 v-else class="size-4 text-muted-foreground" aria-hidden="true" />
               </div>
 
               <div
                 class="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden"
               >
                 <span class="truncate text-sm font-semibold text-foreground">
-                  {{ activeOrganization.name }}
+                  {{ activeOrganization?.name ?? 'Keine Organisation' }}
                 </span>
                 <span class="truncate text-xs text-muted-foreground">
-                  {{ activeOrganization.subtitle }}
+                  {{ activeOrganization ? (activeOrganization.description || 'Organisation') : 'Kein Stamm zugeordnet' }}
                 </span>
               </div>
             </SidebarMenuButton>
@@ -81,6 +73,9 @@ function selectOrganization(id: string) {
             <DropdownMenuLabel class="text-xs font-medium text-muted-foreground">
               Stamm
             </DropdownMenuLabel>
+            <DropdownMenuLabel v-if="!organizations.length" class="text-sm font-normal text-muted-foreground">
+              Keine aktive Organisation zugeordnet.
+            </DropdownMenuLabel>
 
             <DropdownMenuItem
               v-for="org in organizations"
@@ -92,10 +87,12 @@ function selectOrganization(id: string) {
                 class="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/40 bg-background"
               >
                 <img
-                  :src="org.logo"
-                  :alt="org.name"
+                  v-if="getOrganizationLogo(org.logoKey)"
+                  :src="getOrganizationLogo(org.logoKey) ?? undefined"
+                  alt=""
                   class="size-full object-cover"
                 />
+                <Building2 v-else class="size-4 text-muted-foreground" aria-hidden="true" />
               </div>
 
               <div class="grid min-w-0 flex-1 leading-tight">
@@ -103,12 +100,12 @@ function selectOrganization(id: string) {
                   {{ org.name }}
                 </span>
                 <span class="truncate text-xs text-muted-foreground">
-                  {{ org.subtitle }}
+                  {{ org.description || 'Organisation' }}
                 </span>
               </div>
 
               <Check
-                v-if="org.id === activeOrganization.id"
+                v-if="org.id === activeOrganization?.id"
                 class="size-4 shrink-0 text-foreground"
               />
             </DropdownMenuItem>

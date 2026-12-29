@@ -1,144 +1,268 @@
-
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ArrowRight, Building2, Plus, RefreshCw } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
+import AppModal from '@/components/common/AppModal.vue'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import SearchInput from '@/components/common/SearchInput.vue'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
-
 import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
+  Card, CardHeader, CardTitle, CardDescription, CardContent,
 } from '@/components/ui/card'
-
-import {
-  organizationModules,
-} from '@/lib/organizationModules'
-
-const {
-  modules,
-  activeModuleCount,
-  totalModuleCount,
-  setModuleEnabled,
-} = useOrganizationModules()
+import { organizationModules } from '@/lib/organizationModules'
+import { userManagementApi } from '@/services/userManagementApi'
+import { organizationApi } from '@/services/organizationApi'
+import type { ManagedOrganization } from '@/types/dto/userManagement'
 
 const { hasPermission } = usePermissions()
+const { user } = useCurrentUser()
+const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
+const canEdit = computed(() => hasPermission('Organization.edit', 'platform'))
+const organizations = ref<ManagedOrganization[]>([])
+const search = ref('')
+const loading = ref(false)
+const error = ref('')
+const loaded = ref(false)
+const createOpen = ref(false)
+const saving = ref(false)
+const createError = ref('')
+const created = ref<ManagedOrganization | null>(null)
+const name = ref('')
+const slug = ref('')
+const description = ref('')
+const slugEdited = ref(false)
 
-const canEdit = computed(() =>
-  hasPermission('Organization.edit', 'platform'),
-)
+function suggestSlug(value: string) {
+  return value.trim().toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 100).replace(/-+$/g, '')
+}
 
-const groups = computed(() => {
-  return [...new Set(
-    organizationModules.map(module => module.group),
-  )].map(group => ({
-    title: group,
-    items: organizationModules.filter(
-      module => module.group === group,
-    ),
-  }))
+watch(name, value => {
+  if (!slugEdited.value) slug.value = suggestSlug(value)
 })
+
+const validCreate = computed(() => {
+  const trimmedName = name.value.trim()
+  return platformAdmin.value && trimmedName.length > 0 && trimmedName.length <= 150
+    && !/[\x00-\x1f\x7f-\x9f]/.test(trimmedName)
+    && slug.value.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value)
+    && description.value.trim().length <= 2000
+})
+
+function openCreate() {
+  if (!platformAdmin.value || saving.value) return
+  name.value = ''
+  slug.value = ''
+  slugEdited.value = false
+  description.value = ''
+  createError.value = ''
+  createOpen.value = true
+}
+
+async function createOrganization() {
+  if (!validCreate.value || saving.value) return
+  saving.value = true
+  createError.value = ''
+  try {
+    const result = await organizationApi.create({
+      name: name.value.trim(), slug: slug.value, description: description.value.trim() || null,
+    })
+    created.value = { id: result.id, name: result.name }
+    createOpen.value = false
+    search.value = ''
+    await loadOrganizations()
+  } catch (e) {
+    const response = e as { statusCode?: number; data?: { detail?: string } }
+    createError.value = response.data?.detail || (response.statusCode === 403
+      ? 'Nur Plattformadministratoren dürfen Organisationen anlegen.'
+      : 'Die Organisation konnte nicht angelegt werden. Prüfe vor einem erneuten Versuch die Organisationsliste.')
+  } finally {
+    saving.value = false
+  }
+}
+
+const filteredOrganizations = computed(() => {
+  const query = search.value.trim().toLocaleLowerCase('de-DE')
+  return organizations.value.filter(org => org.name.toLocaleLowerCase('de-DE').includes(query))
+})
+
+async function loadOrganizations() {
+  if (loading.value || !platformAdmin.value) return
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await userManagementApi.organizations()
+    if (!Array.isArray(result)) throw new Error('Unerwartete API-Antwort')
+    organizations.value = result
+    loaded.value = true
+  } catch {
+    organizations.value = []
+    loaded.value = false
+    error.value = 'Die Organisationen konnten nicht geladen werden.'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadOrganizations)
+
+// Der bestehende Modulzustand ist nur eine lokale Vorschau, keine DB-Konfiguration.
+const { modules, activeModuleCount, totalModuleCount, setModuleEnabled } = useOrganizationModules()
+const groups = computed(() => [...new Set(organizationModules.map(module => module.group))]
+  .map(group => ({ title: group, items: organizationModules.filter(module => module.group === group) })))
 </script>
 
 <template>
   <PageHeader
-    title="Organisationsadministration"
-    meta="Verwalte Organisationen und deren verfügbare Module."
+    title="Organisationsverwaltung"
+    meta="Aktive Stämme und ihre Benutzerverwaltung."
+    show-back
+    parent-label="Administration"
+    parent-to="/toolverwaltung"
+    @back="navigateTo('/toolverwaltung')"
   >
-    <!-- Modulverwaltung -->
-    <Card variant="tonal">
-      <CardHeader>
-        <div class="flex items-start justify-between gap-4">
-
-          <div class="flex flex-col gap-1">
-            <CardTitle>
-              Modulverwaltung
-            </CardTitle>
-
-            <CardDescription>
-              Lege fest, welche Module für diese
-              Organisation aktiviert sind.
-            </CardDescription>
+    <template #actions>
+      <Button v-if="platformAdmin" :disabled="saving || loading" @click="openCreate">
+        <Plus class="size-4" aria-hidden="true" /> Organisation anlegen
+      </Button>
+    </template>
+    <div class="flex flex-col gap-4 py-4">
+      <Card v-if="created && platformAdmin" variant="tonal">
+        <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
+          <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
+          <Button as-child variant="outline" size="sm">
+            <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: created.id } }">
+              Mitglieder verwalten <ArrowRight class="size-4" aria-hidden="true" />
+            </NuxtLink>
+          </Button>
+        </CardContent>
+      </Card>
+      <Card variant="tonal">
+        <CardHeader>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="flex flex-col gap-1">
+              <CardTitle>Organisationen</CardTitle>
+              <CardDescription>Aktive Organisationen aus der Benutzerverwaltungs-API.</CardDescription>
+            </div>
+            <Badge v-if="loaded" variant="secondary">{{ organizations.length }} aktiv</Badge>
           </div>
+        </CardHeader>
+        <CardContent class="flex flex-col gap-4">
+          <p v-if="!platformAdmin" class="text-sm text-muted-foreground">
+            Die vorhandene Organisationsliste ist nur für Plattformadministratoren verfügbar.
+          </p>
+          <template v-else>
+            <div class="flex flex-wrap items-center gap-2">
+              <SearchInput v-model="search" placeholder="Organisation suchen …" clearable wrapper-class="min-w-0 flex-1" />
+              <Button variant="outline" :disabled="loading || saving" @click="loadOrganizations">
+                <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
+              </Button>
+            </div>
+            <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+            <p v-else-if="loading" role="status" class="text-sm text-muted-foreground">Organisationen werden geladen …</p>
+            <p v-else-if="loaded && !filteredOrganizations.length" class="text-sm text-muted-foreground">
+              {{ organizations.length ? 'Keine passenden Organisationen gefunden.' : 'Keine aktiven Organisationen vorhanden.' }}
+            </p>
+            <div v-if="!error && filteredOrganizations.length" class="rounded-lg border bg-background">
+              <template v-for="(org, index) in filteredOrganizations" :key="org.id">
+                <Separator v-if="index > 0" />
+                <div class="flex flex-wrap items-center gap-3 p-4">
+                  <Building2 class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span class="min-w-0 flex-1 break-words text-sm font-medium">{{ org.name }}</span>
+                  <Button as-child variant="outline" size="sm">
+                    <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: org.id } }">
+                      Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
+                    </NuxtLink>
+                  </Button>
+                </div>
+              </template>
+            </div>
+          </template>
+        </CardContent>
+      </Card>
 
-          <Badge
-            variant="secondary"
-            class="shrink-0"
-          >
-            {{ activeModuleCount }} /
-            {{ totalModuleCount }} aktiv
-          </Badge>
-
-        </div>
-      </CardHeader>
-
-      <CardContent class="flex flex-col gap-6">
-
-        <!-- Modulgruppen -->
-        <section
-          v-for="group in groups"
-          :key="group.title"
-          class="flex flex-col gap-2"
-        >
-          <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-            {{ group.title }}
-          </h3>
-
-          <div class="rounded-lg border">
-
-            <template
-              v-for="(module, index) in group.items"
-              :key="module.key"
-            >
-              <Separator v-if="index > 0" />
-
-              <div class="flex items-center gap-3 p-4">
-
-                <!-- Icon -->
-                <div
-                  class="flex size-10 shrink-0
-                         items-center justify-center
-                         rounded-lg bg-muted"
-                >
-                  <component
-                    :is="module.icon"
-                    class="size-5"
+      <Card variant="tonal">
+        <CardHeader>
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex flex-col gap-1">
+              <CardTitle>Modulvorschau</CardTitle>
+              <CardDescription>
+                Die Schalter wirken nur im aktuellen Frontend-Zustand (Sidebar), nicht dauerhaft oder organisationsbezogen. Eine Speicher-API fehlt noch.
+              </CardDescription>
+            </div>
+            <Badge variant="secondary" class="shrink-0">{{ activeModuleCount }} / {{ totalModuleCount }} aktiv</Badge>
+          </div>
+        </CardHeader>
+        <CardContent class="flex flex-col gap-6">
+          <section v-for="group in groups" :key="group.title" class="flex flex-col gap-2">
+            <h3 class="text-sm font-medium text-muted-foreground">{{ group.title }}</h3>
+            <div class="rounded-lg border">
+              <template v-for="(module, index) in group.items" :key="module.key">
+                <Separator v-if="index > 0" />
+                <div class="flex items-center gap-3 p-4">
+                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
+                    <component :is="module.icon" class="size-5" aria-hidden="true" />
+                  </div>
+                  <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <span class="text-sm font-medium">{{ module.title }}</span>
+                    <span class="text-xs text-muted-foreground">{{ module.description }}</span>
+                  </div>
+                  <Switch
+                    :model-value="modules[module.key]"
+                    :disabled="!canEdit"
+                    :aria-label="`${module.title} in der Vorschau aktivieren`"
+                    @update:model-value="setModuleEnabled(module.key, $event)"
                   />
                 </div>
-
-                <!-- Modulbeschreibung -->
-                <div class="flex min-w-0 flex-1 flex-col gap-1">
-                  <span class="text-sm font-medium">
-                    {{ module.title }}
-                  </span>
-
-                  <span class="text-xs text-muted-foreground">
-                    {{ module.description }}
-                  </span>
-                </div>
-
-                <!-- On / Off Switch -->
-                <Switch
-                  :model-value="modules[module.key]"
-                  :disabled="!canEdit"
-                  :aria-label="`${module.title} aktivieren`"
-                  class="data-[state=checked]:bg-brand-mint-solid"
-                  @update:model-value="
-                    setModuleEnabled(module.key, $event)
-                  "
-                />
-
-              </div>
-            </template>
-
-          </div>
-        </section>
-
-      </CardContent>
-    </Card>
+              </template>
+            </div>
+          </section>
+        </CardContent>
+      </Card>
+    </div>
+    <AppModal
+      v-if="platformAdmin"
+      v-model:open="createOpen"
+      title="Organisation anlegen"
+      description="Erstelle einen neuen Stamm mit den vorhandenen Standardrollen."
+      save-label="Organisation anlegen"
+      :loading="saving"
+      :disabled="!validCreate"
+      @save="createOrganization"
+    >
+      <div class="flex flex-col gap-4">
+        <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
+        <div class="flex flex-col gap-2">
+          <Label for="org-name">Name der Organisation</Label>
+          <Input id="org-name" v-model="name" placeholder="DPSG Stamm Don Bosco" maxlength="150" required :disabled="saving" />
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="org-slug">Eindeutige Kennung</Label>
+          <Input id="org-slug" :model-value="slug" placeholder="dpsg-stamm-don-bosco" maxlength="100"
+            required :disabled="saving" aria-describedby="org-slug-help"
+            @update:model-value="value => { slugEdited = true; slug = String(value) }" />
+          <p id="org-slug-help" class="text-xs text-muted-foreground">
+            Kleinbuchstaben, Zahlen und Bindestriche. Die Kennung wird aus dem Namen vorgeschlagen.
+          </p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="org-description">Beschreibung (optional)</Label>
+          <Textarea id="org-description" v-model="description" maxlength="2000" :disabled="saving" />
+        </div>
+        <p class="text-sm text-muted-foreground">
+          Der Stamm wird aktiv angelegt. Standardrollen und ihre Berechtigungen werden automatisch übernommen.
+          Anschließend kannst du Mitglieder und Organisationsadministratoren zuordnen.
+        </p>
+      </div>
+    </AppModal>
   </PageHeader>
 </template>

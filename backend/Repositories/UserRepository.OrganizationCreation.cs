@@ -1,0 +1,76 @@
+using Backend.DTOs.Organization;
+using Backend.Exceptions;
+using MySqlConnector;
+
+namespace Backend.Repositories;
+
+public sealed partial class UserRepository
+{
+  // Reuse the same transaction, PlatformAdmin lock and server-side authorization
+  // as the existing global user-management mutations. A null scope requires
+  // the active system role PlatformAdmin; organization roles are not sufficient.
+  public Task<CreatedOrganizationDto> CreateOrganizationAsync(
+    ulong actorId, string name, string slug, string? description,
+    CancellationToken ct = default
+  ) => WriteAdmin<CreatedOrganizationDto>(actorId, null, async (c, t) =>
+  {
+    ulong id;
+    await using (var command = Cmd(c, t, """
+      INSERT INTO organizations (name, slug, description, status)
+      VALUES (@name, @slug, @description, 'active');
+      """, ("@name", name), ("@slug", slug), ("@description", description)))
+    {
+      try
+      {
+        await command.ExecuteNonQueryAsync(ct);
+      }
+      catch (MySqlException ex) when (ex.Number == 1062)
+      {
+        throw new AppException(409, "ORGANIZATION_SLUG_EXISTS",
+          "Diese Organisationskennung ist bereits vergeben.");
+      }
+      id = checked((ulong)command.LastInsertedId);
+    }
+
+    // Equivalent to seed_organization_roles in the schema. Keep the statements
+    // inside the existing transaction; no separate EXECUTE grant is needed.
+    await Exec(c, t, """
+      INSERT INTO roles (organization_id, role_key, name, color, is_system)
+      SELECT @org, role_key, name, color, is_system
+      FROM role_templates WHERE scope = 'Organization';
+      """, ct, ("@org", id));
+
+    await Exec(c, t, """
+      INSERT INTO role_permissions (role_id, permission_id, scope)
+      SELECT r.id, tp.permission_id, 'Organization'
+      FROM roles r
+      JOIN role_templates rt ON rt.role_key = r.role_key AND rt.scope = 'Organization'
+      JOIN role_template_permissions tp ON tp.template_id = rt.id AND tp.scope = 'Organization'
+      WHERE r.organization_id = @org;
+      """, ct, ("@org", id));
+
+    // Without these roles the existing AddMembership operation would fail.
+    var requiredRoles = await Number(c, t, """
+      SELECT COUNT(*) FROM roles
+      WHERE organization_id = @org
+        AND ((role_key = 'OrganizationAdmin' AND is_system = 1) OR role_key = 'Mitglied');
+      """, ct, ("@org", id));
+    var adminPermissions = await Number(c, t, """
+      SELECT COUNT(*) FROM role_permissions rp
+      JOIN roles r ON r.id = rp.role_id
+      WHERE r.organization_id = @org AND r.role_key = 'OrganizationAdmin'
+        AND rp.scope = 'Organization';
+      """, ct, ("@org", id));
+    if (requiredRoles != 2 || adminPermissions == 0)
+      throw new AppException(503, "ORGANIZATION_ROLE_TEMPLATES_MISSING",
+        "Die benötigten Rollenvorlagen fehlen. Die Organisation wurde nicht angelegt.");
+
+    // Organization, standard roles, permissions and audit entry are atomic.
+    await Exec(c, t, """
+      INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id)
+      VALUES (@org, @actor, 'Organization.create', 'organization', @target);
+      """, ct, ("@org", id), ("@actor", actorId), ("@target", IdText(id)));
+
+    return new CreatedOrganizationDto(IdText(id), name, slug, description, "active");
+  }, ct);
+}

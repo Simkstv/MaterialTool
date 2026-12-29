@@ -1,0 +1,23 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Backend.DTOs.Organization;
+
+public sealed class CreateOrganizationRequest
+{
+  [Required, StringLength(150)]
+  public string Name { get; init; } = string.Empty;
+
+  [Required, StringLength(100)]
+  public string Slug { get; init; } = string.Empty;
+
+  [StringLength(2000)]
+  public string? Description { get; init; }
+}
+
+public sealed record CreatedOrganizationDto(
+  string Id,
+  string Name,
+  string Slug,
+  string? Description,
+  string Status
+);

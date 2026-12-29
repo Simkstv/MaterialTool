@@ -171,9 +171,11 @@ public sealed class AuthController(
         platformPermissions =
           await users.GetPlatformPermissionsAsync(id, ct),
 
-        // TODO: Organisationsberechtigungen
-        organizationPermissions =
-          Array.Empty<string>()
+        // Aktive Mitgliedschaften mit organisationsbezogenen Rollen und Rechten.
+        organizations = await users.GetActiveOrganizationMembershipsAsync(id, ct),
+
+        // Kompatibilitätsfeld: Das Frontend setzt die Rechte der ausgewählten Organisation.
+        organizationPermissions = Array.Empty<string>()
       }
     });
   }
