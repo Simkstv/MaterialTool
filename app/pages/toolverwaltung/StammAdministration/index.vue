@@ -15,6 +15,7 @@ import { Separator } from '@/components/ui/separator'
 import {
   Card, CardHeader, CardTitle, CardDescription, CardContent,
 } from '@/components/ui/card'
+import { getOrganizationLogo } from '@/lib/commonVariables'
 import { organizationModules } from '@/lib/organizationModules'
 import { userManagementApi } from '@/services/userManagementApi'
 import { organizationApi } from '@/services/organizationApi'
@@ -30,6 +31,8 @@ const loading = ref(false)
 const error = ref('')
 const loaded = ref(false)
 const createOpen = ref(false)
+const editingLogo = ref<ManagedOrganization | null>(null)
+const logoNotice = ref('')
 const saving = ref(false)
 const createError = ref('')
 const created = ref<ManagedOrganization | null>(null)
@@ -91,7 +94,7 @@ async function selectLogo(event: Event) {
   }
 }
 
-watch(createOpen, open => { if (!open) clearLogo() })
+watch(createOpen, open => { if (!open) { clearLogo(); editingLogo.value = null } })
 
 function suggestSlug(value: string) {
   return value.trim().toLowerCase()
@@ -116,6 +119,7 @@ const validCreate = computed(() => {
 
 function openCreate() {
   if (!platformAdmin.value || saving.value) return
+  editingLogo.value = null
   name.value = ''
   slug.value = ''
   slugEdited.value = false
@@ -123,6 +127,40 @@ function openCreate() {
   clearLogo()
   createError.value = ''
   createOpen.value = true
+}
+
+const validSave = computed(() => editingLogo.value
+  ? platformAdmin.value && !!logoPreview.value && !logoProcessing.value && !logoError.value
+  : validCreate.value)
+
+function openLogo(org: ManagedOrganization) {
+  if (!platformAdmin.value || saving.value) return
+  clearLogo()
+  createError.value = ''
+  logoNotice.value = ''
+  editingLogo.value = org
+  createOpen.value = true
+}
+
+async function saveOrganization() {
+  if (!editingLogo.value) return createOrganization()
+  if (!validSave.value || saving.value) return
+  const org = editingLogo.value
+  saving.value = true
+  createError.value = ''
+  try {
+    const { logoKey } = await organizationApi.updateLogo(org.id, logoPreview.value.split(',')[1]!)
+    organizations.value = organizations.value.map(item => item.id === org.id ? { ...item, logoKey } : item)
+    const membership = user.value.organizations.find(item => item.id === org.id)
+    if (membership) membership.logoKey = logoKey
+    createOpen.value = false
+    logoNotice.value = 'Das Organisationsbild wurde gespeichert.'
+  } catch (e) {
+    const response = e as { statusCode?: number; data?: { detail?: string } }
+    createError.value = response.data?.detail || 'Das Organisationsbild konnte nicht gespeichert werden.'
+  } finally {
+    saving.value = false
+  }
 }
 
 async function createOrganization() {
@@ -134,7 +172,7 @@ async function createOrganization() {
       name: name.value.trim(), slug: slug.value, description: description.value.trim() || null,
       logoPngBase64: logoPreview.value ? logoPreview.value.split(',')[1] : null,
     })
-    created.value = { id: result.id, name: result.name }
+    created.value = { id: result.id, name: result.name, logoKey: result.logoKey }
     createOpen.value = false
     search.value = ''
     await loadOrganizations()
@@ -194,6 +232,7 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
       </Button>
     </template>
     <div class="flex flex-col gap-4 py-4">
+      <p v-if="logoNotice" role="status" class="text-sm text-muted-foreground">{{ logoNotice }}</p>
       <Card v-if="created && platformAdmin" variant="tonal">
         <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
           <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
@@ -234,8 +273,14 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
               <template v-for="(org, index) in filteredOrganizations" :key="org.id">
                 <Separator v-if="index > 0" />
                 <div class="flex flex-wrap items-center gap-3 p-4">
-                  <Building2 class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
+                    <img v-if="getOrganizationLogo(org.logoKey)" :src="getOrganizationLogo(org.logoKey) ?? undefined" alt="" class="size-full object-contain" />
+                    <Building2 v-else class="size-5 text-muted-foreground" aria-hidden="true" />
+                  </div>
                   <span class="min-w-0 flex-1 break-words text-sm font-medium">{{ org.name }}</span>
+                  <Button variant="outline" size="sm" :disabled="saving || loading" @click="openLogo(org)">
+                    <ImagePlus class="size-4" aria-hidden="true" /> {{ org.logoKey ? 'Bild ändern' : 'Bild hochladen' }}
+                  </Button>
                   <Button as-child variant="outline" size="sm">
                     <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: org.id } }">
                       Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
@@ -290,30 +335,30 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
     <AppModal
       v-if="platformAdmin"
       v-model:open="createOpen"
-      title="Organisation anlegen"
-      description="Erstelle einen neuen Stamm mit den vorhandenen Standardrollen."
-      save-label="Organisation anlegen"
+      :title="editingLogo ? 'Organisationsbild ändern' : 'Organisation anlegen'"
+      :description="editingLogo ? editingLogo.name : 'Erstelle einen neuen Stamm mit den vorhandenen Standardrollen.'"
+      :save-label="editingLogo ? 'Bild speichern' : 'Organisation anlegen'"
       :loading="saving"
-      :disabled="!validCreate"
-      @save="createOrganization"
+      :disabled="!validSave"
+      @save="saveOrganization"
     >
       <div class="flex flex-col gap-4">
         <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
         <div class="flex flex-col gap-2">
-          <Label for="org-logo-picker">Organisationsbild (optional)</Label>
+          <Label for="org-logo-picker">{{ editingLogo ? 'Organisationsbild' : 'Organisationsbild (optional)' }}</Label>
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
-              <img v-if="logoPreview" :src="logoPreview" alt="Vorschau des Organisationsbildes" class="size-full object-contain" />
+              <img v-if="logoPreview || getOrganizationLogo(editingLogo?.logoKey)" :src="logoPreview || getOrganizationLogo(editingLogo?.logoKey) || undefined" alt="Vorschau des Organisationsbildes" class="size-full object-contain" />
               <Building2 v-else class="size-8 text-muted-foreground" aria-hidden="true" />
             </div>
             <div class="flex flex-1 flex-col items-start gap-2">
               <input ref="logoInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" tabindex="-1"
                 :disabled="saving || logoProcessing" @change="selectLogo" />
               <Button id="org-logo-picker" type="button" variant="outline" :disabled="saving || logoProcessing" @click="logoInput?.click()">
-                <ImagePlus class="size-4" aria-hidden="true" /> {{ logoPreview ? 'Bild ändern' : 'Bild auswählen' }}
+                <ImagePlus class="size-4" aria-hidden="true" /> {{ logoPreview || editingLogo?.logoKey ? 'Bild ändern' : 'Bild auswählen' }}
               </Button>
               <Button v-if="logoPreview || logoError || logoProcessing" type="button" size="sm" variant="ghost" :disabled="saving" @click="clearLogo">
-                Bild entfernen
+                {{ editingLogo ? 'Auswahl zurücksetzen' : 'Bild entfernen' }}
               </Button>
             </div>
           </div>
@@ -321,6 +366,7 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
           <p v-if="logoProcessing" role="status" class="text-sm text-muted-foreground">Bild wird vorbereitet …</p>
           <p v-if="logoError" role="alert" class="text-sm text-destructive">{{ logoError }}</p>
         </div>
+        <template v-if="!editingLogo">
         <div class="flex flex-col gap-2">
           <Label for="org-name">Name der Organisation</Label>
           <Input id="org-name" v-model="name" placeholder="DPSG Stamm Don Bosco" maxlength="150" required :disabled="saving" />
@@ -342,6 +388,7 @@ const groups = computed(() => [...new Set(organizationModules.map(module => modu
           Der Stamm wird aktiv angelegt. Standardrollen und ihre Berechtigungen werden automatisch übernommen.
           Anschließend kannst du Mitglieder und Organisationsadministratoren zuordnen.
         </p>
+        </template>
       </div>
     </AppModal>
   </PageHeader>

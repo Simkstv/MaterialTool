@@ -5,4 +5,8 @@ export const organizationApi = {
     method: 'POST',
     body: request,
   }),
+  updateLogo: (organizationId: string, logoPngBase64: string) =>
+    $fetch<{ logoKey: string }>(`/api/platform/organizations/${encodeURIComponent(organizationId)}/logo`, {
+      method: 'PUT', body: { logoPngBase64 },
+    }),
 }

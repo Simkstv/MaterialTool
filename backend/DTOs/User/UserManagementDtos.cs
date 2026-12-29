@@ -23,7 +23,7 @@ public sealed class UpdateUserRequest
 
 public sealed class SetUserStatusRequest { [Required] public bool? IsActive { get; init; } }
 public sealed class SetAdminRequest { [Required] public bool? IsAdmin { get; init; } }
-public sealed record ManagedOrganizationDto(string Id, string Name);
+public sealed record ManagedOrganizationDto(string Id, string Name, string? LogoKey = null);
 public sealed record UserManagementDto(
   string Id, string FirstName, string LastName, string Email, string? AvatarKey,
   bool IsActive, bool HasPassword, bool HasPlatformRole, bool IsPlatformAdmin,

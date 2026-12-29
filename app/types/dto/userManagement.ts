@@ -1,4 +1,4 @@
-export interface ManagedOrganization { id: string; name: string }
+export interface ManagedOrganization { id: string; name: string; logoKey?: string | null }
 export interface ManagedUser {
   id: string
   firstName: string

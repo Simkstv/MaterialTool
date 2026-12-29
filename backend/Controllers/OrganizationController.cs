@@ -27,6 +27,18 @@ public sealed class OrganizationController(OrganizationService organizations) : 
     return StatusCode(StatusCodes.Status201Created, result);
   }
 
+  [HttpPut("{organizationId}/logo")]
+  [RequestSizeLimit(600_000)]
+  public async Task<IActionResult> UpdateLogo(
+    ulong organizationId, [FromBody] UpdateOrganizationLogoRequest request, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+
+    var logoKey = await organizations.UpdateLogoAsync(actorId, organizationId, request, ct);
+    return Ok(new { logoKey });
+  }
+
   [HttpGet("~/api/organizations/{organizationId}/logo")]
   public async Task<IActionResult> GetLogo(ulong organizationId, CancellationToken ct)
   {

@@ -68,7 +68,7 @@ public sealed partial class UserRepository
     await using var c = await _databaseService.OpenConnectionAsync(ct);
     var global = await PlatformAllowed(c,null,actor,true,ct);
     await using var cmd = Cmd(c,null,"""
-      SELECT o.id,o.name FROM organizations o WHERE o.status='active' AND (@global=1 OR EXISTS(
+      SELECT o.id,o.name,o.logo_key FROM organizations o WHERE o.status='active' AND (@global=1 OR EXISTS(
         SELECT 1 FROM organization_members m JOIN users u ON u.id=m.user_id AND u.is_active=1 AND u.deleted_at IS NULL
         JOIN organization_member_roles mr ON mr.organization_id=m.organization_id AND mr.user_id=m.user_id
         JOIN roles r ON r.organization_id=m.organization_id AND r.id=mr.role_id AND r.role_key='OrganizationAdmin' AND r.is_system=1
@@ -76,7 +76,8 @@ public sealed partial class UserRepository
       """,("@global",global),("@actor",actor));
     var rows = new List<ManagedOrganizationDto>();
     await using var reader = await cmd.ExecuteReaderAsync(ct);
-    while(await reader.ReadAsync(ct)) rows.Add(new(IdText(reader.GetUInt64(0)),reader.GetString(1)));
+    while(await reader.ReadAsync(ct)) rows.Add(new(IdText(reader.GetUInt64(0)),reader.GetString(1),
+      reader.IsDBNull(2) ? null : reader.GetString(2)));
     return rows.ToArray();
   }
 

@@ -17,6 +17,12 @@ public sealed class CreateOrganizationRequest
   public string? LogoPngBase64 { get; init; }
 }
 
+public sealed class UpdateOrganizationLogoRequest
+{
+  [Required, StringLength(400_000)]
+  public string LogoPngBase64 { get; init; } = string.Empty;
+}
+
 public sealed record CreatedOrganizationDto(
   string Id,
   string Name,

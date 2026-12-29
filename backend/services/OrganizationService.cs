@@ -36,6 +36,15 @@ public sealed class OrganizationService(UserRepository users)
       string.IsNullOrEmpty(description) ? null : description, logo, ct);
   }
 
+  public async Task<string> UpdateLogoAsync(ulong actorId, ulong organizationId,
+    UpdateOrganizationLogoRequest request, CancellationToken ct)
+  {
+    await users.ValidateAdminScopeAsync(actorId, null, ct);
+    var logo = OrganizationLogo.Decode(request.LogoPngBase64)
+      ?? throw Invalid("Bitte wähle ein Organisationsbild aus.");
+    return await users.UpdateOrganizationLogoAsync(actorId, organizationId, logo, ct);
+  }
+
   public Task<byte[]?> GetLogoAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
     users.GetOrganizationLogoAsync(actorId, organizationId, ct);
 
