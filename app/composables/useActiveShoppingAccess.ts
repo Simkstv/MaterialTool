@@ -61,8 +61,8 @@ export function isWithinShoppingWindow(
 
 export function useActiveShoppingAccess() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
-  const winterLists = frontendOnly ? useShoppingLists('winterwochenende').shoppingLists : null
-  const summerLists = frontendOnly ? useShoppingLists('sommerlager-2027').shoppingLists : null
+  const winterLists = import.meta.dev && frontendOnly ? useShoppingLists('winterwochenende').shoppingLists : null
+  const summerLists = import.meta.dev && frontendOnly ? useShoppingLists('sommerlager-2027').shoppingLists : null
   const { canAccessRoute, hasPermission } = usePermissions()
   const { isNavigationEnabled, isModuleEnabled } = useOrganizationModules()
 
@@ -135,7 +135,7 @@ export function useActiveShoppingAccess() {
   })
 
   const allActions = computed<ShoppingActionSummary[]>(() => {
-    if (!frontendOnly) {
+    if (!import.meta.dev || !frontendOnly) {
       if (liveState.value.status !== 'ready') return []
       const mapped: ShoppingActionSummary[] = []
       for (const action of liveState.value.actions) {

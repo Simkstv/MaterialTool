@@ -2,6 +2,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
+import { useRecentActions } from '@/composables/useRecentActions'
 import { actionApi } from '@/services/actionApi'
 import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import {
@@ -28,6 +29,7 @@ export type ActionMutationResult<T = void> =
 export function useActions() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
   const { isModuleEnabled } = useOrganizationModules()
+  const { pruneRecentActions } = useRecentActions()
 
   const context = computed(() => {
     const organizationId = activeOrganization.value?.id
@@ -52,6 +54,9 @@ export function useActions() {
     state.value = next
     if (import.meta.client && next.status === 'ready' && key) {
       listCache.value = { contextKey: key, items: next.items }
+      if (!frontendOnly && key === contextKey.value) {
+        pruneRecentActions(new Set(next.items.map(item => item.id)))
+      }
     }
   }
 

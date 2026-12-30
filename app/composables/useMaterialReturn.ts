@@ -99,100 +99,6 @@ export interface MaterialReturnRecord {
   returnedByUserId?: string | null
 }
 
-const INITIAL_MOCK_MATERIALS: ReturnableMaterial[] = [
-  {
-    id: 101,
-    name: 'Kothe 1',
-    quantity: 1,
-    targetQuantity: 1,
-    category: 'zelt',
-    icon: 'Kothe',
-    location: 'Regal A1',
-    status: 'Außer Haus',
-    inventoryNumber: 'KOT-001',
-    qrCode: 'KOT-001',
-    nextBooking: { actionName: 'Sommerlager 2026', dateRange: '14.–20. Aug.' },
-  },
-  {
-    id: 102,
-    name: 'Jurte Groß',
-    quantity: 1,
-    targetQuantity: 1,
-    category: 'zelt',
-    icon: 'Jurte',
-    location: 'Regal A2',
-    status: 'Außer Haus',
-    inventoryNumber: 'JUR-002',
-    qrCode: 'JUR-002',
-    nextBooking: { actionName: 'Sommerlager 2026', dateRange: '14.–20. Aug.' },
-  },
-  {
-    id: 103,
-    name: 'Küchenkiste Nord',
-    quantity: 1,
-    targetQuantity: 1,
-    category: 'kueche',
-    icon: 'Kiste',
-    location: 'Regal B1',
-    status: 'Außer Haus',
-    inventoryNumber: 'KIS-001',
-    qrCode: 'KIS-001',
-    isContainer: true,
-    nextBooking: { actionName: 'Sommerlager 2026', dateRange: '14.–20. Aug.' },
-    children: [
-      { id: 1031, name: 'Großer Topf (20L)', quantity: 1, category: 'kueche', icon: 'Topf', location: 'Kiste Nord', status: 'Außer Haus' },
-      { id: 1032, name: 'Besteckset (24-tlg.)', quantity: 1, category: 'kueche', icon: 'Besteck', location: 'Kiste Nord', status: 'Außer Haus' },
-      { id: 1033, name: 'Schneidemesser-Set', quantity: 3, targetQuantity: 3, category: 'kueche', icon: 'Messer', location: 'Kiste Nord', status: 'Außer Haus' },
-      { id: 1034, name: 'Gaskocher 2-flammig', quantity: 1, category: 'kueche', icon: 'Feuer', location: 'Kiste Nord', status: 'Außer Haus' },
-    ],
-  },
-  {
-    id: 104,
-    name: 'Heringe-Sack (groß)',
-    quantity: 20,
-    targetQuantity: 20,
-    category: 'zelt',
-    icon: 'Heringe',
-    location: 'Box C3',
-    status: 'Außer Haus',
-    inventoryNumber: 'HER-004',
-    qrCode: 'HER-004',
-    nextBooking: { actionName: 'Sommerlager 2026', dateRange: '14.–20. Aug.' },
-  },
-  {
-    id: 105,
-    name: 'Gasflasche 11kg',
-    quantity: 1,
-    targetQuantity: 1,
-    category: 'sonstiges',
-    icon: 'Feuer',
-    location: 'Außenkäfig',
-    status: 'Außer Haus',
-    inventoryNumber: 'GAS-001',
-    qrCode: 'GAS-001',
-    nextBooking: { actionName: 'Sommerlager 2026', dateRange: '14.–20. Aug.' },
-  },
-  {
-    id: 106,
-    name: 'Werkzeugkoffer Basis',
-    quantity: 1,
-    targetQuantity: 1,
-    category: 'tools',
-    icon: 'Hammer',
-    location: 'Werkstatt',
-    status: 'Im Lager',
-    inventoryNumber: 'WRK-007',
-    qrCode: 'WRK-007',
-  },
-]
-
-const MOCK_ACTION_SESSION: ReturnActionSession = {
-  id: 'act-sommerlager-2026',
-  actionName: 'Sommerlager 2026',
-  dateRange: '14.–20. Aug. 2026',
-  itemIds: [101, 102, 103, 104, 105],
-}
-
 const EMPTY_ACTION_SESSION: ReturnActionSession = {
   id: '',
   actionName: '',
@@ -331,7 +237,7 @@ export function useMaterialReturn() {
 
   const materials = useScopedFeatureState<ReturnableMaterial[]>(
     'material-return:materials',
-    () => (frontendOnly ? structuredClone(INITIAL_MOCK_MATERIALS) : []),
+    () => [],
   )
 
   const records = useScopedFeatureState<MaterialReturnRecord[]>(
@@ -341,8 +247,24 @@ export function useMaterialReturn() {
 
   const activeAction = useScopedFeatureState<ReturnActionSession>(
     'material-return:active-action',
-    () => (frontendOnly ? structuredClone(MOCK_ACTION_SESSION) : structuredClone(EMPTY_ACTION_SESSION)),
+    () => structuredClone(EMPTY_ACTION_SESSION),
   )
+
+  const demoReturnLoaded = useScopedFeatureState<boolean>(
+    'material-return:demo-loaded',
+    () => false,
+  )
+  if (import.meta.dev && frontendOnly && !demoReturnLoaded.value) {
+    demoReturnLoaded.value = true
+    void import('@/mocks/materialReturn').then(({ INITIAL_MOCK_MATERIALS, MOCK_ACTION_SESSION }) => {
+      if (materials.value.length === 0) {
+        materials.value = structuredClone(INITIAL_MOCK_MATERIALS)
+      }
+      if (!activeAction.value.id) {
+        activeAction.value = structuredClone(MOCK_ACTION_SESSION)
+      }
+    })
+  }
 
   const damageReports = useScopedFeatureState<LiveDamageReport[]>(
     'material-return:damage-reports',
@@ -913,11 +835,13 @@ export function useMaterialReturn() {
   }
 
   function resetDemo() {
-    if (!frontendOnly) return
+    if (!import.meta.dev || !frontendOnly) return
     for (const record of records.value) {
       revokeRecordPhoto(record.photoPreviewUrl)
     }
-    materials.value = structuredClone(INITIAL_MOCK_MATERIALS)
+    void import('@/mocks/materialReturn').then(({ INITIAL_MOCK_MATERIALS }) => {
+      materials.value = structuredClone(INITIAL_MOCK_MATERIALS)
+    })
     records.value = []
     lastError.value = null
   }

@@ -558,52 +558,56 @@ function handleRemoveAttachment(id: string) {
 // ---------------------------------------------------------------------------
 // ToDos (selbst abhakbare Modul-ToDos + eigene ToDos ohne Tab-Link)
 // ---------------------------------------------------------------------------
-const mockTodos = ref<ActionOverviewTodo[]>([
-  {
-    id: 'todo-location',
-    title: 'Zeltplatz oder Ort gebucht',
-    done: true,
-    isModule: true,
-  },
-  {
-    id: 'todo-schedule',
-    title: 'Tagesplan erstellt',
-    done: true,
-    isModule: true,
-    targetTab: 'calendar',
-    targetLabel: 'Planer',
-  },
-  {
-    id: 'todo-registration',
-    title: 'Anmeldung erstellt',
-    done: false,
-    isModule: true,
-    targetTab: 'teilnehmer',
-    targetLabel: 'Teilnehmende',
-  },
-  {
-    id: 'todo-food',
-    title: 'Essen geplant',
-    done: false,
-    isModule: true,
-    targetTab: 'shoppinglist',
-    targetLabel: 'Einkaufsliste',
-  },
-  {
-    id: 'todo-material',
-    title: 'Material geplant',
-    done: false,
-    isModule: true,
-    targetTab: 'materiallist',
-    targetLabel: 'Materialliste',
-  },
-  {
-    id: 'todo-bus',
-    title: 'Busunternehmen anfragen',
-    done: false,
-    isModule: false,
-  },
-])
+const mockTodos = ref<ActionOverviewTodo[]>(
+  import.meta.dev && !props.live
+    ? [
+        {
+          id: 'todo-location',
+          title: 'Zeltplatz oder Ort gebucht',
+          done: true,
+          isModule: true,
+        },
+        {
+          id: 'todo-schedule',
+          title: 'Tagesplan erstellt',
+          done: true,
+          isModule: true,
+          targetTab: 'calendar',
+          targetLabel: 'Planer',
+        },
+        {
+          id: 'todo-registration',
+          title: 'Anmeldung erstellt',
+          done: false,
+          isModule: true,
+          targetTab: 'teilnehmer',
+          targetLabel: 'Teilnehmende',
+        },
+        {
+          id: 'todo-food',
+          title: 'Essen geplant',
+          done: false,
+          isModule: true,
+          targetTab: 'shoppinglist',
+          targetLabel: 'Einkaufsliste',
+        },
+        {
+          id: 'todo-material',
+          title: 'Material geplant',
+          done: false,
+          isModule: true,
+          targetTab: 'materiallist',
+          targetLabel: 'Materialliste',
+        },
+        {
+          id: 'todo-bus',
+          title: 'Busunternehmen anfragen',
+          done: false,
+          isModule: false,
+        },
+      ]
+    : [],
+)
 
 const displayedTodos = computed<ActionOverviewTodo[]>(() =>
   props.live ? (props.todos ?? []) : mockTodos.value,

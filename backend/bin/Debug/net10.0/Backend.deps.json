@@ -8,11 +8,46 @@
     ".NETCoreApp,Version=v10.0": {
       "Backend/1.0.0": {
         "dependencies": {
+          "HtmlSanitizer": "11.0.113",
           "Microsoft.AspNetCore.OpenApi": "10.0.16",
           "MySqlConnector": "3.0.0"
         },
         "runtime": {
           "Backend.dll": {}
+        }
+      },
+      "AngleSharp/1.11.4": {
+        "runtime": {
+          "lib/net10.0/AngleSharp.dll": {
+            "assemblyVersion": "1.11.4.0",
+            "fileVersion": "1.11.4.0",
+            "localPath": "AngleSharp.dll"
+          }
+        }
+      },
+      "AngleSharp.Css/1.6.2": {
+        "dependencies": {
+          "AngleSharp": "1.11.4"
+        },
+        "runtime": {
+          "lib/net10.0/AngleSharp.Css.dll": {
+            "assemblyVersion": "1.6.2.0",
+            "fileVersion": "1.6.2.0",
+            "localPath": "AngleSharp.Css.dll"
+          }
+        }
+      },
+      "HtmlSanitizer/11.0.113": {
+        "dependencies": {
+          "AngleSharp": "1.11.4",
+          "AngleSharp.Css": "1.6.2"
+        },
+        "runtime": {
+          "lib/net8.0/HtmlSanitizer.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.113.0",
+            "localPath": "HtmlSanitizer.dll"
+          }
         }
       },
       "Microsoft.AspNetCore.OpenApi/10.0.16": {
@@ -52,6 +87,27 @@
       "type": "project",
       "serviceable": false,
       "sha512": ""
+    },
+    "AngleSharp/1.11.4": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-LYU+UxlKjeKNflWAum3Of3gyhvv5hZW8oXftKZhMlriHQ++7iqBS9vJx3rCVfayJWSyXPc3TqJYT0x79zPdT1w==",
+      "path": "anglesharp/1.11.4",
+      "hashPath": "anglesharp.1.11.4.nupkg.sha512"
+    },
+    "AngleSharp.Css/1.6.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-d1Yd7/G+S5wEI0PkvqXR3r8eX15HWsjpTauB9aKRA/OmkqxMd236Lc0W+pAMOhRZOtfvtggk9rjw3E0NAbElAQ==",
+      "path": "anglesharp.css/1.6.2",
+      "hashPath": "anglesharp.css.1.6.2.nupkg.sha512"
+    },
+    "HtmlSanitizer/11.0.113": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-qX5rHIm1HbFC2KWNwPIFQ6ZgWxKDBrXWgRw/Nxj4niSyAReamK/Mzkwg1khFNN2KVNxNGTSsf+hyzxeBvWK1SA==",
+      "path": "htmlsanitizer/11.0.113",
+      "hashPath": "htmlsanitizer.11.0.113.nupkg.sha512"
     },
     "Microsoft.AspNetCore.OpenApi/10.0.16": {
       "type": "package",

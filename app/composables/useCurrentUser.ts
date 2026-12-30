@@ -5,7 +5,6 @@ import {
   getProfileAvatar,
 } from '@/lib/profileImages'
 import { formatDateDe } from '@/lib/format'
-import { mockCurrentUser } from '@/mocks/currentUser'
 import type { AuthMeResponseDto, AuthUserDto, OrganizationMembershipDto } from '@/types/dto'
 
 // Datenstruktur der API (Re-Export aus zentralen DTOs)
@@ -130,7 +129,8 @@ export function useCurrentUser() {
 
     try {
       // Frontend-only Development
-      if (frontendOnly) {
+      if (import.meta.dev && frontendOnly) {
+        const { mockCurrentUser } = await import('@/mocks/currentUser')
         if (user.value.id !== mockCurrentUser.id) {
           setUser(structuredClone(mockCurrentUser))
         }

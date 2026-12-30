@@ -41,7 +41,7 @@ import type {
   MaterialCategory,
   MaterialStatus,
 } from '@/components/material/materialConfig'
-import { INITIAL_MATERIAL_PRESETS, generateInventoryNumber } from '@/components/material/materialGroupsConfig'
+import { generateInventoryNumber, type MaterialSetPreset } from '@/components/material/materialGroupsConfig'
 
 const props = defineProps<{
   mode: 'items' | 'groups'
@@ -88,6 +88,12 @@ const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
 const { state: inventory, reload, frontendOnly, saving, create, update, remove, createFromPreset } = useMaterialInventory()
+const demoPresets = ref<MaterialSetPreset[]>([])
+if (import.meta.dev && frontendOnly) {
+  void import('@/components/material/materialGroupsConfig').then(({ INITIAL_MATERIAL_PRESETS }) => {
+    demoPresets.value = INITIAL_MATERIAL_PRESETS
+  })
+}
 const { state: groupState } = useMaterialGroups()
 const { state: presetState, reload: reloadPresets } = useMaterialPresets({ enabled: () => props.mode === 'items' })
 
@@ -541,7 +547,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     <MaterialPresetModal
       v-if="mode === 'items'"
       v-model:open="presetModalOpen"
-      :presets="frontendOnly ? INITIAL_MATERIAL_PRESETS : presetState.presets"
+      :presets="frontendOnly ? demoPresets : presetState.presets"
       :presets-loading="!frontendOnly && (presetState.status === 'idle' || presetState.status === 'loading')"
       :presets-error="!frontendOnly && presetState.status === 'error' ? presetState.error : ''"
       :controlled-save="!frontendOnly"

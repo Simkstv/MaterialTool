@@ -41,7 +41,6 @@ import {
   ACTION_SCOPES,
   getActionYear,
   isActionInPlanning,
-  MOCK_ACTIONS,
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
@@ -75,9 +74,17 @@ const {
 } = useActions()
 const { setStickers } = useActionStickers()
 
+const demoSeedActions = ref<ActionItem[]>([])
+if (import.meta.dev && frontendOnly) {
+  void import('@/mocks/actions').then(({ MOCK_ACTIONS }) => {
+    demoSeedActions.value = MOCK_ACTIONS
+  })
+}
 const demoCreatedActions = ref<ActionItem[]>([])
 const sourceActions = computed<ActionItem[]>(() =>
-  frontendOnly ? [...MOCK_ACTIONS, ...demoCreatedActions.value] : liveActionItems.value,
+  import.meta.dev && frontendOnly
+    ? [...demoSeedActions.value, ...demoCreatedActions.value]
+    : liveActionItems.value,
 )
 
 const availableYears = computed<number[]>(() => {

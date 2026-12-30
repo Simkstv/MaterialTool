@@ -128,6 +128,8 @@ public sealed class MaterialLogRepository(
     {
       await EnsureMaterialExistsAsync(c, t, orgId, materialId, requireActive: true, ct);
       var current = await LockEntryAsync(c, t, orgId, materialId, entryId, revision, ct);
+      if (current.EntryType == "info")
+        throw new AppException(403, "MATERIAL_LOG_READONLY", "Automatische Info-Einträge können nicht bearbeitet werden.");
 
       var isAuthor = current.AuthorUserId.HasValue && current.AuthorUserId.Value == actorId;
       if (!isAuthor && !HasPermission(granted, "Material.edit"))
@@ -310,6 +312,8 @@ public sealed class MaterialLogRepository(
     {
       await EnsureMaterialExistsAsync(c, t, orgId, materialId, requireActive: true, ct);
       var current = await LockEntryAsync(c, t, orgId, materialId, entryId, revision, ct);
+      if (current.EntryType == "info")
+        throw new AppException(403, "MATERIAL_LOG_READONLY", "Automatische Info-Einträge können nicht gelöscht werden.");
 
       var isAuthor = current.AuthorUserId.HasValue && current.AuthorUserId.Value == actorId;
       if (!isAuthor && !HasPermission(granted, "Material.delete"))

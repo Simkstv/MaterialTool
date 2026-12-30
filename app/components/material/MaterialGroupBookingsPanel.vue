@@ -108,7 +108,7 @@ useRealtimeEvents({
 })
 
 const snapshot = computed(() => state.value.snapshot)
-const canOpenActions = computed(() => hasPermission('Actions.view') && isModuleEnabled('actions'))
+const canOpenActions = computed(() => isModuleEnabled('actions'))
 
 const itemBookingsWithEntries = computed(() => {
   const current = snapshot.value

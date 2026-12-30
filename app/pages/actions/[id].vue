@@ -52,7 +52,6 @@ import {
   ACTION_SCOPES,
   formatDateRange,
   getActionYear,
-  MOCK_ACTIONS,
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
@@ -130,9 +129,17 @@ const { reloadPlanner, refreshAvailability, setLocalDateRange } = useActionPlane
 const materialInventory = useMaterialInventory()
 const materialGroups = useMaterialGroups()
 
-const actionId = computed(() => String(route.params.id || (frontendOnly ? 'sommerlager-2027' : '')))
+const demoActions = ref<ActionItem[]>([])
+if (import.meta.dev && frontendOnly) {
+  void import('@/mocks/actions').then(({ MOCK_ACTIONS }) => {
+    demoActions.value = MOCK_ACTIONS
+  })
+}
+const actionId = computed(() => String(route.params.id || ''))
 const matchedMockAction = computed(() =>
-  frontendOnly ? MOCK_ACTIONS.find(action => action.id === actionId.value) : undefined,
+  import.meta.dev && frontendOnly
+    ? demoActions.value.find(action => action.id === actionId.value)
+    : undefined,
 )
 
 // ---------------------------------------------------------------------------
@@ -254,26 +261,33 @@ useRealtimeEvents({
 // ---------------------------------------------------------------------------
 // Header state (title, icon, color)
 // ---------------------------------------------------------------------------
-const actionTitle = ref(matchedMockAction.value?.title ?? (frontendOnly ? 'Sommerlager' : ''))
+const actionTitle = ref(matchedMockAction.value?.title ?? '')
 const titleDraft = ref(actionTitle.value)
 const titleBeforeEdit = ref(actionTitle.value)
 const actionIcon = ref<ActionIconKey>(matchedMockAction.value?.icon ?? DEFAULT_ACTION_APPEARANCE.icon)
 const actionColor = ref<ActionColorKey>(matchedMockAction.value?.color ?? DEFAULT_ACTION_APPEARANCE.color)
-const demoStartDate = ref(matchedMockAction.value?.startDate ?? '2027-05-14')
-const demoEndDate = ref(matchedMockAction.value?.endDate ?? '2027-05-27')
+const demoStartDate = ref(matchedMockAction.value?.startDate ?? '')
+const demoEndDate = ref(matchedMockAction.value?.endDate ?? '')
 
 watch(
   [actionId, () => matchedMockAction.value?.id],
   () => {
-    if (!frontendOnly) return
+    if (!import.meta.dev || !frontendOnly) return
     const saved = getAppearance(actionId.value)
     if (saved?.icon) actionIcon.value = saved.icon
     if (saved?.color) actionColor.value = saved.color
-    const nextStart = matchedMockAction.value?.startDate ?? '2027-05-14'
-    const nextEnd = matchedMockAction.value?.endDate ?? '2027-05-27'
+    const nextStart = matchedMockAction.value?.startDate ?? ''
+    const nextEnd = matchedMockAction.value?.endDate ?? ''
     demoStartDate.value = nextStart
     demoEndDate.value = nextEnd
-    setLocalDateRange(nextStart, nextEnd)
+    if (nextStart && nextEnd) {
+      setLocalDateRange(nextStart, nextEnd)
+    }
+    if (matchedMockAction.value && !actionTitle.value) {
+      actionTitle.value = matchedMockAction.value.title
+      titleDraft.value = matchedMockAction.value.title
+      titleBeforeEdit.value = matchedMockAction.value.title
+    }
   },
   { immediate: true },
 )
@@ -294,9 +308,12 @@ const actionDateRange = computed(() => {
     }
     return `${formatDateRange(pseudo)} ${getActionYear(pseudo)}`
   }
+  if (!import.meta.dev || !frontendOnly || !demoStartDate.value || !demoEndDate.value) {
+    return ''
+  }
   const pseudoDemo = {
     id: actionId.value,
-    title: actionTitle.value || matchedMockAction.value?.title || 'Sommerlager',
+    title: actionTitle.value || matchedMockAction.value?.title || '',
     startDate: demoStartDate.value,
     endDate: demoEndDate.value,
     location: matchedMockAction.value?.location ?? '',
@@ -476,9 +493,9 @@ watch(detailContextKey, () => {
 }, { flush: 'sync' })
 
 watch(actionId, (nextId, prevId) => {
-  if (!frontendOnly || nextId === prevId) return
-  const nextAction = MOCK_ACTIONS.find(action => action.id === nextId)
-  const nextTitle = nextAction?.title ?? 'Sommerlager'
+  if (!import.meta.dev || !frontendOnly || nextId === prevId) return
+  const nextAction = demoActions.value.find(action => action.id === nextId)
+  const nextTitle = nextAction?.title ?? ''
   actionTitle.value = nextTitle
   titleDraft.value = nextTitle
   titleBeforeEdit.value = nextTitle
@@ -575,12 +592,12 @@ function openSettingsModal() {
       modules: tabValuesToModuleKeys(enabledModuleTabs.value),
     }
   }
-  else if (frontendOnly) {
+  else if (import.meta.dev && frontendOnly) {
     const mock = matchedMockAction.value
     const savedAppearance = getAppearance(actionId.value)
     settingsInitialValues.value = {
       id: actionId.value,
-      title: actionTitle.value || mock?.title || 'Sommerlager',
+      title: actionTitle.value || mock?.title || '',
       startDate: demoStartDate.value,
       endDate: demoEndDate.value,
       scope: mock?.scope ?? 'Stamm',
@@ -710,14 +727,14 @@ const overviewActionCard = computed<ActionItem | undefined>(() => {
       stickers: detail.value.stickers,
     }
   }
-  if (frontendOnly) {
+  if (import.meta.dev && frontendOnly) {
     const mock = matchedMockAction.value
     const savedAppearance = getAppearance(actionId.value)
     return {
       id: actionId.value,
-      title: actionTitle.value || mock?.title || 'Sommerlager',
-      startDate: mock?.startDate ?? '2027-05-14',
-      endDate: mock?.endDate ?? '2027-05-27',
+      title: actionTitle.value || mock?.title || '',
+      startDate: mock?.startDate ?? '',
+      endDate: mock?.endDate ?? '',
       location: mock?.location ?? '',
       scope: mock?.scope ?? 'Stamm',
       participantsLabel: mock?.participantsLabel ?? '',

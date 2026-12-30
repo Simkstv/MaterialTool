@@ -3,7 +3,6 @@ import { formatDateDe } from '@/lib/format'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
-import { usePermissions } from '@/composables/usePermissions'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 import {
   MAX_MATERIAL_LOG_PHOTO_BYTES,
@@ -125,9 +124,8 @@ const activeFilter = ref<LogFilterKey>('all')
 const previewDialogOpen = ref(false)
 const previewEntry = ref<MaterialLogEntry | null>(null)
 
-const { hasPermission } = usePermissions()
 const { isModuleEnabled } = useOrganizationModules()
-const canOpenActions = computed(() => hasPermission('Actions.view') && isModuleEnabled('actions'))
+const canOpenActions = computed(() => isModuleEnabled('actions'))
 
 const pendingDeleteEntry = ref<MaterialLogEntry | null>(null)
 const deleteDialogOpen = ref(false)
@@ -327,7 +325,11 @@ function canEditEntry(entry: TimelineLogEntry): boolean {
 }
 
 function canPinEntry(entry: TimelineLogEntry): boolean {
-  return !isAuditEntry(entry) && entry.type !== 'booking' && !entry.resolved && !isResolvedEventEntry(entry)
+  return !isAuditEntry(entry)
+    && entry.type !== 'booking'
+    && !(entry.type === 'note' && entry.title === 'Hinweis')
+    && !entry.resolved
+    && !isResolvedEventEntry(entry)
 }
 
 function triggerPhotoPick() {

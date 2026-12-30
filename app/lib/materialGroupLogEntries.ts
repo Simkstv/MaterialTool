@@ -202,7 +202,7 @@ export function toGroupTimelineEntry(record: MaterialGroupLogEntryRecord): Mater
     ...(record.actionId ? { actionId: record.actionId } : {}),
     // Material entries are owned by the single material; editing/deleting their text stays there.
     // Resolving/pinning in the group delegates directly to the material log flags endpoint.
-    readonly: record.sourceType === 'material',
+    readonly: record.sourceType === 'material' || record.entryType === 'info',
     pinned: record.isPinned,
     resolved: record.isResolved,
     resolvedAt: record.resolvedAt ? formatWallClockDateDe(record.resolvedAt) : undefined,
@@ -218,21 +218,40 @@ export function createMaterialGroupLogSession(
 ) {
   let generation = 0
   let controller: AbortController | undefined
+  let state = emptyMaterialGroupLogState()
+  let stateKey: string | null = null
+  const keyOf = (context: MaterialGroupLogContext | null) =>
+    context ? JSON.stringify([context.userId, context.organizationId, context.groupId]) : null
+
+  function set(next: MaterialGroupLogState) {
+    state = next
+    publish(next)
+  }
 
   function invalidate() {
     generation++
     controller?.abort()
     controller = undefined
-    publish(emptyMaterialGroupLogState())
+    stateKey = null
+    set(emptyMaterialGroupLogState())
   }
 
-  async function reload() {
-    invalidate()
+  async function reload(options?: { silent?: boolean }) {
     const context = getContext()
-    if (!context) return
+    const key = keyOf(context)
+    const silent = options?.silent === true && stateKey === key && key !== null && state.status === 'ready'
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    } else {
+      invalidate()
+    }
+    if (!context || !key) return
     const ticket = generation
     const currentController = new AbortController()
     controller = currentController
+    stateKey = key
     const isCurrent = () => {
       const next = getContext()
       return ticket === generation
@@ -241,15 +260,19 @@ export function createMaterialGroupLogSession(
         && next.organizationId === context.organizationId
         && next.groupId === context.groupId
     }
-    publish({ status: 'loading', entries: [], error: '' })
+    if (!silent) set({ status: 'loading', entries: [], error: '' })
     try {
       const payload = await request(context, currentController.signal)
       if (!isCurrent()) return
       const entries = mapMaterialGroupLogFeed(payload, context.organizationId, context.groupId)
-      if (isCurrent()) publish({ status: 'ready', entries, error: '' })
+      if (isCurrent()) set({ status: 'ready', entries, error: '' })
     } catch (error) {
-      if (isCurrent()) {
-        publish({
+      if (!isCurrent()) return
+      const failure = error as { statusCode?: number; status?: number } | null
+      const code = failure?.statusCode ?? failure?.status
+      const fatal = [401, 403, 404].includes(code ?? 0) || error instanceof InvalidMaterialLogResponse
+      if (!silent || fatal) {
+        set({
           status: 'error',
           entries: [],
           error: materialLogErrorMessage(error, 'Das Gruppenlogbuch konnte nicht geladen werden.'),

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 
 import {
@@ -44,7 +45,6 @@ import {
   resolveMaterialIcon,
   statusStyles,
 } from './materialConfig'
-import { exampleMaterials } from './materialMockData'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import materialEmptyBoat from '@/assets/img/emptyStates/material-empty-1.jpg'
 import materialEmptyPepps from '@/assets/img/emptyStates/material-empty-pepps.png'
@@ -205,7 +205,15 @@ const props = withDefaults(defineProps<{
   viewMode: 'all',
 })
 
-const localMaterials = props.readOnly ? ref<Material[]>([]) : useScopedFeatureState<Material[]>('materials', () => structuredClone(exampleMaterials))
+const { frontendOnly } = useCurrentUser()
+const localMaterials = props.readOnly ? ref<Material[]>([]) : useScopedFeatureState<Material[]>('materials', () => [])
+if (import.meta.dev && frontendOnly && !props.readOnly && !props.items && localMaterials.value.length === 0) {
+  void import('./materialMockData').then(({ exampleMaterials }) => {
+    if (localMaterials.value.length === 0) {
+      localMaterials.value = structuredClone(exampleMaterials)
+    }
+  })
+}
 const materials = computed(() => props.items ?? localMaterials.value)
 const canEdit = computed(() => !props.readOnly || props.allowEdit === true)
 const canDelete = computed(() => !props.readOnly || props.allowDelete === true)

@@ -9,7 +9,6 @@ namespace Backend.Repositories;
 public sealed partial class MaterialRepository
 {
   private const int MaxGroupBookingWindowDays = 366;
-  private const int DefaultGroupBookingWindowDays = 90;
 
   public Task<MaterialGroupBookingsDto> GetGroupBookingsAsync(
     ulong actorId,
@@ -22,13 +21,17 @@ public sealed partial class MaterialRepository
     WriteMaterial<MaterialGroupBookingsDto>(actorId, orgId, "Material.view", async (c, t, _) =>
     {
       var today = DateOnly.FromDateTime(DateTime.UtcNow);
+      var filterByDate = requestedFrom.HasValue || requestedTo.HasValue;
       var startDate = requestedFrom ?? today;
-      var endDate = requestedTo ?? startDate.AddDays(DefaultGroupBookingWindowDays);
+      var endDate = requestedTo ?? (filterByDate ? startDate.AddDays(MaxGroupBookingWindowDays) : today.AddDays(MaxGroupBookingWindowDays));
 
-      if (endDate < startDate)
-        throw new AppException(400, "INVALID_BOOKING_RANGE", "Das Enddatum darf nicht vor dem Startdatum liegen.");
-      if (endDate.DayNumber - startDate.DayNumber > MaxGroupBookingWindowDays)
-        throw new AppException(400, "INVALID_BOOKING_RANGE", "Der abgefragte Zeitraum darf höchstens 366 Tage umfassen.");
+      if (filterByDate)
+      {
+        if (endDate < startDate)
+          throw new AppException(400, "INVALID_BOOKING_RANGE", "Das Enddatum darf nicht vor dem Startdatum liegen.");
+        if (endDate.DayNumber - startDate.DayNumber > MaxGroupBookingWindowDays)
+          throw new AppException(400, "INVALID_BOOKING_RANGE", "Der abgefragte Zeitraum darf höchstens 366 Tage umfassen.");
+      }
 
       // Verify the group belongs to this organization and is active.
       await using (var existsCmd = Command(c, t, """
@@ -93,7 +96,8 @@ public sealed partial class MaterialRepository
 
       // 1. Direct group bookings from action_material_items.
       var groupBookings = new List<MaterialGroupDirectBookingDto>();
-      await using (var directCmd = Command(c, t, """
+      var actionDateFilter = filterByDate ? "AND a.start_date <= @end AND a.end_date >= @start" : "";
+      await using (var directCmd = Command(c, t, $"""
         SELECT a.id, a.title, a.scope, a.start_date, a.end_date, ami.quantity, ami.note
         FROM action_material_items ami
         JOIN actions a
@@ -102,8 +106,7 @@ public sealed partial class MaterialRepository
           AND ami.group_id = @groupId
           AND ami.archived_at IS NULL
           AND a.archived_at IS NULL
-          AND a.start_date <= @end
-          AND a.end_date >= @start
+          {actionDateFilter}
         ORDER BY a.start_date ASC, a.end_date ASC, a.id ASC;
         """,
         ("@org", orgId),
@@ -149,8 +152,7 @@ public sealed partial class MaterialRepository
           AND ami.material_id IN ({inClause})
           AND ami.archived_at IS NULL
           AND a.archived_at IS NULL
-          AND a.start_date <= @end
-          AND a.end_date >= @start
+          {actionDateFilter}
         ORDER BY a.start_date ASC, a.id ASC;
         """, directItemParams.ToArray()))
       await using (var reader = await cmd.ExecuteReaderAsync(ct))
@@ -189,8 +191,7 @@ public sealed partial class MaterialRepository
           AND ami.archived_at IS NULL
           AND a.archived_at IS NULL
           AND g.archived_at IS NULL
-          AND a.start_date <= @end
-          AND a.end_date >= @start
+          {actionDateFilter}
         ORDER BY a.start_date ASC, a.id ASC, g.name ASC;
         """, directItemParams.ToArray()))
       await using (var reader = await cmd.ExecuteReaderAsync(ct))
@@ -220,6 +221,7 @@ public sealed partial class MaterialRepository
         && await TableExistsAsync(c, t, "action_planner_block_materials", ct);
       if (hasPlannerTables)
       {
+        var plannerDateFilter = filterByDate ? "AND b.block_date BETWEEN @start AND @end" : "";
         await using var cmd = Command(c, t, $"""
           SELECT bm.material_id, a.id, a.title, b.id, b.title, b.block_date, b.start_minutes, b.end_minutes, bm.quantity
           FROM action_planner_block_materials bm
@@ -231,7 +233,7 @@ public sealed partial class MaterialRepository
             AND bm.material_id IN ({inClause})
             AND b.archived_at IS NULL
             AND a.archived_at IS NULL
-            AND b.block_date BETWEEN @start AND @end
+            {plannerDateFilter}
           ORDER BY b.block_date ASC, b.start_minutes ASC, b.id ASC;
           """, directItemParams.ToArray());
         await using var reader = await cmd.ExecuteReaderAsync(ct);

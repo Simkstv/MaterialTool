@@ -365,7 +365,7 @@ export function toTimelineLogEntry(
     pinned: entry.isPinned,
     resolved: entry.isResolved,
     resolvedAt: entry.resolvedAt ?? undefined,
-    readonly: !options.canModifyBody,
+    readonly: !options.canModifyBody || entry.entryType === 'info',
     photoUrl: entry.photoUrl ?? null,
     photoName: entry.photoName ?? null,
   }

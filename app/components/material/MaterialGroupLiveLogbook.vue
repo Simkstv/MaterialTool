@@ -91,9 +91,9 @@ const historySession = createMaterialGroupHistorySession(
   (next) => { historyState.value = next },
 )
 
-function reloadAll() {
-  void session.reload()
-  void historySession.reload()
+function reloadAll(options?: { silent?: boolean }) {
+  void session.reload(options)
+  void historySession.reload(options)
 }
 
 const realtimeTarget = computed(() => {
@@ -112,14 +112,14 @@ useRealtimeEvents({
       (event.type === 'material.group.log.changed' && matchesGroup)
       || event.type === 'material.log.changed'
     ) {
-      void session.reload()
+      void session.reload({ silent: true })
     }
     else if ((event.type === 'material.group.changed' && matchesGroup) || event.type === 'material.changed') {
-      void historySession.reload()
+      void historySession.reload({ silent: true })
     }
   },
   onReconnect() {
-    if (context.value) reloadAll()
+    if (context.value) reloadAll({ silent: true })
   },
 })
 
@@ -168,7 +168,7 @@ async function handleMutationError(error: unknown, fallback: string) {
   mutationError.value = message
   toast.error(message)
   if (isMaterialLogRevisionConflict(error)) {
-    await session.reload()
+    await session.reload({ silent: true })
   }
 }
 
@@ -191,7 +191,7 @@ async function handleAddEntry(payload: AddLogEntryPayload) {
       ...(photo ? { photo } : {}),
     })
     toast.success('Gruppen-Logbucheintrag gespeichert.')
-    await session.reload()
+    await session.reload({ silent: true })
   } catch (error) {
     await handleMutationError(error, 'Der Gruppen-Logbucheintrag konnte nicht gespeichert werden.')
   } finally {
@@ -211,7 +211,7 @@ async function handleUpdateNote(payload: { id: string; text: string }) {
       body: payload.text.trim(),
     })
     toast.success('Eintrag aktualisiert.')
-    await session.reload()
+    await session.reload({ silent: true })
   } catch (error) {
     await handleMutationError(error, 'Der Eintrag konnte nicht aktualisiert werden.')
   } finally {
@@ -228,7 +228,7 @@ async function handleDeleteNote(entryId: string) {
   try {
     await materialGroupLogApi.remove(scope.organizationId, scope.groupId, record.id, record.revision)
     toast.success('Eintrag gelöscht.')
-    await session.reload()
+    await session.reload({ silent: true })
   } catch (error) {
     await handleMutationError(error, 'Der Eintrag konnte nicht gelöscht werden.')
   } finally {
@@ -251,7 +251,7 @@ async function handleTogglePin(entry: MaterialLogEntry) {
     } else {
       await materialGroupLogApi.updateFlags(scope.organizationId, scope.groupId, record.id, record.revision, flags)
     }
-    await session.reload()
+    await session.reload({ silent: true })
   } catch (error) {
     await handleMutationError(error, 'Die Markierung konnte nicht gespeichert werden.')
   } finally {
@@ -274,7 +274,7 @@ async function handleResolveEntry(entry: MaterialLogEntry) {
       await materialGroupLogApi.updateFlags(scope.organizationId, scope.groupId, record.id, record.revision, flags)
       toast.success('Eintrag als erledigt markiert.')
     }
-    await session.reload()
+    await session.reload({ silent: true })
   } catch (error) {
     await handleMutationError(error, 'Der Eintrag konnte nicht als erledigt markiert werden.')
   } finally {
@@ -293,7 +293,7 @@ watch(contextKey, () => {
   if (mounted && context.value) reloadAll()
 }, { flush: 'sync' })
 watch(() => props.refreshKey, (next, prev) => {
-  if (mounted && context.value && next !== prev) reloadAll()
+  if (mounted && context.value && next !== prev) reloadAll({ silent: true })
 })
 onMounted(() => { mounted = true; if (context.value) reloadAll() })
 onScopeDispose(() => {

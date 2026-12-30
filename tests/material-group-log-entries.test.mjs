@@ -173,3 +173,51 @@ test('maps info/check/issue/note types to valid MaterialTimelineLog types and ha
   }
   assert.equal(groupLog.materialLogErrorMessage(invalidErr, 'Fallback'), 'Die API hat ungültige Gruppen-Logbuchdaten geliefert.')
 })
+
+test('silent reload preserves entries while loading and on transient errors, clears on fatal errors', async () => {
+  const context = { userId: '1', organizationId: org, groupId: 3 }
+  const states = []
+  let state = groupLog.emptyMaterialGroupLogState()
+  const requests = []
+  const session = groupLog.createMaterialGroupLogSession(
+    () => context,
+    (scope, signal) => {
+      let resolve, reject
+      const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
+      requests.push({ scope, signal, resolve, reject })
+      return promise
+    },
+    (next) => { state = next; states.push({ status: next.status, count: next.entries.length }) },
+  )
+
+  const initial = session.reload()
+  requests[0].resolve({ organizationId: org, groupId: 3, entries: [baseGroupRow()] })
+  await initial
+  assert.equal(state.status, 'ready')
+  assert.equal(state.entries.length, 1)
+  states.length = 0
+
+  // Silent reload does not emit loading or clear existing entries.
+  const silentOk = session.reload({ silent: true })
+  assert.equal(state.status, 'ready')
+  assert.equal(state.entries.length, 1)
+  assert.deepEqual(states, [])
+  requests[1].resolve({ organizationId: org, groupId: 3, entries: [baseGroupRow(), baseMaterialRow()] })
+  await silentOk
+  assert.equal(state.status, 'ready')
+  assert.equal(state.entries.length, 2)
+
+  // Transient error during silent reload keeps existing entries.
+  const silentTransient = session.reload({ silent: true })
+  requests[2].reject({ statusCode: 500 })
+  await silentTransient
+  assert.equal(state.status, 'ready')
+  assert.equal(state.entries.length, 2)
+
+  // Permission loss during silent reload clears entries and surfaces error.
+  const silentForbidden = session.reload({ silent: true })
+  requests[3].reject({ statusCode: 403 })
+  await silentForbidden
+  assert.equal(state.status, 'error')
+  assert.equal(state.entries.length, 0)
+})

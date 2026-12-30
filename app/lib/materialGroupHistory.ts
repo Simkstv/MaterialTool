@@ -256,10 +256,17 @@ export function createMaterialGroupHistorySession(
     set(emptyMaterialGroupHistory())
   }
 
-  async function load(older = false) {
+  async function load(older = false, options?: { silent?: boolean }) {
     const context = getContext()
     const key = keyOf(context)
-    if (!older || stateKey !== key) invalidate()
+    const silent = !older && options?.silent === true && stateKey === key && key !== null && state.status === 'ready'
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    } else if (!older || stateKey !== key) {
+      invalidate()
+    }
     if (!context || !key) return
     if (older && (controller || !state.nextBeforeId || stateKey !== key)) return
     const beforeId = older ? state.nextBeforeId : null
@@ -269,7 +276,7 @@ export function createMaterialGroupHistorySession(
     controller = active
     stateKey = key
     const current = () => generation === ticket && keyOf(getContext()) === key && !active.signal.aborted
-    set({ ...snapshot, status: 'loading', error: '' })
+    if (!silent) set({ ...snapshot, status: 'loading', error: '' })
     try {
       const payload = await request(context, beforeId, active.signal)
       if (!current()) return
@@ -277,7 +284,7 @@ export function createMaterialGroupHistorySession(
       if (current()) {
         set({
           status: 'ready',
-          entries: [...snapshot.entries, ...result.entries],
+          entries: older ? [...snapshot.entries, ...result.entries] : result.entries,
           nextBeforeId: result.nextBeforeId,
           error: '',
         })
@@ -286,15 +293,17 @@ export function createMaterialGroupHistorySession(
       if (!current()) return
       const failure = error as { statusCode?: number; status?: number } | null
       const code = failure?.statusCode ?? failure?.status
+      const fatal = [401, 403, 404].includes(code ?? 0) || error instanceof InvalidGroupHistoryResponse
+      if (silent && !fatal) return
       // Denied, missing or invalid data clears cached pages. A transient paging error can be retried.
-      const retain = older && ![401, 403, 404].includes(code ?? 0) && !(error instanceof InvalidGroupHistoryResponse)
+      const retain = older && !fatal
       set({ ...(retain ? snapshot : emptyMaterialGroupHistory()), status: 'error', error: errorMessage(error) })
     } finally {
       if (controller === active) controller = undefined
     }
   }
 
-  return { invalidate, reload: () => load(), loadOlder: () => load(true) }
+  return { invalidate, reload: (options?: { silent?: boolean }) => load(false, options), loadOlder: () => load(true) }
 }
 
 // Normalized write fingerprint excluding revision so server revision bumps never re-trigger autosave.

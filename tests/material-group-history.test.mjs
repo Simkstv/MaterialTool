@@ -423,3 +423,33 @@ test('toGroupLockTimelineEntries emits only real lock/unlock transitions in fron
   assert.equal(legacyTimeline[1].id, 'grp-lock-4')
   assert.equal(legacyTimeline[1].text, 'Gruppe für Aktionsplanungen gesperrt.')
 })
+
+test('silent history reload keeps existing entries in place and only clears on fatal errors', async () => {
+  const f = fixture()
+  const initial = f.reload()
+  f.requests[0].resolve(page([event('10')]))
+  await initial
+  assert.equal(f.state.status, 'ready')
+  assert.equal(f.state.entries.length, 1)
+
+  const silentOk = f.reload({ silent: true })
+  assert.equal(f.state.status, 'ready')
+  assert.equal(f.state.entries.length, 1)
+  f.requests[1].resolve(page([event('11'), event('10')]))
+  await silentOk
+  assert.equal(f.state.status, 'ready')
+  assert.equal(f.state.entries.length, 2)
+  assert.equal(f.state.entries[0].id, '11')
+
+  const silentTransient = f.reload({ silent: true })
+  f.requests[2].reject({ statusCode: 500 })
+  await silentTransient
+  assert.equal(f.state.status, 'ready')
+  assert.equal(f.state.entries.length, 2)
+
+  const silentForbidden = f.reload({ silent: true })
+  f.requests[3].reject({ statusCode: 403 })
+  await silentForbidden
+  assert.equal(f.state.status, 'error')
+  assert.equal(f.state.entries.length, 0)
+})

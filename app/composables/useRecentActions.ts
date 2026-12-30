@@ -1,5 +1,7 @@
 import { computed } from 'vue'
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
+import { isPositiveBigIntId } from '@/lib/actionsApiModel'
 import {
   DEFAULT_ACTION_APPEARANCE,
   isActionColorKey,
@@ -140,17 +142,22 @@ function sortByFrecency(visits: StoredActionVisit[]): StoredActionVisit[] {
 }
 
 export function useRecentActions() {
+  const { frontendOnly } = useCurrentUser()
+  const isAllowedId = (id: string) => frontendOnly || isPositiveBigIntId(id)
+
   // Browser persistence is isolated by authenticated account and membership.
   const recentActionsCookie = useScopedFeatureStorage<RecentActionItem[]>('recent-actions', () => [])
   const favoriteActionsCookie = useScopedFeatureStorage<RecentActionItem[]>('favorite-actions', () => [])
   const visitStorage = useScopedFeatureStorage<StoredActionVisit[]>('action-visits', () => [])
   const storedVisits = computed({
-    get: () => sanitizeStoredVisits(visitStorage.value),
-    set: (visits: StoredActionVisit[]) => { visitStorage.value = sanitizeStoredVisits(visits) },
+    get: () => sanitizeStoredVisits(visitStorage.value).filter(item => isAllowedId(item.id)),
+    set: (visits: StoredActionVisit[]) => {
+      visitStorage.value = sanitizeStoredVisits(visits).filter(item => isAllowedId(item.id))
+    },
   })
 
   const favoriteActions = computed(() =>
-    sanitizeFavorites(favoriteActionsCookie.value),
+    sanitizeFavorites(favoriteActionsCookie.value).filter(item => isAllowedId(item.id)),
   )
 
   const favoriteIdSet = computed(() =>
@@ -164,7 +171,7 @@ export function useRecentActions() {
         .slice(0, MAX_SIDEBAR_ACTIONS)
         .map(({ visitTimestamps: _timestamps, ...item }) => item)
     }
-    return sanitizeRecentActions(recentActionsCookie.value)
+    return sanitizeRecentActions(recentActionsCookie.value).filter(item => isAllowedId(item.id))
   })
 
   // Hybrid-Liste: Favoriten fest oben, verbleibende Slots (bis 5) automatisch aufgefüllt
@@ -320,6 +327,29 @@ export function useRecentActions() {
     }
   }
 
+  function pruneRecentActions(validIds: ReadonlySet<string>) {
+    const updatedVisits = sanitizeStoredVisits(visitStorage.value)
+      .filter(item => isAllowedId(item.id) && validIds.has(item.id))
+    const rawVisitsLen = Array.isArray(visitStorage.value) ? visitStorage.value.length : 0
+    if (updatedVisits.length !== rawVisitsLen) {
+      visitStorage.value = updatedVisits
+    }
+
+    const updatedRecent = sanitizeRecentActions(recentActionsCookie.value)
+      .filter(item => isAllowedId(item.id) && validIds.has(item.id))
+    const rawRecentLen = Array.isArray(recentActionsCookie.value) ? recentActionsCookie.value.length : 0
+    if (updatedRecent.length !== rawRecentLen) {
+      recentActionsCookie.value = updatedRecent
+    }
+
+    const updatedFavorites = sanitizeFavorites(favoriteActionsCookie.value)
+      .filter(item => isAllowedId(item.id) && validIds.has(item.id))
+    const rawFavLen = Array.isArray(favoriteActionsCookie.value) ? favoriteActionsCookie.value.length : 0
+    if (updatedFavorites.length !== rawFavLen) {
+      favoriteActionsCookie.value = updatedFavorites
+    }
+  }
+
   return {
     recentActions,
     frequentActions,
@@ -331,5 +361,6 @@ export function useRecentActions() {
     updateRecentActionAppearance,
     updateRecentActionTitle,
     removeRecentAction,
+    pruneRecentActions,
   }
 }

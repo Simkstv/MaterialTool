@@ -114,3 +114,6 @@ D:/DonBoscoMaterialtool/MaterialTool/backend/bin/Debug/net10.0/MySqlConnector.dl
 /Users/benni/Documents/MaterialTool/backend/obj/Debug/net10.0/Backend.csproj.Up2Date
 /Users/benni/Documents/MaterialTool/backend/obj/Debug/net10.0/Backend.genruntimeconfig.cache
 /Users/benni/Documents/MaterialTool/backend/obj/Debug/net10.0/ref/Backend.dll
+/Users/benni/Documents/MaterialTool/backend/bin/Debug/net10.0/AngleSharp.dll
+/Users/benni/Documents/MaterialTool/backend/bin/Debug/net10.0/AngleSharp.Css.dll
+/Users/benni/Documents/MaterialTool/backend/bin/Debug/net10.0/HtmlSanitizer.dll

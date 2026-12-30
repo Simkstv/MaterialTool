@@ -401,6 +401,8 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
     ExecuteScopedAsync(actorId, orgId, groupId, requireActiveGroup: true, async (c, t, granted) =>
     {
       var existing = await LockGroupEntryAsync(c, t, orgId, groupId, entryId, revision, ct);
+      if (existing.EntryType == "info")
+        throw new AppException(403, "MATERIAL_GROUP_LOG_READONLY", "Automatische Info-Einträge können nicht bearbeitet werden.");
       var isAuthor = existing.AuthorUserId.HasValue && existing.AuthorUserId.Value == actorId;
       if (!isAuthor && !HasPermission(granted, "Material.edit"))
         throw new AppException(403, "ACCESS_DENIED", "Du darfst nur eigene Gruppen-Logbucheinträge bearbeiten.");
@@ -538,6 +540,8 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
     ExecuteScopedAsync(actorId, orgId, groupId, requireActiveGroup: true, async (c, t, granted) =>
     {
       var existing = await LockGroupEntryAsync(c, t, orgId, groupId, entryId, revision, ct);
+      if (existing.EntryType == "info")
+        throw new AppException(403, "MATERIAL_GROUP_LOG_READONLY", "Automatische Info-Einträge können nicht gelöscht werden.");
       var isAuthor = existing.AuthorUserId.HasValue && existing.AuthorUserId.Value == actorId;
       if (!isAuthor && !HasPermission(granted, "Material.delete"))
         throw new AppException(403, "ACCESS_DENIED", "Du darfst nur eigene Gruppen-Logbucheinträge löschen.");
