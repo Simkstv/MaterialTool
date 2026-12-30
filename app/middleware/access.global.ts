@@ -1,3 +1,4 @@
+import { ACTION_JOIN_PATH, readPendingActionJoin } from '@/lib/actionJoinLink'
 import { isProtectedPath } from '@/lib/accessMap'
 import {
   PASSWORD_CONFIRMATION_PATH,
@@ -5,7 +6,7 @@ import {
   requiresPasswordConfirmation,
 } from '@/lib/passwordConfirmation'
 
-export default defineNuxtRouteMiddleware(async (to) => {
+export default defineNuxtRouteMiddleware(async (to, from) => {
   const {
     fetchUser,
     frontendOnly,
@@ -49,14 +50,24 @@ export default defineNuxtRouteMiddleware(async (to) => {
     })
   }
 
-  // Nicht angemeldet
-  if (!authenticated && !isPublicRoute) {
+  // Nicht angemeldet. Die Beitrittsseite merkt sich erst ihren Link und leitet dann selbst weiter.
+  if (!authenticated && !isPublicRoute && to.path !== ACTION_JOIN_PATH) {
     return navigateTo('/auth/login')
   }
 
   // Bereits angemeldet
   if (authenticated && to.path === '/auth/login') {
     return navigateTo('/dashboard')
+  }
+
+  // Nach dem Login zurück zum geöffneten Beitrittslink
+  if (
+    authenticated &&
+    to.path === '/dashboard' &&
+    readPendingActionJoin() &&
+    from.path.startsWith('/auth/')
+  ) {
+    return navigateTo(ACTION_JOIN_PATH, { replace: true })
   }
 
   // Berechtigungen überprüfen

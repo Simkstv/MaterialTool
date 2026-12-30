@@ -178,7 +178,8 @@ public sealed record ActionDetailDto(
   IReadOnlyList<ActionOrganizationMemberDto> OrganizationMembers,
   bool CanArchive,
   bool CanManagePeople,
-  bool IsAssigned = false
+  bool IsAssigned = false,
+  string? CreatedByUserId = null
 );
 
 // --------------------------------------------------
@@ -186,6 +187,11 @@ public sealed record ActionDetailDto(
 // --------------------------------------------------
 
 public sealed record ActionJoinCodeDto(string? Code, string? CreatedAt);
+
+public sealed class ActionPersonRequest
+{
+  public bool Lead { get; init; }
+}
 
 public sealed class ActionJoinRequest
 {

@@ -82,6 +82,14 @@ export const actionApi = {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/join`, { ...mutationOptions(), method: 'POST', body: { code } })
   },
 
+  async setPerson(organizationId: string, actionId: string, personId: string, lead: boolean): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/people/${personId}`, { ...mutationOptions(), method: 'PUT', body: { lead } })
+  },
+
+  async removePerson(organizationId: string, actionId: string, personId: string): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/people/${personId}`, { ...mutationOptions(), method: 'DELETE' })
+  },
+
   async createWorkgroup(
     organizationId: string,
     actionId: string,

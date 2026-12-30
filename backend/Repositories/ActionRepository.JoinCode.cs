@@ -74,33 +74,7 @@ public sealed partial class ActionRepository
     if (workgroups.Any(w => w.MemberIds.Contains(IdText(actorId), StringComparer.Ordinal))) return null;
 
     // Wer per Code kommt, landet unter „Nicht zugeteilt“, bis die AK-Leitung die Person einteilt.
-    var openGroup = workgroups.FirstOrDefault(w => w.Kind == "other");
-    ulong workgroupId;
-    if (openGroup is null)
-    {
-      await using var create = Command(c, t, """
-        INSERT INTO action_workgroups (organization_id, action_id, name, icon, kind, is_protected, position, revision)
-        VALUES (@org, @action, 'Nicht zugeteilt', 'users', 'other', 1, @position, 1);
-        """, ("@org", orgId), ("@action", actionId),
-        ("@position", await NextPositionAsync(c, t, "action_workgroups", orgId, actionId, ct)));
-      await create.ExecuteNonQueryAsync(ct);
-      workgroupId = checked((ulong)create.LastInsertedId);
-    }
-    else
-    {
-      workgroupId = ulong.Parse(openGroup.Id);
-      await using var bump = Command(c, t, """
-        UPDATE action_workgroups SET revision = revision + 1
-        WHERE organization_id = @org AND action_id = @action AND id = @id;
-        """, ("@org", orgId), ("@action", actionId), ("@id", workgroupId));
-      await bump.ExecuteNonQueryAsync(ct);
-    }
-
-    await using var add = Command(c, t, """
-      INSERT INTO action_workgroup_members (organization_id, action_id, workgroup_id, user_id)
-      VALUES (@org, @action, @wg, @actor);
-      """, ("@org", orgId), ("@action", actionId), ("@wg", workgroupId), ("@actor", actorId));
-    await add.ExecuteNonQueryAsync(ct);
+    var workgroupId = await AddToOpenWorkgroupAsync(c, t, orgId, actionId, workgroups, actorId, ct);
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.join", new { workgroupId = IdText(workgroupId) }, ct);
     return (ActionWorkgroupDto?)await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
   }, ct);

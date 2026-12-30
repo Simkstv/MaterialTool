@@ -1232,7 +1232,8 @@ public sealed partial class ActionRepository(
       participantsCount, helpersCount, participantsLabel,
       canManagePeople ? participantMembers : RedactParticipantMembers(participantMembers),
       hasContent, revision, createdAt, updatedAt,
-      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned
+      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned,
+      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null
     );
   }
 

@@ -1304,32 +1304,12 @@ async function handleRemovePersonFromWorkgroupById(payload: { groupId: string, p
 async function handleRemovePersonFromActionById(personId: string) {
   const ctx = detailContext.value
   if (!ctx || !detail.value) return
-  const matching = detail.value.workgroups.filter(wg => wg.memberIds.includes(personId))
-  if (matching.length === 0) return
   const memberName = detail.value.organizationMembers.find(m => m.id === personId)?.displayName || 'Person'
   isMutatingChild.value = true
   try {
-    let nextWorkgroups = [...detail.value.workgroups]
-    for (const wg of matching) {
-      const updated = await actionApi.replaceWorkgroupMembers(
-        ctx.organizationId,
-        ctx.actionId,
-        wg.id,
-        wg.memberIds.filter(id => id !== personId),
-        wg.revision,
-      )
-      nextWorkgroups = nextWorkgroups.map(item => (item.id === wg.id ? updated : item))
-    }
-    if (detail.value) {
-      liveDetailState.value = {
-        status: 'ready',
-        item: { ...detail.value, workgroups: nextWorkgroups },
-        error: '',
-      }
-      syncRemoteWorkgroups(nextWorkgroups, detail.value.organizationMembers)
-    }
+    await actionApi.removePerson(ctx.organizationId, ctx.actionId, personId)
+    await detailSession.load({ silent: true })
     toast.success(`${memberName} wurde aus der Aktion entfernt`)
-    refreshAfterLeadChange(...matching)
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Person konnte nicht entfernt werden.'))
@@ -2001,7 +1981,12 @@ watch(activeTab, (tab) => {
       @archive="handleArchiveAction"
     />
 
-    <ActionShareModal v-if="canShare" v-model:open="shareModalOpen" :action-id="actionId" />
+    <ActionShareModal
+      v-if="canShare && detail"
+      v-model:open="shareModalOpen"
+      :detail="detail"
+      @changed="detailSession.load({ silent: true })"
+    />
 
     <ActionJoinModal
       v-model:open="joinModalOpen"
