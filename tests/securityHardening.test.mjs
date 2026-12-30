@@ -90,3 +90,26 @@ test('Migration 028 gibt Inventurhelfer und Leser das Melderecht', async () => {
   assert.match(sql, /INSERT IGNORE INTO role_template_permissions/)
   assert.match(sql, /INSERT IGNORE INTO role_permissions/)
 })
+
+test('Aktionen archivieren nur Ersteller und Administratoren', async () => {
+  const [repository, page, modal] = await Promise.all([
+    read('backend/Repositories/ActionRepository.cs'),
+    read('app/pages/actions/[id].vue'),
+    read('app/components/aktionen/ActionFormModal.vue'),
+  ])
+  const archive = repository.slice(repository.indexOf('Task ArchiveAsync('), repository.indexOf('// Workgroups & members'))
+  assert.match(archive, /if \(!await CanArchiveAsync\([\s\S]*?AppException\(403[\s\S]*?UPDATE actions/)
+  const rule = repository.slice(repository.indexOf('Task<bool> CanArchiveAsync('), repository.indexOf('Task LockActionRevisionAsync('))
+  assert.match(rule, /created_by_user_id = @actor/)
+  assert.match(rule, /'OrganizationAdmin' AND r\.is_system = 1/)
+  assert.match(rule, /'PlatformAdmin' AND r\.is_system = 1/)
+  assert.match(page, /:can-archive="frontendOnly \|\| detail\?\.canArchive === true"/)
+  assert.match(modal, /props\.mode === 'edit' && props\.canArchive/)
+})
+
+test('Migration 030 gibt Lesern das Scanrecht', async () => {
+  const sql = await read('backend/sql/migrations/030_reader_qr_scan.sql')
+  assert.equal(sql.match(/permission_key = 'QRCode\.scan'/g).length, 2)
+  assert.match(sql, /t\.role_key = 'Leser'/)
+  assert.match(sql, /r\.role_key = 'Leser'/)
+})

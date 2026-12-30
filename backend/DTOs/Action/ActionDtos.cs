@@ -169,7 +169,8 @@ public sealed record ActionDetailDto(
   IReadOnlyList<ActionNoteDto> Notes,
   IReadOnlyList<ActionAttachmentMetaDto> Attachments,
   IReadOnlyList<ActionMaterialItemDto> MaterialItems,
-  IReadOnlyList<ActionOrganizationMemberDto> OrganizationMembers
+  IReadOnlyList<ActionOrganizationMemberDto> OrganizationMembers,
+  bool CanArchive
 );
 
 // --------------------------------------------------
