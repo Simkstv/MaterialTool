@@ -658,7 +658,7 @@ public sealed class CookbookRepository(
         FROM actions a
         LEFT JOIN shopping_lists l
           ON l.organization_id = a.organization_id
-         AND l.action_key = CAST(a.id AS CHAR)
+         AND l.action_key = CAST(a.id AS CHAR) COLLATE utf8mb4_unicode_ci
          AND l.archived_at IS NULL
         WHERE a.organization_id = @org
           {archivedClause}

@@ -309,3 +309,8 @@ test('read session skips requests without org context and maps German errors', a
   assert.match(cookbookErrorMessage({ statusCode: 409, data: { errorCode: 'SHOPPING_LIST_REVISION_CONFLICT' } }), /zwischenzeitlich geändert/)
   assert.match(cookbookErrorMessage({ statusCode: 413 }), /2 MB/)
 })
+
+test('shopping quick access compares the action key with an explicit collation', () => {
+  const repository = readFileSync(new URL('../backend/Repositories/CookbookRepository.cs', import.meta.url), 'utf8')
+  assert.match(repository, /l\.action_key = CAST\(a\.id AS CHAR\) COLLATE utf8mb4_unicode_ci/)
+})
