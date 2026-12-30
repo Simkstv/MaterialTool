@@ -8,7 +8,7 @@ namespace Backend.Services;
 public sealed record RealtimeEvent(
   string Type,
   string OrganizationId,
-  string ActionId,
+  string? ActionId,
   string? EntityId,
   uint? Revision,
   string? ActorUserId,
@@ -23,16 +23,22 @@ public sealed record RealtimeEvent(
 /// </summary>
 public sealed partial class RealtimeEventBroker
 {
-  private const int ChannelCapacity = 64;
+  private const int ChannelCapacity = 128;
   private const int MaxClientIdLength = 64;
 
   [GeneratedRegex("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant)]
   private static partial Regex SafeClientIdRegex();
 
-  private sealed record Subscription(
-    ulong? ActionFilter,
-    Channel<RealtimeEvent> Channel
-  );
+  private sealed class Subscription(
+    ulong? actionFilter,
+    int disabledModulesMask,
+    Channel<RealtimeEvent> channel
+  )
+  {
+    public ulong? ActionFilter { get; } = actionFilter;
+    public int DisabledModulesMask = disabledModulesMask;
+    public Channel<RealtimeEvent> Channel { get; } = channel;
+  }
 
   private readonly ConcurrentDictionary<ulong, ConcurrentDictionary<Guid, Subscription>> _orgSubscriptions = new();
 
@@ -44,7 +50,11 @@ public sealed partial class RealtimeEventBroker
     return SafeClientIdRegex().IsMatch(trimmed) ? trimmed : null;
   }
 
-  public (Guid Id, ChannelReader<RealtimeEvent> Reader) Subscribe(ulong organizationId, ulong? actionIdFilter)
+  public (Guid Id, ChannelReader<RealtimeEvent> Reader) Subscribe(
+    ulong organizationId,
+    ulong? actionIdFilter,
+    int disabledModulesMask = 0
+  )
   {
     var channel = Channel.CreateBounded<RealtimeEvent>(new BoundedChannelOptions(ChannelCapacity)
     {
@@ -55,7 +65,7 @@ public sealed partial class RealtimeEventBroker
 
     var id = Guid.NewGuid();
     var subs = _orgSubscriptions.GetOrAdd(organizationId, _ => new ConcurrentDictionary<Guid, Subscription>());
-    subs[id] = new Subscription(actionIdFilter, channel);
+    subs[id] = new Subscription(actionIdFilter, disabledModulesMask, channel);
     return (id, channel.Reader);
   }
 
@@ -72,15 +82,27 @@ public sealed partial class RealtimeEventBroker
     }
   }
 
+  public void UpdateDisabledModules(ulong organizationId, int disabledModulesMask)
+  {
+    if (!_orgSubscriptions.TryGetValue(organizationId, out var subs) || subs.IsEmpty)
+      return;
+
+    foreach (var (_, sub) in subs)
+    {
+      Volatile.Write(ref sub.DisabledModulesMask, disabledModulesMask);
+    }
+  }
+
   public void Publish(
     string type,
     ulong organizationId,
-    ulong actionId,
+    ulong? actionId = null,
     string? entityId = null,
     uint? revision = null,
     ulong? actorUserId = null,
     string? clientId = null,
-    object? payload = null
+    object? payload = null,
+    int? requiredModuleFlag = null
   )
   {
     if (!_orgSubscriptions.TryGetValue(organizationId, out var subs) || subs.IsEmpty)
@@ -89,7 +111,7 @@ public sealed partial class RealtimeEventBroker
     var evt = new RealtimeEvent(
       type,
       organizationId.ToString(CultureInfo.InvariantCulture),
-      actionId.ToString(CultureInfo.InvariantCulture),
+      actionId?.ToString(CultureInfo.InvariantCulture),
       entityId,
       revision,
       actorUserId?.ToString(CultureInfo.InvariantCulture),
@@ -100,7 +122,9 @@ public sealed partial class RealtimeEventBroker
 
     foreach (var (_, sub) in subs)
     {
-      if (sub.ActionFilter.HasValue && sub.ActionFilter.Value != actionId)
+      if (sub.ActionFilter.HasValue && (!actionId.HasValue || sub.ActionFilter.Value != actionId.Value))
+        continue;
+      if (requiredModuleFlag.HasValue && (Volatile.Read(ref sub.DisabledModulesMask) & requiredModuleFlag.Value) != 0)
         continue;
       sub.Channel.Writer.TryWrite(evt);
     }

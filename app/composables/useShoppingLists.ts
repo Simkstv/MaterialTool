@@ -1,7 +1,9 @@
-import { onScopeDispose, watch } from 'vue'
+import { computed, onScopeDispose, watch } from 'vue'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { cookbookApi } from '@/services/cookbookApi'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   cookbookErrorMessage,
   createCookbookReadSession,
@@ -235,7 +237,37 @@ export function useShoppingLists(actionId?: string) {
     if (!force && loadedScope.value === scopeKey && shoppingListsStatus.value === 'ready') {
       return
     }
-    await readSession.load()
+    await readSession.load({ silent: force && shoppingListsStatus.value === 'ready' })
+  }
+
+  const realtimeTarget = computed(() => {
+    if (frontendOnly) return null
+    const ctx = getContext()
+    if (!ctx || !isValidRealtimeId(ctx.organizationId)) return null
+    return { organizationId: ctx.organizationId }
+  })
+
+  if (!frontendOnly && import.meta.client) {
+    useRealtimeEvents({
+      target: realtimeTarget,
+      onEvent(event) {
+        const actionKey = resolveActionKey()
+        if (!actionKey) return
+        if (event.type === 'cookbook.shopping.changed') {
+          if (!event.actionId || event.actionId === actionKey) {
+            void loadShoppingLists(true)
+          }
+        }
+        else if (event.type === 'cookbook.recipe.changed') {
+          void loadShoppingLists(true)
+        }
+      },
+      onReconnect() {
+        if (getContext() && resolveActionKey()) {
+          void loadShoppingLists(true)
+        }
+      },
+    })
   }
 
   if (!frontendOnly && import.meta.client) {

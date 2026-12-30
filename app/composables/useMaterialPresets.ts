@@ -2,6 +2,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { materialPresetApi } from '@/services/materialPresetApi'
 import {
   createMaterialPresetReadSession,
@@ -10,6 +11,7 @@ import {
   type MaterialPresetCatalogWritePayload,
 } from '@/lib/materialPresetCatalog'
 import { createMaterialWriteSession, type MaterialWriteResult } from '@/lib/materialWrite'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 
 export interface UseMaterialPresetsOptions {
   enabled?: () => boolean
@@ -49,6 +51,24 @@ export function useMaterialPresets(options: UseMaterialPresetsOptions = {}) {
     if (!id || state.value.status !== 'ready') return Promise.resolve({ status: 'stale' })
     return writer.run(() => operation(id))
   }
+
+  const realtimeTarget = computed(() => {
+    const orgId = context.value?.organizationId
+    if (!orgId || !isValidRealtimeId(orgId)) return null
+    return { organizationId: orgId }
+  })
+
+  useRealtimeEvents({
+    target: realtimeTarget,
+    onEvent(event) {
+      if (event.type === 'material.preset.changed') {
+        if (mounted && context.value) void session.load({ silent: true })
+      }
+    },
+    onReconnect() {
+      if (mounted && context.value) void session.load({ silent: true })
+    },
+  })
 
   watch(contextKey, () => {
     writer.invalidate()

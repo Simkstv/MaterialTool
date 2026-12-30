@@ -9,9 +9,13 @@ import {
   type MaterialLogFlagsPayload,
   type MaterialLogUpdatePayload,
 } from '@/lib/materialLogEntries'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
 const readOptions = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000 } as const
 const writeOptions = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000 } as const
+function mutationOptions() {
+  return { ...writeOptions, headers: realtimeClientHeaders() }
+}
 
 /** Organization- and material-scoped manual logbook API client. */
 export const materialLogApi = {
@@ -34,7 +38,7 @@ export const materialLogApi = {
     payload: MaterialLogCreatePayload,
   ): Promise<unknown> {
     return await $fetch(materialLogsPath(organizationId, materialId), {
-      ...writeOptions,
+      ...mutationOptions(),
       method: 'POST',
       body: normalizeMaterialLogCreatePayload(payload),
     })
@@ -48,7 +52,7 @@ export const materialLogApi = {
     payload: MaterialLogUpdatePayload,
   ): Promise<unknown> {
     return await $fetch(materialLogEntryPath(organizationId, materialId, entryId), {
-      ...writeOptions,
+      ...mutationOptions(),
       method: 'PUT',
       query: materialLogRevisionQuery(revision),
       body: normalizeMaterialLogUpdatePayload(payload),
@@ -63,7 +67,7 @@ export const materialLogApi = {
     payload: MaterialLogFlagsPayload,
   ): Promise<unknown> {
     return await $fetch(`${materialLogEntryPath(organizationId, materialId, entryId)}/flags`, {
-      ...writeOptions,
+      ...mutationOptions(),
       method: 'PATCH',
       query: materialLogRevisionQuery(revision),
       body: normalizeMaterialLogFlagsPayload(payload),
@@ -77,7 +81,7 @@ export const materialLogApi = {
     revision: number,
   ): Promise<void> {
     await $fetch(materialLogEntryPath(organizationId, materialId, entryId), {
-      ...writeOptions,
+      ...mutationOptions(),
       method: 'DELETE',
       query: materialLogRevisionQuery(revision),
     })

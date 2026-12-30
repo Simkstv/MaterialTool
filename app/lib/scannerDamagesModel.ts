@@ -627,8 +627,16 @@ export function createScopedReadSession<T>(
     publish(emptyScopedReadState<T>())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    }
+    else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) return
     const { userId, organizationId } = context
@@ -642,7 +650,7 @@ export function createScopedReadSession<T>(
         && next?.userId === userId && next.organizationId === organizationId
     }
 
-    publish({ status: 'loading', data: null, error: '' })
+    if (!silent) publish({ status: 'loading', data: null, error: '' })
     try {
       const raw = await request(organizationId, abort.signal)
       if (!isCurrent()) return
@@ -652,7 +660,7 @@ export function createScopedReadSession<T>(
       }
     }
     catch (error) {
-      if (isCurrent()) {
+      if (isCurrent() && !silent) {
         publish({
           status: 'error',
           data: null,

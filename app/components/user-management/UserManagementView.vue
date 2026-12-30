@@ -15,6 +15,8 @@ import { Switch } from '@/components/ui/switch'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { userManagementApi as api } from '@/services/userManagementApi'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import { isValidPassword } from '@/lib/passwordPolicy'
 import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/userManagement'
 
@@ -26,6 +28,19 @@ const platformAdmin = computed(() => user.value.platformRoles.includes('Platform
 const organizations = ref<ManagedOrganization[]>([])
 const selectedOrg = ref('')
 const organizationId = computed(() => platform.value ? undefined : selectedOrg.value || undefined)
+const realtimeTarget = computed(() => {
+  const orgId = organizationId.value
+  if (platform.value || !orgId || !isValidRealtimeId(orgId)) return null
+  return { organizationId: orgId }
+})
+useRealtimeEvents({
+  target: realtimeTarget,
+  onEvent(event) {
+    if (event.type === 'user.changed' && !loading.value && !saving.value && !modalOpen.value && !confirmationOpen.value) {
+      void load()
+    }
+  },
+})
 const canManage = computed(() => platform.value ? platformAdmin.value :
   organizations.value.some(org => org.id === selectedOrg.value) &&
   (platformAdmin.value || selectedOrg.value === activeOrganizationId.value))

@@ -10,8 +10,21 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/users")]
-public sealed class OrganizationUserController(UserService users):ControllerBase
+public sealed class OrganizationUserController(
+  UserService users,
+  RealtimeEventBroker realtimeBroker
+):ControllerBase
 {
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
+
+  private void PublishUserChanged(ulong organizationId, ulong actorId, string? userId = null) =>
+    realtimeBroker.Publish(
+      "user.changed",
+      organizationId,
+      entityId: userId,
+      actorUserId: actorId,
+      clientId: ReadClientId());
   [HttpGet]
   public async Task<IActionResult> GetAll(ulong organizationId,[FromQuery]string? search,[FromQuery]bool? isActive,[FromQuery]ulong? afterId,[FromQuery]int pageSize=50,CancellationToken ct=default)
   { if(!Actor(out var a))return Unauthorized();return Ok(await users.GetAllAsync(a,organizationId,search,isActive,afterId,pageSize,ct)); }
@@ -20,16 +33,16 @@ public sealed class OrganizationUserController(UserService users):ControllerBase
   { if(!Actor(out var a))return Unauthorized();return Ok(await users.GetByIdAsync(a,organizationId,id,ct)); }
   [HttpPost]
   public async Task<IActionResult> Create(ulong organizationId,CreateUserRequest request,CancellationToken ct)
-  { if(!Actor(out var a))return Unauthorized();var result=await users.CreateAsync(a,organizationId,request,ct);return CreatedAtAction(nameof(GetById),new{organizationId,id=result.Id},result); }
+  { if(!Actor(out var a))return Unauthorized();var result=await users.CreateAsync(a,organizationId,request,ct);PublishUserChanged(organizationId,a,result.Id);return CreatedAtAction(nameof(GetById),new{organizationId,id=result.Id},result); }
   [HttpPut("{id}")]
   public async Task<IActionResult> Update(ulong organizationId,ulong id,UpdateUserRequest request,CancellationToken ct)
-  { if(!Actor(out var a))return Unauthorized();return Ok(await users.UpdateAsync(a,organizationId,id,request,ct)); }
+  { if(!Actor(out var a))return Unauthorized();var result=await users.UpdateAsync(a,organizationId,id,request,ct);PublishUserChanged(organizationId,a,id.ToString());return Ok(result); }
   [HttpPatch("{id}/organization-admin")]
   public async Task<IActionResult> SetOrganizationAdmin(ulong organizationId,ulong id,SetAdminRequest request,CancellationToken ct)
-  { if(!Actor(out var a))return Unauthorized();return Ok(await users.SetOrganizationAdminAsync(a,organizationId,id,request,ct)); }
+  { if(!Actor(out var a))return Unauthorized();var result=await users.SetOrganizationAdminAsync(a,organizationId,id,request,ct);PublishUserChanged(organizationId,a,id.ToString());return Ok(result); }
   [HttpDelete("{id}")]
   public async Task<IActionResult> Remove(ulong organizationId,ulong id,CancellationToken ct)
-  { if(!Actor(out var a))return Unauthorized();await users.RemoveMemberAsync(a,organizationId,id,ct);return NoContent(); }
+  { if(!Actor(out var a))return Unauthorized();await users.RemoveMemberAsync(a,organizationId,id,ct);PublishUserChanged(organizationId,a,id.ToString());return NoContent(); }
   [HttpGet("~/api/user-administration/organizations")]
   public async Task<IActionResult> GetOrganizations(CancellationToken ct)
   { if(!Actor(out var a))return Unauthorized();return Ok(await users.GetOrganizationsAsync(a,ct)); }

@@ -4,14 +4,32 @@ import { useColorMode } from '@vueuse/core'
 import 'vue-sonner/style.css'
 import { Toaster } from '@/components/ui/sonner'
 import { useActionTransition } from '@/composables/useActionTransition'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { MOCK_ACTIONS } from '@/lib/actionsData'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 
 useColorMode({
   emitAuto: true,
 })
 
-const { user, activeOrganization } = useCurrentUser()
+const { user, activeOrganization, authenticated, frontendOnly, fetchUser } = useCurrentUser()
 const featureContextKey = computed(() => JSON.stringify([user.value.id, activeOrganization.value?.id ?? null]))
+
+const orgRealtimeTarget = computed(() => {
+  const orgId = activeOrganization.value?.id
+  if (frontendOnly || !authenticated.value || !isValidRealtimeId(orgId)) return null
+  return { organizationId: orgId }
+})
+
+useRealtimeEvents({
+  target: orgRealtimeTarget,
+  ignoreSelf: false,
+  onEvent(event) {
+    if (event.type === 'organization.modules.changed' || event.type === 'organization.logo.changed') {
+      void fetchUser().catch(() => {})
+    }
+  },
+})
 const router = useRouter()
 const { transitionActionColor, setTransitionActionId, clearTransitionActionId } = useActionTransition()
 

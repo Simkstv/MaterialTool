@@ -210,8 +210,15 @@ export function createMaterialPresetReadSession(
     publish(emptyMaterialPresetCatalogState())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    } else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) return
     const { userId, organizationId } = context
@@ -223,7 +230,7 @@ export function createMaterialPresetReadSession(
       return ticket === generation && !abort.signal.aborted
         && next?.userId === userId && next.organizationId === organizationId
     }
-    publish({ status: 'loading', entries: [], presets: [], error: '' })
+    if (!silent) publish({ status: 'loading', entries: [], presets: [], error: '' })
     try {
       materialPresetsPath(organizationId)
       const data = await request(organizationId, abort.signal)
@@ -238,7 +245,7 @@ export function createMaterialPresetReadSession(
         })
       }
     } catch (error) {
-      if (current()) {
+      if (current() && !silent) {
         publish({
           status: 'error',
           entries: [],

@@ -120,12 +120,17 @@ export function useActiveShoppingAccess() {
     target: realtimeTarget,
     ignoreSelf: false,
     onEvent(event) {
-      if (event.type === 'action.created' || event.type === 'action.updated' || event.type === 'action.archived') {
-        void session.load()
+      if (
+        event.type === 'action.created'
+        || event.type === 'action.updated'
+        || event.type === 'action.archived'
+        || event.type === 'cookbook.shopping.changed'
+      ) {
+        void session.load({ silent: true })
       }
     },
     onReconnect() {
-      if (liveContext.value) void session.load()
+      if (liveContext.value) void session.load({ silent: true })
     },
   })
 

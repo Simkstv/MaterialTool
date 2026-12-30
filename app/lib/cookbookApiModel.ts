@@ -707,8 +707,16 @@ export function createCookbookReadSession<T>(
     publish(emptyCookbookReadState<T>())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    }
+    else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) return
     const { userId, organizationId } = context
@@ -722,7 +730,7 @@ export function createCookbookReadSession<T>(
         && next?.userId === userId && next.organizationId === organizationId
     }
 
-    publish({ status: 'loading', data: null, error: '' })
+    if (!silent) publish({ status: 'loading', data: null, error: '' })
     try {
       assertBigIntId(organizationId, 'Organisations-ID')
       const data = await request(organizationId, abort.signal)
@@ -731,7 +739,7 @@ export function createCookbookReadSession<T>(
       }
     }
     catch (error) {
-      if (isCurrent()) {
+      if (isCurrent() && !silent) {
         publish({ status: 'error', data: null, error: cookbookErrorMessage(error) })
       }
     }

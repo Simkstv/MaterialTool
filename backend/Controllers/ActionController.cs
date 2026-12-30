@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Backend.DTOs.Action;
+using Backend.DTOs.Organization;
 using Backend.Repositories;
 using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -87,7 +88,8 @@ public sealed class ActionController(
         revision: created.Revision,
         actorUserId: userId,
         clientId: ReadClientId(),
-        payload: ToSummary(created));
+        payload: ToSummary(created),
+        requiredModuleFlag: OrganizationModulePolicy.Actions);
     }
     return StatusCode(StatusCodes.Status201Created, created);
   }
@@ -113,7 +115,8 @@ public sealed class ActionController(
       revision: updated.Revision,
       actorUserId: userId,
       clientId: ReadClientId(),
-      payload: ToSummary(updated));
+      payload: ToSummary(updated),
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
     return Ok(updated);
   }
 
@@ -136,7 +139,8 @@ public sealed class ActionController(
       entityId: actionId.ToString(),
       revision: revision + 1,
       actorUserId: userId,
-      clientId: ReadClientId());
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
     return NoContent();
   }
 
@@ -157,6 +161,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     var values = request.Validate(updating: false);
     var created = await actionRepository.CreateWorkgroupAsync(userId, organizationId, actionId, values, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -174,7 +179,9 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(workgroupId, request.Revision ?? 0, "INVALID_WORKGROUP_REVISION");
     var values = request.Validate(updating: true);
-    return Ok(await actionRepository.UpdateWorkgroupAsync(userId, organizationId, actionId, workgroupId, values, ct));
+    var updated = await actionRepository.UpdateWorkgroupAsync(userId, organizationId, actionId, workgroupId, values, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, updated.Id, updated.Revision, userId);
+    return Ok(updated);
   }
 
   [HttpPut("{actionId}/workgroups/{workgroupId}/members")]
@@ -191,7 +198,9 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(workgroupId, request.Revision ?? 0, "INVALID_WORKGROUP_REVISION");
     var values = request.Validate();
-    return Ok(await actionRepository.ReplaceWorkgroupMembersAsync(userId, organizationId, actionId, workgroupId, values, ct));
+    var updated = await actionRepository.ReplaceWorkgroupMembersAsync(userId, organizationId, actionId, workgroupId, values, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, updated.Id, updated.Revision, userId);
+    return Ok(updated);
   }
 
   [HttpDelete("{actionId}/workgroups/{workgroupId}")]
@@ -207,6 +216,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(workgroupId, revision, "INVALID_WORKGROUP_REVISION");
     await actionRepository.ArchiveWorkgroupAsync(userId, organizationId, actionId, workgroupId, revision, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, workgroupId.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -227,6 +237,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     var values = request.Validate(updating: false);
     var created = await actionRepository.CreateTaskAsync(userId, organizationId, actionId, values, ct);
+    PublishActionDetailChanged("action.task.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -244,7 +255,9 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(taskId, request.Revision ?? 0, "INVALID_TASK_REVISION");
     var values = request.Validate(updating: true);
-    return Ok(await actionRepository.UpdateTaskAsync(userId, organizationId, actionId, taskId, values, ct));
+    var updated = await actionRepository.UpdateTaskAsync(userId, organizationId, actionId, taskId, values, ct);
+    PublishActionDetailChanged("action.task.changed", organizationId, actionId, updated.Id, updated.Revision, userId);
+    return Ok(updated);
   }
 
   [HttpDelete("{actionId}/tasks/{taskId}")]
@@ -260,6 +273,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(taskId, revision, "INVALID_TASK_REVISION");
     await actionRepository.ArchiveTaskAsync(userId, organizationId, actionId, taskId, revision, ct);
+    PublishActionDetailChanged("action.task.changed", organizationId, actionId, taskId.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -280,6 +294,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     var values = request.Validate(updating: false);
     var created = await actionRepository.CreateNoteAsync(userId, organizationId, actionId, values, ct);
+    PublishActionDetailChanged("action.note.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -297,7 +312,9 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(noteId, request.Revision ?? 0, "INVALID_NOTE_REVISION");
     var values = request.Validate(updating: true);
-    return Ok(await actionRepository.UpdateNoteAsync(userId, organizationId, actionId, noteId, values, ct));
+    var updated = await actionRepository.UpdateNoteAsync(userId, organizationId, actionId, noteId, values, ct);
+    PublishActionDetailChanged("action.note.changed", organizationId, actionId, updated.Id, updated.Revision, userId);
+    return Ok(updated);
   }
 
   [HttpDelete("{actionId}/notes/{noteId}")]
@@ -313,6 +330,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(noteId, revision, "INVALID_NOTE_REVISION");
     await actionRepository.ArchiveNoteAsync(userId, organizationId, actionId, noteId, revision, ct);
+    PublishActionDetailChanged("action.note.changed", organizationId, actionId, noteId.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -333,6 +351,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     var values = request.Validate();
     var created = await actionRepository.CreateAttachmentAsync(userId, organizationId, actionId, values, ct);
+    PublishActionDetailChanged("action.attachment.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -366,6 +385,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(attachmentId, revision, "INVALID_ATTACHMENT_REVISION");
     await actionRepository.ArchiveAttachmentAsync(userId, organizationId, actionId, attachmentId, revision, ct);
+    PublishActionDetailChanged("action.attachment.changed", organizationId, actionId, attachmentId.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -386,6 +406,7 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     var values = request.Validate(updating: false);
     var created = await actionRepository.CreateMaterialItemAsync(userId, organizationId, actionId, values, ct);
+    PublishActionDetailChanged("action.material.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -403,7 +424,9 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(itemId, request.Revision ?? 0, "INVALID_ACTION_MATERIAL_REVISION");
     var values = request.Validate(updating: true);
-    return Ok(await actionRepository.UpdateMaterialItemAsync(userId, organizationId, actionId, itemId, values, ct));
+    var updated = await actionRepository.UpdateMaterialItemAsync(userId, organizationId, actionId, itemId, values, ct);
+    PublishActionDetailChanged("action.material.changed", organizationId, actionId, updated.Id, updated.Revision, userId);
+    return Ok(updated);
   }
 
   [HttpDelete("{actionId}/materials/{itemId}")]
@@ -419,6 +442,25 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     ActionValidation.RequireEntityRevision(itemId, revision, "INVALID_ACTION_MATERIAL_REVISION");
     await actionRepository.ArchiveMaterialItemAsync(userId, organizationId, actionId, itemId, revision, ct);
+    PublishActionDetailChanged("action.material.changed", organizationId, actionId, itemId.ToString(), revision + 1, userId);
     return NoContent();
   }
+
+  private void PublishActionDetailChanged(
+    string type,
+    ulong organizationId,
+    ulong actionId,
+    string? entityId,
+    uint? revision,
+    ulong userId
+  ) =>
+    realtimeBroker.Publish(
+      type,
+      organizationId,
+      actionId,
+      entityId: entityId,
+      revision: revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
 }

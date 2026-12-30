@@ -41,13 +41,13 @@ public sealed class RealtimeEventsController(
     if (organizationId == 0 || (actionId.HasValue && actionId.Value == 0))
       throw new AppException(400, "INVALID_REALTIME_SCOPE", "Ungültige Organisations- oder Aktions-ID.");
 
-    await EnsureAuthorizedAsync(userId, organizationId, ct);
+    var disabledModulesMask = await EnsureAuthorizedAsync(userId, organizationId, actionId.HasValue, ct);
 
     Response.Headers["Content-Type"] = "text/event-stream; charset=utf-8";
     Response.Headers["Cache-Control"] = "no-cache, no-transform";
     Response.Headers["X-Accel-Buffering"] = "no";
 
-    var (subId, reader) = broker.Subscribe(organizationId, actionId);
+    var (subId, reader) = broker.Subscribe(organizationId, actionId, disabledModulesMask);
     try
     {
       await Response.WriteAsync(": connected\n\n", ct);
@@ -90,10 +90,11 @@ public sealed class RealtimeEventsController(
     }
   }
 
-  private async Task EnsureAuthorizedAsync(ulong actorId, ulong orgId, CancellationToken ct)
+  private async Task<int> EnsureAuthorizedAsync(ulong actorId, ulong orgId, bool requireActionsModule, CancellationToken ct)
   {
     await using var c = await databaseService.OpenConnectionAsync(ct);
 
+    int disabledModulesMask;
     await using (var cmd = new MySqlCommand("""
       SELECT disabled_modules FROM organizations
       WHERE id = @org AND status = 'active';
@@ -101,7 +102,10 @@ public sealed class RealtimeEventsController(
     {
       cmd.Parameters.AddWithValue("@org", orgId);
       var mask = await cmd.ExecuteScalarAsync(ct);
-      if (mask is null || mask is DBNull || (Convert.ToInt32(mask, CultureInfo.InvariantCulture) & OrganizationModulePolicy.Actions) != 0)
+      if (mask is null || mask is DBNull)
+        throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für die Live-Updates dieser Organisation.");
+      disabledModulesMask = Convert.ToInt32(mask, CultureInfo.InvariantCulture);
+      if (requireActionsModule && (disabledModulesMask & OrganizationModulePolicy.Actions) != 0)
         throw new AppException(403, "MODULE_DISABLED", "Dieses Modul ist für die Organisation nicht verfügbar.");
     }
 
@@ -119,5 +123,7 @@ public sealed class RealtimeEventsController(
       if (await cmd.ExecuteScalarAsync(ct) is null)
         throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für die Live-Updates dieser Organisation.");
     }
+
+    return disabledModulesMask;
   }
 }

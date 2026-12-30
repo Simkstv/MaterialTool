@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { materialGroupLogApi } from '@/services/materialGroupLogApi'
 import { materialLogApi } from '@/services/materialLogApi'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   type MaterialGroupLogContext,
   type MaterialGroupLogEntryRecord,
@@ -72,6 +74,29 @@ const session = createMaterialGroupLogSession(
   (scope, signal) => materialGroupLogApi.getFeed(scope.organizationId, scope.groupId, signal),
   (next) => { state.value = next },
 )
+
+const realtimeTarget = computed(() => {
+  const ctx = context.value
+  if (!ctx || !isValidRealtimeId(ctx.organizationId)) return null
+  return { organizationId: ctx.organizationId }
+})
+
+useRealtimeEvents({
+  target: realtimeTarget,
+  onEvent(event) {
+    const ctx = context.value
+    if (!ctx) return
+    if (
+      (event.type === 'material.group.log.changed' && (!event.entityId || event.entityId === String(ctx.groupId)))
+      || event.type === 'material.log.changed'
+    ) {
+      void session.load()
+    }
+  },
+  onReconnect() {
+    if (context.value) void session.load()
+  },
+})
 
 const recordByTimelineId = computed(() => {
   const map = new Map<string, MaterialGroupLogEntryRecord>()

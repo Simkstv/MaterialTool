@@ -5,10 +5,29 @@ export const REALTIME_EVENT_TYPES = [
   'action.created',
   'action.updated',
   'action.archived',
+  'action.workgroup.changed',
+  'action.task.changed',
+  'action.note.changed',
+  'action.attachment.changed',
+  'action.material.changed',
   'planner.block.created',
   'planner.block.updated',
   'planner.block.moved',
   'planner.block.archived',
+  'cookbook.recipe.changed',
+  'cookbook.ingredient.changed',
+  'cookbook.shopping.changed',
+  'material.changed',
+  'material.group.changed',
+  'material.log.changed',
+  'material.group.log.changed',
+  'material.preset.changed',
+  'scanner.return.changed',
+  'damage.changed',
+  'organization.modules.changed',
+  'organization.logo.changed',
+  'user.changed',
+  'account_request.changed',
 ] as const
 
 export type RealtimeEventType = (typeof REALTIME_EVENT_TYPES)[number]
@@ -17,7 +36,7 @@ export type RealtimeConnectionStatus = 'idle' | 'connecting' | 'connected' | 're
 export interface RealtimeEventDto {
   type: RealtimeEventType
   organizationId: string
-  actionId: string
+  actionId: string | null
   entityId: string | null
   revision: number | null
   actorUserId: string | null
@@ -90,8 +109,12 @@ export function parseRealtimeEvent(
 
   if (typeof record.type !== 'string' || !EVENT_TYPE_SET.has(record.type)) return null
   if (!isValidRealtimeId(record.organizationId) || record.organizationId !== expectedOrganizationId) return null
-  if (!isValidRealtimeId(record.actionId)) return null
-  if (expectedActionId && record.actionId !== expectedActionId) return null
+
+  const actionId = record.actionId === null || record.actionId === undefined
+    ? null
+    : (isValidRealtimeId(record.actionId) ? record.actionId : null)
+  if (record.actionId !== null && record.actionId !== undefined && actionId === null) return null
+  if (expectedActionId && actionId !== expectedActionId) return null
 
   const entityId = record.entityId === null || record.entityId === undefined
     ? null
@@ -114,7 +137,7 @@ export function parseRealtimeEvent(
   return {
     type: record.type as RealtimeEventType,
     organizationId: record.organizationId,
-    actionId: record.actionId,
+    actionId,
     entityId,
     revision,
     actorUserId,
@@ -130,6 +153,7 @@ export function mergeActionSummaryEvent<TSummary extends { id: string, startDate
   mapSummary: (payload: unknown, organizationId: string) => TSummary | null,
 ): TSummary[] {
   if (event.type === 'action.archived') {
+    if (!event.actionId) return items
     const existing = items.find(item => item.id === event.actionId)
     if (existing && event.revision !== null && event.revision < existing.revision) return items
     return items.filter(item => item.id !== event.actionId)
@@ -180,6 +204,7 @@ export function resolvePlannerRealtimeEvent<TBlock extends { id: string, revisio
     return { events, conflict: null, updatedBlock: null }
   }
 
+  if (!event.actionId) return { events, conflict: null, updatedBlock: null }
   const incoming = mapBlock(event.payload, event.organizationId, event.actionId)
   if (!incoming) return { events, conflict: null, updatedBlock: null }
 

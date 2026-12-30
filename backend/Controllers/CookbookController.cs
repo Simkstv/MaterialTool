@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Backend.DTOs.Cookbook;
+using Backend.DTOs.Organization;
 using Backend.Exceptions;
 using Backend.Repositories;
+using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,11 +14,29 @@ namespace Backend.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/cookbook")]
 public sealed class CookbookController(
-  CookbookRepository cookbookRepository
+  CookbookRepository cookbookRepository,
+  RealtimeEventBroker realtimeBroker
 ) : ControllerBase
 {
   private bool TryActor(out ulong id) =>
     ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
+
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
+
+  private static ulong? ParseActionId(string? actionKey) =>
+    ulong.TryParse(actionKey, out var parsed) && parsed > 0 ? parsed : null;
+
+  private void PublishCookbook(string type, ulong organizationId, ulong? actionId, string? entityId, uint? revision, ulong userId) =>
+    realtimeBroker.Publish(
+      type,
+      organizationId,
+      actionId: actionId,
+      entityId: entityId,
+      revision: revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.Cookbook);
 
   [HttpGet("recipes")]
   public async Task<IActionResult> GetRecipes(ulong organizationId, CancellationToken ct)
@@ -38,6 +58,7 @@ public sealed class CookbookController(
     CookbookValidation.RequireOrganization(organizationId);
     var values = request.Validate(updating: false);
     var created = await cookbookRepository.CreateRecipeAsync(userId, organizationId, values, ct);
+    PublishCookbook("cookbook.recipe.changed", organizationId, null, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -55,6 +76,7 @@ public sealed class CookbookController(
     var id = CookbookValidation.RequireId(recipeId, "INVALID_RECIPE", "Ungültige Rezept-ID.");
     var values = request.Validate(updating: true);
     var updated = await cookbookRepository.UpdateRecipeAsync(userId, organizationId, id, values, ct);
+    PublishCookbook("cookbook.recipe.changed", organizationId, null, updated.Id, updated.Revision, userId);
     return Ok(updated);
   }
 
@@ -72,6 +94,7 @@ public sealed class CookbookController(
     if (revision == 0)
       throw new AppException(400, "INVALID_RECIPE", "Eine gültige Rezeptversion ist erforderlich.");
     await cookbookRepository.ArchiveRecipeAsync(userId, organizationId, id, revision, ct);
+    PublishCookbook("cookbook.recipe.changed", organizationId, null, id.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -108,6 +131,7 @@ public sealed class CookbookController(
     CookbookValidation.RequireOrganization(organizationId);
     var values = request.Validate();
     var saved = await cookbookRepository.UpsertCustomIngredientAsync(userId, organizationId, values, ct);
+    PublishCookbook("cookbook.ingredient.changed", organizationId, null, saved.Id, null, userId);
     return Ok(saved);
   }
 
@@ -122,6 +146,7 @@ public sealed class CookbookController(
     CookbookValidation.RequireOrganization(organizationId);
     var id = CookbookValidation.RequireId(ingredientId, "INVALID_INGREDIENT", "Ungültige Zutaten-ID.");
     await cookbookRepository.DeleteCustomIngredientAsync(userId, organizationId, id, ct);
+    PublishCookbook("cookbook.ingredient.changed", organizationId, null, id.ToString(), null, userId);
     return NoContent();
   }
 
@@ -152,6 +177,7 @@ public sealed class CookbookController(
     CookbookValidation.RequireOrganization(organizationId);
     var values = request.Validate(updating: false);
     var created = await cookbookRepository.CreateShoppingListAsync(userId, organizationId, values, ct);
+    PublishCookbook("cookbook.shopping.changed", organizationId, ParseActionId(created.ActionKey), created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -169,6 +195,7 @@ public sealed class CookbookController(
     var id = CookbookValidation.RequireId(listId, "INVALID_SHOPPING_LIST", "Ungültige Einkaufslisten-ID.");
     var values = request.Validate(updating: true);
     var updated = await cookbookRepository.UpdateShoppingListAsync(userId, organizationId, id, values, ct);
+    PublishCookbook("cookbook.shopping.changed", organizationId, ParseActionId(updated.ActionKey), updated.Id, updated.Revision, userId);
     return Ok(updated);
   }
 
@@ -186,6 +213,7 @@ public sealed class CookbookController(
     if (revision == 0)
       throw new AppException(400, "INVALID_SHOPPING_LIST", "Eine gültige Einkaufslisten-Version ist erforderlich.");
     await cookbookRepository.ArchiveShoppingListAsync(userId, organizationId, id, revision, ct);
+    PublishCookbook("cookbook.shopping.changed", organizationId, null, id.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -204,6 +232,7 @@ public sealed class CookbookController(
     var id = CookbookValidation.RequireId(listId, "INVALID_SHOPPING_LIST", "Ungültige Einkaufslisten-ID.");
     var values = request.Validate(itemId);
     var updated = await cookbookRepository.SetShoppingItemCheckedAsync(userId, organizationId, id, values, ct);
+    PublishCookbook("cookbook.shopping.changed", organizationId, ParseActionId(updated.ActionKey), updated.Id, updated.Revision, userId);
     return Ok(updated);
   }
 

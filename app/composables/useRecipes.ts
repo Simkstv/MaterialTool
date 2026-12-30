@@ -1,7 +1,9 @@
 import { computed, onScopeDispose, watch } from 'vue'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { cookbookApi } from '@/services/cookbookApi'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   assertBigIntId,
   cookbookErrorMessage,
@@ -723,7 +725,30 @@ export function useRecipes() {
     if (!force && loadedOrgId.value === ctx.organizationId && recipesStatus.value === 'ready') {
       return
     }
-    await readSession.load()
+    await readSession.load({ silent: force && recipesStatus.value === 'ready' })
+  }
+
+  const realtimeTarget = computed(() => {
+    if (frontendOnly) return null
+    const ctx = getContext()
+    if (!ctx || !isValidRealtimeId(ctx.organizationId)) return null
+    return { organizationId: ctx.organizationId }
+  })
+
+  if (!frontendOnly && import.meta.client) {
+    useRealtimeEvents({
+      target: realtimeTarget,
+      onEvent(event) {
+        if (event.type === 'cookbook.recipe.changed') {
+          void loadRecipes(true)
+        }
+      },
+      onReconnect() {
+        if (getContext()) {
+          void loadRecipes(true)
+        }
+      },
+    })
   }
 
   async function refreshUsage(recipeId: string): Promise<RecipeArchiveEntry[]> {

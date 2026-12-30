@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { materialLogApi } from '@/services/materialLogApi'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   type MaterialLogContext,
   type MaterialLogEntryRecord,
@@ -58,6 +60,26 @@ const session = createMaterialLogSession(
   (scope, beforeId, signal) => materialLogApi.getPage(scope.organizationId, scope.materialId, beforeId, signal),
   (next) => { state.value = next },
 )
+
+const realtimeTarget = computed(() => {
+  const ctx = context.value
+  if (!ctx || !isValidRealtimeId(ctx.organizationId)) return null
+  return { organizationId: ctx.organizationId }
+})
+
+useRealtimeEvents({
+  target: realtimeTarget,
+  onEvent(event) {
+    const ctx = context.value
+    if (!ctx) return
+    if (event.type === 'material.log.changed' && (!event.entityId || event.entityId === String(ctx.materialId))) {
+      void session.load(false)
+    }
+  },
+  onReconnect() {
+    if (context.value) void session.load(false)
+  },
+})
 
 const recordById = computed(() => {
   const map = new Map<string, MaterialLogEntryRecord>()

@@ -2,6 +2,7 @@ using System.Security.Claims;
 
 using Backend.Services;
 using Backend.DTOs.Material;
+using Backend.DTOs.Organization;
 using Backend.Exceptions;
 
 using Microsoft.AspNetCore.Authorization;
@@ -14,9 +15,22 @@ namespace Backend.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/materials")]
 public sealed class MaterialController(
-  MaterialService materialService
+  MaterialService materialService,
+  RealtimeEventBroker realtimeBroker
 ) : ControllerBase
 {
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
+
+  private void PublishMaterial(ulong organizationId, string? entityId, uint? revision, ulong userId) =>
+    realtimeBroker.Publish(
+      "material.changed",
+      organizationId,
+      entityId: entityId,
+      revision: revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.Material);
   // --------------------------------------------------
   // Alle Materialien abrufen
   // --------------------------------------------------
@@ -61,6 +75,7 @@ public sealed class MaterialController(
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == 0)
       return Unauthorized();
     var id = await materialService.CreateAsync(userId, organizationId, request, ct);
+    PublishMaterial(organizationId, id.ToString(), 1, userId);
     return StatusCode(StatusCodes.Status201Created, new { id });
   }
 
@@ -71,6 +86,7 @@ public sealed class MaterialController(
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) || userId == 0)
       return Unauthorized();
     var ids = await materialService.CreateFromPresetAsync(userId, organizationId, request, ct);
+    PublishMaterial(organizationId, null, null, userId);
     return StatusCode(StatusCodes.Status201Created, new { ids });
   }
 
@@ -83,6 +99,7 @@ public sealed class MaterialController(
       return Unauthorized();
     RequireRevision(materialId, revision);
     await materialService.UpdateAsync(userId, organizationId, materialId, revision, request, ct);
+    PublishMaterial(organizationId, materialId.ToString(), revision + 1, userId);
     return NoContent();
   }
 
@@ -93,6 +110,7 @@ public sealed class MaterialController(
       return Unauthorized();
     RequireRevision(materialId, revision);
     await materialService.DeleteAsync(userId, organizationId, materialId, revision, ct);
+    PublishMaterial(organizationId, materialId.ToString(), revision + 1, userId);
     return NoContent();
   }
 

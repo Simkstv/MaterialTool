@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Backend.DTOs.Material;
+using Backend.DTOs.Organization;
 using Backend.Exceptions;
 using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,9 +13,25 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/material-groups")]
-public sealed class MaterialGroupController(MaterialService materials) : ControllerBase
+public sealed class MaterialGroupController(
+  MaterialService materials,
+  RealtimeEventBroker realtimeBroker
+) : ControllerBase
 {
   private bool TryActor(out ulong id) => ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
+
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
+
+  private void PublishGroup(ulong organizationId, string? entityId, uint? revision, ulong userId) =>
+    realtimeBroker.Publish(
+      "material.group.changed",
+      organizationId,
+      entityId: entityId,
+      revision: revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.MaterialGroups);
 
   [HttpGet]
   public async Task<IActionResult> Get(ulong organizationId, CancellationToken ct)
@@ -44,6 +61,7 @@ public sealed class MaterialGroupController(MaterialService materials) : Control
   {
     if (!TryActor(out var id)) return Unauthorized();
     var groupId = await materials.CreateGroupAsync(id, organizationId, request, ct);
+    PublishGroup(organizationId, groupId.ToString(), 1, id);
     return StatusCode(StatusCodes.Status201Created, new { id = groupId });
   }
 
@@ -54,6 +72,7 @@ public sealed class MaterialGroupController(MaterialService materials) : Control
     if (!TryActor(out var id)) return Unauthorized();
     if (groupId == 0) throw Invalid();
     await materials.UpdateGroupAsync(id, organizationId, groupId, request, ct);
+    PublishGroup(organizationId, groupId.ToString(), null, id);
     return NoContent();
   }
 
@@ -63,6 +82,7 @@ public sealed class MaterialGroupController(MaterialService materials) : Control
     if (!TryActor(out var id)) return Unauthorized();
     if (groupId == 0 || revision == 0) throw Invalid();
     await materials.ArchiveGroupAsync(id, organizationId, groupId, revision, ct);
+    PublishGroup(organizationId, groupId.ToString(), revision + 1, id);
     return NoContent();
   }
 

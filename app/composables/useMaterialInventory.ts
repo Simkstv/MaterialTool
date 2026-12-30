@@ -2,9 +2,11 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { materialApi } from '@/services/materialApi'
 import { createMaterialReadSession, emptyMaterialReadState } from '@/lib/materialRead'
 import { createMaterialWriteSession, type MaterialWritePayload, type MaterialWriteResult } from '@/lib/materialWrite'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 
 import type { MaterialPresetWritePayload } from '@/lib/materialPreset'
 
@@ -34,6 +36,26 @@ export function useMaterialInventory() {
     if (!id || state.value.status !== 'ready') return Promise.resolve({ status: 'stale' })
     return writer.run(() => operation(id))
   }
+  const realtimeTarget = computed(() => {
+    const orgId = context.value?.organizationId
+    if (!orgId || !isValidRealtimeId(orgId)) return null
+    return { organizationId: orgId }
+  })
+  useRealtimeEvents({
+    target: realtimeTarget,
+    onEvent(event) {
+      if (
+        event.type === 'material.changed'
+        || event.type === 'scanner.return.changed'
+        || event.type === 'damage.changed'
+      ) {
+        if (mounted && context.value) void session.load({ silent: true })
+      }
+    },
+    onReconnect() {
+      if (mounted && context.value) void session.load({ silent: true })
+    },
+  })
   watch(contextKey, () => {
     writer.invalidate()
     session.invalidate()

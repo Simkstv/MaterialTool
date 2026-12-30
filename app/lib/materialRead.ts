@@ -133,11 +133,18 @@ export function createMaterialReadSession(
     publish(emptyMaterialReadState())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    } else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) {
-      publish({ status: 'error', items: [], error: 'Keine aktive Organisation oder keine Berechtigung für die Materialliste.' })
+      if (!silent) publish({ status: 'error', items: [], error: 'Keine aktive Organisation oder keine Berechtigung für die Materialliste.' })
       return
     }
     const { userId, organizationId } = context
@@ -149,7 +156,7 @@ export function createMaterialReadSession(
       return ticket === generation && !currentController.signal.aborted
         && next?.userId === userId && next.organizationId === organizationId
     }
-    publish({ status: 'loading', items: [], error: '' })
+    if (!silent) publish({ status: 'loading', items: [], error: '' })
     try {
       materialListPath(organizationId)
       const payload = await request(organizationId, currentController.signal)
@@ -157,7 +164,7 @@ export function createMaterialReadSession(
       const items = mapMaterialInventory(payload, organizationId)
       if (current()) publish({ status: 'ready', items, error: '' })
     } catch (error) {
-      if (current()) publish({ status: 'error', items: [], error: errorText(error) })
+      if (current() && !silent) publish({ status: 'error', items: [], error: errorText(error) })
     } finally {
       if (controller === currentController) controller = undefined
     }

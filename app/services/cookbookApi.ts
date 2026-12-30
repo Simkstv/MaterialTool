@@ -22,6 +22,7 @@ import {
   type ShoppingItemCheckedPayload,
   type ShoppingListWritePayload,
 } from '@/lib/cookbookApiModel'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
 const options = {
   credentials: 'same-origin',
@@ -29,6 +30,10 @@ const options = {
   retry: 0,
   timeout: 30_000,
 } as const
+
+function mutationOptions() {
+  return { ...options, headers: realtimeClientHeaders() }
+}
 
 export const cookbookApi = {
   async getRecipes(organizationId: string, signal?: AbortSignal): Promise<ApiRecipeListDto> {
@@ -38,7 +43,7 @@ export const cookbookApi = {
 
   async createRecipe(organizationId: string, payload: RecipeWritePayload): Promise<ApiRecipeDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).recipes, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -47,7 +52,7 @@ export const cookbookApi = {
 
   async updateRecipe(organizationId: string, recipeId: string, payload: RecipeWritePayload): Promise<ApiRecipeDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).recipe(recipeId), {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -56,7 +61,7 @@ export const cookbookApi = {
 
   async archiveRecipe(organizationId: string, recipeId: string, revision: number): Promise<void> {
     await $fetch(cookbookPaths(organizationId).recipe(recipeId), {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
@@ -77,7 +82,7 @@ export const cookbookApi = {
     payload: CustomIngredientWritePayload,
   ): Promise<ApiCustomIngredientDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).customIngredients, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -86,7 +91,7 @@ export const cookbookApi = {
 
   async deleteCustomIngredient(organizationId: string, ingredientId: string): Promise<void> {
     await $fetch(cookbookPaths(organizationId).customIngredient(ingredientId), {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
     })
   },
@@ -110,7 +115,7 @@ export const cookbookApi = {
     payload: ShoppingListWritePayload,
   ): Promise<ApiShoppingListDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).shoppingLists, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -123,7 +128,7 @@ export const cookbookApi = {
     payload: ShoppingListWritePayload,
   ): Promise<ApiShoppingListDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).shoppingList(listId), {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -132,7 +137,7 @@ export const cookbookApi = {
 
   async archiveShoppingList(organizationId: string, listId: string, revision: number): Promise<void> {
     await $fetch(cookbookPaths(organizationId).shoppingList(listId), {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
@@ -145,7 +150,7 @@ export const cookbookApi = {
     payload: ShoppingItemCheckedPayload,
   ): Promise<ApiShoppingListDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).shoppingItemChecked(listId, itemId), {
-      ...options,
+      ...mutationOptions(),
       method: 'PATCH',
       body: payload,
     })

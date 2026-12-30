@@ -11,8 +11,13 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/platform/organizations")]
-public sealed class OrganizationController(OrganizationService organizations) : ControllerBase
+public sealed class OrganizationController(
+  OrganizationService organizations,
+  RealtimeEventBroker realtimeBroker
+) : ControllerBase
 {
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
   [HttpPost]
   [RequestSizeLimit(600_000)]
   public async Task<IActionResult> Create(
@@ -36,6 +41,11 @@ public sealed class OrganizationController(OrganizationService organizations) : 
       return Unauthorized();
 
     var logoKey = await organizations.UpdateLogoAsync(actorId, organizationId, request, ct);
+    realtimeBroker.Publish(
+      "organization.logo.changed",
+      organizationId,
+      actorUserId: actorId,
+      clientId: ReadClientId());
     return Ok(new { logoKey });
   }
 
@@ -54,7 +64,14 @@ public sealed class OrganizationController(OrganizationService organizations) : 
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
       return Unauthorized();
-    return Ok(await organizations.UpdateModulesAsync(actorId, organizationId, settings, ct));
+    var updated = await organizations.UpdateModulesAsync(actorId, organizationId, settings, ct);
+    realtimeBroker.UpdateDisabledModules(organizationId, OrganizationModulePolicy.Encode(updated));
+    realtimeBroker.Publish(
+      "organization.modules.changed",
+      organizationId,
+      actorUserId: actorId,
+      clientId: ReadClientId());
+    return Ok(updated);
   }
 
   [HttpGet("~/api/organizations/{organizationId}/logo")]

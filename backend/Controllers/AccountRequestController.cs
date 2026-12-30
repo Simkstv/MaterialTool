@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Backend.DTOs.Auth;
 using Backend.Exceptions;
 using Backend.Repositories;
+using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -11,9 +12,12 @@ namespace Backend.Controllers;
 [ApiController]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AccountRequestController(
-  AccountRequestRepository accountRequests
+  AccountRequestRepository accountRequests,
+  RealtimeEventBroker realtimeBroker
 ) : ControllerBase
 {
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
   [HttpGet("/api/auth/registration-organizations")]
   [AllowAnonymous]
   public async Task<IActionResult> GetRegistrationOrganizations(CancellationToken ct)
@@ -33,6 +37,7 @@ public sealed class AccountRequestController(
   {
     var validated = AccountRequestValidation.ValidateCreate(request);
     await accountRequests.CreateRequestAsync(validated, ct);
+    realtimeBroker.Publish("account_request.changed", validated.OrganizationId);
 
     return StatusCode(StatusCodes.Status202Accepted, new
     {
@@ -74,6 +79,8 @@ public sealed class AccountRequestController(
     var reqId = ParseRouteId(requestId, "INVALID_REQUEST_ID", "Ungültige Anfrage-ID.");
 
     var result = await accountRequests.ApproveAsync(actorId, orgId, reqId, ct);
+    realtimeBroker.Publish("account_request.changed", orgId, entityId: reqId.ToString(), actorUserId: actorId, clientId: ReadClientId());
+    realtimeBroker.Publish("user.changed", orgId, entityId: result.UserId, actorUserId: actorId, clientId: ReadClientId());
     return Ok(result);
   }
 
@@ -96,6 +103,7 @@ public sealed class AccountRequestController(
       throw new AppException(400, "INVALID_REJECTION_REASON", "Die Begründung darf maximal 255 Zeichen lang sein.");
 
     var updated = await accountRequests.RejectAsync(actorId, orgId, reqId, reason, ct);
+    realtimeBroker.Publish("account_request.changed", orgId, entityId: reqId.ToString(), actorUserId: actorId, clientId: ReadClientId());
     return Ok(updated);
   }
 

@@ -2,8 +2,12 @@ import type { MaterialDto } from '@/types/dto'
 import { materialListPath } from '@/lib/materialRead'
 import { materialRevisionQuery, type MaterialWritePayload } from '@/lib/materialWrite'
 import type { MaterialPresetWritePayload } from '@/lib/materialPreset'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
 const writeOptions = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 15_000 } as const
+function mutationOptions() {
+  return { ...writeOptions, headers: realtimeClientHeaders() }
+}
 
 /** Organization-scoped material inventory. */
 export const materialApi = {
@@ -23,22 +27,22 @@ export const materialApi = {
 
   async create(organizationId: string, payload: MaterialWritePayload): Promise<{ id: number }> {
     return await $fetch<{ id: number }>(materialListPath(organizationId), {
-      ...writeOptions, method: 'POST', body: payload,
+      ...mutationOptions(), method: 'POST', body: payload,
     })
   },
   async createFromPreset(organizationId: string, payload: MaterialPresetWritePayload): Promise<{ ids: number[] }> {
     return await $fetch<{ ids: number[] }>(`${materialListPath(organizationId)}/from-preset`, {
-      ...writeOptions, method: 'POST', body: payload, timeout: 60_000,
+      ...mutationOptions(), method: 'POST', body: payload, timeout: 60_000,
     })
   },
   async update(organizationId: string, materialId: number, revision: number, payload: MaterialWritePayload): Promise<void> {
     await $fetch(`${materialListPath(organizationId)}/${materialId}`, {
-      ...writeOptions, method: 'PUT', query: materialRevisionQuery(revision), body: payload,
+      ...mutationOptions(), method: 'PUT', query: materialRevisionQuery(revision), body: payload,
     })
   },
   async remove(organizationId: string, materialId: number, revision: number): Promise<void> {
     await $fetch(`${materialListPath(organizationId)}/${materialId}`, {
-      ...writeOptions, method: 'DELETE', query: materialRevisionQuery(revision),
+      ...mutationOptions(), method: 'DELETE', query: materialRevisionQuery(revision),
     })
   },
 }

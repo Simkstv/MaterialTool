@@ -61,8 +61,16 @@ export function createShoppingQuickAccessSession(
     publish(emptyShoppingQuickAccessState())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    }
+    else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) return
     const { userId, organizationId } = context
@@ -77,10 +85,10 @@ export function createShoppingQuickAccessSession(
         && next.organizationId === organizationId
     }
 
-    publish({ status: 'loading', actions: [], error: '' })
+    if (!silent) publish({ status: 'loading', actions: [], error: '' })
     try {
       const data = await request(organizationId, abort.signal)
-      if (!isCurrent()) return
+      if (!isCurrent() || silent) return
       if (data.organizationId !== organizationId) {
         publish({ status: 'error', actions: [], error: 'Die Einkaufsdaten passen nicht zur aktiven Organisation.' })
         return
@@ -88,7 +96,7 @@ export function createShoppingQuickAccessSession(
       publish({ status: 'ready', actions: data.actions, error: '' })
     }
     catch (error) {
-      if (!isCurrent()) return
+      if (!isCurrent() || silent) return
       const failure = error as { statusCode?: number; status?: number } | null
       const code = failure?.statusCode ?? failure?.status
       publish({

@@ -185,6 +185,33 @@ export function useActionPlaner(explicitActionId?: string) {
     },
   })
 
+  const orgRealtimeTarget = computed(() => {
+    const ctx = liveContext.value
+    if (!ctx) return null
+    return { organizationId: ctx.organizationId }
+  })
+
+  useRealtimeEvents({
+    target: orgRealtimeTarget,
+    onEvent(event) {
+      const ctx = liveContext.value
+      if (!ctx) return
+      if (
+        (event.type === 'action.workgroup.changed' && event.actionId === ctx.actionId)
+        || event.type === 'user.changed'
+      ) {
+        void loadPeople()
+      }
+      if (
+        (event.type === 'cookbook.recipe.changed' || event.type === 'material.changed')
+        && !activeEdit.value?.isDirty
+        && !remoteConflict.value
+      ) {
+        void session.load()
+      }
+    },
+  })
+
   function setActiveEdit(blockId: string | null, isDirty = false) {
     if (!blockId) {
       activeEdit.value = null

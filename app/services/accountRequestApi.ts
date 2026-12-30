@@ -12,6 +12,7 @@ import {
   mapAccountRequestList,
   mapRegistrationOrganizations,
 } from '@/lib/accountRequests'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
 const baseOptions = { credentials: 'same-origin' as const }
 
@@ -49,6 +50,7 @@ export const accountRequestApi = {
     const raw = await $fetch<unknown>(accountRequestActionPath(organizationId, requestId, 'approve'), {
       ...baseOptions,
       method: 'POST',
+      headers: realtimeClientHeaders(),
     })
     return mapAccountRequestApproval(raw, organizationId)
   },
@@ -65,6 +67,7 @@ export const accountRequestApi = {
       ...baseOptions,
       method: 'POST',
       body: { reason: reason?.trim() || null },
+      headers: realtimeClientHeaders(),
     })
     return mapAccountRequest(raw)
   },

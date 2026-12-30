@@ -1,7 +1,9 @@
 import { computed, onScopeDispose, watch } from 'vue'
 import { useScopedFeatureState, useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { cookbookApi } from '@/services/cookbookApi'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   cookbookErrorMessage,
   createCookbookReadSession,
@@ -201,7 +203,30 @@ export function useIngredientCatalog() {
     if (!force && loadedOrgId.value === ctx.organizationId && catalogStatus.value === 'ready') {
       return
     }
-    await readSession.load()
+    await readSession.load({ silent: force && catalogStatus.value === 'ready' })
+  }
+
+  const realtimeTarget = computed(() => {
+    if (frontendOnly) return null
+    const ctx = getContext()
+    if (!ctx || !isValidRealtimeId(ctx.organizationId)) return null
+    return { organizationId: ctx.organizationId }
+  })
+
+  if (!frontendOnly && import.meta.client) {
+    useRealtimeEvents({
+      target: realtimeTarget,
+      onEvent(event) {
+        if (event.type === 'cookbook.ingredient.changed') {
+          void loadCustomIngredients(true)
+        }
+      },
+      onReconnect() {
+        if (getContext()) {
+          void loadCustomIngredients(true)
+        }
+      },
+    })
   }
 
   if (!frontendOnly && import.meta.client) {

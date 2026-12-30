@@ -3,7 +3,9 @@ import type { Material, MaterialStatus } from '@/components/material/materialCon
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { usePermissions } from '@/composables/usePermissions'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   canTransitionRepairStatus,
   createScopedReadSession,
@@ -419,6 +421,33 @@ export function useMaterialReturn() {
     },
     'Die Schadensmeldungen konnten nicht geladen werden.',
   )
+
+  const realtimeTarget = computed(() => {
+    const orgId = activeOrganization.value?.id
+    if (frontendOnly || !orgId || !isValidRealtimeId(orgId)) return null
+    if (!scannerContext.value && !damagesContext.value) return null
+    return { organizationId: orgId }
+  })
+
+  useRealtimeEvents({
+    target: realtimeTarget,
+    onEvent(event) {
+      if (event.type === 'scanner.return.changed' && scannerContext.value) {
+        void returnsSession.load({ silent: true })
+      }
+      if (event.type === 'damage.changed' && damagesContext.value) {
+        void damagesSession.load({ silent: true })
+      }
+    },
+    onReconnect() {
+      if (scannerContext.value && returnsState.value.status === 'ready') {
+        void returnsSession.load({ silent: true })
+      }
+      if (damagesContext.value && damagesState.value.status === 'ready') {
+        void damagesSession.load({ silent: true })
+      }
+    },
+  })
 
   watch(scannerContextKey, () => {
     if (frontendOnly) return

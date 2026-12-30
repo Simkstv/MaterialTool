@@ -86,8 +86,21 @@ const realtimeTarget = computed(() =>
 useRealtimeEvents({
   target: realtimeTarget,
   ignoreSelf: false,
-  onEvent() {
-    if (mounted && context.value) void session.load()
+  onEvent(event) {
+    if (
+      event.type === 'action.created'
+      || event.type === 'action.updated'
+      || event.type === 'action.archived'
+      || event.type === 'action.material.changed'
+      || event.type === 'planner.block.created'
+      || event.type === 'planner.block.updated'
+      || event.type === 'planner.block.moved'
+      || event.type === 'planner.block.archived'
+      || event.type === 'material.group.changed'
+      || event.type === 'material.changed'
+    ) {
+      if (mounted && context.value) void session.load()
+    }
   },
   onReconnect() {
     if (mounted && context.value) void session.load()

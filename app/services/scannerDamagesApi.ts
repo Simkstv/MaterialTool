@@ -10,8 +10,12 @@ import {
   type UpdateDamageStatusPayload,
   validateDamagePhotoMeta,
 } from '@/lib/scannerDamagesModel'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
 const options = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 30_000 } as const
+function mutationOptions() {
+  return { ...options, headers: realtimeClientHeaders() }
+}
 
 function assertUint32(value: number, label: string): number {
   if (!Number.isInteger(value) || value < 1 || value > 4294967295) {
@@ -49,7 +53,7 @@ export const scannerDamagesApi = {
 
   assignQrCode(organizationId: string, materialId: number, qrCode: string | null, revision: number): Promise<unknown> {
     return $fetch(`${scannerBasePath(organizationId)}/materials/${assertUint32(materialId, 'Material-ID')}/qr-code`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: { qrCode, revision },
     })
@@ -69,7 +73,7 @@ export const scannerDamagesApi = {
 
   createReturn(organizationId: string, payload: CreateLiveReturnPayload): Promise<unknown> {
     return $fetch(`${scannerBasePath(organizationId)}/returns`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -77,7 +81,7 @@ export const scannerDamagesApi = {
 
   correctReturn(organizationId: string, returnId: string, payload: CorrectLiveReturnPayload): Promise<unknown> {
     return $fetch(`${scannerBasePath(organizationId)}/returns/${assertBigIntId(returnId, 'Rückgabe-ID')}/correct`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -110,7 +114,7 @@ export const scannerDamagesApi = {
     },
   ): Promise<unknown> {
     return $fetch(damagesBasePath(organizationId), {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -130,7 +134,7 @@ export const scannerDamagesApi = {
     },
   ): Promise<unknown> {
     return $fetch(`${damagesBasePath(organizationId)}/${assertBigIntId(damageId, 'Schadens-ID')}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -142,7 +146,7 @@ export const scannerDamagesApi = {
     payload: UpdateDamageStatusPayload,
   ): Promise<unknown> {
     return $fetch(`${damagesBasePath(organizationId)}/${assertBigIntId(damageId, 'Schadens-ID')}/status`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PATCH',
       body: payload,
     })
@@ -150,7 +154,7 @@ export const scannerDamagesApi = {
 
   async archiveDamage(organizationId: string, damageId: string, revision: number): Promise<void> {
     await $fetch(`${damagesBasePath(organizationId)}/${assertBigIntId(damageId, 'Schadens-ID')}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })

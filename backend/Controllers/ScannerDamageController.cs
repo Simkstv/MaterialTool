@@ -1,7 +1,9 @@
 using System.Security.Claims;
+using Backend.DTOs.Organization;
 using Backend.DTOs.Scanner;
 using Backend.Exceptions;
 using Backend.Repositories;
+using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,10 +13,26 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}")]
-public sealed class ScannerDamageController(ScannerDamageRepository repository) : ControllerBase
+public sealed class ScannerDamageController(
+  ScannerDamageRepository repository,
+  RealtimeEventBroker realtimeBroker
+) : ControllerBase
 {
   private bool TryActor(out ulong id) =>
     ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
+
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
+
+  private void PublishEvent(string type, ulong organizationId, ulong? actionId, string? entityId, ulong userId, int? moduleFlag) =>
+    realtimeBroker.Publish(
+      type,
+      organizationId,
+      actionId: actionId,
+      entityId: entityId,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      requiredModuleFlag: moduleFlag);
 
   // --------------------------------------------------
   // Scanner endpoints
@@ -43,7 +61,9 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
   {
     if (!TryActor(out var actorId)) return Unauthorized();
     if (organizationId == 0) throw InvalidOrg();
-    return Ok(await repository.AssignQrCodeAsync(actorId, organizationId, materialId, request, ct));
+    var updated = await repository.AssignQrCodeAsync(actorId, organizationId, materialId, request, ct);
+    PublishEvent("material.changed", organizationId, null, materialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    return Ok(updated);
   }
 
   [HttpGet("scanner/returns")]
@@ -73,6 +93,11 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
     if (!TryActor(out var actorId)) return Unauthorized();
     if (organizationId == 0) throw InvalidOrg();
     var result = await repository.CreateReturnAsync(actorId, organizationId, request, ct);
+    var actionId = ulong.TryParse(result.ReturnEntry.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
+    PublishEvent("scanner.return.changed", organizationId, actionId, result.ReturnEntry.Id, actorId, OrganizationModulePolicy.Scanner);
+    PublishEvent("material.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
+    if (result.DamageReport is not null)
+      PublishEvent("damage.changed", organizationId, actionId, result.DamageReport.Id, actorId, OrganizationModulePolicy.Damages);
     return StatusCode(StatusCodes.Status201Created, result);
   }
 
@@ -88,7 +113,11 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
     if (!TryActor(out var actorId)) return Unauthorized();
     if (organizationId == 0) throw InvalidOrg();
     var parsedReturnId = ScannerDamageValidation.ParseRequiredBigIntId(returnId, "Rückgabe-ID");
-    return Ok(await repository.CorrectReturnAsync(actorId, organizationId, parsedReturnId, request, ct));
+    var result = await repository.CorrectReturnAsync(actorId, organizationId, parsedReturnId, request, ct);
+    var actionId = ulong.TryParse(result.ReturnEntry.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
+    PublishEvent("scanner.return.changed", organizationId, actionId, result.ReturnEntry.Id, actorId, OrganizationModulePolicy.Scanner);
+    PublishEvent("material.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
+    return Ok(result);
   }
 
   // --------------------------------------------------
@@ -124,6 +153,9 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
     if (!TryActor(out var actorId)) return Unauthorized();
     if (organizationId == 0) throw InvalidOrg();
     var created = await repository.CreateDamageAsync(actorId, organizationId, request, ct);
+    var actionId = ulong.TryParse(created.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
+    PublishEvent("damage.changed", organizationId, actionId, created.Id, actorId, OrganizationModulePolicy.Damages);
+    PublishEvent("material.changed", organizationId, null, created.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -139,7 +171,11 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
     if (!TryActor(out var actorId)) return Unauthorized();
     if (organizationId == 0) throw InvalidOrg();
     var parsedDamageId = ScannerDamageValidation.ParseRequiredBigIntId(damageId, "Schadens-ID");
-    return Ok(await repository.UpdateDamageAsync(actorId, organizationId, parsedDamageId, request, ct));
+    var updated = await repository.UpdateDamageAsync(actorId, organizationId, parsedDamageId, request, ct);
+    var actionId = ulong.TryParse(updated.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
+    PublishEvent("damage.changed", organizationId, actionId, updated.Id, actorId, OrganizationModulePolicy.Damages);
+    PublishEvent("material.changed", organizationId, null, updated.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    return Ok(updated);
   }
 
   [HttpPatch("damages/{damageId}/status")]
@@ -154,7 +190,11 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
     if (!TryActor(out var actorId)) return Unauthorized();
     if (organizationId == 0) throw InvalidOrg();
     var parsedDamageId = ScannerDamageValidation.ParseRequiredBigIntId(damageId, "Schadens-ID");
-    return Ok(await repository.UpdateDamageStatusAsync(actorId, organizationId, parsedDamageId, request, ct));
+    var updated = await repository.UpdateDamageStatusAsync(actorId, organizationId, parsedDamageId, request, ct);
+    var actionId = ulong.TryParse(updated.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
+    PublishEvent("damage.changed", organizationId, actionId, updated.Id, actorId, OrganizationModulePolicy.Damages);
+    PublishEvent("material.changed", organizationId, null, updated.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    return Ok(updated);
   }
 
   [HttpDelete("damages/{damageId}")]
@@ -169,6 +209,7 @@ public sealed class ScannerDamageController(ScannerDamageRepository repository) 
     if (organizationId == 0) throw InvalidOrg();
     var parsedDamageId = ScannerDamageValidation.ParseRequiredBigIntId(damageId, "Schadens-ID");
     await repository.ArchiveDamageAsync(actorId, organizationId, parsedDamageId, revision, ct);
+    PublishEvent("damage.changed", organizationId, null, damageId, actorId, OrganizationModulePolicy.Damages);
     return NoContent();
   }
 

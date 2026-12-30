@@ -20,22 +20,120 @@ export interface UseRealtimeEventsOptions {
   ignoreSelf?: boolean
 }
 
+interface StreamSubscriber {
+  actionId: string | null
+  ignoreSelf: boolean
+  onEvent: (event: RealtimeEventDto) => void
+  onReconnect?: () => void
+  onStatus: (status: RealtimeConnectionStatus) => void
+}
+
+interface OrgStreamEntry {
+  organizationId: string
+  source: EventSource
+  status: RealtimeConnectionStatus
+  hasConnectedOnce: boolean
+  needsReloadOnOpen: boolean
+  subscribers: Set<StreamSubscriber>
+  visibilityListener: () => void
+}
+
+// One shared EventSource per organization prevents exhausting the HTTP/1.1
+// per-origin connection limit when multiple views/composables subscribe at once.
+const orgStreams = new Map<string, OrgStreamEntry>()
+
+function getOrCreateOrgStream(organizationId: string): OrgStreamEntry {
+  const existing = orgStreams.get(organizationId)
+  if (existing) return existing
+
+  const url = realtimeEventsPath(organizationId, null)
+  const source = new EventSource(url, { withCredentials: true })
+  const selfClientId = getRealtimeClientId()
+
+  const entry: OrgStreamEntry = {
+    organizationId,
+    source,
+    status: 'connecting',
+    hasConnectedOnce: false,
+    needsReloadOnOpen: false,
+    subscribers: new Set(),
+    visibilityListener: () => {
+      if (document.visibilityState !== 'visible') return
+      if (entry.status === 'idle') return
+      for (const sub of entry.subscribers) {
+        sub.onReconnect?.()
+      }
+    },
+  }
+
+  function setStatus(next: RealtimeConnectionStatus) {
+    entry.status = next
+    for (const sub of entry.subscribers) {
+      sub.onStatus(next)
+    }
+  }
+
+  source.onopen = () => {
+    if (orgStreams.get(organizationId) !== entry) return
+    setStatus('connected')
+    if (entry.hasConnectedOnce && entry.needsReloadOnOpen) {
+      entry.needsReloadOnOpen = false
+      for (const sub of entry.subscribers) {
+        sub.onReconnect?.()
+      }
+    }
+    entry.hasConnectedOnce = true
+  }
+
+  source.onmessage = (message) => {
+    if (orgStreams.get(organizationId) !== entry || typeof message.data !== 'string') return
+    const parsed = parseRealtimeEvent(message.data, organizationId, null)
+    if (!parsed) return
+    const isSelf = Boolean(parsed.clientId && parsed.clientId === selfClientId)
+    for (const sub of entry.subscribers) {
+      if (sub.ignoreSelf && isSelf) continue
+      if (sub.actionId && parsed.actionId !== sub.actionId) continue
+      sub.onEvent(parsed)
+    }
+  }
+
+  source.onerror = () => {
+    if (orgStreams.get(organizationId) !== entry) return
+    entry.needsReloadOnOpen = true
+    setStatus('reconnecting')
+  }
+
+  document.addEventListener('visibilitychange', entry.visibilityListener)
+  orgStreams.set(organizationId, entry)
+  return entry
+}
+
+function releaseOrgStreamSubscriber(organizationId: string, subscriber: StreamSubscriber) {
+  const entry = orgStreams.get(organizationId)
+  if (!entry) return
+  entry.subscribers.delete(subscriber)
+  if (entry.subscribers.size === 0) {
+    document.removeEventListener('visibilitychange', entry.visibilityListener)
+    entry.source.close()
+    orgStreams.delete(organizationId)
+  }
+}
+
 export function useRealtimeEvents(options: UseRealtimeEventsOptions) {
   const status = ref<RealtimeConnectionStatus>('idle')
-  let source: EventSource | null = null
-  let hasConnectedOnce = false
-  let needsReloadOnOpen = false
-  let activeKey: string | null = null
   const ignoreSelf = options.ignoreSelf ?? true
 
+  let activeOrgId: string | null = null
+  let activeKey: string | null = null
+  let activeSubscriber: StreamSubscriber | null = null
+
   function closeStream() {
-    if (source) {
-      source.close()
-      source = null
+    if (activeOrgId && activeSubscriber) {
+      releaseOrgStreamSubscriber(activeOrgId, activeSubscriber)
     }
+    activeOrgId = null
     activeKey = null
-    hasConnectedOnce = false
-    needsReloadOnOpen = false
+    activeSubscriber = null
     status.value = 'idle'
   }
 
@@ -45,51 +143,28 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions) {
     if (target.actionId && !isValidRealtimeId(target.actionId)) return
 
     const nextKey = `${target.organizationId}:${target.actionId ?? '*'}`
-    if (source && activeKey === nextKey) return
+    if (activeSubscriber && activeKey === nextKey) return
 
     closeStream()
+    activeOrgId = target.organizationId
     activeKey = nextKey
-    status.value = 'connecting'
 
-    const url = realtimeEventsPath(target.organizationId, target.actionId ?? null)
-    const es = new EventSource(url, { withCredentials: true })
-    source = es
-    const selfClientId = getRealtimeClientId()
-
-    es.onopen = () => {
-      if (source !== es) return
-      status.value = 'connected'
-      if (hasConnectedOnce && needsReloadOnOpen) {
-        needsReloadOnOpen = false
-        options.onReconnect?.()
-      }
-      hasConnectedOnce = true
+    const subscriber: StreamSubscriber = {
+      actionId: target.actionId ?? null,
+      ignoreSelf,
+      onEvent: options.onEvent,
+      onReconnect: options.onReconnect,
+      onStatus: (next) => {
+        if (activeSubscriber === subscriber) {
+          status.value = next
+        }
+      },
     }
+    activeSubscriber = subscriber
 
-    es.onmessage = (message) => {
-      if (source !== es || typeof message.data !== 'string') return
-      const parsed = parseRealtimeEvent(message.data, target.organizationId, target.actionId ?? null)
-      if (!parsed) return
-      if (ignoreSelf && parsed.clientId && parsed.clientId === selfClientId) return
-      options.onEvent(parsed)
-    }
-
-    es.onerror = () => {
-      if (source !== es) return
-      needsReloadOnOpen = true
-      status.value = 'reconnecting'
-    }
-  }
-
-  function handleVisibilityChange() {
-    if (!import.meta.client || document.visibilityState !== 'visible') return
-    if (options.target.value && status.value !== 'idle') {
-      options.onReconnect?.()
-    }
-  }
-
-  if (import.meta.client) {
-    document.addEventListener('visibilitychange', handleVisibilityChange)
+    const entry = getOrCreateOrgStream(target.organizationId)
+    entry.subscribers.add(subscriber)
+    status.value = entry.status
   }
 
   watch(
@@ -109,9 +184,6 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions) {
   )
 
   onScopeDispose(() => {
-    if (import.meta.client) {
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
     closeStream()
   })
 

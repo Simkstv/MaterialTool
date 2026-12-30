@@ -67,7 +67,7 @@ export const actionApi = {
     payload: ActionWorkgroupWritePayload,
   ): Promise<ActionWorkgroupApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -81,7 +81,7 @@ export const actionApi = {
     payload: ActionWorkgroupWritePayload,
   ): Promise<ActionWorkgroupApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups/${workgroupId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -96,7 +96,7 @@ export const actionApi = {
     revision: number,
   ): Promise<ActionWorkgroupApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups/${workgroupId}/members`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: { memberIds, revision },
     })
@@ -110,7 +110,7 @@ export const actionApi = {
     revision: number,
   ): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups/${workgroupId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
@@ -122,7 +122,7 @@ export const actionApi = {
     payload: ActionTaskWritePayload,
   ): Promise<ActionTaskApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/tasks`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -136,7 +136,7 @@ export const actionApi = {
     payload: ActionTaskWritePayload,
   ): Promise<ActionTaskApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/tasks/${taskId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -150,7 +150,7 @@ export const actionApi = {
     revision: number,
   ): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/tasks/${taskId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
@@ -162,7 +162,7 @@ export const actionApi = {
     payload: ActionNoteWritePayload,
   ): Promise<ActionNoteApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/notes`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -176,7 +176,7 @@ export const actionApi = {
     payload: ActionNoteWritePayload,
   ): Promise<ActionNoteApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/notes/${noteId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -190,7 +190,7 @@ export const actionApi = {
     revision: number,
   ): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/notes/${noteId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
@@ -202,7 +202,7 @@ export const actionApi = {
     payload: ActionAttachmentUploadPayload,
   ): Promise<ActionAttachmentMetaApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/attachments`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
       timeout: 60_000,
@@ -221,7 +221,7 @@ export const actionApi = {
     revision: number,
   ): Promise<void> {
     await $fetch(actionAttachmentPath(organizationId, actionId, attachmentId), {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
@@ -233,7 +233,7 @@ export const actionApi = {
     payload: ActionMaterialItemWritePayload,
   ): Promise<ActionMaterialItemApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/materials`, {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     })
@@ -247,7 +247,7 @@ export const actionApi = {
     payload: ActionMaterialItemWritePayload,
   ): Promise<ActionMaterialItemApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/materials/${itemId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       body: payload,
     })
@@ -261,7 +261,7 @@ export const actionApi = {
     revision: number,
   ): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/materials/${itemId}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })

@@ -26,6 +26,7 @@ import { useMaterialGroups } from '@/composables/useMaterialGroups'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRecentActions } from '@/composables/useRecentActions'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { actionApi } from '@/services/actionApi'
 import {
   createActionDetailReadSession,
@@ -145,6 +146,85 @@ const detailSession = createActionDetailReadSession(
     }
   },
 )
+
+const detailRealtimeTarget = computed(() => {
+  const ctx = detailContext.value
+  if (!ctx) return null
+  return { organizationId: ctx.organizationId }
+})
+
+function hasDirtyHeaderOrSettings(): boolean {
+  return settingsOpen.value || titleDraft.value.trim() !== actionTitle.value.trim()
+}
+
+function hasDirtyParticipants(): boolean {
+  const current = detail.value
+  if (!current) return false
+  const countStr = current.participantsCount != null ? String(current.participantsCount) : ''
+  const helpersStr = current.helpersCount != null ? String(current.helpersCount) : ''
+  if (participantsDraft.participantsCount !== countStr) return true
+  if (participantsDraft.helpersCount !== helpersStr) return true
+  if (participantsDraft.participantsLabel !== current.participantsLabel) return true
+  if (participantsDraft.members.length !== current.participantMembers.length) return true
+  return participantsDraft.members.some((m, i) => {
+    const orig = current.participantMembers[i]
+    return !orig || m.name !== orig.name || (m.role ?? '') !== (orig.role ?? '')
+  })
+}
+
+useRealtimeEvents({
+  target: detailRealtimeTarget,
+  onEvent(event) {
+    const ctx = detailContext.value
+    if (!ctx || !mounted) return
+
+    if (event.type === 'action.archived' && event.actionId === ctx.actionId) {
+      toast.info('Diese Aktion wurde von einem anderen Mitglied archiviert.')
+      void router.push('/actions')
+      return
+    }
+
+    const isSameAction = event.actionId === ctx.actionId
+    const shouldRefresh = (
+      (isSameAction && (
+        event.type === 'action.updated'
+        || event.type === 'action.workgroup.changed'
+        || event.type === 'action.task.changed'
+        || event.type === 'action.note.changed'
+        || event.type === 'action.attachment.changed'
+        || event.type === 'action.material.changed'
+      ))
+      || event.type === 'material.changed'
+      || event.type === 'material.group.changed'
+    )
+    if (!shouldRefresh) return
+
+    const keepHeaderDraft = hasDirtyHeaderOrSettings()
+    const keepParticipantsDraft = hasDirtyParticipants()
+    const prevTitleDraft = titleDraft.value
+    const prevParticipants = {
+      participantsCount: participantsDraft.participantsCount,
+      helpersCount: participantsDraft.helpersCount,
+      participantsLabel: participantsDraft.participantsLabel,
+      members: participantsDraft.members.map(m => ({ ...m })),
+    }
+
+    void detailSession.load({ silent: true }).then(() => {
+      if (!mounted) return
+      if (keepHeaderDraft) titleDraft.value = prevTitleDraft
+      if (keepParticipantsDraft) {
+        participantsDraft.participantsCount = prevParticipants.participantsCount
+        participantsDraft.helpersCount = prevParticipants.helpersCount
+        participantsDraft.participantsLabel = prevParticipants.participantsLabel
+        participantsDraft.members = prevParticipants.members
+      }
+    })
+  },
+  onReconnect() {
+    if (!mounted || !detailContext.value || hasDirtyHeaderOrSettings() || hasDirtyParticipants()) return
+    void detailSession.load({ silent: true })
+  },
+})
 
 // ---------------------------------------------------------------------------
 // Header state (title, icon, color)

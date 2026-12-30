@@ -161,8 +161,15 @@ export function createGroupReadSession(getContext: () => GroupContext | null,
     controller = undefined
     publish(emptyGroupState())
   }
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    } else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) return
     const { userId, organizationId } = context
@@ -172,7 +179,7 @@ export function createGroupReadSession(getContext: () => GroupContext | null,
       const next = getContext()
       return generation === ticket && !abort.signal.aborted && next?.userId === userId && next.organizationId === organizationId
     }
-    publish({ status: 'loading', snapshot: null, error: '' })
+    if (!silent) publish({ status: 'loading', snapshot: null, error: '' })
     try {
       const data = await request(organizationId, abort.signal)
       if (!current()) return
@@ -181,7 +188,7 @@ export function createGroupReadSession(getContext: () => GroupContext | null,
     } catch (error) {
       const failure = error as { statusCode?: number; status?: number } | null
       const code = failure?.statusCode ?? failure?.status
-      if (current()) publish({ status: 'error', snapshot: null, error: code === 403
+      if (current() && (!silent || code === 403 || code === 401)) publish({ status: 'error', snapshot: null, error: code === 403
         ? 'Du hast keinen Zugriff auf die Materialgruppen dieser Organisation.'
         : 'Die Materialgruppen konnten nicht geladen werden. Bitte versuche es erneut.' })
     } finally { if (controller === abort) controller = undefined }

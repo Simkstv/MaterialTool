@@ -4,6 +4,7 @@ import type {
   MaterialLogFlagsPayload,
   MaterialLogUpdatePayload,
 } from '@/lib/materialLogEntries'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
 const options = {
   credentials: 'same-origin' as const,
@@ -12,20 +13,24 @@ const options = {
   timeout: 30_000,
 }
 
+function mutationOptions() {
+  return { ...options, headers: realtimeClientHeaders() }
+}
+
 export const materialGroupLogApi = {
   getFeed: (organizationId: string, groupId: number, signal?: AbortSignal) =>
     $fetch(materialGroupLogsPath(organizationId, groupId), { ...options, signal }),
 
   create: (organizationId: string, groupId: number, payload: MaterialLogCreatePayload) =>
     $fetch(materialGroupLogsPath(organizationId, groupId), {
-      ...options,
+      ...mutationOptions(),
       method: 'POST',
       body: payload,
     }),
 
   update: (organizationId: string, groupId: number, entryId: string, revision: number, payload: MaterialLogUpdatePayload) =>
     $fetch(`${materialGroupLogsPath(organizationId, groupId)}/${encodeURIComponent(entryId)}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PUT',
       query: { revision },
       body: payload,
@@ -33,7 +38,7 @@ export const materialGroupLogApi = {
 
   updateFlags: (organizationId: string, groupId: number, entryId: string, revision: number, payload: MaterialLogFlagsPayload) =>
     $fetch(`${materialGroupLogsPath(organizationId, groupId)}/${encodeURIComponent(entryId)}/flags`, {
-      ...options,
+      ...mutationOptions(),
       method: 'PATCH',
       query: { revision },
       body: payload,
@@ -41,7 +46,7 @@ export const materialGroupLogApi = {
 
   remove: (organizationId: string, groupId: number, entryId: string, revision: number) =>
     $fetch(`${materialGroupLogsPath(organizationId, groupId)}/${encodeURIComponent(entryId)}`, {
-      ...options,
+      ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     }),

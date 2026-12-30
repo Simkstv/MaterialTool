@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Backend.DTOs.Action;
+using Backend.DTOs.Organization;
 using Backend.Repositories;
 using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -56,7 +57,8 @@ public sealed class ActionPlannerController(
       revision: created.Revision,
       actorUserId: userId,
       clientId: ReadClientId(),
-      payload: created);
+      payload: created,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -102,7 +104,8 @@ public sealed class ActionPlannerController(
       revision: updated.Revision,
       actorUserId: userId,
       clientId: ReadClientId(),
-      payload: updated);
+      payload: updated,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
     return Ok(updated);
   }
 
@@ -129,7 +132,8 @@ public sealed class ActionPlannerController(
       revision: moved.Revision,
       actorUserId: userId,
       clientId: ReadClientId(),
-      payload: moved);
+      payload: moved,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
     return Ok(moved);
   }
 
@@ -154,7 +158,8 @@ public sealed class ActionPlannerController(
       entityId: blockId.ToString(),
       revision: revision + 1,
       actorUserId: userId,
-      clientId: ReadClientId());
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
     return NoContent();
   }
 

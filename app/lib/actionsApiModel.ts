@@ -950,15 +950,25 @@ export function createActionDetailReadSession(
     publish(emptyActionDetailState())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    }
+    else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) {
-      publish({
-        status: 'error',
-        item: null,
-        error: 'Keine gültige Aktion oder keine aktive Organisation ausgewählt.',
-      })
+      if (!silent) {
+        publish({
+          status: 'error',
+          item: null,
+          error: 'Keine gültige Aktion oder keine aktive Organisation ausgewählt.',
+        })
+      }
       return
     }
     const { userId, organizationId, actionId } = context
@@ -974,7 +984,7 @@ export function createActionDetailReadSession(
         && next?.actionId === actionId
     }
 
-    publish({ status: 'loading', item: null, error: '' })
+    if (!silent) publish({ status: 'loading', item: null, error: '' })
     try {
       actionDetailPath(organizationId, actionId)
       const payload = await request(organizationId, actionId, currentController.signal)
@@ -984,11 +994,15 @@ export function createActionDetailReadSession(
     }
     catch (error) {
       if (isCurrent()) {
-        publish({
-          status: 'error',
-          item: null,
-          error: formatActionApiError(error, 'Die Aktion konnte nicht geladen werden.'),
-        })
+        const status = (error as { statusCode?: number, status?: number } | null)?.statusCode
+          ?? (error as { status?: number } | null)?.status
+        if (!silent || status === 403 || status === 404) {
+          publish({
+            status: 'error',
+            item: null,
+            error: formatActionApiError(error, 'Die Aktion konnte nicht geladen werden.'),
+          })
+        }
       }
     }
     finally {
