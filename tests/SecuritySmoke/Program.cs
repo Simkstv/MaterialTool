@@ -1,0 +1,61 @@
+// Ausführen: dotnet run --project tests/SecuritySmoke
+using System.Net;
+using Backend.Services;
+
+var failed = 0;
+void Equal<T>(T expected, T actual, string name)
+{
+  if (EqualityComparer<T>.Default.Equals(expected, actual)) return;
+  failed++;
+  Console.Error.WriteLine($"FEHLER {name}\n  erwartet: {expected}\n  erhalten: {actual}");
+}
+
+void Notes(string? input, string? expected) =>
+  Equal(expected, NotesHtmlSanitizer.Sanitize(input), $"Notiz {input}");
+
+const string rel = "target=\"_blank\" rel=\"noopener noreferrer\"";
+
+// Formatierungen des Editors bleiben erhalten.
+Notes(null, null);
+Notes("  ", null);
+Notes("Zelte & Seile", "Zelte &amp; Seile");
+Notes("<div>a<br></div><ul><li><b>b</b></li></ul><ol><li><i>c</i> <u>d</u></li></ol>",
+  "<div>a<br></div><ul><li><b>b</b></li></ul><ol><li><i>c</i> <u>d</u></li></ol>");
+Notes("<a href=\"https://example.org/a?b=1\">x</a>", $"<a href=\"https://example.org/a?b=1\" {rel}>x</a>");
+
+// Alles andere wird entfernt, normaler Text bleibt.
+Notes("<p style=\"position:fixed\" class=\"x\" id=\"y\" data-a=\"1\" onclick=\"z()\">a</p>", "<p>a</p>");
+Notes("<span>a</span><h1>b</h1><img src=\"https://example.org/x.png\">", "ab");
+Notes("<form action=\"https://example.org\"><input name=\"p\"><button>ok</button></form>", "ok");
+Notes("a<script>x()</script><style>*{color:red}</style><svg><script>x()</script></svg>", "a");
+Notes("a<iframe src=\"https://example.org\">x</iframe><template><b>t</b></template>", "a");
+foreach (var href in new[] { "javascript:x()", "java\tscript:x()", "data:text/html,x", "//example.org", "/user", "file:///etc" })
+  Notes($"<a href=\"{href}\">x</a>", "<a>x</a>");
+
+foreach (var html in new[] { "<b>a<div>b</b>c</div>", "<a href=\"https://example.org\"><a href=\"/x\">y</a></a>", "&lt;script&gt;x&lt;/script&gt;" })
+{
+  var once = NotesHtmlSanitizer.Sanitize(html);
+  Equal(once, NotesHtmlSanitizer.Sanitize(once), $"stabil {html}");
+}
+
+// Fünf Fehlversuche sperren nur diesen Client.
+using (var limiter = new LoginAttemptLimiter())
+{
+  for (var i = 0; i < 20; i++) Equal(true, limiter.IsLoginAllowed(1, "a"), "Erfolge zählen nicht");
+  for (var i = 0; i < 5; i++) limiter.RecordLoginFailure(1, "a");
+  Equal(false, limiter.IsLoginAllowed(1, "a"), "Client gesperrt");
+  Equal(true, limiter.IsLoginAllowed(1, "b"), "anderer Client frei");
+  Equal(true, limiter.IsLoginAllowed(2, "a"), "anderes Konto frei");
+  Equal(true, limiter.TryAcquire(1), "Passwortprüfung im Konto unabhängig");
+
+  for (var i = 0; i < 45; i++) limiter.RecordLoginFailure(1, $"c{i}");
+  Equal(false, limiter.IsLoginAllowed(1, "b"), "weite Kontogrenze");
+}
+
+Equal("unknown", ClientAddress.Key(null), "keine IP");
+Equal("unknown", ClientAddress.Key(IPAddress.Parse("::ffff:127.0.0.1")), "Loopback");
+Equal("192.0.2.1", ClientAddress.Key(IPAddress.Parse("::ffff:192.0.2.1")), "IPv4 in IPv6");
+Equal(ClientAddress.Key(IPAddress.Parse("2001:db8::1")), ClientAddress.Key(IPAddress.Parse("2001:db8::ffff:2")), "gleiches /64");
+
+Console.WriteLine(failed == 0 ? "Alle Prüfungen bestanden." : $"{failed} Prüfungen fehlgeschlagen.");
+return failed == 0 ? 0 : 1;

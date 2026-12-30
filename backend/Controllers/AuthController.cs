@@ -44,7 +44,11 @@ public sealed class AuthController(
     CancellationToken ct
   )
   {
-    var user = await auth.AuthenticateAsync(request, ct);
+    var user = await auth.AuthenticateAsync(
+      request,
+      ClientAddress.Key(HttpContext.Connection.RemoteIpAddress),
+      ct
+    );
 
     if (user is null)
     {

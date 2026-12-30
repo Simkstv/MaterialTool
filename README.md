@@ -208,6 +208,14 @@ API-Aufrufe leitet Nuxt über `server/api/[...].ts` an das Backend weiter. Das Z
 Browser → Nuxt (localhost:3000) → ASP.NET Core (localhost:5000) → MariaDB (localhost:3306)
 ```
 
+Für die Login-Begrenzung je Client reicht Nuxt die Client-IP per `X-Forwarded-For` weiter. Steht davor ein Nginx, muss er die Adresse ergänzen:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+Das Backend vertraut dem Header nur von Proxys auf demselben Rechner. Laufen Nginx, Nuxt oder Backend auf verschiedenen Rechnern oder in Containern, müssen deren Adressen in `ForwardedHeadersOptions` (`backend/Program.cs`) ergänzt werden. Ohne übermittelte Client-IP teilen sich alle Nutzer eine gemeinsame Grenze.
+
 Zum Testen des Proxys kann auch [localhost:3000/api/health](http://localhost:3000/api/health) geöffnet werden.
 
 Für reine UI-Arbeit ohne Backend und Datenbank startet `npm run dev:frontend` das Frontend mit Demo-Daten.
