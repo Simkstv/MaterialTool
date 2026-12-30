@@ -24,7 +24,8 @@ useRealtimeEvents({
   target: orgRealtimeTarget,
   ignoreSelf: false,
   onEvent(event) {
-    if (event.type === 'organization.modules.changed' || event.type === 'organization.logo.changed') {
+    if (event.type === 'organization.modules.changed' || event.type === 'organization.logo.changed'
+      || (event.type === 'user.changed' && event.entityId === user.value.id)) {
       void fetchUser().catch(() => {})
     }
   },
