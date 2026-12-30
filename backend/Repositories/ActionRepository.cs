@@ -9,7 +9,7 @@ using MySqlConnector;
 
 namespace Backend.Repositories;
 
-public sealed class ActionRepository(
+public sealed partial class ActionRepository(
   DatabaseService databaseService
 )
 {
@@ -56,6 +56,19 @@ public sealed class ActionRepository(
     await t.CommitAsync(ct);
     return result;
   }
+
+  // Wie ExecuteAuthorizedAsync, aber nur für Personen, die Zugang zu dieser Aktion haben.
+  private Task<T> ExecuteForActionAsync<T>(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    Func<MySqlConnection, MySqlTransaction, Task<T>> operation,
+    CancellationToken ct
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  {
+    await ActionAccess.RequireAsync(c, t, actorId, orgId, actionId, ct);
+    return await operation(c, t);
+  }, ct);
 
   private static MySqlCommand Command(
     MySqlConnection c,
@@ -200,14 +213,14 @@ public sealed class ActionRepository(
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
     {
       var orgText = IdText(orgId);
-      await using var cmd = Command(c, t, """
+      await using var cmd = Command(c, t, $"""
         SELECT
           a.id, a.title, a.start_date, a.end_date, a.scope, a.icon, a.color, a.stickers_json,
           a.location_name, a.location_address, a.location_lat, a.location_lon,
           a.participants_count, a.helpers_count, a.participants_label, a.revision,
           a.created_at, a.updated_at,
           (
-            EXISTS (SELECT 1 FROM action_workgroups w WHERE w.organization_id = a.organization_id AND w.action_id = a.id AND w.archived_at IS NULL AND w.kind <> 'lead')
+            EXISTS (SELECT 1 FROM action_workgroups w WHERE w.organization_id = a.organization_id AND w.action_id = a.id AND w.archived_at IS NULL AND w.kind = 'custom')
             OR EXISTS (SELECT 1 FROM action_tasks tk WHERE tk.organization_id = a.organization_id AND tk.action_id = a.id AND tk.archived_at IS NULL)
             OR EXISTS (SELECT 1 FROM action_notes n WHERE n.organization_id = a.organization_id AND n.action_id = a.id AND n.archived_at IS NULL)
             OR EXISTS (SELECT 1 FROM action_attachments att WHERE att.organization_id = a.organization_id AND att.action_id = a.id AND att.archived_at IS NULL)
@@ -224,7 +237,8 @@ public sealed class ActionRepository(
             WHERE wm.organization_id = a.organization_id
               AND wm.action_id = a.id
               AND wm.user_id = @actor
-          ) AS in_workgroup
+          ) AS in_workgroup,
+          {ActionAccess.Predicate} AS can_access
         FROM actions a
         WHERE a.organization_id = @org AND a.archived_at IS NULL
         ORDER BY a.start_date ASC, a.id ASC;
@@ -237,6 +251,8 @@ public sealed class ActionRepository(
         var createdByUserId = reader.IsDBNull(19) ? (ulong?)null : reader.GetUInt64(19);
         var participantMembers = ReadParticipantMembers(reader.IsDBNull(20) ? null : reader.GetString(20));
         var inWorkgroup = Convert.ToBoolean(reader.GetValue(21), CultureInfo.InvariantCulture);
+        // Ohne Zugang gibt es nur, was die Karte zeigt.
+        var canAccess = Convert.ToBoolean(reader.GetValue(22), CultureInfo.InvariantCulture);
 
         items.Add(new ActionSummaryDto(
           IdText(reader.GetUInt64(0)),
@@ -249,9 +265,9 @@ public sealed class ActionRepository(
           reader.GetString(6),
           ReadStickers(reader.IsDBNull(7) ? null : reader.GetString(7)),
           reader.GetString(8),
-          reader.GetString(9),
-          reader.IsDBNull(10) ? null : Convert.ToDouble(reader.GetDecimal(10), CultureInfo.InvariantCulture),
-          reader.IsDBNull(11) ? null : Convert.ToDouble(reader.GetDecimal(11), CultureInfo.InvariantCulture),
+          canAccess ? reader.GetString(9) : "",
+          !canAccess || reader.IsDBNull(10) ? null : Convert.ToDouble(reader.GetDecimal(10), CultureInfo.InvariantCulture),
+          !canAccess || reader.IsDBNull(11) ? null : Convert.ToDouble(reader.GetDecimal(11), CultureInfo.InvariantCulture),
           reader.IsDBNull(12) ? null : reader.GetUInt32(12),
           reader.IsDBNull(13) ? null : reader.GetUInt32(13),
           reader.GetString(14),
@@ -259,14 +275,15 @@ public sealed class ActionRepository(
           reader.GetUInt32(15),
           FormatWallClock(reader.GetDateTime(16)),
           FormatWallClock(reader.GetDateTime(17)),
-          IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup)
+          IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup),
+          canAccess
         ));
       }
       return items;
     }, ct);
 
   public Task<ActionDetailDto> GetByIdAsync(ulong actorId, ulong orgId, ulong actionId, CancellationToken ct = default) =>
-    ExecuteAuthorizedAsync(actorId, orgId, (c, t) => ReadDetailAsync(c, t, actorId, orgId, actionId, ct), ct);
+    ExecuteForActionAsync(actorId, orgId, actionId, (c, t) => ReadDetailAsync(c, t, actorId, orgId, actionId, ct), ct);
 
   public Task<ActionDetailDto> CreateAsync(ulong actorId, ulong orgId, ActionWriteValues values, CancellationToken ct = default) =>
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
@@ -316,7 +333,7 @@ public sealed class ActionRepository(
     }, ct);
 
   public Task<ActionDetailDto> UpdateAsync(ulong actorId, ulong orgId, ulong actionId, ActionWriteValues values, CancellationToken ct = default) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await LockActionRevisionAsync(c, t, orgId, actionId, values.Revision!.Value, ct);
       if (!await CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct))
@@ -371,7 +388,7 @@ public sealed class ActionRepository(
     }, ct);
 
   public Task ArchiveAsync(ulong actorId, ulong orgId, ulong actionId, uint revision, CancellationToken ct = default) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
       if (!await CanArchiveAsync(c, t, actorId, orgId, actionId, ct))
@@ -393,7 +410,7 @@ public sealed class ActionRepository(
 
   public Task<ActionWorkgroupDto> CreateWorkgroupAsync(
     ulong actorId, ulong orgId, ulong actionId, ActionWorkgroupWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
@@ -420,7 +437,7 @@ public sealed class ActionRepository(
 
   public Task<ActionWorkgroupDto> UpdateWorkgroupAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong workgroupId, ActionWorkgroupWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
@@ -453,7 +470,7 @@ public sealed class ActionRepository(
 
   public Task<ActionWorkgroupDto> ReplaceWorkgroupMembersAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong workgroupId, ActionWorkgroupMembersValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
@@ -476,7 +493,7 @@ public sealed class ActionRepository(
 
   public Task ArchiveWorkgroupAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong workgroupId, uint revision, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
@@ -510,7 +527,7 @@ public sealed class ActionRepository(
 
   public Task<ActionTaskDto> CreateTaskAsync(
     ulong actorId, ulong orgId, ulong actionId, ActionTaskWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     if (values.AssignedUserId.HasValue)
@@ -538,7 +555,7 @@ public sealed class ActionRepository(
 
   public Task<ActionTaskDto> UpdateTaskAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong taskId, ActionTaskWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await LockChildRevisionAsync(c, t, "action_tasks", orgId, actionId, taskId, values.Revision!.Value,
@@ -570,7 +587,7 @@ public sealed class ActionRepository(
 
   public Task ArchiveTaskAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong taskId, uint revision, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await LockChildRevisionAsync(c, t, "action_tasks", orgId, actionId, taskId, revision,
@@ -591,7 +608,7 @@ public sealed class ActionRepository(
 
   public Task<ActionNoteDto> CreateNoteAsync(
     ulong actorId, ulong orgId, ulong actionId, ActionNoteWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await using var cmd = Command(c, t, """
@@ -609,7 +626,7 @@ public sealed class ActionRepository(
 
   public Task<ActionNoteDto> UpdateNoteAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong noteId, ActionNoteWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await LockChildRevisionAsync(c, t, "action_notes", orgId, actionId, noteId, values.Revision!.Value,
@@ -628,7 +645,7 @@ public sealed class ActionRepository(
 
   public Task ArchiveNoteAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong noteId, uint revision, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await LockChildRevisionAsync(c, t, "action_notes", orgId, actionId, noteId, revision,
@@ -664,7 +681,7 @@ public sealed class ActionRepository(
 
   public Task<List<ActionAttachmentMetaDto>> GetAttachmentsAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong? blockId, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     return await ReadAttachmentsMetaAsync(c, t, orgId, actionId, ct, blockId);
@@ -672,7 +689,7 @@ public sealed class ActionRepository(
 
   public Task<ActionAttachmentMetaDto> CreateAttachmentAsync(
     ulong actorId, ulong orgId, ulong actionId, ActionAttachmentUploadValues values, CancellationToken ct = default, ulong? blockId = null
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     await EnsureAttachmentLimitAsync(c, t, orgId, actionId, ct);
@@ -698,7 +715,7 @@ public sealed class ActionRepository(
 
   public Task<ActionAttachmentMetaDto> CreateLinkAttachmentAsync(
     ulong actorId, ulong orgId, ulong actionId, ActionAttachmentLinkCreateValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await EnsureAttachmentLimitAsync(c, t, orgId, actionId, ct);
@@ -736,7 +753,7 @@ public sealed class ActionRepository(
 
   public Task<ActionAttachmentDownloadDto> DownloadAttachmentAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, CancellationToken ct = default, ulong? blockId = null
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     await using var cmd = Command(c, t, """
@@ -757,7 +774,7 @@ public sealed class ActionRepository(
 
   public Task ArchiveAttachmentAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, uint revision, CancellationToken ct = default, ulong? blockId = null
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     await ReadAttachmentMetaByIdAsync(c, t, orgId, actionId, attachmentId, ct, blockId);
@@ -779,7 +796,7 @@ public sealed class ActionRepository(
 
   public Task<ActionMaterialItemDto> CreateMaterialItemAsync(
     ulong actorId, ulong orgId, ulong actionId, ActionMaterialItemWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await EnsureMaterialOrGroupExistsAsync(c, t, orgId, values.MaterialId, values.GroupId, requireActive: true, ct);
@@ -810,7 +827,7 @@ public sealed class ActionRepository(
 
   public Task<ActionMaterialItemDto> UpdateMaterialItemAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong itemId, ActionMaterialItemWriteValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     uint? existingMaterialId = null;
@@ -869,7 +886,7 @@ public sealed class ActionRepository(
 
   public Task ArchiveMaterialItemAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong itemId, uint revision, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     uint? existingMaterialId = null;
@@ -1206,8 +1223,8 @@ public sealed class ActionRepository(
     var inWorkgroup = workgroups.Any(w => w.MemberIds.Contains(actorText, StringComparer.Ordinal));
     var isAssigned = IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup);
 
-    // Die feste AK-Leitung allein gilt nicht als Inhalt.
-    var hasContent = workgroups.Any(w => w.Kind != "lead") || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
+    // Feste Gruppen (AK-Leitung, Nicht zugeteilt) gelten nicht als Inhalt.
+    var hasContent = workgroups.Any(w => w.Kind == "custom") || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
 
     return new ActionDetailDto(
       actionText, orgText, title, startDate, endDate, scope, icon, color, stickers,

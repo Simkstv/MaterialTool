@@ -4,6 +4,7 @@ import {
   actionsBasePath,
   mapActionAttachmentMeta,
   mapActionDetail,
+  mapActionJoinCode,
   mapActionMaterialItem,
   mapActionNote,
   mapActionTask,
@@ -12,6 +13,7 @@ import {
   type ActionAttachmentMetaApiDto,
   type ActionAttachmentUploadPayload,
   type ActionDetailApiDto,
+  type ActionJoinCodeApiDto,
   type ActionMaterialItemApiDto,
   type ActionMaterialItemWritePayload,
   type ActionNoteApiDto,
@@ -61,6 +63,23 @@ export const actionApi = {
       method: 'DELETE',
       query: { revision },
     })
+  },
+
+  async getJoinCode(organizationId: string, actionId: string): Promise<ActionJoinCodeApiDto> {
+    return mapActionJoinCode(await $fetch(`${actionDetailPath(organizationId, actionId)}/join-code`, options))
+  },
+
+  async renewJoinCode(organizationId: string, actionId: string): Promise<ActionJoinCodeApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/join-code`, { ...mutationOptions(), method: 'POST' })
+    return mapActionJoinCode(raw)
+  },
+
+  async disableJoinCode(organizationId: string, actionId: string): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/join-code`, { ...mutationOptions(), method: 'DELETE' })
+  },
+
+  async join(organizationId: string, actionId: string, code: string): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/join`, { ...mutationOptions(), method: 'POST', body: { code } })
   },
 
   async createWorkgroup(

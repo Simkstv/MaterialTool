@@ -73,6 +73,7 @@ public sealed class MaterialLogRepository(
       var hasMore = entries.Count > PageSize;
       if (hasMore) entries.RemoveAt(PageSize);
 
+      entries = await HideLockedBlockTitlesAsync(c, t, actorId, orgId, entries, ct);
       entries = await PopulatePhotosAsync(c, t, orgId, materialId, entries, ct);
 
       return new MaterialLogPageDto(
@@ -148,7 +149,7 @@ public sealed class MaterialLogRepository(
           hasPhoto = values.Photo is not null,
         }, ct);
 
-      var entry = await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      var entry = await ReadEntryByIdAsync(c, t, actorId, orgId, materialId, entryId, ct);
       if (!hasStatusCol && insertStatus is not null)
         entry = entry with { MaterialStatus = insertStatus };
       return new MaterialLogMutationResult(entry, statusChanged);
@@ -238,7 +239,7 @@ public sealed class MaterialLogRepository(
           isResolved = current.IsResolved,
         }, ct);
 
-      var entry = await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      var entry = await ReadEntryByIdAsync(c, t, actorId, orgId, materialId, entryId, ct);
       return new MaterialLogMutationResult(entry, statusChanged);
     }, ct);
 
@@ -305,7 +306,7 @@ public sealed class MaterialLogRepository(
           materialStatusChanged = statusChanged,
         }, ct);
 
-      var entry = await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      var entry = await ReadEntryByIdAsync(c, t, actorId, orgId, materialId, entryId, ct);
       return new MaterialLogMutationResult(entry, statusChanged);
     }, ct);
 
@@ -362,7 +363,7 @@ public sealed class MaterialLogRepository(
       await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.photo",
         new { materialId, byteSize = photo.ByteSize, contentType = photo.ContentType }, ct);
 
-      return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      return await ReadEntryByIdAsync(c, t, actorId, orgId, materialId, entryId, ct);
     }, ct);
 
   public Task<MaterialLogPhotoDownload> GetPhotoAsync(
@@ -666,6 +667,7 @@ public sealed class MaterialLogRepository(
   private static async Task<MaterialLogEntryDto> ReadEntryByIdAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     uint materialId,
     ulong entryId,
@@ -713,7 +715,8 @@ public sealed class MaterialLogRepository(
         throw new AppException(404, "MATERIAL_LOG_NOT_FOUND", "Der Logbucheintrag wurde nicht gefunden.");
       entry = MapEntry(reader);
     }
-    var populated = await PopulatePhotosAsync(c, t, orgId, materialId, [entry], ct);
+    var visible = await HideLockedBlockTitlesAsync(c, t, actorId, orgId, [entry], ct);
+    var populated = await PopulatePhotosAsync(c, t, orgId, materialId, visible, ct);
     return populated[0];
   }
 
@@ -790,6 +793,17 @@ public sealed class MaterialLogRepository(
       photoByEntryId.TryGetValue(entry.Id, out var photo)
         ? entry with { PhotoUrl = photo.Url, PhotoName = photo.Name }
         : entry).ToList();
+  }
+
+  private static async Task<List<MaterialLogEntryDto>> HideLockedBlockTitlesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, List<MaterialLogEntryDto> entries, CancellationToken ct
+  )
+  {
+    if (entries.All(entry => entry.ActionId is null)) return entries;
+    var lockedIds = await ActionAccess.LoadLockedIdsAsync(c, t, actorId, orgId, ct);
+    return entries
+      .Select(entry => entry with { Body = MaterialBookingLog.HideBlockTitle(entry.Body, entry.ActionId, lockedIds) })
+      .ToList();
   }
 
   private static MaterialLogEntryDto MapEntry(MySqlDataReader reader)

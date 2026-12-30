@@ -56,7 +56,7 @@ export function useActions() {
     if (import.meta.client && next.status === 'ready' && key) {
       listCache.value = { contextKey: key, items: next.items }
       if (!frontendOnly && key === contextKey.value) {
-        pruneRecentActions(new Set(next.items.map(item => item.id)))
+        pruneRecentActions(new Set(next.items.filter(item => item.canAccess !== false).map(item => item.id)))
       }
     }
   }

@@ -33,6 +33,8 @@ export interface ActionItem {
   hasContent: boolean
   /** Whether the current user is assigned to this action (creator, workgroup member, or participant) */
   isAssigned?: boolean
+  /** false: nur die Karte ist sichtbar, zum Öffnen braucht es den Code der AK-Leitung */
+  canAccess?: boolean
 }
 
 export const GERMAN_MONTHS = [

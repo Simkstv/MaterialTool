@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Backend.DTOs.Action;
 using Backend.DTOs.Organization;
+using Backend.Exceptions;
 using Backend.Repositories;
 using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -15,7 +16,8 @@ namespace Backend.Controllers;
 [Route("api/organizations/{organizationId}/actions")]
 public sealed class ActionController(
   ActionRepository actionRepository,
-  RealtimeEventBroker realtimeBroker
+  RealtimeEventBroker realtimeBroker,
+  LoginAttemptLimiter attemptLimiter
 ) : ControllerBase
 {
   private static readonly HashSet<string> InlineAttachmentContentTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -173,6 +175,51 @@ public sealed class ActionController(
     var created = await actionRepository.CreateWorkgroupAsync(userId, organizationId, actionId, values, ct);
     PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpGet("{actionId}/join-code")]
+  public async Task<IActionResult> GetJoinCode(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    return Ok(await actionRepository.GetJoinCodeAsync(userId, organizationId, actionId, ct));
+  }
+
+  // Erzeugt den Code oder ersetzt ihn. Der alte gilt danach nicht mehr.
+  [HttpPost("{actionId}/join-code")]
+  public async Task<IActionResult> RenewJoinCode(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    return Ok(await actionRepository.RenewJoinCodeAsync(userId, organizationId, actionId, ct));
+  }
+
+  [HttpDelete("{actionId}/join-code")]
+  public async Task<IActionResult> DisableJoinCode(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    await actionRepository.DisableJoinCodeAsync(userId, organizationId, actionId, ct);
+    return NoContent();
+  }
+
+  [HttpPost("{actionId}/join")]
+  [RequestSizeLimit(1_000)]
+  public async Task<IActionResult> Join(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionJoinRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (!attemptLimiter.TryAcquireActionJoin(userId))
+      throw new AppException(429, "TOO_MANY_ATTEMPTS", "Zu viele Versuche. Bitte warte ein paar Minuten.");
+    var joined = await actionRepository.JoinWithCodeAsync(userId, organizationId, actionId, request.Code, ct);
+    if (joined is not null)
+      PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, joined.Id, joined.Revision, userId);
+    return NoContent();
   }
 
   [HttpPut("{actionId}/workgroups/{workgroupId}")]

@@ -2,6 +2,7 @@ using System.Globalization;
 using Backend.DTOs.Material;
 using Backend.DTOs.Organization;
 using Backend.Exceptions;
+using Backend.Services;
 using MySqlConnector;
 
 namespace Backend.Repositories;
@@ -67,6 +68,7 @@ public sealed partial class MaterialRepository
         return new MaterialGroupBookingsDto(orgText, groupId, startText, endText, false, []);
 
       // Direct group bookings from action_material_items.
+      var lockedActionIds = await ActionAccess.LoadLockedIdsAsync(c, t, actorId, orgId, ct);
       var groupBookings = new List<MaterialGroupDirectBookingDto>();
       var actionDateFilter = filterByDate ? "AND a.start_date <= @end AND a.end_date >= @start" : "";
       await using (var directCmd = Command(c, t, $"""
@@ -96,7 +98,7 @@ public sealed partial class MaterialRepository
             DateOnly.FromDateTime(reader.GetDateTime(3)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             DateOnly.FromDateTime(reader.GetDateTime(4)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             reader.GetUInt32(5),
-            reader.IsDBNull(6) ? "" : reader.GetString(6)));
+            reader.IsDBNull(6) || lockedActionIds.Contains(reader.GetUInt64(0)) ? "" : reader.GetString(6)));
         }
       }
 

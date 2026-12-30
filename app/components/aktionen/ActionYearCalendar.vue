@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { berlinCalendarDate } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ExternalLink, Plus, Sticker, X } from '@lucide/vue'
+import { ExternalLink, KeyRound, Plus, Sticker, X } from '@lucide/vue'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionYearHeading from '@/components/aktionen/ActionYearHeading.vue'
+import { useActionJoin } from '@/composables/useActionJoin'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -77,7 +78,18 @@ function openStickerModal(action: ActionItem) {
   stickerModalOpen.value = true
 }
 
+const { joinTarget, requestJoin } = useActionJoin()
+
+// Die Codeeingabe liegt sonst hinter der Monatsübersicht
+watch(joinTarget, (target) => {
+  if (target) closeMonthOverlay()
+})
+
 function openActionDetail(action: ActionItem) {
+  if (action.canAccess === false) {
+    requestJoin(action)
+    return
+  }
   navigateTo(`/actions/${action.id}`)
 }
 
@@ -638,10 +650,10 @@ function getStackLayerClass(index: number, total: number): string {
               </ContextMenuTrigger>
               <ContextMenuContent class="w-48">
                 <ContextMenuItem @select="openActionDetail(cell.actions[0]!)">
-                  <ExternalLink class="size-4" />
-                  Aktion öffnen
+                  <component :is="cell.actions[0]!.canAccess === false ? KeyRound : ExternalLink" class="size-4" />
+                  {{ cell.actions[0]!.canAccess === false ? 'Mit Code beitreten' : 'Aktion öffnen' }}
                 </ContextMenuItem>
-                <ContextMenuItem @select="openStickerModal(cell.actions[0]!)">
+                <ContextMenuItem v-if="cell.actions[0]!.canAccess !== false" @select="openStickerModal(cell.actions[0]!)">
                   <Sticker class="size-4" />
                   Card gestalten
                 </ContextMenuItem>
@@ -774,10 +786,10 @@ function getStackLayerClass(index: number, total: number): string {
                 </ContextMenuTrigger>
                 <ContextMenuContent class="w-48">
                   <ContextMenuItem @select="openActionDetail(action)">
-                    <ExternalLink class="size-4" />
-                    Aktion öffnen
+                    <component :is="action.canAccess === false ? KeyRound : ExternalLink" class="size-4" />
+                    {{ action.canAccess === false ? 'Mit Code beitreten' : 'Aktion öffnen' }}
                   </ContextMenuItem>
-                  <ContextMenuItem @select="openStickerModal(action)">
+                  <ContextMenuItem v-if="action.canAccess !== false" @select="openStickerModal(action)">
                     <Sticker class="size-4" />
                     Card gestalten
                   </ContextMenuItem>

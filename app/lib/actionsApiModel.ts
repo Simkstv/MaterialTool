@@ -127,6 +127,8 @@ export interface ActionSummaryApiDto {
   participantsLabel: string
   hasContent: boolean
   isAssigned?: boolean
+  /** false: nur die Karte ist sichtbar, hinein geht es mit dem Code der AK-Leitung */
+  canAccess?: boolean
   revision: number
   createdAt: string
   updatedAt: string
@@ -319,6 +321,8 @@ export interface ActionDetailReadState {
   status: 'idle' | 'loading' | 'ready' | 'error'
   item: ActionDetailApiDto | null
   error: string
+  /** Die Aktion gibt es, aber die Person ist (noch) nicht Teil davon */
+  accessRequired?: boolean
 }
 
 export const emptyActionListState = (): ActionListReadState => ({
@@ -380,6 +384,24 @@ export function actionsBasePath(organizationId: string): string {
 export function actionDetailPath(organizationId: string, actionId: string): string {
   requireBigIntId(actionId, 'Aktions-ID')
   return `${actionsBasePath(organizationId)}/${actionId}`
+}
+
+export interface ActionJoinCodeApiDto {
+  code: string | null
+  createdAt: string | null
+}
+
+export function mapActionJoinCode(payload: unknown): ActionJoinCodeApiDto {
+  const row = asObject(payload)
+  return {
+    code: row.code == null ? null : asString(row.code),
+    createdAt: row.createdAt == null ? null : asString(row.createdAt),
+  }
+}
+
+/** Zwei Viererblöcke lassen sich leichter vorlesen und abtippen */
+export function formatActionJoinCode(code: string): string {
+  return code.replace(/(.{4})(?=.)/g, '$1-')
 }
 
 export function actionAttachmentPath(organizationId: string, actionId: string, attachmentId: string): string {
@@ -533,6 +555,7 @@ export function mapActionSummary(payload: unknown, organizationId: string): Acti
     participantsLabel: asString(row.participantsLabel),
     hasContent: row.hasContent,
     isAssigned: typeof row.isAssigned === 'boolean' ? row.isAssigned : false,
+    canAccess: row.canAccess !== false,
     revision: asUint(row.revision, false),
     createdAt: asString(row.createdAt),
     updatedAt: asString(row.updatedAt),
@@ -849,6 +872,7 @@ export function toActionSummary(detail: ActionDetailApiDto): ActionSummaryApiDto
     participantsLabel: detail.participantsLabel,
     hasContent: detail.hasContent,
     isAssigned: detail.isAssigned,
+    canAccess: detail.canAccess,
     revision: detail.revision,
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,
@@ -869,6 +893,7 @@ export function toActionItem(dto: ActionSummaryApiDto): ActionItem {
     stickers: dto.stickers,
     hasContent: dto.hasContent,
     isAssigned: dto.isAssigned ?? false,
+    canAccess: dto.canAccess ?? true,
   }
 }
 
@@ -932,6 +957,12 @@ export function validateActionAttachmentFile(file: { name: string, type: string,
   return null
 }
 
+const JOIN_ERROR_CODES = new Set(['ACTION_ACCESS_REQUIRED', 'INVALID_JOIN_CODE', 'TOO_MANY_ATTEMPTS'])
+
+export function isActionAccessRequiredError(error: unknown): boolean {
+  return (error as { data?: { errorCode?: string } } | null)?.data?.errorCode === 'ACTION_ACCESS_REQUIRED'
+}
+
 export function formatActionApiError(
   error: unknown,
   fallback = 'Die Aktionsdaten konnten nicht verarbeitet werden. Bitte versuche es erneut.',
@@ -940,9 +971,10 @@ export function formatActionApiError(
   const failure = error as {
     statusCode?: number
     status?: number
-    data?: { message?: string, error?: string }
+    data?: { message?: string, error?: string, detail?: string, errorCode?: string }
   } | null
   const code = failure?.statusCode ?? failure?.status
+  if (failure?.data?.detail && JOIN_ERROR_CODES.has(failure.data.errorCode ?? '')) return failure.data.detail
   const serverMessage = typeof failure?.data?.message === 'string' ? failure.data.message.trim() : ''
   if (serverMessage) return serverMessage
   if (code === 401) return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'
@@ -1084,6 +1116,7 @@ export function createActionDetailReadSession(
             status: 'error',
             item: null,
             error: formatActionApiError(error, 'Die Aktion konnte nicht geladen werden.'),
+            ...(isActionAccessRequiredError(error) ? { accessRequired: true } : {}),
           })
         }
       }
