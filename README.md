@@ -78,9 +78,9 @@ Linux / macOS (Bash oder Zsh), im Hauptordner des Repositorys:
 
 ```bash
 export MYSQL_PWD='DEIN_ADMIN_PASSWORT'
-mariadb -u root materialtool < backend/sql/materialtool.sql
+mariadb --default-character-set=utf8mb4 -u root materialtool < backend/sql/materialtool.sql
 for file in backend/sql/migrations/*.sql; do
-  mariadb -u root materialtool < "$file" || break
+  mariadb --default-character-set=utf8mb4 -u root materialtool < "$file" || break
 done
 unset MYSQL_PWD
 ```
