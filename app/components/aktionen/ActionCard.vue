@@ -1,10 +1,6 @@
 <script setup lang="ts">
-<<<<<<< HEAD
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-=======
-import { computed, onMounted, ref } from 'vue'
 import { Lock } from '@lucide/vue'
->>>>>>> 29f87a41956043325ac16179a9c91abe0c8eb8fd
 import { NuxtLink } from '#components'
 
 import { useActionJoin } from '@/composables/useActionJoin'
@@ -592,7 +588,6 @@ function handleCardClick() {
         </div>
 
         <!-- Footer: Date left, scope & participants right -->
-<<<<<<< HEAD
         <div class="action-card-footer flex items-center justify-between gap-2 font-semibold tabular-nums">
           <div
             ref="footerDateEl"
@@ -601,7 +596,11 @@ function handleCardClick() {
               stickerOverlap.footerDate && 'action-card-scrim-chip action-card-scrim-chip-bottom',
             )"
           >
-            <span class="block truncate opacity-80">{{ dateRange }}</span>
+            <span class="flex min-w-0 items-center gap-1 opacity-80">
+              <Lock v-if="isLocked" class="size-3 shrink-0" aria-hidden="true" />
+              <span v-if="isLocked" class="sr-only">Zugang nur mit Code</span>
+              <span class="truncate">{{ dateRange }}</span>
+            </span>
           </div>
           <div
             ref="footerMetaEl"
@@ -612,15 +611,6 @@ function handleCardClick() {
           >
             <span class="block opacity-80">{{ footerMetaLabel }}</span>
           </div>
-=======
-        <div class="action-card-footer flex items-center justify-between gap-2 font-semibold opacity-80 tabular-nums">
-          <span class="flex min-w-0 items-center gap-1">
-            <Lock v-if="isLocked" class="size-3 shrink-0" aria-hidden="true" />
-            <span v-if="isLocked" class="sr-only">Zugang nur mit Code</span>
-            <span class="truncate">{{ dateRange }}</span>
-          </span>
-          <span class="shrink-0">{{ footerMetaLabel }}</span>
->>>>>>> 29f87a41956043325ac16179a9c91abe0c8eb8fd
         </div>
       </div>
 
