@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { NuxtLink } from '#components'
 
 import { useActionStickers } from '@/composables/useActionStickers'
@@ -73,9 +73,110 @@ const { getStickers, getAppearance } = useActionStickers()
 
 const isClient = ref(false)
 const scratchMaskUrl = ref('')
+const surfaceEl = ref<HTMLElement | null>(null)
+const iconEl = ref<HTMLElement | null>(null)
+const titleEl = ref<HTMLElement | null>(null)
+const subtitleEl = ref<HTMLElement | null>(null)
+const footerDateEl = ref<HTMLElement | null>(null)
+const footerMetaEl = ref<HTMLElement | null>(null)
+
+const stickerOverlap = reactive({
+  icon: false,
+  title: false,
+  subtitle: false,
+  footerDate: false,
+  footerMeta: false,
+})
+
+let surfaceResizeObserver: ResizeObserver | null = null
+
+function getElementRectInSurface(el: HTMLElement | null, surface: HTMLElement) {
+  if (!el) return null
+  let left = 0
+  let top = 0
+  let node: HTMLElement | null = el
+  while (node && node !== surface) {
+    left += node.offsetLeft
+    top += node.offsetTop
+    node = node.offsetParent as HTMLElement | null
+  }
+  return {
+    left,
+    top,
+    right: left + el.offsetWidth,
+    bottom: top + el.offsetHeight,
+  }
+}
+
+function rectsIntersect(
+  a: { left: number, top: number, right: number, bottom: number },
+  b: { left: number, top: number, right: number, bottom: number },
+): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+function updateStickerOverlaps() {
+  const surface = surfaceEl.value
+  const stickers = resolvedStickers.value
+  if (!isClient.value || !surface || stickers.length === 0) {
+    stickerOverlap.icon = false
+    stickerOverlap.title = false
+    stickerOverlap.subtitle = false
+    stickerOverlap.footerDate = false
+    stickerOverlap.footerMeta = false
+    return
+  }
+
+  const surfaceW = surface.clientWidth
+  const surfaceH = surface.clientHeight
+  if (surfaceW <= 0 || surfaceH <= 0) return
+
+  const stickerRects = stickers.map((sticker) => {
+    const cx = (sticker.x / 100) * surfaceW
+    const cy = (sticker.y / 100) * surfaceH
+    const size = surfaceW * 0.19 * sticker.scale
+    const rad = (sticker.rotate * Math.PI) / 180
+    // Tight axis-aligned half-extent matching visible rounded die-cut bounds (avoid 1.41x diagonal blow-up at 45deg)
+    const rotFactor = Math.min(1.1, Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad)))
+    const half = (size / 2) * rotFactor * 0.84
+    return {
+      left: cx - half,
+      top: cy - half,
+      right: cx + half,
+      bottom: cy + half,
+    }
+  })
+
+  const check = (el: HTMLElement | null) => {
+    const rect = getElementRectInSurface(el, surface)
+    if (!rect) return false
+    return stickerRects.some(stickerRect => rectsIntersect(rect, stickerRect))
+  }
+
+  stickerOverlap.icon = check(iconEl.value)
+  stickerOverlap.title = check(titleEl.value)
+  stickerOverlap.subtitle = check(subtitleEl.value)
+  stickerOverlap.footerDate = check(footerDateEl.value)
+  stickerOverlap.footerMeta = check(footerMetaEl.value)
+}
+
 onMounted(() => {
   isClient.value = true
   scratchMaskUrl.value = getCardScratchMaskUrl()
+  nextTick(() => {
+    updateStickerOverlaps()
+    if (surfaceEl.value && typeof ResizeObserver !== 'undefined') {
+      surfaceResizeObserver = new ResizeObserver(() => {
+        updateStickerOverlaps()
+      })
+      surfaceResizeObserver.observe(surfaceEl.value)
+    }
+  })
+})
+
+onBeforeUnmount(() => {
+  surfaceResizeObserver?.disconnect()
+  surfaceResizeObserver = null
 })
 
 const cardEl = ref<HTMLElement | null>(null)
@@ -143,6 +244,43 @@ const resolvedStickers = computed(() => {
     : (frontendOnly ? getStickers(props.action.id) : (props.action.stickers ?? []))
   return [...list].sort((a, b) => a.z - b.z)
 })
+
+const scrimStyle = computed(() => {
+  switch (effectiveColor.value) {
+    case 'mint':
+      return { '--card-scrim-top': 'var(--brand-mint)', '--card-scrim-bottom': 'var(--brand-mint)' }
+    case 'amber':
+      return { '--card-scrim-top': 'var(--brand-amber)', '--card-scrim-bottom': 'var(--brand-amber)' }
+    case 'yellow':
+      return { '--card-scrim-top': 'var(--status-repair)', '--card-scrim-bottom': 'var(--status-repair)' }
+    case 'blue':
+      return { '--card-scrim-top': 'var(--status-out)', '--card-scrim-bottom': 'var(--status-out)' }
+    case 'rose':
+      return { '--card-scrim-top': 'var(--status-empty)', '--card-scrim-bottom': 'var(--status-empty)' }
+    case 'cosmos':
+      return { '--card-scrim-top': '#121530', '--card-scrim-bottom': '#231f55' }
+    case 'ember':
+      return { '--card-scrim-top': '#1d1213', '--card-scrim-bottom': '#b54614' }
+    case 'holo':
+      return { '--card-scrim-top': 'var(--background)', '--card-scrim-bottom': 'var(--background)' }
+    case 'indigo':
+    default:
+      return { '--card-scrim-top': 'var(--brand-indigo)', '--card-scrim-bottom': 'var(--brand-indigo)' }
+  }
+})
+
+watch(
+  () => [
+    resolvedStickers.value.map(s => `${s.id}:${s.x}:${s.y}:${s.scale}:${s.rotate}`).join('|'),
+    props.action.title,
+    subtitleLabel.value,
+    dateRange.value,
+    footerMetaLabel.value,
+  ],
+  () => {
+    nextTick(() => updateStickerOverlaps())
+  },
+)
 
 const rootStyle = computed(() => {
   const transitionStyle = props.disableTransition
@@ -280,6 +418,7 @@ function handleCardClick() {
   >
     <!-- Card Surface (clipped to rounded corners; container-query scaled typography/icons/padding) -->
     <div
+      ref="surfaceEl"
       :class="cn(
         'action-card-surface relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border transition-shadow duration-200',
         bannerClass,
@@ -354,13 +493,56 @@ function handleCardClick() {
         aria-hidden="true"
       />
 
-      <!-- Card Content (fluidly scaled with cqi container queries) -->
-      <div class="action-card-content relative z-[2] flex h-full flex-col justify-between">
+      <!-- Crisp Die-Cut Sticker Layer (always behind text & tape) -->
+      <div
+        v-if="isClient && resolvedStickers.length > 0"
+        class="pointer-events-none absolute inset-0 z-[2] overflow-hidden rounded-xl"
+      >
+        <div
+          v-for="(sticker, idx) in resolvedStickers"
+          :key="sticker.id"
+          :class="cn(
+            'pointer-events-none absolute flex items-center justify-center',
+            sticker.id === props.selectedStickerId && 'sticker-soft-active',
+            sticker.id === props.justPlacedStickerId && 'sticker-slap-in',
+          )"
+          :style="getStickerStyle(sticker, idx)"
+        >
+          <img
+            :src="getStickerImgUrl(sticker)"
+            :alt="getStickerLabel(sticker.emoji)"
+            class="block h-full w-full select-none object-contain"
+            draggable="false"
+          >
+        </div>
+      </div>
+
+      <!-- Single card-wide matte light sheen over stickers (1 GPU pass total, zero grain, zero stamp lag) -->
+      <div
+        v-if="isClient && resolvedStickers.length > 0 && props.enableTilt && props.sheenStrength > 0"
+        class="pointer-events-none absolute inset-0 z-[3] overflow-hidden rounded-xl"
+        aria-hidden="true"
+      >
+        <div
+          class="action-card-sticker-sheen absolute inset-0 rounded-xl transition-opacity duration-200"
+          :style="stickerUnifiedSheenStyle"
+        />
+      </div>
+
+      <!-- Card Content (fluidly scaled with cqi container queries; always above stickers) -->
+      <div
+        class="action-card-content relative z-[4] isolate flex h-full flex-col justify-between"
+        :style="scrimStyle"
+      >
         <!-- Top: Icon + large title & location -->
         <div class="action-card-top">
           <div class="flex items-start justify-between gap-2">
             <span
-              class="action-card-emboss flex shrink-0 items-center justify-center"
+              ref="iconEl"
+              :class="cn(
+                'action-card-emboss relative flex shrink-0 items-center justify-center',
+                stickerOverlap.icon && 'action-card-scrim-chip action-card-scrim-chip-top action-card-scrim-chip-icon',
+              )"
               :style="props.disableTransition ? undefined : getCardIconTransitionStyle(props.action.id)"
               aria-hidden="true"
             >
@@ -372,72 +554,65 @@ function handleCardClick() {
           </div>
 
           <div class="space-y-0.5">
-            <h3
-              class="action-card-title action-card-emboss line-clamp-2 font-semibold tracking-tight"
-              :style="props.disableTransition ? undefined : getCardTitleTransitionStyle(props.action.id)"
+            <div
+              ref="titleEl"
+              :class="cn(
+                'relative w-fit max-w-full',
+                stickerOverlap.title && 'action-card-scrim-chip action-card-scrim-chip-top action-card-scrim-chip-title',
+              )"
             >
-              {{ props.action.title }}
-            </h3>
-            <p class="action-card-subtitle truncate font-medium opacity-70">
-              {{ subtitleLabel }}
-            </p>
+              <h3
+                class="action-card-title action-card-emboss line-clamp-2 font-semibold tracking-tight"
+                :style="props.disableTransition ? undefined : getCardTitleTransitionStyle(props.action.id)"
+              >
+                {{ props.action.title }}
+              </h3>
+            </div>
+            <div
+              ref="subtitleEl"
+              :class="cn(
+                'relative w-fit max-w-full',
+                stickerOverlap.subtitle && 'action-card-scrim-chip action-card-scrim-chip-top',
+              )"
+            >
+              <p class="action-card-subtitle truncate font-medium opacity-70">
+                {{ subtitleLabel }}
+              </p>
+            </div>
           </div>
         </div>
 
         <!-- Footer: Date left, scope & participants right -->
-        <div class="action-card-footer flex items-center justify-between gap-2 font-semibold opacity-80 tabular-nums">
-          <span class="truncate">{{ dateRange }}</span>
-          <span class="shrink-0">{{ footerMetaLabel }}</span>
+        <div class="action-card-footer flex items-center justify-between gap-2 font-semibold tabular-nums">
+          <div
+            ref="footerDateEl"
+            :class="cn(
+              'relative min-w-0',
+              stickerOverlap.footerDate && 'action-card-scrim-chip action-card-scrim-chip-bottom',
+            )"
+          >
+            <span class="block truncate opacity-80">{{ dateRange }}</span>
+          </div>
+          <div
+            ref="footerMetaEl"
+            :class="cn(
+              'relative shrink-0',
+              stickerOverlap.footerMeta && 'action-card-scrim-chip action-card-scrim-chip-bottom',
+            )"
+          >
+            <span class="block opacity-80">{{ footerMetaLabel }}</span>
+          </div>
         </div>
       </div>
 
       <!-- Diagonal masking-tape "PLANUNG" ribbon taped across the top-right corner -->
       <div
         v-if="inPlanning"
-        class="action-card-tape pointer-events-none absolute z-[12] flex items-center justify-center select-none"
+        class="action-card-tape pointer-events-none absolute z-[5] flex items-center justify-center select-none"
         aria-label="In Planung"
       >
         <span>Planung</span>
       </div>
-    </div>
-
-    <!-- Crisp Die-Cut Sticker Layer (baked tight contact shadow on the same GPU plane — zero blur, zero floating) -->
-    <div
-      v-if="isClient && resolvedStickers.length > 0"
-      :class="cn(
-        'pointer-events-none absolute inset-0 z-10 rounded-xl',
-        !props.allowStickerOverflow && 'overflow-hidden',
-      )"
-    >
-      <div
-        v-for="(sticker, idx) in resolvedStickers"
-        :key="sticker.id"
-        :class="cn(
-          'pointer-events-none absolute flex items-center justify-center',
-          sticker.id === props.selectedStickerId && 'sticker-soft-active',
-          sticker.id === props.justPlacedStickerId && 'sticker-slap-in',
-        )"
-        :style="getStickerStyle(sticker, idx)"
-      >
-        <img
-          :src="getStickerImgUrl(sticker)"
-          :alt="getStickerLabel(sticker.emoji)"
-          class="block h-full w-full select-none object-contain"
-          draggable="false"
-        >
-      </div>
-    </div>
-
-    <!-- Single card-wide matte light sheen over stickers (1 GPU pass total, zero grain, zero stamp lag) -->
-    <div
-      v-if="isClient && resolvedStickers.length > 0 && props.enableTilt && props.sheenStrength > 0"
-      class="pointer-events-none absolute inset-0 z-[11] overflow-hidden rounded-xl"
-      aria-hidden="true"
-    >
-      <div
-        class="action-card-sticker-sheen absolute inset-0 rounded-xl transition-opacity duration-200"
-        :style="stickerUnifiedSheenStyle"
-      />
     </div>
 
     <!-- Optional interactive overlay slot (used by ActionStickerModal for stamp/drag hit targets) -->
@@ -702,6 +877,44 @@ function handleCardClick() {
 
 <style>
 /* Unscoped dark-mode overrides so Vue/LightningCSS never strips the descendant selector down to bare `.dark` */
+.action-card-scrim-chip-top {
+  --card-scrim-color: var(--card-scrim-top);
+}
+
+.action-card-scrim-chip-bottom {
+  --card-scrim-color: var(--card-scrim-bottom);
+}
+
+.action-card-scrim-chip::before {
+  content: '';
+  position: absolute;
+  inset: -0.52em -0.95em;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 0.55em;
+  background: color-mix(in srgb, var(--card-scrim-color) 96%, transparent);
+  filter: blur(7.5px);
+}
+
+.action-card-scrim-chip-title::before {
+  inset: -0.42em -0.78em;
+  border-radius: 0.45em;
+  filter: blur(8.5px);
+}
+
+.action-card-scrim-chip-icon::before {
+  inset: -0.55em;
+  border-radius: 0.5em;
+  filter: blur(7.5px);
+}
+
+/* Dark mode: composite translucent tint tokens over --background so stickers cleanly fade out */
+.dark .action-card-scrim-chip::before {
+  background:
+    linear-gradient(var(--card-scrim-color), var(--card-scrim-color)),
+    var(--background);
+}
+
 .dark .action-card-emboss {
   text-shadow: 0 1px 2px rgb(0 0 0 / 28%);
 }
