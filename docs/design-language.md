@@ -143,6 +143,7 @@ Ergänzend zu den App-Farben nutzt [materialConfig.ts](file:///Users/benni/Docum
 | Rahmenlose Tonal-Karten (`<Card variant="tonal">`) innerhalb der App nutzen | Schwere `shadow-lg`/`shadow-xl` oder unnötige Outlines auf normalen In-App-Karten |
 | In Modals, Drawers & Listen mit Weißraum, Einrückung und Tonal-Hover strukturieren | Linien in Linien verschachteln (z. B. umrahmte Karten mit `border-b` & `divide-y` innerhalb eines Modals) |
 | `TabsList`/`TabsTrigger` mit `variant="nav"` für Seiten-Navigation nutzen | Manuell umgestylte Tab-Leisten per `class="..."` |
+| Reguläre `Button`-Komponenten mit solider Fläche (`bg-background` o. Ä.) und Standard-Radius (`rounded-md`/`rounded-lg`) verwenden | **Keine Blur-Buttons** (`backdrop-blur-*`) und **keine Pill-Buttons** (`rounded-full`) für normale Aktionen |
 | Pastellfarben im Light Mode mit dunkler Schrift, im Dark Mode transparent (`/15`–`/30`) | Helle Schrift auf Pastell oder nicht angepasste Light-Hex-Farben im Dark Mode |
 | Aktionen wie Löschen mit `AlertDialog` und `variant="destructive"` absichern | Destruktive Aktionen ohne Kontrast oder Rückfrage |
 

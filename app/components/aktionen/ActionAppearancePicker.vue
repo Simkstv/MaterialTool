@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check } from '@lucide/vue'
+import ActionColorPicker from '@/components/aktionen/ActionColorPicker.vue'
 import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Separator } from '@/components/ui/separator'
 import {
-  ACTION_COLOR_OPTIONS,
   ACTION_ICON_OPTIONS,
   getActionColorConfig,
   getActionIconComponent,
@@ -34,10 +33,6 @@ const activeIconComponent = computed(() => getActionIconComponent(icon.value))
 const activeIconLabel = computed(
   () => ACTION_ICON_OPTIONS.find(option => option.key === icon.value)?.label ?? 'Icon',
 )
-
-function selectColor(nextColor: ActionColorKey) {
-  color.value = nextColor
-}
 </script>
 
 <template>
@@ -82,33 +77,10 @@ function selectColor(nextColor: ActionColorKey) {
         <span class="text-xs font-medium leading-4 text-muted-foreground">
           Farbe
         </span>
-        <div
-          role="radiogroup"
-          aria-label="Aktionsfarbe wählen"
-          class="flex items-center gap-1.5"
-        >
-          <button
-            v-for="option in ACTION_COLOR_OPTIONS"
-            :key="option.key"
-            type="button"
-            role="radio"
-            :aria-checked="color === option.key"
-            :aria-label="option.label"
-            :title="option.label"
-            :class="cn(
-              'flex size-9 items-center justify-center rounded-lg transition-[transform,box-shadow,opacity] duration-150 ease-out hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover active:scale-95',
-              option.badgeClass,
-              color === option.key && 'ring-2 ring-inset ring-current/45',
-            )"
-            @click="selectColor(option.key)"
-          >
-            <Check
-              v-if="color === option.key"
-              class="size-4 shrink-0"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
+        <ActionColorPicker
+          v-model="color"
+          layout="stacked"
+        />
       </div>
 
       <Separator />

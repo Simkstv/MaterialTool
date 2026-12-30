@@ -297,10 +297,18 @@ export function getActionSurfaceColor(color: ActionColorKey): string {
       return 'color-mix(in srgb, var(--brand-mint) 90%, var(--background))'
     case 'amber':
       return 'color-mix(in srgb, var(--brand-amber) 85%, var(--background))'
+    case 'yellow':
+      return 'color-mix(in srgb, var(--status-repair) 90%, var(--background))'
     case 'blue':
       return 'var(--status-out)'
     case 'rose':
       return 'color-mix(in srgb, var(--status-empty) 90%, var(--background))'
+    case 'cosmos':
+      return '#191840'
+    case 'ember':
+      return '#4a1d0e'
+    case 'holo':
+      return '#eef2ff'
     case 'indigo':
     default:
       return 'color-mix(in srgb, var(--brand-indigo) 90%, var(--background))'
@@ -313,10 +321,18 @@ export function getActionCardClass(color: ActionColorKey): string {
       return 'bg-brand-mint text-brand-mint-foreground'
     case 'amber':
       return 'bg-brand-amber text-brand-amber-foreground'
+    case 'yellow':
+      return 'bg-status-repair text-status-repair-foreground'
     case 'blue':
       return 'bg-status-out text-status-out-foreground'
     case 'rose':
       return 'bg-status-empty text-status-empty-foreground'
+    case 'cosmos':
+      return 'action-card-theme-cosmos'
+    case 'ember':
+      return 'action-card-theme-ember'
+    case 'holo':
+      return 'action-card-theme-holo'
     case 'indigo':
     default:
       return 'bg-brand-indigo text-brand-indigo-foreground'
@@ -329,10 +345,18 @@ export function getAgendaBarClass(color: ActionColorKey): string {
       return 'bg-brand-mint/65 text-brand-mint-foreground hover:bg-brand-mint/90 group-hover:bg-brand-mint/90'
     case 'amber':
       return 'bg-brand-amber/60 text-brand-amber-foreground hover:bg-brand-amber/85 group-hover:bg-brand-amber/85'
+    case 'yellow':
+      return 'bg-status-repair/70 text-status-repair-foreground hover:bg-status-repair group-hover:bg-status-repair'
     case 'blue':
       return 'bg-status-out/70 text-status-out-foreground hover:bg-status-out group-hover:bg-status-out'
     case 'rose':
       return 'bg-status-empty/65 text-status-empty-foreground hover:bg-status-empty/90 group-hover:bg-status-empty/90'
+    case 'cosmos':
+      return 'action-badge-cosmos opacity-90 hover:opacity-100 group-hover:opacity-100'
+    case 'ember':
+      return 'action-badge-ember opacity-90 hover:opacity-100 group-hover:opacity-100'
+    case 'holo':
+      return 'action-badge-holo opacity-90 hover:opacity-100 group-hover:opacity-100'
     case 'indigo':
     default:
       return 'bg-brand-indigo/65 text-brand-indigo-foreground hover:bg-brand-indigo/90 group-hover:bg-brand-indigo/90'

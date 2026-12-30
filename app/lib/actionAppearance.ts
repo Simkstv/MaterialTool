@@ -27,10 +27,12 @@ import {
 } from '@lucide/vue'
 
 /**
- * Verfügbare Farb-Keys für Aktionen (basiert ausschließlich auf bestehenden Tokens in tailwind.css).
- * Die ersten 3 sind die App-Farben (brand-*), die letzten 2 nutzen bestehende Status-Variablen.
+ * Verfügbare Farb-Keys für Aktionen (basiert auf bestehenden Tokens in tailwind.css
+ * plus 3 kuratierten Special-Swatches mit eigenem Tilt-Effekt).
  */
-export type ActionColorKey = 'indigo' | 'mint' | 'amber' | 'blue' | 'rose'
+export type StandardActionColorKey = 'indigo' | 'mint' | 'amber' | 'yellow' | 'blue' | 'rose'
+export type SpecialActionColorKey = 'cosmos' | 'ember' | 'holo'
+export type ActionColorKey = StandardActionColorKey | SpecialActionColorKey
 
 export type ActionIconKey =
   | 'tent'
@@ -67,8 +69,10 @@ export interface ActionColorOption {
   key: ActionColorKey
   label: string
   badgeClass: string
+  swatchClass?: string
   dotClass: string
   hoverOutlineClass: string
+  special?: boolean
 }
 
 export interface ActionIconOption {
@@ -82,7 +86,7 @@ export const DEFAULT_ACTION_APPEARANCE: ActionAppearance = {
   color: 'indigo',
 }
 
-export const ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
+export const STANDARD_ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
   {
     key: 'indigo',
     label: 'Indigo',
@@ -105,6 +109,13 @@ export const ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
     hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-brand-amber-foreground/15',
   },
   {
+    key: 'yellow',
+    label: 'Gelb',
+    badgeClass: 'bg-status-repair text-status-repair-foreground',
+    dotClass: 'bg-status-repair-dot',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-status-repair-foreground/15',
+  },
+  {
     key: 'blue',
     label: 'Blau',
     badgeClass: 'bg-status-out text-status-out-foreground',
@@ -119,6 +130,47 @@ export const ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
     hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-status-empty-foreground/15',
   },
 ] as const
+
+export const SPECIAL_ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
+  {
+    key: 'cosmos',
+    label: 'Cosmos',
+    badgeClass: 'action-badge-cosmos',
+    swatchClass: 'action-swatch-cosmos',
+    dotClass: 'bg-indigo-300',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-white/25',
+    special: true,
+  },
+  {
+    key: 'ember',
+    label: 'Lagerfeuer',
+    badgeClass: 'action-badge-ember',
+    swatchClass: 'action-swatch-ember',
+    dotClass: 'bg-orange-400',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-orange-200/30',
+    special: true,
+  },
+  {
+    key: 'holo',
+    label: 'Rainbow',
+    badgeClass: 'action-badge-holo',
+    swatchClass: 'action-swatch-holo',
+    dotClass: 'bg-violet-500',
+    hoverOutlineClass: 'group-hover/menu-item:ring-1 group-hover/menu-item:ring-inset group-hover/menu-item:ring-violet-500/20',
+    special: true,
+  },
+] as const
+
+export const ACTION_COLOR_OPTIONS: readonly ActionColorOption[] = [
+  ...STANDARD_ACTION_COLOR_OPTIONS,
+  ...SPECIAL_ACTION_COLOR_OPTIONS,
+] as const
+
+const specialColorSet = new Set<string>(SPECIAL_ACTION_COLOR_OPTIONS.map(option => option.key))
+
+export function isSpecialActionColor(color?: ActionColorKey): color is SpecialActionColorKey {
+  return typeof color === 'string' && specialColorSet.has(color)
+}
 
 export const ACTION_ICON_OPTIONS: readonly ActionIconOption[] = [
   { key: 'tent', label: 'Zelt', icon: Tent },

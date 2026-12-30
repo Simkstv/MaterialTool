@@ -454,6 +454,9 @@ function handleTitleEscape(event: KeyboardEvent) {
 watch([actionIcon, actionColor], ([nextIcon, nextColor], [prevIcon, prevColor]) => {
   if (isApplyingRemote) return
   updateRecentActionAppearance(actionId.value, { icon: nextIcon, color: nextColor })
+  if (frontendOnly && actionId.value && (nextIcon !== prevIcon || nextColor !== prevColor)) {
+    setAppearance(actionId.value, { icon: nextIcon, color: nextColor })
+  }
   if (!frontendOnly && detail.value && (nextIcon !== prevIcon || nextColor !== prevColor)) {
     void persistActionPatch({ icon: nextIcon, color: nextColor })
   }

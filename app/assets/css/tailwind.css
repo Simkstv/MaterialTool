@@ -769,3 +769,93 @@
     animation-duration: 1ms !important;
   }
 }
+
+/* ============================================================================
+   Special Action Card Swatches, Mini Icon Badges & Base Surfaces
+   ============================================================================ */
+
+/* Calm mini badges (Sidebar, Header, IconGridPicker — no noisy micro-textures) */
+.action-badge-cosmos {
+  background: linear-gradient(135deg, #171636 0%, #27225f 100%);
+  color: #f8fafc;
+}
+
+.action-badge-ember {
+  background: linear-gradient(180deg, #3b1910 0%, #9a3412 65%, #c2410c 100%);
+  color: #fff7ed;
+}
+
+.action-badge-holo {
+  background: linear-gradient(135deg, #e0e7ff 0%, #f3e8ff 36%, #ccfbf1 68%, #fce7f3 100%);
+  color: #24193d;
+}
+
+.dark .action-badge-holo {
+  background: linear-gradient(135deg, #312e81 0%, #4c1d95 38%, #115e59 72%, #831843 100%);
+  color: #f5f3ff;
+}
+
+/* Swatches used inside ActionCardEditor & ActionAppearancePicker */
+.action-swatch-cosmos {
+  background:
+    radial-gradient(circle at 32% 30%, #ffffff 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 70% 62%, #dbeafe 0 1px, transparent 1.7px),
+    linear-gradient(135deg, #171636 0%, #2d286b 55%, #0f172a 100%);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 26%);
+}
+
+.action-swatch-ember {
+  background:
+    radial-gradient(circle at 68% 36%, #fdba74 0 1.1px, transparent 1.9px),
+    radial-gradient(circle at 34% 66%, #fde047 0 1px, transparent 1.8px),
+    linear-gradient(0deg, #ea580c 0%, #7c2d12 48%, #1c1411 100%);
+  color: #fff7ed;
+  box-shadow: inset 0 0 0 1px rgb(253 186 116 / 28%);
+}
+
+.action-swatch-holo {
+  background: conic-gradient(from 165deg, #f472b6, #fcd34d, #5eead4, #60a5fa, #a78bfa, #f472b6);
+  color: #1e1b4b;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 60%);
+}
+
+/* Base full card surfaces for special themes */
+.action-card-theme-cosmos {
+  background: linear-gradient(155deg, #0d1126 0%, #1d1b4b 54%, #27225f 100%);
+  color: #f8fafc;
+}
+
+.action-card-theme-ember {
+  background: linear-gradient(180deg, #181214 0%, #2b1510 34%, #66260f 68%, #a83f12 88%, #cf5b19 100%);
+  color: #fff7ed;
+}
+
+.action-card-theme-holo {
+  background: linear-gradient(130deg, #eef2ff 0%, #f5f3ff 35%, #f0fdfa 70%, #fdf2f8 100%);
+  color: #24193d;
+}
+
+.dark .action-card-theme-holo {
+  background: linear-gradient(130deg, #211838 0%, #17273c 38%, #152e2a 70%, #33192f 100%);
+  color: #f5f3ff;
+}
+
+/* Crisp text shadows for special cards (override generic light-card emboss) */
+.action-card-theme-cosmos .action-card-emboss,
+.dark .action-card-theme-cosmos .action-card-emboss {
+  text-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+}
+
+.action-card-theme-ember .action-card-emboss,
+.dark .action-card-theme-ember .action-card-emboss {
+  text-shadow: 0 1px 3px rgb(0 0 0 / 48%);
+}
+
+.action-card-theme-holo .action-card-emboss {
+  text-shadow: 0 1px 0 rgb(255 255 255 / 42%);
+}
+
+.dark .action-card-theme-holo .action-card-emboss {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+}

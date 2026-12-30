@@ -19,8 +19,12 @@ export const ACTION_API_COLORS = [
   'indigo',
   'mint',
   'amber',
+  'yellow',
   'blue',
   'rose',
+  'cosmos',
+  'ember',
+  'holo',
 ] as const satisfies readonly ActionColorKey[]
 
 export const ACTION_API_ICONS = [

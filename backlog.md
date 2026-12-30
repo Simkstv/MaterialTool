@@ -133,6 +133,9 @@
 
 ## P4 - Fixes bestehender Features
 - Im Planer müssen uploads erlaubt werden und funktionieren
+- [ ] Backend-Parität für neue Aktionsfarben (`yellow`, `cosmos`, `ember`, `holo`) nachziehen:
+  - `backend/DTOs/Action/ActionDtos.cs` (Farb-Allowlist in `ActionValidation` um `"yellow"`, `"cosmos"`, `"ember"`, `"holo"` erweitern)
+  - Neue SQL-Migration für das `ck_action_color` `CHECK`-Constraint in `backend/sql/migrations/014_actions.sql` anlegen (bisher nur `'indigo', 'mint', 'amber', 'blue', 'rose'`)
 
 
 ## Security Audit & Hardening

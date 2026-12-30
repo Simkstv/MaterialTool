@@ -4,14 +4,15 @@ import { Check, ChevronDown, ChevronUp, Sparkles, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionColorPicker from '@/components/aktionen/ActionColorPicker.vue'
 import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
+import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { MAX_ACTION_STICKERS } from '@/lib/actionsApiModel'
 import type { ActionItem } from '@/lib/actionsData'
 import {
-  ACTION_COLOR_OPTIONS,
   ACTION_ICON_OPTIONS,
   getActionColorConfig,
   getActionIconComponent,
@@ -259,10 +260,6 @@ function getSheetStickerTransform(idx: number, isActive: boolean): string {
 function getPaletteUrl(emoji: string): string {
   if (!isClient.value) return ''
   return getStickerBitmapUrl(emoji)
-}
-
-function selectColor(nextColor: ActionColorKey) {
-  color.value = nextColor
 }
 
 function toggleStickersPanel() {
@@ -743,10 +740,10 @@ defineExpose({ resetTransientState })
       </div>
     </div>
 
-    <!-- Bottom-Docked Floating Customizer Panel (exact order: Icon | Colors | space | Sticker?) -->
+    <!-- Bottom-Docked Floating Customizer Panel (exact order: Icon | Colors | Special | Sticker?) -->
     <div class="shrink-0 overflow-hidden rounded-xl border border-border bg-background shadow-xs">
-      <div class="flex items-center justify-between gap-2 p-2">
-        <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 p-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
           <!-- Icon Dropdown -->
           <ResponsivePopover
             v-model:open="iconPopoverOpen"
@@ -778,30 +775,11 @@ defineExpose({ resetTransientState })
 
           <Separator orientation="vertical" class="h-5 shrink-0" />
 
-          <!-- All 5 Color Swatches -->
-          <div
-            role="radiogroup"
-            aria-label="Aktionsfarbe wählen"
-            class="flex items-center gap-1.5"
-          >
-            <button
-              v-for="option in ACTION_COLOR_OPTIONS"
-              :key="option.key"
-              type="button"
-              role="radio"
-              :aria-checked="color === option.key"
-              :aria-label="option.label"
-              :title="option.label"
-              :class="cn(
-                'flex size-6 items-center justify-center rounded-full transition-[transform,box-shadow] duration-150 ease-out hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
-                option.badgeClass,
-                color === option.key && 'ring-2 ring-inset ring-current/55',
-              )"
-              @click="selectColor(option.key)"
-            >
-              <Check v-if="color === option.key" class="size-3 shrink-0" aria-hidden="true" />
-            </button>
-          </div>
+          <!-- 6 Standard Color Swatches + Separator + 3 Special Swatches -->
+          <ActionColorPicker
+            v-model="color"
+            layout="inline"
+          />
         </div>
 
         <!-- Sticker Inline Toggle (ghost when closed, only subtle bg when active) -->
@@ -831,10 +809,10 @@ defineExpose({ resetTransientState })
         )"
         :aria-hidden="!showStickerPanel"
       >
-        <div class="min-h-0 overflow-hidden">
+        <div class="relative min-h-0 overflow-hidden">
           <Separator />
           <ScrollArea :class="cn('w-full', props.stickerListMaxHeightClass)">
-            <div :class="cn('grid gap-x-1.5 gap-y-2.5 px-3 py-3', props.stickerGridColsClass)">
+            <div :class="cn('grid gap-x-1.5 gap-y-2.5 px-3 py-3', stickers.length > 0 && 'pb-12', props.stickerGridColsClass)">
               <button
                 v-for="(item, idx) in stickerBoardItems"
                 :key="item.id"
@@ -862,25 +840,28 @@ defineExpose({ resetTransientState })
             </div>
           </ScrollArea>
 
-          <!-- Option A: Fixed-height Sticker Panel Footer (always rendered to prevent layout shift) -->
-          <Separator />
-          <div class="flex h-9 items-center justify-between bg-muted/40 px-3.5 text-xs text-muted-foreground">
-            <span>
-              {{ stickers.length === 0
-                ? 'Keine Sticker auf der Karte'
-                : (stickers.length === 1 ? '1 Sticker auf der Karte' : `${stickers.length} Sticker auf der Karte`) }}
-            </span>
-            <button
+          <!-- Floating "Alle entfernen" button (standard solid Button, no blur/pill) -->
+          <Transition
+            enter-active-class="transition duration-150 ease-out"
+            enter-from-class="translate-y-1 opacity-0"
+            enter-to-class="translate-y-0 opacity-100"
+            leave-active-class="transition duration-120 ease-in"
+            leave-from-class="translate-y-0 opacity-100"
+            leave-to-class="translate-y-1 opacity-0"
+          >
+            <Button
+              v-if="stickers.length > 0"
               type="button"
-              :disabled="stickers.length === 0"
-              :tabindex="showStickerPanel && stickers.length > 0 ? 0 : -1"
-              class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+              variant="outline"
+              size="sm"
+              :tabindex="showStickerPanel ? 0 : -1"
+              class="absolute right-3 bottom-3 z-10 bg-background hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive dark:bg-background"
               @click="clearAllStickers"
             >
               <Trash2 class="size-3.5" aria-hidden="true" />
               Alle entfernen
-            </button>
-          </div>
+            </Button>
+          </Transition>
         </div>
       </div>
     </div>

@@ -137,7 +137,7 @@ function handleCancel() {
       :saving="saving"
       mode="standalone"
       card-width-class="w-[300px] sm:w-[376px]"
-      sticker-grid-cols-class="grid-cols-6 sm:grid-cols-8"
+      sticker-grid-cols-class="grid-cols-6"
       sticker-list-max-height-class="max-h-[210px]"
     />
 

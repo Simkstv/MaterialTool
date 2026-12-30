@@ -13,7 +13,7 @@ import {
   isActionInPlanning,
   type ActionItem,
 } from '@/lib/actionsData'
-import { getActionIconComponent } from '@/lib/actionAppearance'
+import { getActionIconComponent, isSpecialActionColor } from '@/lib/actionAppearance'
 import {
   getCardScratchMaskUrl,
   getStickerBitmapUrl,
@@ -102,6 +102,10 @@ const savedFrontendAppearance = computed(() =>
 )
 const effectiveIcon = computed(() => savedFrontendAppearance.value?.icon ?? props.action.icon)
 const effectiveColor = computed(() => savedFrontendAppearance.value?.color ?? props.action.color)
+const isSpecialColor = computed(() => isSpecialActionColor(effectiveColor.value))
+const isCosmos = computed(() => effectiveColor.value === 'cosmos')
+const isEmber = computed(() => effectiveColor.value === 'ember')
+const isHolo = computed(() => effectiveColor.value === 'holo')
 const iconComponent = computed(() => getActionIconComponent(effectiveIcon.value))
 const bannerClass = computed(() => getActionCardClass(effectiveColor.value))
 const inPlanning = computed(() => isActionInPlanning(props.action))
@@ -150,26 +154,32 @@ const rootStyle = computed(() => {
   }
 })
 
-const sheenStyle = computed(() => {
-  // Map tilt/hover position onto a sweeping diagonal reflection band across the whole card
+const stripeBandPos = computed(() => {
   const nx = Number.parseFloat(sheenX.value) || 50
   const ny = Number.parseFloat(sheenY.value) || 50
-  const bandPos = Math.max(0, Math.min(100, (nx * 0.75 + ny * 0.25)))
-  return {
-    backgroundPosition: `${bandPos.toFixed(1)}% 50%`,
-    opacity: sheenOpacity.value * effectiveSheenStrength.value,
-  }
+  return Math.max(0, Math.min(100, (nx * 0.78 + ny * 0.22)))
 })
 
-const foilStyle = computed(() => {
-  const nx = Number.parseFloat(sheenX.value) || 50
-  const ny = Number.parseFloat(sheenY.value) || 50
-  const bandPos = Math.max(0, Math.min(100, (nx * 0.7 + ny * 0.3)))
-  return {
-    backgroundPosition: `${bandPos.toFixed(1)}% 50%`,
-    opacity: sheenOpacity.value * effectiveSheenStrength.value * (isPastAction.value ? 0.12 : 0.32),
-  }
-})
+const sheenStyle = computed(() => ({
+  backgroundPosition: `${stripeBandPos.value.toFixed(1)}% 50%`,
+  opacity: sheenOpacity.value * effectiveSheenStrength.value,
+}))
+
+const foilStyle = computed(() => ({
+  backgroundPosition: `${stripeBandPos.value.toFixed(1)}% 50%`,
+  opacity: sheenOpacity.value * effectiveSheenStrength.value * (isPastAction.value ? 0.12 : 0.32),
+}))
+
+const specialBandStyle = computed(() => ({
+  backgroundPosition: `${stripeBandPos.value.toFixed(1)}% 50%`,
+  opacity: props.enableTilt ? sheenOpacity.value * effectiveSheenStrength.value : 0,
+}))
+
+const specialMaskBandStyle = computed(() => ({
+  maskPosition: `${stripeBandPos.value.toFixed(1)}% 50%`,
+  WebkitMaskPosition: `${stripeBandPos.value.toFixed(1)}% 50%`,
+  opacity: props.enableTilt ? sheenOpacity.value * effectiveSheenStrength.value : 0,
+}))
 
 const scratchStyle = computed(() => {
   if (!scratchMaskUrl.value) return { opacity: 0 }
@@ -199,16 +209,24 @@ const stickerUnifiedSheenStyle = computed(() => {
 })
 
 const surfaceStyle = computed(() => {
-  const bevel = 'inset 0 1px 0 rgb(255 255 255 / 45%), inset 1px 0 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 6%)'
+  const bevel = isSpecialColor.value
+    ? 'inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 -1px 0 rgb(0 0 0 / 18%)'
+    : 'inset 0 1px 0 rgb(255 255 255 / 45%), inset 1px 0 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 6%)'
   const showLiftShadow = props.elevated || (props.enableTilt && props.interactive && sheenOpacity.value > 0)
   return {
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'color-mix(in srgb, currentColor 8%, transparent)',
+    borderColor: isCosmos.value
+      ? 'rgb(165 180 252 / 24%)'
+      : isEmber.value
+        ? 'rgb(251 146 60 / 28%)'
+        : isHolo.value
+          ? 'rgb(124 58 237 / 18%)'
+          : 'color-mix(in srgb, currentColor 8%, transparent)',
     boxShadow: showLiftShadow
       ? (props.elevated
-          ? `${bevel}, 0 14px 28px -10px rgb(0 0 0 / 18%), 0 4px 10px -4px rgb(0 0 0 / 8%)`
-          : `${bevel}, 0 10px 20px -10px rgb(0 0 0 / 12%), 0 3px 8px -3px rgb(0 0 0 / 6%)`)
+          ? `${bevel}, 0 14px 28px -10px rgb(0 0 0 / 22%), 0 4px 10px -4px rgb(0 0 0 / 10%)`
+          : `${bevel}, 0 10px 20px -10px rgb(0 0 0 / 16%), 0 3px 8px -3px rgb(0 0 0 / 8%)`)
       : bevel,
   }
 })
@@ -270,9 +288,51 @@ function handleCardClick() {
       )"
       :style="surfaceStyle"
     >
-      <!-- Subtle collectible rainbow foil tint inside the diagonal reflection stripe -->
+      <!-- Special Theme Layers (subtle at rest, flared inside the diagonal tilt stripe) -->
+      <template v-if="isCosmos">
+        <div
+          class="action-card-cosmos-rest pointer-events-none absolute inset-0 z-[1] rounded-xl"
+          :class="isCompact && 'opacity-40'"
+          aria-hidden="true"
+        />
+        <div
+          v-if="props.enableTilt && props.sheenStrength > 0"
+          class="action-card-cosmos-sweep pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+          :style="specialMaskBandStyle"
+          aria-hidden="true"
+        />
+      </template>
+
+      <template v-else-if="isEmber">
+        <div
+          class="action-card-ember-rest pointer-events-none absolute inset-0 z-[1] rounded-xl"
+          :class="isCompact && 'opacity-40'"
+          aria-hidden="true"
+        />
+        <div
+          v-if="props.enableTilt && props.sheenStrength > 0"
+          class="action-card-ember-sweep pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+          :style="specialMaskBandStyle"
+          aria-hidden="true"
+        />
+      </template>
+
+      <template v-else-if="isHolo">
+        <div
+          class="action-card-holo-base pointer-events-none absolute inset-0 z-[1] rounded-xl"
+          aria-hidden="true"
+        />
+        <div
+          v-if="props.enableTilt && props.sheenStrength > 0"
+          class="action-card-holo-sweep pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+          :style="specialBandStyle"
+          aria-hidden="true"
+        />
+      </template>
+
+      <!-- Subtle collectible rainbow foil tint inside the diagonal reflection stripe (standard colors) -->
       <div
-        v-if="props.enableTilt && props.sheenStrength > 0"
+        v-else-if="props.enableTilt && props.sheenStrength > 0"
         class="action-card-foil pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
         :style="foilStyle"
         aria-hidden="true"
@@ -286,9 +346,9 @@ function handleCardClick() {
         aria-hidden="true"
       />
 
-      <!-- Micro-scratch & satin grain specular layer (only glints where the moving light hits) -->
+      <!-- Micro-scratch & satin grain specular layer (standard cards only) -->
       <div
-        v-if="isClient && props.enableTilt && props.sheenStrength > 0 && scratchMaskUrl"
+        v-if="!isSpecialColor && isClient && props.enableTilt && props.sheenStrength > 0 && scratchMaskUrl"
         class="action-card-scratches pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
         :style="scratchStyle"
         aria-hidden="true"
@@ -531,6 +591,113 @@ function handleCardClick() {
 .sticker-slap-in img {
   animation: sticker-slap 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* ============================================================================
+   Special Cards: Stripe-Only Tilt Layers (Cosmos, Lagerfeuer, Rainbow)
+   Stars & sparks stay strictly outside text zones (title/subtitle & footer).
+   ============================================================================ */
+.action-card-cosmos-rest {
+  background-image:
+    radial-gradient(circle at 74% 16%, rgb(255 255 255 / 85%) 0 1px, transparent 1.9px),
+    radial-gradient(circle at 88% 26%, rgb(233 213 255 / 85%) 0 1.1px, transparent 2px),
+    radial-gradient(circle at 93% 48%, rgb(255 255 255 / 78%) 0 0.95px, transparent 1.8px),
+    radial-gradient(circle at 78% 60%, rgb(186 230 253 / 82%) 0 1.05px, transparent 1.9px),
+    radial-gradient(circle at 60% 62%, rgb(255 255 255 / 72%) 0 0.9px, transparent 1.7px),
+    radial-gradient(circle at 42% 68%, rgb(254 240 138 / 74%) 0 0.95px, transparent 1.8px),
+    radial-gradient(circle at 22% 64%, rgb(191 219 254 / 78%) 0 1px, transparent 1.9px),
+    radial-gradient(circle at 12% 58%, rgb(255 255 255 / 72%) 0 0.9px, transparent 1.7px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='130' viewBox='0 0 220 130'%3E%3Cg fill='%23ffffff'%3E%3Cpath d='M196 24l1.1 3 3 1.1-3 1.1-1.1 3-1.1-3-3-1.1 3-1.1z' opacity='0.8'/%3E%3Cpath d='M168 88l0.95 2.5 2.5 0.95-2.5 0.95-0.95 2.5-0.95-2.5-2.5-0.95 2.5-0.95z' opacity='0.7'/%3E%3Cpath d='M36 86l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z' opacity='0.65'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%;
+  opacity: 0.56;
+}
+
+.action-card-cosmos-sweep {
+  /* Additional stars at distinct safe positions (outside title/footer zones) */
+  background-image:
+    radial-gradient(circle at 82% 14%, #ffffff 0 1px, transparent 1.9px),
+    radial-gradient(circle at 92% 34%, #bae6fd 0 1.05px, transparent 2px),
+    radial-gradient(circle at 72% 36%, #fbcfe8 0 0.95px, transparent 1.8px),
+    radial-gradient(circle at 86% 54%, #ffffff 0 1.05px, transparent 1.9px),
+    radial-gradient(circle at 70% 72%, #e9d5ff 0 1px, transparent 1.9px),
+    radial-gradient(circle at 52% 58%, #ffffff 0 1px, transparent 1.9px),
+    radial-gradient(circle at 34% 62%, #fef08a 0 0.95px, transparent 1.8px),
+    radial-gradient(circle at 18% 72%, #ffffff 0 1px, transparent 1.9px),
+    radial-gradient(circle at 8% 66%, #bae6fd 0 0.9px, transparent 1.7px),
+    radial-gradient(circle at 48% 74%, #ffffff 0 0.95px, transparent 1.8px),
+    radial-gradient(circle at 64% 48%, #ffffff 0 0.95px, transparent 1.8px),
+    radial-gradient(circle at 95% 68%, #ffffff 0 0.95px, transparent 1.8px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='130' viewBox='0 0 220 130'%3E%3Cg fill='%23ffffff'%3E%3Cpath d='M180 48l1 2.7 2.7 1-2.7 1-1 2.7-1-2.7-2.7-1 2.7-1z' opacity='0.95'/%3E%3Cpath d='M118 84l1.05 2.8 2.8 1.05-2.8 1.05-1.05 2.8-1.05-2.8-2.8-1.05 2.8-1.05z' opacity='0.9'/%3E%3Cpath d='M62 78l0.95 2.5 2.5 0.95-2.5 0.95-0.95 2.5-0.95-2.5-2.5-0.95 2.5-0.95z' opacity='0.9'/%3E%3Cpath d='M206 72l0.9 2.4 2.4 0.9-2.4 0.9-0.9 2.4-0.9-2.4-2.4-0.9 2.4-0.9z' opacity='0.85'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 100% 100%;
+  filter: drop-shadow(0 0 2px rgb(255 255 255 / 75%));
+  mask-image: linear-gradient(115deg, transparent 26%, #000 50%, transparent 74%);
+  -webkit-mask-image: linear-gradient(115deg, transparent 26%, #000 50%, transparent 74%);
+  mask-size: 240% 100%;
+  -webkit-mask-size: 240% 100%;
+}
+
+.action-card-ember-rest {
+  /* Sparks placed strictly outside title/subtitle & footer zones */
+  background-image:
+    radial-gradient(circle at 74% 18%, rgb(254 215 170 / 68%) 0 0.95px, transparent 1.9px),
+    radial-gradient(circle at 86% 32%, rgb(251 146 60 / 74%) 0 1px, transparent 2px),
+    radial-gradient(circle at 92% 52%, rgb(253 224 71 / 82%) 0 1.1px, transparent 2.2px),
+    radial-gradient(circle at 78% 66%, rgb(253 186 116 / 80%) 0 1.1px, transparent 2.2px),
+    radial-gradient(circle at 60% 68%, rgb(251 146 60 / 78%) 0 1.1px, transparent 2.1px),
+    radial-gradient(circle at 42% 72%, rgb(253 224 71 / 82%) 0 1.1px, transparent 2.2px),
+    radial-gradient(circle at 24% 66%, rgb(254 215 170 / 80%) 0 1.1px, transparent 2.2px),
+    radial-gradient(circle at 12% 72%, rgb(251 146 60 / 76%) 0 1px, transparent 2px);
+  opacity: 0.58;
+}
+
+.action-card-ember-sweep {
+  /* Additional embers at distinct safe positions with matching delicate size */
+  background-image:
+    radial-gradient(circle at 80% 14%, #fed7aa 0 1px, transparent 2px),
+    radial-gradient(circle at 90% 24%, #fde047 0 1px, transparent 2px),
+    radial-gradient(circle at 72% 42%, #fb923c 0 1.05px, transparent 2.1px),
+    radial-gradient(circle at 84% 58%, #fef08a 0 1.15px, transparent 2.3px),
+    radial-gradient(circle at 68% 74%, #fed7aa 0 1.1px, transparent 2.2px),
+    radial-gradient(circle at 50% 62%, #fde047 0 1.05px, transparent 2.1px),
+    radial-gradient(circle at 32% 70%, #fdba74 0 1.1px, transparent 2.2px),
+    radial-gradient(circle at 18% 60%, #fb923c 0 1px, transparent 2px),
+    radial-gradient(circle at 94% 68%, #fef08a 0 1.05px, transparent 2.1px),
+    radial-gradient(circle at 54% 74%, #fed7aa 0 1px, transparent 2px);
+  filter: drop-shadow(0 0 2.5px rgb(249 115 22 / 85%));
+  mask-image: linear-gradient(115deg, transparent 26%, #000 50%, transparent 74%);
+  -webkit-mask-image: linear-gradient(115deg, transparent 26%, #000 50%, transparent 74%);
+  mask-size: 240% 100%;
+  -webkit-mask-size: 240% 100%;
+}
+
+.action-card-holo-base {
+  background: linear-gradient(
+    115deg,
+    rgb(244 114 182 / 42%) 0%,
+    rgb(251 191 36 / 40%) 24%,
+    rgb(45 212 191 / 42%) 48%,
+    rgb(96 165 250 / 46%) 72%,
+    rgb(167 139 250 / 44%) 100%
+  );
+  background-size: 240% 100%;
+  background-position: 50% 50%;
+  mix-blend-mode: multiply;
+  opacity: 0.48;
+}
+
+.action-card-holo-sweep {
+  background: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 0%) 28%,
+    rgb(255 100 180 / 55%) 40%,
+    rgb(255 220 90 / 55%) 46%,
+    rgb(90 240 200 / 58%) 52%,
+    rgb(100 180 255 / 58%) 58%,
+    rgb(255 255 255 / 0%) 70%
+  );
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  mix-blend-mode: overlay;
+}
 </style>
 
 <style>
@@ -586,5 +753,10 @@ function handleCardClick() {
 .dark .action-card-sticker-sheen {
   background: none;
   opacity: 0 !important;
+}
+
+.dark .action-card-holo-base {
+  mix-blend-mode: screen;
+  opacity: 0.28;
 }
 </style>
