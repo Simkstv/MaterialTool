@@ -218,8 +218,16 @@ export function createGroupBookingsReadSession(
     publish(emptyGroupBookingsState())
   }
 
-  async function load() {
-    invalidate()
+  async function load(options?: { silent?: boolean }) {
+    const silent = options?.silent === true
+    if (silent) {
+      generation++
+      controller?.abort()
+      controller = undefined
+    }
+    else {
+      invalidate()
+    }
     const context = getContext()
     if (!context) return
     const { userId, organizationId, groupId } = context
@@ -235,7 +243,7 @@ export function createGroupBookingsReadSession(
         && next.groupId === groupId
     }
 
-    publish({ status: 'loading', snapshot: null, error: '' })
+    if (!silent) publish({ status: 'loading', snapshot: null, error: '' })
     try {
       const raw = await request(organizationId, groupId, abort.signal)
       if (!isCurrent()) return
@@ -246,13 +254,15 @@ export function createGroupBookingsReadSession(
       if (!isCurrent()) return
       const failure = error as { statusCode?: number; status?: number } | null
       const code = failure?.statusCode ?? failure?.status
-      publish({
-        status: 'error',
-        snapshot: null,
-        error: code === 403
-          ? 'Du hast keinen Zugriff auf die Buchungen dieser Materialgruppe.'
-          : 'Die Buchungen und Verfügbarkeiten konnten nicht geladen werden.',
-      })
+      if (!silent || code === 403 || code === 401) {
+        publish({
+          status: 'error',
+          snapshot: null,
+          error: code === 403
+            ? 'Du hast keinen Zugriff auf die Buchungen dieser Materialgruppe.'
+            : 'Die Buchungen und Verfügbarkeiten konnten nicht geladen werden.',
+        })
+      }
     }
     finally {
       if (controller === abort) controller = undefined

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { Info, RefreshCw } from '@lucide/vue'
+import { Info } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -328,24 +328,6 @@ defineExpose({
           </TooltipContent>
         </Tooltip>
       </div>
-      <Tooltip v-if="context">
-        <TooltipTrigger as-child>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            class="text-muted-foreground hover:text-foreground"
-            aria-label="Logbuch aktualisieren"
-            :disabled="isLoading || isBusy"
-            @click="reloadAll"
-          >
-            <RefreshCw class="size-3.5" :class="isLoading ? 'animate-spin' : ''" aria-hidden="true" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="left">
-          Aktualisieren
-        </TooltipContent>
-      </Tooltip>
     </div>
 
     <p v-if="!context" class="text-sm text-muted-foreground">

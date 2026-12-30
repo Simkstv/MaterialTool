@@ -38,17 +38,54 @@ export function useActions() {
   })
 
   const contextKey = computed(() => (context.value ? JSON.stringify(context.value) : null))
-  const state = ref(emptyActionListState())
+  const listCache = useState<{ contextKey: string, items: ActionSummaryApiDto[] } | null>(
+    'actions-list-cache',
+    () => null,
+  )
+
+  function getMatchingCache(key: string | null): ActionSummaryApiDto[] | null {
+    if (!import.meta.client || !key || !listCache.value) return null
+    return listCache.value.contextKey === key ? listCache.value.items : null
+  }
+
+  function updateState(next: ReturnType<typeof emptyActionListState>, key: string | null = contextKey.value) {
+    state.value = next
+    if (import.meta.client && next.status === 'ready' && key) {
+      listCache.value = { contextKey: key, items: next.items }
+    }
+  }
+
+  const initialCachedItems = getMatchingCache(contextKey.value)
+  const state = ref(
+    initialCachedItems
+      ? { status: 'ready' as const, items: initialCachedItems, error: '' }
+      : emptyActionListState(),
+  )
   const saving = ref(false)
   let mounted = false
+  let preserveStateOnSessionEvent = false
+  let backgroundLoadToken = 0
 
   const session = createActionListReadSession(
     () => context.value,
     actionApi.getAll,
     (next) => {
-      state.value = next
+      if (preserveStateOnSessionEvent && next.status !== 'ready') {
+        return
+      }
+      updateState(next)
     },
   )
+
+  function loadInBackground() {
+    const token = ++backgroundLoadToken
+    preserveStateOnSessionEvent = true
+    void session.load().finally(() => {
+      if (token === backgroundLoadToken) {
+        preserveStateOnSessionEvent = false
+      }
+    })
+  }
 
   const actionItems = computed(() => state.value.items.map(toActionItem))
 
@@ -75,19 +112,29 @@ export function useActions() {
         },
       )
       if (nextItems !== state.value.items) {
-        state.value = { ...state.value, items: nextItems }
+        updateState({ ...state.value, items: nextItems })
       }
     },
     onReconnect() {
       if (mounted && context.value) {
-        void session.load()
+        if (state.value.status === 'ready') {
+          loadInBackground()
+        }
+        else {
+          void session.load()
+        }
       }
     },
   })
 
   watch(
     contextKey,
-    () => {
+    (nextKey, prevKey) => {
+      if (nextKey !== prevKey) {
+        listCache.value = null
+      }
+      backgroundLoadToken++
+      preserveStateOnSessionEvent = false
       session.invalidate()
       if (mounted && context.value) {
         void session.load()
@@ -99,13 +146,20 @@ export function useActions() {
   onMounted(() => {
     mounted = true
     if (context.value) {
-      void session.load()
+      if (getMatchingCache(contextKey.value)) {
+        loadInBackground()
+      }
+      else {
+        void session.load()
+      }
     }
   })
 
   onScopeDispose(() => {
     mounted = false
+    preserveStateOnSessionEvent = true
     session.invalidate()
+    preserveStateOnSessionEvent = false
   })
 
   function toSummary(detail: ActionDetailApiDto): ActionSummaryApiDto {
@@ -144,11 +198,11 @@ export function useActions() {
     try {
       const created = await actionApi.create(active.organizationId, payload)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
-      state.value = {
+      updateState({
         ...state.value,
         status: 'ready',
         items: [...state.value.items, toSummary(created)].sort((a, b) => a.startDate.localeCompare(b.startDate)),
-      }
+      }, capturedKey)
       return { status: 'success', data: created }
     }
     catch (error) {
@@ -175,12 +229,12 @@ export function useActions() {
       const updated = await actionApi.update(active.organizationId, actionId, payload)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
       const summary = toSummary(updated)
-      state.value = {
+      updateState({
         ...state.value,
         items: state.value.items
           .map(item => (item.id === actionId ? summary : item))
           .sort((a, b) => a.startDate.localeCompare(b.startDate)),
-      }
+      }, capturedKey)
       return { status: 'success', data: updated }
     }
     catch (error) {
@@ -201,10 +255,10 @@ export function useActions() {
     try {
       await actionApi.archive(active.organizationId, actionId, revision)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
-      state.value = {
+      updateState({
         ...state.value,
         items: state.value.items.filter(item => item.id !== actionId),
-      }
+      }, capturedKey)
       return { status: 'success', data: undefined }
     }
     catch (error) {
@@ -237,12 +291,12 @@ export function useActions() {
       const updated = await actionApi.update(active.organizationId, actionId, payload)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
       const summary = toSummary(updated)
-      state.value = {
+      updateState({
         ...state.value,
         items: state.value.items
           .map(item => (item.id === actionId ? summary : item))
           .sort((a, b) => a.startDate.localeCompare(b.startDate)),
-      }
+      }, capturedKey)
       return { status: 'success', data: updated }
     }
     catch (error) {

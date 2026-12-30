@@ -1248,42 +1248,90 @@ async function handleRemovePersonFromActionById(personId: string) {
   }
 }
 
-async function handleMovePersonBetweenWorkgroups(payload: { personId: string, sourceGroupId: string, targetGroupId: string }) {
+async function handleMovePersonBetweenWorkgroups(payload: { personId: string, sourceGroupId: string, targetGroupId: string, insertIndex?: number }) {
   const ctx = detailContext.value
   const current = detail.value
   if (!ctx || !current) return
   const source = current.workgroups.find(wg => wg.id === payload.sourceGroupId)
   const target = current.workgroups.find(wg => wg.id === payload.targetGroupId)
   if (!source || !target || target.memberIds.includes(payload.personId)) return
+
+  const previousSource: ActionWorkgroupApiDto = { ...source, memberIds: [...source.memberIds] }
+  const previousTarget: ActionWorkgroupApiDto = { ...target, memberIds: [...target.memberIds] }
+  const nextSourceMemberIds = source.memberIds.filter(id => id !== payload.personId)
+  const nextTargetMemberIds = [...target.memberIds]
+  const rawIndex = typeof payload.insertIndex === 'number' ? payload.insertIndex : nextTargetMemberIds.length
+  const clampedIndex = Math.max(0, Math.min(rawIndex, nextTargetMemberIds.length))
+  nextTargetMemberIds.splice(clampedIndex, 0, payload.personId)
+
+  const optimisticWorkgroups = current.workgroups.map((wg) => {
+    if (wg.id === source.id) return { ...wg, memberIds: nextSourceMemberIds }
+    if (wg.id === target.id) return { ...wg, memberIds: nextTargetMemberIds }
+    return wg
+  })
+  liveDetailState.value = {
+    status: 'ready',
+    item: { ...current, workgroups: optimisticWorkgroups },
+    error: '',
+  }
+  syncRemoteWorkgroups(optimisticWorkgroups, current.organizationMembers)
+
   isMutatingChild.value = true
   try {
-    const updatedSource = await actionApi.replaceWorkgroupMembers(
-      ctx.organizationId,
-      ctx.actionId,
-      source.id,
-      source.memberIds.filter(id => id !== payload.personId),
-      source.revision,
-    )
-    const updatedTarget = await actionApi.replaceWorkgroupMembers(
-      ctx.organizationId,
-      ctx.actionId,
-      target.id,
-      [...target.memberIds, payload.personId],
-      target.revision,
-    )
-    const nextWorkgroups = current.workgroups.map((wg) => {
-      if (wg.id === source.id) return updatedSource
-      if (wg.id === target.id) return updatedTarget
+    const [sourceResult, targetResult] = await Promise.allSettled([
+      actionApi.replaceWorkgroupMembers(
+        ctx.organizationId,
+        ctx.actionId,
+        source.id,
+        nextSourceMemberIds,
+        source.revision,
+      ),
+      actionApi.replaceWorkgroupMembers(
+        ctx.organizationId,
+        ctx.actionId,
+        target.id,
+        nextTargetMemberIds,
+        target.revision,
+      ),
+    ])
+
+    const latest = detail.value ?? current
+    const resolvedSource = sourceResult.status === 'fulfilled' ? sourceResult.value : previousSource
+    const resolvedTarget = targetResult.status === 'fulfilled' ? targetResult.value : previousTarget
+    const nextWorkgroups = latest.workgroups.map((wg) => {
+      if (wg.id === source.id) return resolvedSource
+      if (wg.id === target.id) return resolvedTarget
       return wg
     })
     liveDetailState.value = {
       status: 'ready',
-      item: { ...current, workgroups: nextWorkgroups },
+      item: { ...latest, workgroups: nextWorkgroups },
       error: '',
     }
-    syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
+    syncRemoteWorkgroups(nextWorkgroups, latest.organizationMembers)
+
+    const firstError = sourceResult.status === 'rejected'
+      ? sourceResult.reason
+      : targetResult.status === 'rejected'
+        ? targetResult.reason
+        : null
+    if (firstError) {
+      toast.error(formatActionApiError(firstError, 'Zuordnung konnte nicht verschoben werden.'))
+    }
   }
   catch (error) {
+    const latest = detail.value ?? current
+    const revertedWorkgroups = latest.workgroups.map((wg) => {
+      if (wg.id === source.id) return previousSource
+      if (wg.id === target.id) return previousTarget
+      return wg
+    })
+    liveDetailState.value = {
+      status: 'ready',
+      item: { ...latest, workgroups: revertedWorkgroups },
+      error: '',
+    }
+    syncRemoteWorkgroups(revertedWorkgroups, latest.organizationMembers)
     toast.error(formatActionApiError(error, 'Zuordnung konnte nicht verschoben werden.'))
   }
   finally {

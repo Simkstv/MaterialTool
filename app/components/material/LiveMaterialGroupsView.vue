@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import {
   AlertTriangle,
   Check,
@@ -415,6 +415,8 @@ const draggableItems = computed<DraggableGroupRow[]>(() =>
 
 const addPickerOpen = ref(false)
 const catalogSearch = ref('')
+const catalogSearchRef = ref<InstanceType<typeof SearchInput> | null>(null)
+const highlightedMaterialIndex = ref(-1)
 const availableMaterials = computed(() => {
   const selected = new Set(draft.value.items.map(item => item.materialId))
   return catalog.value.filter(item =>
@@ -425,12 +427,79 @@ const availableMaterials = computed(() => {
 })
 const visibleMaterials = computed(() => availableMaterials.value.slice(0, 100))
 
+const catalogCompletionMatch = computed(() => {
+  const typed = catalogSearch.value.trim()
+  if (!typed) return null
+  return visibleMaterials.value.find(item =>
+    item.name.toLowerCase().startsWith(typed.toLowerCase()),
+  ) ?? null
+})
+
+const catalogCompletionSuffix = computed(() => {
+  const match = catalogCompletionMatch.value
+  const typed = catalogSearch.value
+  if (!match || !typed.trim()) return ''
+  return match.name.toLowerCase().startsWith(typed.toLowerCase())
+    ? match.name.slice(typed.length)
+    : ''
+})
+
+watch(addPickerOpen, async (open) => {
+  if (!open) {
+    highlightedMaterialIndex.value = -1
+    catalogSearch.value = ''
+    return
+  }
+  highlightedMaterialIndex.value = visibleMaterials.value.length > 0 ? 0 : -1
+  await nextTick()
+  catalogSearchRef.value?.focus()
+})
+
+watch(visibleMaterials, (list) => {
+  if (!addPickerOpen.value) return
+  if (list.length === 0) {
+    highlightedMaterialIndex.value = -1
+  } else if (highlightedMaterialIndex.value < 0 || highlightedMaterialIndex.value >= list.length) {
+    highlightedMaterialIndex.value = 0
+  }
+})
+
+function handleCatalogSearchKeydown(event: KeyboardEvent) {
+  const list = visibleMaterials.value
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (list.length === 0) return
+    highlightedMaterialIndex.value = (highlightedMaterialIndex.value + 1) % list.length
+    return
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (list.length === 0) return
+    highlightedMaterialIndex.value = highlightedMaterialIndex.value <= 0
+      ? list.length - 1
+      : highlightedMaterialIndex.value - 1
+    return
+  }
+  if (event.key === 'Tab' && catalogCompletionSuffix.value && catalogCompletionMatch.value) {
+    event.preventDefault()
+    catalogSearch.value = catalogCompletionMatch.value.name
+    highlightedMaterialIndex.value = list.findIndex(item => item.id === catalogCompletionMatch.value!.id)
+    return
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const target = list[highlightedMaterialIndex.value] ?? catalogCompletionMatch.value ?? list[0]
+    if (target) addMaterialById(target.id)
+  }
+}
+
 function addMaterialById(materialId: number) {
   if (!canEdit.value || draft.value.items.length >= 250) return
   if (draft.value.items.some(item => item.materialId === materialId)) return
   draft.value.items.push({ materialId, amount: 1 })
   addPickerOpen.value = false
   catalogSearch.value = ''
+  highlightedMaterialIndex.value = -1
 }
 
 function updateItemAmount(materialId: number, raw: string | number) {
@@ -641,7 +710,7 @@ async function confirmArchive() {
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:flex-row md:gap-0 md:pt-4"
     >
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
-      <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col border-b border-border bg-background pt-2 pb-3 md:w-[300px] md:border-r md:border-b-0 md:pb-0">
+      <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col border-b border-border bg-background pt-2 pb-3 md:w-[300px] md:border-r md:border-b-0 md:pt-0 md:pb-0">
         <!-- Suche & Filter -->
         <div class="flex shrink-0 items-center gap-2 pr-2 pb-4 md:pr-4">
           <SearchInput
@@ -1234,22 +1303,31 @@ async function confirmArchive() {
                         align="start"
                         :side-offset="6"
                         class="w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden p-0"
+                        @open-auto-focus.prevent
                       >
-                        <div class="border-b border-border p-2">
-                          <Input
+                        <div class="border-b border-border p-1.5">
+                          <SearchInput
+                            ref="catalogSearchRef"
                             v-model="catalogSearch"
-                            placeholder="Name, Inventarnummer oder Lagerort …"
+                            variant="subtle"
+                            :completion-suffix="catalogCompletionSuffix"
+                            :show-enter-hint="Boolean(catalogCompletionSuffix) || highlightedMaterialIndex >= 0"
+                            placeholder="Material suchen …"
                             aria-label="Material im Bestand suchen"
-                            autofocus
+                            @keydown="handleCatalogSearchKeydown"
                           />
                         </div>
                         <MenuScrollContainer max-height="260px">
                           <template v-if="visibleMaterials.length > 0">
                             <button
-                              v-for="catItem in visibleMaterials"
+                              v-for="(catItem, index) in visibleMaterials"
                               :key="catItem.id"
                               type="button"
-                              class="flex w-full items-center gap-2.5 rounded-sm px-2 py-2 text-left transition-colors hover:bg-accent hover:text-accent-foreground"
+                              :class="cn(
+                                'flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-accent hover:text-accent-foreground',
+                                highlightedMaterialIndex === index && 'bg-accent text-accent-foreground',
+                              )"
+                              @pointermove="highlightedMaterialIndex = index"
                               @click="addMaterialById(catItem.id)"
                             >
                               <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">

@@ -24,7 +24,7 @@ export function useMaterialGroups() {
   let mounted = false
   const saving = ref(false)
   const writer = createMaterialWriteSession(() => mounted ? contextKey.value : null,
-    session.load, value => { saving.value = value }, groupWriteError)
+    () => session.load({ silent: true }), value => { saving.value = value }, groupWriteError)
   function write(operation: (id: string) => Promise<unknown>): Promise<MaterialWriteResult> {
     const id = context.value?.organizationId
     if (!id || state.value.status !== 'ready') return Promise.resolve({ status: 'stale' })

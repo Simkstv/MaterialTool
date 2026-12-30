@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
-import { ChevronRight, RefreshCw } from '@lucide/vue'
+import { ChevronRight } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { usePermissions } from '@/composables/usePermissions'
@@ -64,7 +63,7 @@ watch(contextKey, () => {
 }, { flush: 'sync' })
 
 watch(() => props.refreshKey, () => {
-  if (mounted && context.value) void session.load()
+  if (mounted && context.value) void session.load({ silent: true })
 })
 
 onMounted(() => {
@@ -99,11 +98,11 @@ useRealtimeEvents({
       || event.type === 'material.group.changed'
       || event.type === 'material.changed'
     ) {
-      if (mounted && context.value) void session.load()
+      if (mounted && context.value) void session.load({ silent: true })
     }
   },
   onReconnect() {
-    if (mounted && context.value) void session.load()
+    if (mounted && context.value) void session.load({ silent: true })
   },
 })
 
@@ -140,29 +139,6 @@ const hasAnyBookings = computed(() =>
           {{ snapshot.groupBookings.length }} geplant
         </span>
       </div>
-      <Tooltip v-if="context">
-        <TooltipTrigger as-child>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            class="text-muted-foreground hover:text-foreground"
-            aria-label="Buchungen aktualisieren"
-            :disabled="state.status === 'loading'"
-            @click="session.load()"
-          >
-            <RefreshCw class="size-3.5" :class="state.status === 'loading' ? 'animate-spin' : ''" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="left">
-          <template v-if="snapshot">
-            Aktualisieren ({{ formatBookingDateRange(snapshot.startDate, snapshot.endDate) }})
-          </template>
-          <template v-else>
-            Aktualisieren
-          </template>
-        </TooltipContent>
-      </Tooltip>
     </div>
 
     <p
