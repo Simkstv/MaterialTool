@@ -8,10 +8,10 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import OrganizationModuleList from '@/components/administration/OrganizationModuleList.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 import {
   Card, CardHeader, CardTitle, CardDescription, CardContent,
@@ -373,6 +373,8 @@ const modulesSaving = ref(false)
 const moduleError = ref('')
 const moduleNotice = ref('')
 let moduleRequest = 0
+const groups = computed(() => [...new Set(organizationModules.map(module => module.group))]
+  .map(group => ({ title: group, items: organizationModules.filter(module => module.group === group) })))
 const activeModuleCount = computed(() => Object.values(moduleDraft.value ?? {}).filter(Boolean).length)
 const modulesDirty = computed(() => !!moduleDraft.value && !!moduleBaseline.value &&
   organizationModules.some(({ key }) => moduleDraft.value?.[key] !== moduleBaseline.value?.[key]))
@@ -401,7 +403,7 @@ async function loadModules() {
   moduleDraft.value = null
   moduleBaseline.value = null
   try {
-    const result = await organizationApi.getReleasedModules(target.id)
+    const result = await organizationApi.getModules(target.id)
     if (epoch !== contextEpoch || request !== moduleRequest || !modulesOpen.value || actor !== user.value.id) return
     if (!isModuleSettings(result)) throw new Error('Unerwartete API-Antwort')
     moduleDraft.value = { ...result }
@@ -439,15 +441,14 @@ async function saveModules() {
   modulesSaving.value = true
   moduleError.value = ''
   try {
-    const result = await organizationApi.updateReleasedModules(target.id, { ...draft }, { ...baseline })
+    const result = await organizationApi.updateModules(target.id, { ...draft }, { ...baseline })
     if (epoch !== contextEpoch || actor !== user.value.id || !platformAdmin.value) return
     if (!isModuleSettings(result)) throw new Error('Unerwartete API-Antwort')
+    // Update only the matching member context after the server confirms the save.
+    const membership = user.value.organizations.find(item => item.id === target.id)
+    if (membership) membership.modules = { ...result }
     modulesOpen.value = false
     moduleNotice.value = `Moduleinstellungen für „${target.name}“ gespeichert.`
-    // The effective modules also depend on the organization's own choice.
-    if (user.value.organizations.some(item => item.id === target.id)) {
-      try { await fetchUser() } catch { moduleNotice.value += ' Lade die Seite neu, um die Navigation zu aktualisieren.' }
-    }
   } catch (e) {
     if (epoch !== contextEpoch) return
     const response = e as { data?: { detail?: string } }
@@ -630,10 +631,28 @@ onBeforeUnmount(resetOrganizationContext)
         </div>
         <template v-if="moduleDraft">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-sm text-muted-foreground">Ausgeschaltete Module sind für diesen Stamm gesperrt und ausgeblendet. Freigegebene Module kann der Stamm selbst ein- und ausschalten.</p>
-            <Badge variant="secondary">{{ activeModuleCount }} / {{ organizationModules.length }} freigegeben</Badge>
+            <p class="text-sm text-muted-foreground">Die Einstellungen gelten für diesen Stamm. Berechtigungen bleiben zusätzlich erforderlich.</p>
+            <Badge variant="secondary">{{ activeModuleCount }} / {{ organizationModules.length }} aktiv</Badge>
           </div>
-          <OrganizationModuleList :settings="moduleDraft" :disabled="modulesSaving" @change="setModuleEnabled" />
+          <section v-for="group in groups" :key="group.title" class="flex flex-col gap-2">
+            <h3 class="text-sm font-medium text-muted-foreground">{{ group.title }}</h3>
+            <div class="rounded-lg border">
+              <template v-for="(module, index) in group.items" :key="module.key">
+                <Separator v-if="index > 0" />
+                <div class="flex items-center gap-3 p-4">
+                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
+                    <component :is="module.icon" class="size-5" aria-hidden="true" />
+                  </div>
+                  <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <span class="text-sm font-medium">{{ module.title }}</span>
+                    <span class="text-xs text-muted-foreground">{{ module.description }}</span>
+                  </div>
+                  <Switch :model-value="moduleDraft[module.key]" :disabled="modulesSaving"
+                    :aria-label="`${module.title} aktivieren`" @update:model-value="setModuleEnabled(module.key, $event)" />
+                </div>
+              </template>
+            </div>
+          </section>
         </template>
       </div>
     </AppModal>
