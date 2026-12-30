@@ -162,6 +162,18 @@ public sealed class AccountRequestController(
     return Ok(await accountRequests.RejectAsync(actorId, null, reqId, reason, ct));
   }
 
+  [HttpDelete("/api/platform/account-requests/{requestId}")]
+  [Authorize]
+  public async Task<IActionResult> DeleteNewOrganizationRequest(string requestId, CancellationToken ct)
+  {
+    if (!TryGetActorId(out var actorId))
+      return Unauthorized();
+
+    var reqId = ParseRouteId(requestId, "INVALID_REQUEST_ID", "Ungültige Anfrage-ID.");
+    await accountRequests.DeleteNewOrganizationRequestAsync(actorId, reqId, ct);
+    return NoContent();
+  }
+
   private static ulong ParseRouteId(string value, string code, string message)
   {
     if (!AccountRequestValidation.TryParseBigIntId(value, out var id))

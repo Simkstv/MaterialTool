@@ -42,6 +42,7 @@ const {
   accountRequestActionPath,
   accountRequestErrorMessage,
   accountRequestsPath,
+  organizationRequestPath,
   isOrganizationId,
   isValidEmail,
   isValidPersonName,
@@ -242,6 +243,8 @@ test('requests for a new organization carry a name instead of an ID and use the 
   assert.throws(() => mapAccountRequestApproval({ request: raw, userId: '9' }), InvalidAccountRequestResponse)
   assert.equal(mapAccountRequestApproval({ request: { ...raw, organizationId: '8' }, userId: '9' }).request.organizationId, '8')
   assert.equal(accountRequestActionPath(null, '5', 'approve'), '/api/platform/account-requests/5/approve')
+  assert.equal(organizationRequestPath('5'), '/api/platform/account-requests/5')
+  assert.throws(() => organizationRequestPath('../5'))
 
   assert.equal(organizationSlug.suggestOrganizationSlug(' DPSG Stamm Müller & Söhne '), 'dpsg-stamm-mueller-soehne')
   assert.equal(organizationSlug.isValidOrganizationSlug('a--b'), false)

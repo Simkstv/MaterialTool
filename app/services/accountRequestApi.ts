@@ -12,6 +12,7 @@ import {
   mapAccountRequestList,
   mapPlatformAccountRequestList,
   mapRegistrationOrganizations,
+  organizationRequestPath,
 } from '@/lib/accountRequests'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
@@ -76,6 +77,14 @@ export const accountRequestApi = {
       headers: realtimeClientHeaders(),
     })
     return mapAccountRequestApproval(raw)
+  },
+
+  async deleteNewOrganizationRequest(requestId: string): Promise<void> {
+    await $fetch(organizationRequestPath(requestId), {
+      ...baseOptions,
+      method: 'DELETE',
+      headers: realtimeClientHeaders(),
+    })
   },
 
   async reject(

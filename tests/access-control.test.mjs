@@ -100,6 +100,8 @@ test('account requests: organization admins see their own page, only the platfor
   assert.equal(access.canAccessRoute('/toolverwaltung/AccountRequests'), false)
   const platform = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.users.view'] })
   assert.equal(platform.canAccessRoute('/toolverwaltung/AccountRequests'), true)
+  assert.equal(platform.canAccessRoute('/toolverwaltung/OrganizationRequests'), true)
+  assert.equal(access.canAccessRoute('/toolverwaltung/OrganizationRequests'), false)
 })
 
 test('scanner and print routes require all necessary permissions', () => {

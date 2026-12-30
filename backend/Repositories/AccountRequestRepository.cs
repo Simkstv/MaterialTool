@@ -355,6 +355,30 @@ public sealed class AccountRequestRepository(
     return updated;
   }
 
+  /// <summary>
+  /// Removes an open or rejected request for a new organization. Approved requests
+  /// belong to the created organization and are therefore never matched.
+  /// </summary>
+  public async Task DeleteNewOrganizationRequestAsync(
+    ulong actorId,
+    ulong requestId,
+    CancellationToken ct = default
+  )
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+    await LockAccountReviewAdminAsync(c, t, ct);
+    if (!await IsPlatformAdminAsync(c, t, actorId, ct))
+      throw Denied();
+
+    await LockRequestAsync(c, t, null, requestId, ct);
+    await ExecAsync(c, t, "DELETE FROM account_requests WHERE id = @id AND organization_id IS NULL;",
+      ct, ("@id", requestId));
+    await WriteAuditAsync(c, t, null, actorId, "Auth.signup.delete", requestId, null, ct);
+    await t.CommitAsync(ct);
+  }
+
   private sealed record LockedAccountRequest(
     ulong Id,
     string FirstName,

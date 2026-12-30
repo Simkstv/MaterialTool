@@ -128,6 +128,11 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
     permissions: ['Platform.users.view'],
   },
 
+  '/toolverwaltung/OrganizationRequests': {
+    scope: 'platform',
+    permissions: ['Platform.users.view'],
+  },
+
   '/toolverwaltung/UserAdministration': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
