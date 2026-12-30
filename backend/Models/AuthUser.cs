@@ -12,6 +12,9 @@ public sealed class AuthUser
 
   public string? PasswordHash { get; set; }
 
+  // Steigt bei Sperren, Passwort-, E-Mail- und Adminwechsel und beendet alte Sitzungen.
+  public ulong SessionVersion { get; set; }
+
   public string? AvatarKey { get; set; }
 
   public bool IsActive { get; set; }

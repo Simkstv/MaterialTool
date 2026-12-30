@@ -1,4 +1,5 @@
 import { createError, defineEventHandler, getRequestHeader, proxyRequest } from 'h3'
+import { backendTarget } from '../utils/backend'
 
 /**
  * Catch-all proxy for backend API requests (`/api/**`).
@@ -15,7 +16,7 @@ export default defineEventHandler((event) => {
     })
   }
 
-  const target = String(config.apiProxyTarget || 'http://127.0.0.1:5000').replace(/\/+$/, '')
+  const target = backendTarget(event)
 
   // Kette um den direkten Absender ergänzen, damit das Backend je Client begrenzen kann.
   const forwardedFor = [

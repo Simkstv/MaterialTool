@@ -1,4 +1,5 @@
 import { createError, defineEventHandler, getQuery } from 'h3'
+import { requireSession } from '../utils/backend'
 
 const PHOTON_ENDPOINT = 'https://photon.komoot.io/api/'
 const MIN_QUERY_LENGTH = 2
@@ -59,6 +60,8 @@ function setCached(key: string, data: PhotonResponse) {
 }
 
 export default defineEventHandler(async (event) => {
+  await requireSession(event)
+
   const query = getQuery(event)
   const rawQuery = typeof query.q === 'string' ? query.q : ''
   const trimmed = rawQuery.trim()

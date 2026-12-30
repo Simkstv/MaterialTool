@@ -21,6 +21,7 @@ public sealed partial class UserRepository
       lastname,
       email,
       password_hash,
+      session_version,
       avatar_key,
       is_active,
       email_verified_at,
@@ -126,6 +127,8 @@ public sealed partial class UserRepository
       )
         ? null
         : reader.GetString("password_hash"),
+
+      SessionVersion = reader.GetUInt64("session_version"),
 
       AvatarKey = reader.IsDBNull(
         reader.GetOrdinal("avatar_key")

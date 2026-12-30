@@ -8,6 +8,7 @@ import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import {
   canTransitionRepairStatus,
+  canUpdateDamageMaterialStatus,
   createScopedReadSession,
   damagePhotoUrl,
   emptyScopedReadState,
@@ -793,7 +794,9 @@ export function useMaterialReturn() {
         revision,
         repairStatus: nextRepairStatus,
         resolutionNote: options?.resolutionNote ?? null,
-        updateMaterialStatus: options?.updateMaterialStatus ?? true,
+        // Ohne Recht auf Material wird nur die Meldung geändert.
+        updateMaterialStatus: (options?.updateMaterialStatus ?? true)
+          && canUpdateDamageMaterialStatus(nextRepairStatus, options?.materialStatus, hasPermission('Material.edit')),
         materialStatus: options?.materialStatus,
       })
       const updated = mapDamageReport(raw, context.organizationId)

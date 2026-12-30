@@ -212,7 +212,7 @@ async function handleLiveStatusChange(
     const label = nextRepairStatus === 'resolved'
       ? `${report.materialName} als behoben markiert`
       : nextRepairStatus === 'in_repair'
-        ? `${report.materialName} auf „In Reparatur“ gesetzt`
+        ? `Schadensmeldung zu ${report.materialName} auf „In Reparatur“ gesetzt`
         : `${report.materialName} erneut geöffnet`
     toast.success(label)
   }

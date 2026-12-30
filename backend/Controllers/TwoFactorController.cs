@@ -516,24 +516,8 @@ public sealed class TwoFactorController(
 
   private async Task SignInUserAsync(AuthUser user)
   {
-    var claims = new[]
-    {
-      new Claim(
-        ClaimTypes.NameIdentifier,
-        user.Id.ToString(CultureInfo.InvariantCulture)
-      ),
-      new Claim(
-        ClaimTypes.Name,
-        $"{user.FirstName} {user.LastName}"
-      ),
-      new Claim(
-        SessionStamp.ClaimName,
-        SessionStamp.Create(user.PasswordHash!)
-      )
-    };
-
     var identity = new ClaimsIdentity(
-      claims,
+      SessionStamp.CreateClaims(user),
       CookieAuthenticationDefaults.AuthenticationScheme
     );
 
