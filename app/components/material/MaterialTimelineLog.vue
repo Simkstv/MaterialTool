@@ -483,15 +483,21 @@ defineExpose({ resetState })
   <div class="flex flex-col gap-5">
     <!-- Kopfzeile: Titel + Filter + Systemänderungen-Toggle auf einer ruhigen Linie -->
     <div
-      v-if="title || (showFilters && entries.length > 0) || (showSystemToggle && auditEntryCount > 0)"
+      v-if="title || $slots['title-after'] || $slots.actions || (showFilters && entries.length > 0) || (showSystemToggle && auditEntryCount > 0)"
       class="flex flex-wrap items-center justify-between gap-3"
     >
-      <h3
-        v-if="title"
-        class="text-sm font-medium leading-5 text-muted-foreground"
+      <div
+        v-if="title || $slots['title-after']"
+        class="flex items-center gap-1.5"
       >
-        {{ title }}
-      </h3>
+        <h3
+          v-if="title"
+          class="text-sm font-medium leading-5 text-muted-foreground"
+        >
+          {{ title }}
+        </h3>
+        <slot name="title-after" />
+      </div>
 
       <div class="flex flex-wrap items-center gap-2">
         <Tabs
@@ -529,6 +535,8 @@ defineExpose({ resetState })
           <span>Systemänderungen</span>
           <span class="tabular-nums opacity-80">{{ auditEntryCount }}</span>
         </Button>
+
+        <slot name="actions" />
       </div>
     </div>
 

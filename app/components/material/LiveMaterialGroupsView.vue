@@ -49,6 +49,7 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMaterialGroups } from '@/composables/useMaterialGroups'
@@ -679,13 +680,95 @@ async function confirmArchive() {
     >
       Keine aktive Organisation oder keine Berechtigung für Materialgruppen.
     </p>
-    <p
+    <div
       v-else-if="state.status === 'idle' || state.status === 'loading'"
       role="status"
-      class="py-4 text-sm text-muted-foreground"
+      aria-busy="true"
+      aria-label="Materialgruppen werden geladen"
+      class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:flex-row md:gap-0 md:pt-4"
     >
-      Materialgruppen werden geladen …
-    </p>
+      <span class="sr-only">Materialgruppen werden geladen …</span>
+
+      <!-- Linke Spalte: Skeleton für Suche & Gruppen-Liste -->
+      <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col border-b border-border bg-background pt-2 pb-3 md:w-[300px] md:border-r md:border-b-0 md:pt-0 md:pb-0">
+        <div class="flex shrink-0 items-center gap-2 pr-2 pb-4 md:pr-4">
+          <Skeleton class="h-9 flex-1 rounded-md md:h-8 md:rounded-lg" />
+          <Skeleton class="size-9 shrink-0 rounded-md md:size-8 md:rounded-lg" />
+        </div>
+
+        <div class="flex flex-col gap-3 pt-1 pb-4 md:pr-4 md:pb-6">
+          <div
+            v-for="sectionIdx in 2"
+            :key="`sk-sec-${sectionIdx}`"
+            class="flex flex-col gap-1"
+          >
+            <Skeleton class="mx-3 my-1.5 h-3.5 w-28" />
+            <div
+              v-for="itemIdx in (sectionIdx === 1 ? 4 : 3)"
+              :key="`sk-item-${sectionIdx}-${itemIdx}`"
+              class="flex items-center gap-2.5 rounded-lg px-3 py-2"
+            >
+              <Skeleton class="size-[30px] shrink-0 rounded-md" />
+              <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Skeleton class="h-4 w-3/4" />
+                <Skeleton class="h-3 w-1/2" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Rechte Spalte: Skeleton für Gruppen-Details -->
+      <section class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <!-- Gruppen-Header Skeleton -->
+        <div class="grid shrink-0 grid-cols-1 items-center gap-3 px-1 pb-4 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:px-4">
+          <div class="flex min-w-0 items-center gap-2.5 md:justify-self-start">
+            <Skeleton class="h-8 w-12 shrink-0 rounded-lg" />
+            <Skeleton class="h-7 w-44 rounded-md" />
+          </div>
+          <Skeleton class="h-6 w-20 rounded-full md:justify-self-center" />
+          <div class="flex shrink-0 items-center gap-1 md:justify-self-end">
+            <Skeleton class="h-8 w-24 rounded-md" />
+            <Skeleton class="size-8 rounded-md" />
+          </div>
+        </div>
+
+        <!-- Detail-Inhalt Skeleton -->
+        <div class="mx-auto flex w-full max-w-4xl flex-col gap-8 px-1 pt-4 pb-10 md:px-10 md:pt-6 xl:px-16">
+          <!-- Material-Liste -->
+          <div class="flex flex-col gap-2.5">
+            <div class="grid grid-cols-[minmax(0,1fr)_88px_148px] items-center gap-2.5">
+              <Skeleton class="h-4 w-16" />
+              <Skeleton class="h-4 w-12" />
+              <Skeleton class="h-4 w-14" />
+            </div>
+            <div
+              v-for="rowIdx in 4"
+              :key="`sk-row-${rowIdx}`"
+              class="grid grid-cols-[minmax(0,1fr)_88px_148px] items-center gap-2.5"
+            >
+              <Skeleton class="h-9 w-full rounded-md" />
+              <Skeleton class="h-9 w-full rounded-md" />
+              <Skeleton class="h-9 w-full rounded-md" />
+            </div>
+          </div>
+
+          <!-- Geplante Buchungen -->
+          <div class="flex flex-col gap-3">
+            <Skeleton class="h-4 w-36" />
+            <Skeleton class="h-9 w-full rounded-lg" />
+            <Skeleton class="h-9 w-full rounded-lg" />
+          </div>
+
+          <!-- Logbuch -->
+          <div class="flex flex-col gap-3 pt-2">
+            <Skeleton class="h-4 w-20" />
+            <Skeleton class="h-10 w-full rounded-md" />
+            <Skeleton class="h-14 w-full rounded-lg" />
+          </div>
+        </div>
+      </section>
+    </div>
     <div
       v-else-if="state.status === 'error'"
       role="alert"

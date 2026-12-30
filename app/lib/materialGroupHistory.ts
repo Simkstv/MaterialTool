@@ -8,8 +8,15 @@ export interface MaterialGroupHistoryContext {
   groupId: number
 }
 
+export interface MaterialGroupLockMeta {
+  isLocked: boolean
+  explicitTransition: boolean
+  reason?: string
+}
+
 export interface MaterialGroupHistoryItem extends MaterialLogEntry {
   id: string
+  lockMeta?: MaterialGroupLockMeta
 }
 
 export type MaterialGroupHistoryState = Omit<MaterialHistoryState, 'entries'> & {
@@ -58,17 +65,19 @@ function parseUint64(value: unknown): string {
   return value
 }
 
-function parseSummaryLines(value: unknown, action: keyof typeof titles): string[] {
-  if (value === null || value === undefined) return []
+function parseSummaryMeta(value: unknown, action: keyof typeof titles): { lines: string[]; isLocked?: boolean } {
+  if (value === null || value === undefined) return { lines: [] }
   if (action === 'MaterialGroup.delete') invalid()
   const summary = asObject(value)
   const lines: string[] = []
+  let isLocked: boolean | undefined
   if (summary.name !== null && summary.name !== undefined) {
     if (typeof summary.name !== 'string' || summary.name.length > 150) invalid()
     if (summary.name) lines.push(`Name: ${summary.name}`)
   }
   if (summary.isLocked !== null && summary.isLocked !== undefined) {
     if (typeof summary.isLocked !== 'boolean') invalid()
+    isLocked = summary.isLocked
     lines.push(`Sperre: ${summary.isLocked ? 'Gesperrt' : 'Entsperrt'}`)
   }
   if (summary.itemCount !== null && summary.itemCount !== undefined) {
@@ -76,7 +85,7 @@ function parseSummaryLines(value: unknown, action: keyof typeof titles): string[
       || summary.itemCount < 0 || summary.itemCount > 250) invalid()
     lines.push(`Materialpositionen: ${summary.itemCount}`)
   }
-  return lines
+  return { lines, isLocked }
 }
 
 function displayValue(field: string, value: string): string {
@@ -113,18 +122,31 @@ export function mapMaterialGroupHistoryPage(
 
     const action = item.action as keyof typeof titles
     const seen = new Set<string>()
+    let explicitLocked: boolean | undefined
+    let lockReasonAfter: string | undefined
     const details = item.changes.map(rawChange => {
       const change = asObject(rawChange)
       if (typeof change.field !== 'string' || !Object.hasOwn(fieldLabels, change.field) || seen.has(change.field)
         || typeof change.before !== 'string' || typeof change.after !== 'string'
         || change.before.length > 255 || change.after.length > 255) invalid()
       seen.add(change.field)
+      if (change.field === 'isLocked') {
+        explicitLocked = change.after === 'true' ? true : change.after === 'false' ? false : undefined
+      }
+      else if (change.field === 'lockReason') {
+        lockReasonAfter = change.after.trim() || undefined
+      }
       return `${fieldLabels[change.field as keyof typeof fieldLabels]}: ${displayValue(change.field, change.before)} → ${displayValue(change.field, change.after)}`
     })
     if (action !== 'MaterialGroup.edit' && details.length) invalid()
 
-    const summaryLines = parseSummaryLines(item.summary, action)
-    const textLines = details.length ? details : summaryLines
+    const summaryMeta = parseSummaryMeta(item.summary, action)
+    const textLines = details.length ? details : summaryMeta.lines
+    const lockMeta: MaterialGroupLockMeta | undefined = explicitLocked !== undefined
+      ? { isLocked: explicitLocked, explicitTransition: true, ...(lockReasonAfter ? { reason: lockReasonAfter } : {}) }
+      : summaryMeta.isLocked !== undefined
+        ? { isLocked: summaryMeta.isLocked, explicitTransition: false }
+        : undefined
 
     // Keep DATETIME wall-clock values as stored; no timezone offset is invented.
     const stamp = item.createdAt
@@ -137,12 +159,67 @@ export function mapMaterialGroupHistoryPage(
       author: item.actorName || 'Unbekannt',
       readonly: true,
       text: textLines.length ? textLines.join('\n') : undefined,
+      ...(lockMeta ? { lockMeta } : {}),
     }
   })
 
   const nextBeforeId = page.nextBeforeId === null ? null : parseUint64(page.nextBeforeId)
   if (nextBeforeId !== null && (entries.length !== 100 || entries.at(-1)?.id !== nextBeforeId)) invalid()
   return { entries, nextBeforeId }
+}
+
+/**
+ * Extracts only genuine group lock/unlock transitions as clean timeline entries
+ * matching the frontend design, ignoring unrelated audit edits.
+ */
+export function toGroupLockTimelineEntries(entries: MaterialGroupHistoryItem[]): MaterialLogEntry[] {
+  const result: MaterialLogEntry[] = []
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    const meta = entry.lockMeta
+    if (!meta) continue
+
+    let shouldEmit = meta.explicitTransition
+    if (!shouldEmit) {
+      let olderMeta: MaterialGroupLockMeta | undefined
+      for (let j = i + 1; j < entries.length; j++) {
+        if (entries[j]?.lockMeta) {
+          olderMeta = entries[j]!.lockMeta
+          break
+        }
+      }
+      shouldEmit = olderMeta !== undefined && olderMeta.isLocked !== meta.isLocked
+    }
+    if (!shouldEmit) continue
+
+    if (meta.isLocked) {
+      result.push({
+        id: `grp-lock-${entry.id}`,
+        type: 'note',
+        date: entry.date,
+        timestamp: entry.timestamp,
+        title: 'Gruppe gesperrt',
+        text: meta.reason
+          ? `Gruppe gesperrt: ${meta.reason}`
+          : 'Gruppe für Aktionsplanungen gesperrt.',
+        author: entry.author,
+        readonly: true,
+      })
+    }
+    else {
+      result.push({
+        id: `grp-unlock-${entry.id}`,
+        type: 'checked',
+        date: entry.date,
+        timestamp: entry.timestamp,
+        title: 'Gruppe entsperrt',
+        text: 'Sperre für Aktionsplanungen aufgehoben.',
+        author: entry.author,
+        readonly: true,
+      })
+    }
+  }
+  return result
 }
 
 function errorMessage(error: unknown): string {

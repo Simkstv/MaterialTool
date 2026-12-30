@@ -1,17 +1,12 @@
 {
   "version": 2,
-  "dgSpecHash": "p5rAzsQIDiA=",
-  "success": false,
+  "dgSpecHash": "KqfITKvbnWo=",
+  "success": true,
   "projectFilePath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
-  "expectedPackageFiles": [],
-  "logs": [
-    {
-      "code": "NU1301",
-      "level": "Error",
-      "message": "Der Dienstindex für die Quelle \"https://api.nuget.org/v3/index.json\" konnte nicht geladen werden.\n  Connection refused (127.0.0.1:59112)\n  Connection refused",
-      "projectPath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
-      "filePath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
-      "targetGraphs": []
-    }
-  ]
+  "expectedPackageFiles": [
+    "/Users/benni/.nuget/packages/microsoft.aspnetcore.openapi/10.0.16/microsoft.aspnetcore.openapi.10.0.16.nupkg.sha512",
+    "/Users/benni/.nuget/packages/microsoft.openapi/2.13.0/microsoft.openapi.2.13.0.nupkg.sha512",
+    "/Users/benni/.nuget/packages/mysqlconnector/3.0.0/mysqlconnector.3.0.0.nupkg.sha512"
+  ],
+  "logs": []
 }

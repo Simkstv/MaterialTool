@@ -10,11 +10,11 @@
         "projectUniqueName": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
         "projectName": "Backend",
         "projectPath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
-        "packagesPath": ".nuget/packages/",
+        "packagesPath": "/Users/benni/.nuget/packages/",
         "outputPath": "/Users/benni/Documents/MaterialTool/backend/obj/",
         "projectStyle": "PackageReference",
         "configFilePaths": [
-          "/Users/benni/Documents/MaterialTool/backend/.nuget/NuGet/NuGet.Config"
+          "/Users/benni/.nuget/NuGet/NuGet.Config"
         ],
         "originalTargetFrameworks": [
           "net10.0"

@@ -31,6 +31,7 @@ function load(path, imports = {}) {
 const materialHistory = load('../app/lib/materialHistory.ts')
 const {
   mapMaterialGroupHistoryPage,
+  toGroupLockTimelineEntries,
   createMaterialGroupHistorySession,
   groupWriteFingerprint,
   createGroupAutosaveController,
@@ -380,4 +381,45 @@ test('autosave cancellation clears timers and ignores late responses', async () 
   resolveSave({ status: 'success' })
   await running
   assert.equal(controller.state.status, 'idle')
+})
+
+test('toGroupLockTimelineEntries emits only real lock/unlock transitions in frontend format', () => {
+  const explicit = mapMaterialGroupHistoryPage(page([
+    event('30', {
+      changes: [{ field: 'isLocked', before: 'true', after: 'false' }],
+    }),
+    event('20', {
+      changes: [{ field: 'itemCount', before: '5', after: '6' }],
+    }),
+    event('10', {
+      changes: [
+        { field: 'isLocked', before: 'false', after: 'true' },
+        { field: 'lockReason', before: '', after: 'Wird gereinigt' },
+      ],
+    }),
+  ]), scope, null).entries
+
+  const explicitTimeline = toGroupLockTimelineEntries(explicit)
+  assert.equal(explicitTimeline.length, 2)
+  assert.equal(explicitTimeline[0].id, 'grp-unlock-30')
+  assert.equal(explicitTimeline[0].title, 'Gruppe entsperrt')
+  assert.equal(explicitTimeline[0].text, 'Sperre für Aktionsplanungen aufgehoben.')
+  assert.equal(explicitTimeline[1].id, 'grp-lock-10')
+  assert.equal(explicitTimeline[1].title, 'Gruppe gesperrt')
+  assert.equal(explicitTimeline[1].text, 'Gruppe gesperrt: Wird gereinigt')
+
+  // Legacy summary-only entries (like repeated item edits while unlocked) only emit on flips.
+  const legacy = mapMaterialGroupHistoryPage(page([
+    event('5', { summary: { name: 'Sudan 1', isLocked: false, itemCount: 6 } }),
+    event('4', { summary: { name: 'Sudan 1', isLocked: true, itemCount: 6 } }),
+    event('3', { summary: { name: 'Sudan 1', isLocked: false, itemCount: 6 } }),
+    event('2', { summary: { name: 'Sudan 1', isLocked: false, itemCount: 7 } }),
+    event('1', { summary: { name: 'Sudan 1', isLocked: false, itemCount: 8 } }),
+  ]), scope, null).entries
+
+  const legacyTimeline = toGroupLockTimelineEntries(legacy)
+  assert.equal(legacyTimeline.length, 2)
+  assert.equal(legacyTimeline[0].id, 'grp-unlock-5')
+  assert.equal(legacyTimeline[1].id, 'grp-lock-4')
+  assert.equal(legacyTimeline[1].text, 'Gruppe für Aktionsplanungen gesperrt.')
 })

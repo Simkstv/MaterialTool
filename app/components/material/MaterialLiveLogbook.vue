@@ -118,18 +118,11 @@ function canDeleteEntry(entry: MaterialLogEntryRecord): boolean {
   return isAuthor || hasPermission('Material.delete')
 }
 
-const timelineEntries = computed<TimelineLogEntry[]>(() => {
-  const manual = state.value.entries.map(entry => toTimelineLogEntry(entry, {
+const timelineEntries = computed<TimelineLogEntry[]>(() =>
+  state.value.entries.map(entry => toTimelineLogEntry(entry, {
     canModifyBody: canEditBody(entry) || canDeleteEntry(entry),
-  }))
-  const audit: TimelineLogEntry[] = historyState.value.entries.map(entry => ({
-    ...entry,
-    id: `audit:${entry.id}`,
-    readonly: true,
-    isAudit: true,
-  }))
-  return [...manual, ...audit]
-})
+  })),
+)
 
 const currentUserDisplayName = computed(() => fullName.value.trim())
 
@@ -348,33 +341,14 @@ onScopeDispose(() => {
 
 <template>
   <div class="flex flex-col gap-3">
-    <div class="flex items-center justify-between gap-2">
+    <template v-if="!context">
       <h3 class="text-sm font-medium leading-5 text-muted-foreground">
         Logbuch
       </h3>
-      <Button
-        v-if="context"
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        class="text-muted-foreground hover:text-foreground"
-        aria-label="Logbuch aktualisieren"
-        :disabled="isLoading || isBusy"
-        @click="handleReload"
-      >
-        <RefreshCw
-          class="size-3.5"
-          :class="isLoading ? 'animate-spin' : undefined"
-        />
-      </Button>
-    </div>
-
-    <p
-      v-if="!context"
-      class="text-sm text-muted-foreground"
-    >
-      Du hast keine Berechtigung für das Materiallogbuch.
-    </p>
+      <p class="text-sm text-muted-foreground">
+        Du hast keine Berechtigung für das Materiallogbuch.
+      </p>
+    </template>
 
     <template v-else>
       <p
@@ -394,14 +368,6 @@ onScopeDispose(() => {
       </p>
 
       <p
-        v-if="historyState.status === 'error'"
-        role="alert"
-        class="text-xs text-muted-foreground"
-      >
-        Systemänderungen konnten nicht geladen werden: {{ historyState.error }}
-      </p>
-
-      <p
         v-if="mutationError"
         role="alert"
         class="text-sm text-destructive"
@@ -412,12 +378,12 @@ onScopeDispose(() => {
       <MaterialTimelineLog
         v-if="state.status === 'ready' || historyState.status === 'ready' || timelineEntries.length > 0"
         ref="timelineLogRef"
+        title="Logbuch"
         :entries="timelineEntries"
         :current-user-name="currentUserDisplayName"
         :show-composer="true"
         :show-filters="true"
         :show-pinned="true"
-        :show-system-toggle="true"
         composer-placeholder="Notiz nachtragen (z. B. noch leicht feucht) …"
         empty-text="Noch keine Logbucheinträge vorhanden."
         @add-entry="handleAddEntry"
@@ -425,10 +391,27 @@ onScopeDispose(() => {
         @delete-note="handleDeleteNote"
         @toggle-pin="handleTogglePin"
         @resolve-entry="handleResolveEntry"
-      />
+      >
+        <template #actions>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            class="text-muted-foreground hover:text-foreground"
+            aria-label="Logbuch aktualisieren"
+            :disabled="isLoading || isBusy"
+            @click="handleReload"
+          >
+            <RefreshCw
+              class="size-3.5"
+              :class="isLoading ? 'animate-spin' : undefined"
+            />
+          </Button>
+        </template>
+      </MaterialTimelineLog>
 
       <Button
-        v-if="state.nextBeforeId || historyState.nextBeforeId"
+        v-if="state.nextBeforeId"
         type="button"
         variant="outline"
         size="sm"

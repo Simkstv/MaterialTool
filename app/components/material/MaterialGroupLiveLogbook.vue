@@ -3,6 +3,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { Info } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
@@ -12,7 +13,11 @@ import { materialGroupApi } from '@/services/materialGroupApi'
 import { materialGroupLogApi } from '@/services/materialGroupLogApi'
 import { materialLogApi } from '@/services/materialLogApi'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
-import { createMaterialGroupHistorySession, emptyMaterialGroupHistory } from '@/lib/materialGroupHistory'
+import {
+  createMaterialGroupHistorySession,
+  emptyMaterialGroupHistory,
+  toGroupLockTimelineEntries,
+} from '@/lib/materialGroupHistory'
 import { fileToMaterialLogPhotoPayload } from '@/lib/materialLogEntries'
 import {
   type MaterialGroupLogContext,
@@ -128,13 +133,8 @@ const recordByTimelineId = computed(() => {
 
 const timelineEntries = computed<TimelineLogEntry[]>(() => {
   const manual = state.value.entries.map(toGroupTimelineEntry)
-  const audit: TimelineLogEntry[] = historyState.value.entries.map(entry => ({
-    ...entry,
-    id: `audit:${entry.id}`,
-    readonly: true,
-    isAudit: true,
-  }))
-  return [...manual, ...audit]
+  const lockEvents = toGroupLockTimelineEntries(historyState.value.entries)
+  return [...manual, ...lockEvents]
 })
 
 const pinnedEntries = computed<MaterialLogEntry[]>(() =>
@@ -310,7 +310,7 @@ defineExpose({
 
 <template>
   <div class="flex flex-col gap-3">
-    <div class="flex items-center justify-between gap-2">
+    <template v-if="!context">
       <div class="flex items-center gap-1.5">
         <h3 class="text-sm font-medium leading-5 text-muted-foreground">Logbuch</h3>
         <Tooltip>
@@ -324,29 +324,33 @@ defineExpose({
             </button>
           </TooltipTrigger>
           <TooltipContent side="right" class="max-w-xs">
-            Eigene Gruppennotizen bleiben nur in der Gruppe. Einträge von enthaltenen Einzelmaterialien und automatische Änderungen erscheinen hier live – werden Probleme dort als behoben markiert, wird das auch beim Einzelmaterial übernommen.
+            Eigene Gruppennotizen bleiben nur in der Gruppe. Einträge von enthaltenen Einzelmaterialien erscheinen hier live – werden Probleme dort als behoben markiert, wird das auch beim Einzelmaterial übernommen.
           </TooltipContent>
         </Tooltip>
       </div>
-    </div>
-
-    <p v-if="!context" class="text-sm text-muted-foreground">
-      Du hast keine Berechtigung für das Gruppenlogbuch.
-    </p>
+      <p class="text-sm text-muted-foreground">
+        Du hast keine Berechtigung für das Gruppenlogbuch.
+      </p>
+    </template>
 
     <template v-else>
-      <p
+      <div
         v-if="(state.status === 'idle' || state.status === 'loading') && timelineEntries.length === 0"
         role="status"
-        class="text-sm text-muted-foreground"
+        aria-busy="true"
+        aria-label="Logbucheinträge werden geladen"
+        class="flex flex-col gap-3"
       >
-        Logbucheinträge werden geladen …
-      </p>
+        <span class="sr-only">Logbucheinträge werden geladen …</span>
+        <div class="flex items-center gap-1.5">
+          <h3 class="text-sm font-medium leading-5 text-muted-foreground">Logbuch</h3>
+        </div>
+        <Skeleton class="h-10 w-full rounded-md" />
+        <Skeleton class="h-14 w-full rounded-lg" />
+        <Skeleton class="h-14 w-full rounded-lg" />
+      </div>
       <p v-if="state.status === 'error'" role="alert" class="text-sm text-destructive">
         {{ state.error }}
-      </p>
-      <p v-if="historyState.status === 'error'" role="alert" class="text-xs text-muted-foreground">
-        Systemänderungen konnten nicht geladen werden: {{ historyState.error }}
       </p>
       <p v-if="mutationError" role="alert" class="text-sm text-destructive">
         {{ mutationError }}
@@ -355,12 +359,12 @@ defineExpose({
       <MaterialTimelineLog
         v-if="state.status === 'ready' || historyState.status === 'ready' || timelineEntries.length > 0"
         ref="timelineLogRef"
+        title="Logbuch"
         :entries="timelineEntries"
         :current-user-name="currentUserDisplayName"
         :show-composer="true"
         :show-filters="true"
         :show-pinned="showPinned"
-        :show-system-toggle="true"
         :clickable-sources="clickableSources"
         composer-placeholder="Gruppennotiz schreiben …"
         empty-text="Noch keine Logbucheinträge in dieser Gruppe."
@@ -370,7 +374,24 @@ defineExpose({
         @toggle-pin="handleTogglePin"
         @resolve-entry="handleResolveEntry"
         @source-click="handleSourceClick"
-      />
+      >
+        <template #title-after>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Hinweis zum Logbuch"
+              >
+                <Info class="size-3.5" aria-hidden="true" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right" class="max-w-xs">
+              Eigene Gruppennotizen bleiben nur in der Gruppe. Einträge von enthaltenen Einzelmaterialien erscheinen hier live – werden Probleme dort als behoben markiert, wird das auch beim Einzelmaterial übernommen.
+            </TooltipContent>
+          </Tooltip>
+        </template>
+      </MaterialTimelineLog>
 
       <Button
         v-if="historyState.nextBeforeId"
@@ -381,7 +402,7 @@ defineExpose({
         :disabled="isLoading || isBusy"
         @click="historySession.loadOlder"
       >
-        Ältere Systemänderungen laden
+        Ältere Sperr-Einträge laden
       </Button>
     </template>
   </div>

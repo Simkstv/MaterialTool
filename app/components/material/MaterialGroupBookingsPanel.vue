@@ -3,6 +3,7 @@ import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { ChevronRight } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { usePermissions } from '@/composables/usePermissions'
@@ -141,13 +142,17 @@ const hasAnyBookings = computed(() =>
       </div>
     </div>
 
-    <p
+    <div
       v-if="state.status === 'idle' || state.status === 'loading'"
       role="status"
-      class="text-sm text-muted-foreground"
+      aria-busy="true"
+      aria-label="Buchungen werden geladen"
+      class="flex flex-col gap-2"
     >
-      Buchungen werden geladen …
-    </p>
+      <span class="sr-only">Buchungen werden geladen …</span>
+      <Skeleton class="h-9 w-full rounded-lg" />
+      <Skeleton class="h-9 w-full rounded-lg" />
+    </div>
 
     <div
       v-else-if="state.status === 'error'"
