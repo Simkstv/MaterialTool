@@ -8,6 +8,7 @@ import {
   Plus,
   Printer,
   Settings,
+  Share2,
   ShoppingCart,
   Star,
   Trash2,
@@ -17,6 +18,8 @@ import { toast } from 'vue-sonner'
 
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
+import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
+import ActionShareModal from '@/components/aktionen/ActionShareModal.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import AppModal from '@/components/common/AppModal.vue'
@@ -148,6 +151,9 @@ const matchedMockAction = computed(() =>
 const liveDetailState = ref(emptyActionDetailState())
 const isLiveLoading = computed(() => !frontendOnly && (liveDetailState.value.status === 'idle' || liveDetailState.value.status === 'loading'))
 const isLiveError = computed(() => !frontendOnly && liveDetailState.value.status === 'error')
+const isAccessRequired = computed(() => isLiveError.value && liveDetailState.value.accessRequired === true)
+const joinModalOpen = ref(false)
+const shareModalOpen = ref(false)
 const detail = computed<ActionDetailApiDto | null>(() => (!frontendOnly ? liveDetailState.value.item : null))
 const isSavingAction = ref(false)
 const isMutatingChild = ref(false)
@@ -1140,6 +1146,7 @@ const participantsDraft = reactive({
   members: [] as ActionParticipantMemberApiDto[],
 })
 const canManagePeople = computed(() => frontendOnly || detail.value?.canManagePeople === true)
+const canShare = computed(() => detail.value?.canManagePeople === true)
 
 /** Änderungen an der AK-Leitung können die eigenen Rechte ändern: Stand vom Server neu laden */
 function refreshAfterLeadChange(...groups: ActionWorkgroupApiDto[]) {
@@ -1569,7 +1576,7 @@ watch(activeTab, (tab) => {
     <PageHeader
       v-model="activeTab"
       :title="actionTitle || 'Aktion'"
-      :tabs="tabs"
+      :tabs="isAccessRequired ? [] : tabs"
       show-back
       sticky-tab-nav
       back-label="Zurück zu allen Aktionen"
@@ -1579,7 +1586,7 @@ watch(activeTab, (tab) => {
       @back="router.push('/actions')"
       @remove-tab="handleRemoveTab"
     >
-      <template #tabs-append>
+      <template v-if="!isAccessRequired" #tabs-append>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <Button
@@ -1648,7 +1655,7 @@ watch(activeTab, (tab) => {
         </div>
       </template>
 
-      <template #title-suffix>
+      <template v-if="!isAccessRequired" #title-suffix>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -1667,7 +1674,18 @@ watch(activeTab, (tab) => {
         </Button>
       </template>
 
-      <template #actions>
+      <template v-if="!isAccessRequired" #actions>
+        <Button
+          v-if="canShare"
+          variant="ghost"
+          size="icon-sm"
+          class="md:hidden"
+          aria-label="Aktion teilen"
+          @click="shareModalOpen = true"
+        >
+          <Share2 class="size-4" />
+        </Button>
+
         <Button
           variant="ghost"
           size="icon-sm"
@@ -1706,6 +1724,17 @@ watch(activeTab, (tab) => {
         </Button>
 
         <Button
+          v-if="canShare"
+          variant="outline"
+          size="sm"
+          class="hidden md:inline-flex"
+          @click="shareModalOpen = true"
+        >
+          <Share2 class="size-4" />
+          Teilen
+        </Button>
+
+        <Button
           variant="outline"
           size="sm"
           class="hidden md:inline-flex"
@@ -1738,6 +1767,14 @@ watch(activeTab, (tab) => {
         <Skeleton class="h-40 w-full rounded-xl" />
         <Skeleton class="h-56 w-full rounded-xl lg:col-span-2" />
       </div>
+
+      <EmptyState
+        v-else-if="isAccessRequired"
+        title="Du bist noch nicht Teil dieser Aktion"
+        description="Mit dem Code der AK-Leitung kannst du beitreten."
+        action-label="Code eingeben"
+        @action="joinModalOpen = true"
+      />
 
       <EmptyState
         v-else-if="isLiveError"
@@ -1962,6 +1999,14 @@ watch(activeTab, (tab) => {
       :error="settingsError"
       @submit="handleSaveSettings"
       @archive="handleArchiveAction"
+    />
+
+    <ActionShareModal v-if="canShare" v-model:open="shareModalOpen" :action-id="actionId" />
+
+    <ActionJoinModal
+      v-model:open="joinModalOpen"
+      :action-id="actionId"
+      @joined="detailSession.load()"
     />
 
     <!-- Create Workgroup Modal -->

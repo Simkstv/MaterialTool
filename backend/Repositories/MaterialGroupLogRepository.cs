@@ -134,6 +134,17 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
     await cmd.ExecuteNonQueryAsync(ct);
   }
 
+  private static async Task<List<MaterialGroupLogEntryDto>> HideLockedBlockTitlesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, List<MaterialGroupLogEntryDto> entries, CancellationToken ct
+  )
+  {
+    if (entries.All(entry => entry.ActionId is null)) return entries;
+    var lockedIds = await ActionAccess.LoadLockedIdsAsync(c, t, actorId, orgId, ct);
+    return entries
+      .Select(entry => entry with { Body = MaterialBookingLog.HideBlockTitle(entry.Body, entry.ActionId, lockedIds) })
+      .ToList();
+  }
+
   private static MaterialGroupLogEntryDto MapRow(MySqlDataReader reader, string sourceType, ulong orgId, uint groupId)
   {
     var author = reader.IsDBNull(4) ? "" : reader.GetString(4).Trim();
@@ -161,6 +172,7 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
   private static async Task<MaterialGroupLogEntryDto> ReadGroupEntryByIdAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     uint groupId,
     ulong entryId,
@@ -184,7 +196,8 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
         throw new AppException(404, "MATERIAL_GROUP_LOG_NOT_FOUND", "Der Gruppen-Logbucheintrag wurde nicht gefunden.");
       entry = MapRow(reader, "group", orgId, groupId);
     }
-    var populated = await PopulateGroupPhotosAsync(c, t, orgId, groupId, [entry], ct);
+    var visible = await HideLockedBlockTitlesAsync(c, t, actorId, orgId, [entry], ct);
+    var populated = await PopulateGroupPhotosAsync(c, t, orgId, groupId, visible, ct);
     return populated[0];
   }
 
@@ -364,6 +377,7 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
         .Take(MaxFeedEntries)
         .ToList();
 
+      merged = await HideLockedBlockTitlesAsync(c, t, actorId, orgId, merged, ct);
       merged = await PopulateGroupPhotosAsync(c, t, orgId, groupId, merged, ct);
       merged = await PopulateMemberMaterialPhotosAsync(c, t, orgId, merged, ct);
 
@@ -391,7 +405,7 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
       }
       await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.create",
         new { groupId, entryType = values.EntryType, isPinned = values.IsPinned, hasPhoto = values.Photo is not null }, ct);
-      return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
+      return await ReadGroupEntryByIdAsync(c, t, actorId, orgId, groupId, entryId, ct);
     }, ct);
 
   public Task<MaterialGroupLogEntryDto> UpdateAsync(
@@ -421,7 +435,7 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
       await cmd.ExecuteNonQueryAsync(ct);
       await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.edit",
         new { groupId, entryType = nextType }, ct);
-      return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
+      return await ReadGroupEntryByIdAsync(c, t, actorId, orgId, groupId, entryId, ct);
     }, ct);
 
   public Task<MaterialGroupLogEntryDto> UpdateFlagsAsync(
@@ -457,7 +471,7 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
       await cmd.ExecuteNonQueryAsync(ct);
       await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.flags",
         new { groupId, isPinned = nextPinned, isResolved = nextResolved }, ct);
-      return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
+      return await ReadGroupEntryByIdAsync(c, t, actorId, orgId, groupId, entryId, ct);
     }, ct);
 
   public Task<MaterialGroupLogEntryDto> UploadPhotoAsync(
@@ -500,7 +514,7 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
 
       await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.photo",
         new { groupId, byteSize = photo.ByteSize, contentType = photo.ContentType }, ct);
-      return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
+      return await ReadGroupEntryByIdAsync(c, t, actorId, orgId, groupId, entryId, ct);
     }, ct);
 
   public Task<MaterialLogPhotoDownload> GetPhotoAsync(

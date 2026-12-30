@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { Lock } from '@lucide/vue'
 import { NuxtLink } from '#components'
 
+import { useActionJoin } from '@/composables/useActionJoin'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useCardTilt } from '@/composables/useCardTilt'
@@ -69,6 +71,7 @@ const {
 } = useActionTransition()
 
 const { frontendOnly } = useCurrentUser()
+const { interceptLockedAction } = useActionJoin()
 const { getStickers, getAppearance } = useActionStickers()
 
 const isClient = ref(false)
@@ -108,6 +111,7 @@ const isEmber = computed(() => effectiveColor.value === 'ember')
 const isHolo = computed(() => effectiveColor.value === 'holo')
 const iconComponent = computed(() => getActionIconComponent(effectiveIcon.value))
 const bannerClass = computed(() => getActionCardClass(effectiveColor.value))
+const isLocked = computed(() => props.interactive && props.action.canAccess === false)
 const inPlanning = computed(() => isActionInPlanning(props.action))
 const dateRange = computed(() => formatDateRange(props.action))
 const isPastAction = computed(() => {
@@ -249,13 +253,13 @@ function getStickerStyle(sticker: ActionSticker, idx: number) {
 
 function handleCardPointerDown() {
   onPointerDown()
-  if (props.interactive && !props.disableTransition) {
+  if (props.interactive && !props.disableTransition && !isLocked.value) {
     setTransitionActionId(props.action.id, effectiveColor.value)
   }
 }
 
 function handleCardClick() {
-  if (props.interactive && !props.disableTransition) {
+  if (props.interactive && !props.disableTransition && !isLocked.value) {
     setTransitionActionId(props.action.id, effectiveColor.value)
   }
 }
@@ -276,6 +280,7 @@ function handleCardClick() {
     @pointerdown="handleCardPointerDown"
     @pointerup="onPointerUp"
     @pointerleave="onPointerLeave"
+    @click.capture="interceptLockedAction($event, props.action)"
     @click="handleCardClick"
   >
     <!-- Card Surface (clipped to rounded corners; container-query scaled typography/icons/padding) -->
@@ -386,7 +391,11 @@ function handleCardClick() {
 
         <!-- Footer: Date left, scope & participants right -->
         <div class="action-card-footer flex items-center justify-between gap-2 font-semibold opacity-80 tabular-nums">
-          <span class="truncate">{{ dateRange }}</span>
+          <span class="flex min-w-0 items-center gap-1">
+            <Lock v-if="isLocked" class="size-3 shrink-0" aria-hidden="true" />
+            <span v-if="isLocked" class="sr-only">Zugang nur mit Code</span>
+            <span class="truncate">{{ dateRange }}</span>
+          </span>
           <span class="shrink-0">{{ footerMetaLabel }}</span>
         </div>
       </div>
