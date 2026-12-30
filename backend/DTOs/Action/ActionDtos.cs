@@ -46,7 +46,8 @@ public sealed record ActionSummaryDto(
   uint Revision,
   string CreatedAt,
   string UpdatedAt,
-  bool IsAssigned = false
+  bool IsAssigned = false,
+  bool CanAccess = true
 );
 
 public sealed record ActionOrganizationMemberDto(
@@ -183,6 +184,13 @@ public sealed record ActionDetailDto(
 // --------------------------------------------------
 // Request DTOs & validated value records
 // --------------------------------------------------
+
+public sealed record ActionJoinCodeDto(string? Code, string? CreatedAt);
+
+public sealed class ActionJoinRequest
+{
+  public string? Code { get; init; }
+}
 
 public sealed class ActionStickerRequest
 {

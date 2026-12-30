@@ -410,6 +410,8 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
     {
+      if (actionKey is not null)
+        await ActionAccess.RequireForKeyAsync(c, t, actorId, orgId, actionKey, ct);
       var org = orgId.ToString(CultureInfo.InvariantCulture);
       var lists = new List<ShoppingListBuilder>();
       await using (var cmd = Command(c, t, """
@@ -439,6 +441,15 @@ public sealed class CookbookRepository(
         }
       }
 
+      // Ohne Filter nur Listen von Aktionen, zu denen die Person Zugang hat.
+      if (actionKey is null && lists.Count > 0)
+      {
+        var lockedKeys = (await ActionAccess.LoadLockedIdsAsync(c, t, actorId, orgId, ct))
+          .Select(id => id.ToString(CultureInfo.InvariantCulture))
+          .ToHashSet(StringComparer.Ordinal);
+        lists.RemoveAll(list => lockedKeys.Contains(list.ActionKey));
+      }
+
       if (lists.Count > 0)
       {
         var lookup = lists.ToDictionary(l => l.Id);
@@ -454,7 +465,8 @@ public sealed class CookbookRepository(
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
         {
-          lookup[reader.GetUInt64(0)].Items.Add(new ShoppingListItemDto(
+          if (!lookup.TryGetValue(reader.GetUInt64(0), out var list)) continue;
+          list.Items.Add(new ShoppingListItemDto(
             reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture),
             reader.GetString(2),
             reader.GetBoolean(3),
@@ -478,6 +490,7 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create"], async (c, t, _) =>
     {
+      await ActionAccess.RequireForKeyAsync(c, t, actorId, orgId, values.ActionKey, ct);
       await using var cmd = Command(c, t, """
         INSERT INTO shopping_lists
           (organization_id, action_key, recipe_entry_keys_json, portion_overrides_json, hidden_ingredient_keys_json, revision, created_by)
@@ -511,7 +524,8 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, _) =>
     {
-      await LockShoppingListAsync(c, t, orgId, listId, values.Revision!.Value, ct);
+      await LockShoppingListAsync(c, t, actorId, orgId, listId, values.Revision!.Value, ct);
+      await ActionAccess.RequireForKeyAsync(c, t, actorId, orgId, values.ActionKey, ct);
       await using var cmd = Command(c, t, """
         UPDATE shopping_lists
         SET action_key = @actionKey,
@@ -547,7 +561,7 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.delete"], async (c, t, _) =>
     {
-      await LockShoppingListAsync(c, t, orgId, listId, revision, ct);
+      await LockShoppingListAsync(c, t, actorId, orgId, listId, revision, ct);
       await using var cmd = Command(c, t, """
         UPDATE shopping_lists
         SET archived_at = UTC_TIMESTAMP(6), revision = revision + 1
@@ -571,7 +585,7 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, _) =>
     {
-      await LockShoppingListAsync(c, t, orgId, listId, values.Revision, ct);
+      await LockShoppingListAsync(c, t, actorId, orgId, listId, values.Revision, ct);
 
       if (values.ItemId.HasValue)
       {
@@ -663,10 +677,11 @@ public sealed class CookbookRepository(
          AND l.archived_at IS NULL
         WHERE a.organization_id = @org
           {archivedClause}
+          AND {ActionAccess.Predicate}
         GROUP BY a.id, a.title, a.start_date, a.end_date
         ORDER BY a.start_date ASC, a.id ASC
         LIMIT 100;
-        """, ("@org", orgId));
+        """, ("@org", orgId), ("@actor", actorId));
       await using var reader = await cmd.ExecuteReaderAsync(ct);
       while (await reader.ReadAsync(ct))
       {
@@ -913,6 +928,7 @@ public sealed class CookbookRepository(
   private static async Task LockShoppingListAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     ulong listId,
     uint revision,
@@ -920,13 +936,20 @@ public sealed class CookbookRepository(
   )
   {
     await using var cmd = Command(c, t, """
-      SELECT revision FROM shopping_lists
+      SELECT revision, action_key FROM shopping_lists
       WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
       """, ("@org", orgId), ("@id", listId));
-    var current = await cmd.ExecuteScalarAsync(ct);
-    if (current is null || current is DBNull)
-      throw new AppException(404, "SHOPPING_LIST_NOT_FOUND", "Die Einkaufsliste wurde nicht gefunden.");
-    if (Convert.ToUInt32(current, CultureInfo.InvariantCulture) != revision)
+    uint current;
+    string actionKey;
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "SHOPPING_LIST_NOT_FOUND", "Die Einkaufsliste wurde nicht gefunden.");
+      current = reader.GetUInt32(0);
+      actionKey = reader.GetString(1);
+    }
+    await ActionAccess.RequireForKeyAsync(c, t, actorId, orgId, actionKey, ct);
+    if (current != revision)
       throw new AppException(409, "SHOPPING_LIST_REVISION_CONFLICT", "Die Einkaufsliste wurde zwischenzeitlich geändert. Lade sie erneut.");
   }
 
@@ -1174,12 +1197,13 @@ public sealed class CookbookRepository(
   )
   {
     public ulong Id { get; } = id;
+    public string ActionKey { get; } = actionKey;
     public List<ShoppingListItemDto> Items { get; } = [];
 
     public ShoppingListDto Build() => new(
       Id.ToString(CultureInfo.InvariantCulture),
       orgId,
-      actionKey,
+      ActionKey,
       recipeEntryKeys,
       portionOverrides,
       hiddenIngredientKeys,

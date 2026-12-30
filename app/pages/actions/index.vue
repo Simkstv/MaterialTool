@@ -14,11 +14,13 @@ import { toast } from 'vue-sonner'
 
 import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
+import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionYearCalendar from '@/components/aktionen/ActionYearCalendar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import { useActionJoin } from '@/composables/useActionJoin'
 import { useActions } from '@/composables/useActions'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
@@ -72,6 +74,8 @@ const {
   saveActionStickers,
 } = useActions()
 const { setStickers } = useActionStickers()
+const { joinTarget, clearJoinTarget } = useActionJoin()
+onBeforeUnmount(clearJoinTarget)
 
 const demoSeedActions = ref<ActionItem[]>([])
 if (import.meta.dev && frontendOnly) {
@@ -683,6 +687,14 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       :loading="isCreatingAction"
       :error="createFormError"
       @submit="handleCreateSubmit"
+    />
+
+    <ActionJoinModal
+      :open="joinTarget !== null"
+      :action-id="joinTarget?.id ?? ''"
+      :action-title="joinTarget?.title ?? ''"
+      @update:open="(open) => !open && clearJoinTarget()"
+      @joined="(id) => navigateTo(`/actions/${id}`)"
     />
   </PageHeader>
 </template>

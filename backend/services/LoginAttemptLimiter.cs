@@ -9,6 +9,9 @@ public sealed class LoginAttemptLimiter : IDisposable
   // Passwort- und Codeprüfungen im Konto: jeder Versuch zählt.
   private readonly PartitionedRateLimiter<ulong> _limiter = Create<ulong>(5);
 
+  // Beitrittscodes für Aktionen: jeder Versuch zählt.
+  private readonly PartitionedRateLimiter<ulong> _actionJoins = Create<ulong>(10);
+
   // Login: nur Fehlversuche zählen. Die enge Grenze gilt je Konto und Client,
   // damit Fremde ein Konto nicht für dessen Besitzer sperren können.
   private readonly PartitionedRateLimiter<(ulong UserId, string Client)> _clientFailures =
@@ -38,6 +41,12 @@ public sealed class LoginAttemptLimiter : IDisposable
     return lease.IsAcquired;
   }
 
+  public bool TryAcquireActionJoin(ulong userId)
+  {
+    using var lease = _actionJoins.AttemptAcquire(userId, 1);
+    return lease.IsAcquired;
+  }
+
   // Die Lease muss bis nach RecordLoginFailure gehalten werden.
   public ValueTask<RateLimitLease> EnterLoginAsync(
     ulong userId,
@@ -62,6 +71,7 @@ public sealed class LoginAttemptLimiter : IDisposable
   public void Dispose()
   {
     _limiter.Dispose();
+    _actionJoins.Dispose();
     _loginGate.Dispose();
     _clientFailures.Dispose();
     _accountFailures.Dispose();

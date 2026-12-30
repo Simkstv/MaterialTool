@@ -21,7 +21,7 @@ public sealed class ActionPlannerRepository(
     ulong actionId,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       var blocks = await LoadBlocksAsync(c, t, orgId, actionId, null, ct);
@@ -41,7 +41,7 @@ public sealed class ActionPlannerRepository(
     ActionPlannerBlockWriteValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
@@ -115,7 +115,7 @@ public sealed class ActionPlannerRepository(
     ActionPlannerBlockWriteValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
@@ -203,7 +203,7 @@ public sealed class ActionPlannerRepository(
     ActionPlannerBlockMoveValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
@@ -264,7 +264,7 @@ public sealed class ActionPlannerRepository(
     uint revision,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockBlockAsync(c, t, orgId, actionId, blockId, revision, ct);
@@ -318,7 +318,7 @@ public sealed class ActionPlannerRepository(
     uint revision,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
 
@@ -406,7 +406,7 @@ public sealed class ActionPlannerRepository(
     ActionPlannerAttachmentUploadValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
@@ -458,7 +458,7 @@ public sealed class ActionPlannerRepository(
     ActionPlannerAttachmentLinkValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
@@ -519,7 +519,7 @@ public sealed class ActionPlannerRepository(
     ulong attachmentId,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
 
@@ -564,7 +564,7 @@ public sealed class ActionPlannerRepository(
     uint revision,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
@@ -621,7 +621,7 @@ public sealed class ActionPlannerRepository(
     ulong actionId,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync<IReadOnlyList<ActionPlannerPersonOptionDto>>(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync<IReadOnlyList<ActionPlannerPersonOptionDto>>(actorId, orgId, actionId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       var includeEmail = await ActionRepository.CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct);
@@ -677,7 +677,7 @@ public sealed class ActionPlannerRepository(
     ulong? excludeBlockId,
     CancellationToken ct = default
   ) =>
-    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       DateOnly startDate;
@@ -704,6 +704,12 @@ public sealed class ActionPlannerRepository(
           "Das Enddatum darf nicht vor dem Startdatum liegen.");
 
       var materials = await LoadAvailabilityRowsAsync(c, t, orgId, actionId, startDate, endDate, excludeBlockId, null, ct);
+      // Die Belegung zählt immer, Blocktitel fremder Aktionen bleiben aber verborgen.
+      var lockedIds = (await ActionAccess.LoadLockedIdsAsync(c, t, actorId, orgId, ct)).Select(IdText).ToHashSet();
+      materials = materials.Select(row => row with
+      {
+        Bookings = row.Bookings.Select(b => lockedIds.Contains(b.ActionId) ? b with { BlockTitle = "Andere Aktion" } : b).ToList(),
+      }).ToList();
       return new ActionPlannerAvailabilityResponseDto(
         IdText(orgId),
         IdText(actionId),
@@ -751,6 +757,19 @@ public sealed class ActionPlannerRepository(
     await t.CommitAsync(ct);
     return result;
   }
+
+  // Wie ExecuteAuthorizedAsync, aber nur für Personen, die Zugang zu dieser Aktion haben.
+  private Task<T> ExecuteForActionAsync<T>(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    Func<MySqlConnection, MySqlTransaction, Task<T>> action,
+    CancellationToken ct
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  {
+    await ActionAccess.RequireAsync(c, t, actorId, orgId, actionId, ct);
+    return await action(c, t);
+  }, ct);
 
   private sealed record ActionMetadata(
     ActionPlannerDateRangeDto? DateRange,

@@ -1,10 +1,20 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using MySqlConnector;
 
 namespace Backend.Services;
 
-internal static class MaterialBookingLog
+internal static partial class MaterialBookingLog
 {
+  [GeneratedRegex("Planer-Block „.*“ in Aktion „", RegexOptions.CultureInvariant)]
+  private static partial Regex BlockTitleRegex();
+
+  // Wer keinen Zugang zur Aktion hat, sieht Aktion, Zeitraum und Menge, aber nicht den Planerblock.
+  internal static string HideBlockTitle(string body, string? actionId, IReadOnlySet<ulong> lockedActionIds) =>
+    ulong.TryParse(actionId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && lockedActionIds.Contains(id)
+      ? BlockTitleRegex().Replace(body, "Aktion „")
+      : body;
+
   internal static async Task<(string Title, string DateRange)> ReadActionSummaryAsync(
     MySqlConnection c,
     MySqlTransaction t,

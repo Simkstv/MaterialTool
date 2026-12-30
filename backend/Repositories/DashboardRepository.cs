@@ -72,7 +72,7 @@ public sealed class DashboardRepository(
       ? await LoadTodosAsync(c, t, actorId, orgId, ct)
       : new DashboardTodosSummaryDto(0, 0, []);
 
-    var news = await LoadNewsAsync(c, t, orgId, actionsEnabled, cookbookEnabled, materialEnabled, damagesEnabled, ct);
+    var news = await LoadNewsAsync(c, t, actorId, orgId, actionsEnabled, cookbookEnabled, materialEnabled, damagesEnabled, ct);
 
     await t.CommitAsync(ct);
     return new DashboardSummaryDto(todos, news);
@@ -257,6 +257,7 @@ public sealed class DashboardRepository(
   private static async Task<IReadOnlyList<DashboardNewsItemDto>> LoadNewsAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     bool actionsEnabled,
     bool cookbookEnabled,
@@ -279,7 +280,7 @@ public sealed class DashboardRepository(
       return [];
 
     var paramNames = new string[allowedActions.Count];
-    var parameters = new List<(string Name, object Value)> { ("@org", orgId) };
+    var parameters = new List<(string Name, object Value)> { ("@org", orgId), ("@actor", actorId) };
     for (var i = 0; i < allowedActions.Count; i++)
     {
       paramNames[i] = $"@a{i}";
@@ -298,6 +299,16 @@ public sealed class DashboardRepository(
       LEFT JOIN users u ON u.id = l.actor_user_id
       WHERE l.organization_id = @org
         AND l.action IN ({string.Join(", ", paramNames)})
+        AND (
+          l.action NOT LIKE 'Action.%'
+          OR l.action IN ('Action.create', 'Action.edit')
+          OR EXISTS (
+            SELECT 1 FROM actions a
+            WHERE a.organization_id = l.organization_id
+              AND a.id = CAST(l.target_id AS UNSIGNED)
+              AND {ActionAccess.Predicate}
+          )
+        )
       ORDER BY l.id DESC
       LIMIT 30;
       """;

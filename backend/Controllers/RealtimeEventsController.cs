@@ -90,7 +90,9 @@ public sealed class RealtimeEventsController(
             }
             catch (AppException) { return; }
           }
-          var json = JsonSerializer.Serialize(evt, JsonOptions);
+          var visible = await LimitToAccessAsync(evt, userId, organizationId, ct);
+          if (visible is null) continue;
+          var json = JsonSerializer.Serialize(visible, JsonOptions);
           await Response.WriteAsync($"data: {json}\n\n", ct);
         }
         await Response.Body.FlushAsync(ct);
@@ -104,6 +106,22 @@ public sealed class RealtimeEventsController(
     {
       broker.Unsubscribe(organizationId, subId);
     }
+  }
+
+  // Ohne Zugang zur Aktion kommt nur an, dass sich an der Karte oder am eigenen Zugang etwas
+  // geändert haben kann. Der Client lädt dann neu, Inhalte verlassen den Server nicht.
+  private async Task<RealtimeEvent?> LimitToAccessAsync(RealtimeEvent evt, ulong actorId, ulong orgId, CancellationToken ct)
+  {
+    var isCardEvent = evt.Type is "action.created" or "action.updated" or "action.archived" or "action.workgroup.changed";
+    var isContentEvent = !isCardEvent && (evt.Type.StartsWith("action.", StringComparison.Ordinal)
+      || evt.Type.StartsWith("planner.", StringComparison.Ordinal)
+      || evt.Type == "cookbook.shopping.changed");
+    if (!isCardEvent && !isContentEvent) return evt;
+    if (!ulong.TryParse(evt.ActionId, NumberStyles.None, CultureInfo.InvariantCulture, out var actionId)) return evt;
+
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    if (await ActionAccess.CanAccessAsync(c, null, actorId, orgId, actionId, ct) == true) return evt;
+    return isCardEvent ? evt with { Payload = null } : null;
   }
 
   private async Task<int> EnsureAuthorizedAsync(ulong actorId, ulong orgId, bool requireActionsModule, CancellationToken ct)
