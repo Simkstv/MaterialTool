@@ -11,6 +11,7 @@ using Backend.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -211,22 +212,39 @@ builder.Services.AddAuthorization(options =>
 // Rate Limiting
 // --------------------------------------------------
 
+// Client-IP aus X-Forwarded-For. Vertraut wird nur Proxys auf demselben Rechner
+// (Standardwert: Loopback); die Kette wird von rechts nach links ausgewertet.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+  options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+  options.ForwardLimit = null;
+});
+
 builder.Services.AddRateLimiter(options =>
 {
   options.RejectionStatusCode =
     StatusCodes.Status429TooManyRequests;
 
-  // Gemeinsame Obergrenze als Schutz der Backend-Ressourcen.
+  // Obergrenzen je Client, damit niemand den Login für alle blockiert.
   // Die Kontogrenze wird zusätzlich im AuthService geprüft.
-  options.AddFixedWindowLimiter("login", limiter =>
-  {
-    limiter.PermitLimit = 120;
-    limiter.Window = TimeSpan.FromMinutes(1);
-    limiter.QueueLimit = 0;
+  options.AddPolicy("login", context => PerClient(context, 30));
+  options.AddPolicy("signup", context => PerClient(context, 10));
 
-    limiter.QueueProcessingOrder =
-      QueueProcessingOrder.OldestFirst;
-  });
+  static RateLimitPartition<string> PerClient(HttpContext context, int permitLimit)
+  {
+    var client = ClientAddress.Key(context.Connection.RemoteIpAddress);
+
+    return RateLimitPartition.GetFixedWindowLimiter(
+      client,
+      _ => new FixedWindowRateLimiterOptions
+      {
+        // Ohne übermittelte Client-IP teilen sich alle diese Grenze.
+        PermitLimit = client == ClientAddress.Unknown ? 120 : permitLimit,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0
+      }
+    );
+  }
 });
 
 // --------------------------------------------------
@@ -283,6 +301,7 @@ var app = builder.Build();
 // Error Handling Middleware
 // --------------------------------------------------
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 

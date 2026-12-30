@@ -28,7 +28,7 @@ public sealed class AccountRequestController(
 
   [HttpPost("/api/auth/signup-requests")]
   [AllowAnonymous]
-  [EnableRateLimiting("login")]
+  [EnableRateLimiting("signup")]
   [RequestSizeLimit(4096)]
   public async Task<IActionResult> CreateSignupRequest(
     [FromBody] CreateAccountRequestDto request,

@@ -15,6 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { sanitizeNotesHtml } from '@/lib/notesHtml'
 import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
@@ -32,8 +33,6 @@ const props = withDefaults(defineProps<{
 })
 
 const modelValue = defineModel<string>({ default: '' })
-// Initialen Inhalt schon beim SSR rendern, danach bleibt er nicht-reaktiv (Cursor bleibt erhalten)
-const initialHtml = modelValue.value ?? ''
 
 const editorRef = ref<HTMLDivElement | null>(null)
 const linkPopoverOpen = ref(false)
@@ -61,19 +60,17 @@ const isEmpty = computed(() => {
 function syncEditorContent() {
   const el = editorRef.value
   if (!el) return
-  const next = modelValue.value ?? ''
+  const next = sanitizeNotesHtml(modelValue.value)
   if (el.innerHTML !== next) {
     el.innerHTML = next
   }
 }
 
-watch(modelValue, (next) => {
+watch(modelValue, () => {
   const el = editorRef.value
   if (!el) return
   if (document.activeElement === el) return
-  if (el.innerHTML !== (next ?? '')) {
-    el.innerHTML = next ?? ''
-  }
+  syncEditorContent()
 })
 
 watch(editorRef, (el) => {
@@ -84,7 +81,7 @@ watch(editorRef, (el) => {
 
 function handleInput() {
   if (!editorRef.value) return
-  modelValue.value = editorRef.value.innerHTML
+  modelValue.value = sanitizeNotesHtml(editorRef.value.innerHTML)
 }
 
 function syncFormats() {
@@ -286,7 +283,6 @@ onBeforeUnmount(() => {
           props.minHeightClass,
           props.disabled && 'cursor-not-allowed opacity-60',
         )"
-        v-html="initialHtml"
         @input="handleInput"
         @keydown="handleKeydown"
         @keyup="syncFormats"

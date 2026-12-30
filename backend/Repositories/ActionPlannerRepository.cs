@@ -1715,7 +1715,8 @@ public sealed class ActionPlannerRepository(
         row.WorkgroupId is null ? null : IdText(row.WorkgroupId.Value),
         primaryRecipeId,
         recipeName,
-        row.NotesHtml,
+        // Bereinigt auch Notizen, die vor der Prüfung beim Speichern entstanden sind.
+        NotesHtmlSanitizer.Sanitize(row.NotesHtml),
         row.PreferredCol,
         row.Revision,
         row.CreatedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
