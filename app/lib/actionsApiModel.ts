@@ -826,6 +826,32 @@ export function buildActionStickersUpdatePayload(
   }
 }
 
+export function toActionSummary(detail: ActionDetailApiDto): ActionSummaryApiDto {
+  return {
+    id: detail.id,
+    organizationId: detail.organizationId,
+    title: detail.title,
+    startDate: detail.startDate,
+    endDate: detail.endDate,
+    scope: detail.scope,
+    icon: detail.icon,
+    color: detail.color,
+    stickers: detail.stickers,
+    locationName: detail.locationName,
+    locationAddress: detail.locationAddress,
+    locationLat: detail.locationLat,
+    locationLon: detail.locationLon,
+    participantsCount: detail.participantsCount,
+    helpersCount: detail.helpersCount,
+    participantsLabel: detail.participantsLabel,
+    hasContent: detail.hasContent,
+    isAssigned: detail.isAssigned,
+    revision: detail.revision,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+  }
+}
+
 export function toActionItem(dto: ActionSummaryApiDto): ActionItem {
   return {
     id: dto.id,

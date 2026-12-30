@@ -13,13 +13,14 @@ import {
   mapActionDetail,
   mapActionSummary,
   toActionItem,
+  toActionSummary,
   validateActionWritePayload,
   type ActionDetailApiDto,
   type ActionStickerApiDto,
   type ActionSummaryApiDto,
   type ActionWritePayload,
 } from '@/lib/actionsApiModel'
-import { isValidRealtimeId, mergeActionSummaryEvent } from '@/lib/realtimeEvents'
+import { affectsOwnActionAssignment, isValidRealtimeId, mergeActionSummaryEvent } from '@/lib/realtimeEvents'
 
 export type ActionMutationResult<T = void> =
   | { status: 'success', data: T }
@@ -115,9 +116,13 @@ export function useActions() {
             return null
           }
         },
+        user.value.id,
       )
       if (nextItems !== state.value.items) {
         updateState({ ...state.value, items: nextItems })
+      }
+      if (mounted && context.value && affectsOwnActionAssignment(event, user.value.id)) {
+        loadInBackground()
       }
     },
     onReconnect() {
@@ -167,31 +172,6 @@ export function useActions() {
     preserveStateOnSessionEvent = false
   })
 
-  function toSummary(detail: ActionDetailApiDto): ActionSummaryApiDto {
-    return {
-      id: detail.id,
-      organizationId: detail.organizationId,
-      title: detail.title,
-      startDate: detail.startDate,
-      endDate: detail.endDate,
-      scope: detail.scope,
-      icon: detail.icon,
-      color: detail.color,
-      stickers: detail.stickers,
-      locationName: detail.locationName,
-      locationAddress: detail.locationAddress,
-      locationLat: detail.locationLat,
-      locationLon: detail.locationLon,
-      participantsCount: detail.participantsCount,
-      helpersCount: detail.helpersCount,
-      participantsLabel: detail.participantsLabel,
-      hasContent: detail.hasContent,
-      revision: detail.revision,
-      createdAt: detail.createdAt,
-      updatedAt: detail.updatedAt,
-    }
-  }
-
   async function createAction(payload: ActionWritePayload): Promise<ActionMutationResult<ActionDetailApiDto>> {
     const active = context.value
     if (!active) return { status: 'stale' }
@@ -206,7 +186,7 @@ export function useActions() {
       updateState({
         ...state.value,
         status: 'ready',
-        items: [...state.value.items, toSummary(created)].sort((a, b) => a.startDate.localeCompare(b.startDate)),
+        items: [...state.value.items, toActionSummary(created)].sort((a, b) => a.startDate.localeCompare(b.startDate)),
       }, capturedKey)
       return { status: 'success', data: created }
     }
@@ -233,7 +213,7 @@ export function useActions() {
     try {
       const updated = await actionApi.update(active.organizationId, actionId, payload)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
-      const summary = toSummary(updated)
+      const summary = toActionSummary(updated)
       updateState({
         ...state.value,
         items: state.value.items
@@ -295,7 +275,7 @@ export function useActions() {
 
       const updated = await actionApi.update(active.organizationId, actionId, payload)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
-      const summary = toSummary(updated)
+      const summary = toActionSummary(updated)
       updateState({
         ...state.value,
         items: state.value.items

@@ -216,7 +216,10 @@ const realtimeTarget = computed(() => {
 })
 
 const DASHBOARD_REFRESH_EVENTS = new Set([
-  'action.changed',
+  'action.created',
+  'action.updated',
+  'action.archived',
+  'action.workgroup.changed',
   'action.task.changed',
   'action.material.changed',
   'cookbook.recipes.changed',
