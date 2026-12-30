@@ -6,6 +6,7 @@ import { platformSettingsApi } from '@/services/platformSettingsApi'
 import type { LoginRequestDto, LoginResponseDto } from '@/types/dto'
 
 import AuthFooter from '@/components/auth/AuthFooter.vue'
+import AuthNoticeBanner from '@/components/auth/AuthNoticeBanner.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,7 @@ const props = defineProps<{
 const { frontendOnly } = useCurrentUser()
 const { data: registration, error: registrationError } = useAsyncData(
   'registration-settings',
-  async () => frontendOnly ? { signupEnabled: true, organizationSignupEnabled: true } : platformSettingsApi.registration(),
+  async () => frontendOnly ? { signupEnabled: true, organizationSignupEnabled: true, signupNotice: '' } : platformSettingsApi.registration(),
 )
 const showSignup = computed(() => registration.value?.signupEnabled ?? !!registrationError.value)
 const showOrganizationSignup = computed(() =>
@@ -106,7 +107,8 @@ async function handleLogin() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card>
+    <Card class="overflow-hidden">
+      <AuthNoticeBanner :notice="registration?.signupNotice" />
 
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">
