@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, FileText, Settings, Shield, UserPlus, Users } from '@lucide/vue'
+import { Building2, FileText, HousePlus, Settings, Shield, UserPlus, Users } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AdministrationSections from '@/components/common/AdministrationSections.vue'
@@ -13,9 +13,15 @@ const sections = [
   },
   {
     title: 'Account-Anfragen',
-    description: 'Anfragen für neue Organisationen und für Accounts aller Organisationen genehmigen oder ablehnen.',
+    description: 'Anfragen für einen Account in einer bestehenden Organisation genehmigen oder ablehnen.',
     path: '/toolverwaltung/AccountRequests',
     icon: UserPlus,
+  },
+  {
+    title: 'Organisationsanfragen',
+    description: 'Angefragte neue Organisationen genehmigen, ablehnen oder die Anfrage löschen.',
+    path: '/toolverwaltung/OrganizationRequests',
+    icon: HousePlus,
   },
   {
     title: 'Organisationsverwaltung',

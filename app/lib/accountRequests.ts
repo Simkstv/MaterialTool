@@ -264,6 +264,12 @@ export function accountRequestsPath(organizationId: string): string {
   return `/api/organizations/${organizationId}/account-requests`
 }
 
+/** Löschbar sind nur Anfragen für neue Organisationen, die noch nicht genehmigt sind. */
+export function organizationRequestPath(requestId: string): string {
+  if (!isBigIntId(requestId)) throw new Error('Ungültige Anfrage-ID.')
+  return `/api/platform/account-requests/${requestId}`
+}
+
 /** Anfragen für neue Organisationen (organizationId null) entscheidet nur die Plattform. */
 export function accountRequestActionPath(
   organizationId: string | null,

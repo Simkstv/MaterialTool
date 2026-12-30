@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RefreshCw } from '@lucide/vue'
+import { RefreshCw, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -30,12 +30,21 @@ import {
 } from '@/lib/organizationSlug'
 import { accountRequestApi } from '@/services/accountRequestApi'
 
-const props = defineProps<{ platform: boolean }>()
+const props = withDefaults(defineProps<{
+  platform: boolean
+  /** Nur in der Tool-Verwaltung: Anfragen für neue Organisationen statt für Accounts. */
+  newOrganizations?: boolean
+}>(), {
+  newOrganizations: false,
+})
 const { user, activeOrganizationId, frontendOnly } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
 
 const allowed = computed(() => !frontendOnly
-  && canAccessRoute(props.platform ? '/toolverwaltung/AccountRequests' : '/admin/AccountRequests'))
+  && canAccessRoute(!props.platform
+    ? '/admin/AccountRequests'
+    : props.newOrganizations ? '/toolverwaltung/OrganizationRequests' : '/toolverwaltung/AccountRequests'))
+const requestsLabel = computed(() => props.newOrganizations ? 'Organisationsanfragen' : 'Account-Anfragen')
 const organizationId = computed(() => props.platform ? null : activeOrganizationId.value || null)
 // Changes with the signed-in user and the organization, null without access.
 const context = computed(() => allowed.value && (props.platform || organizationId.value)
@@ -63,6 +72,7 @@ const validOrganization = computed(() =>
 const selected = ref<AccountRequestRecord | null>(null)
 const reason = ref('')
 const rejectError = ref('')
+const deleteOpen = ref(false)
 let controller: AbortController | undefined
 
 const columns = computed(() => [
@@ -80,10 +90,10 @@ const visibleRows = computed(() => {
       .some(value => value.toLowerCase().includes(term)))
 })
 const emptyText = computed(() => {
-  if (loading.value) return 'Account-Anfragen werden geladen …'
+  if (loading.value) return `${requestsLabel.value} werden geladen …`
   if (error.value) return 'Daten nicht verfügbar.'
-  if (search.value.trim()) return 'Keine passenden Account-Anfragen gefunden.'
-  return status.value === 'pending' ? 'Keine offenen Account-Anfragen.' : 'Keine Account-Anfragen vorhanden.'
+  if (search.value.trim()) return `Keine passenden ${requestsLabel.value} gefunden.`
+  return status.value === 'pending' ? `Keine offenen ${requestsLabel.value}.` : `Keine ${requestsLabel.value} vorhanden.`
 })
 const selectedName = computed(() => selected.value ? fullName(selected.value) : '')
 
@@ -109,13 +119,14 @@ async function load() {
   try {
     const items = organizationId.value
       ? await accountRequestApi.list(organizationId.value, filter, current.signal)
-      : await accountRequestApi.listForPlatform(filter, current.signal)
+      : (await accountRequestApi.listForPlatform(filter, current.signal))
+          .filter(item => item.isNewOrganization === props.newOrganizations)
     if (!current.signal.aborted) rows.value = items
   }
   catch (e) {
     if (current.signal.aborted) return
     rows.value = []
-    error.value = accountRequestErrorMessage(e, 'Die Account-Anfragen konnten nicht geladen werden.')
+    error.value = accountRequestErrorMessage(e, `Die ${requestsLabel.value} konnten nicht geladen werden.`)
   }
   finally {
     if (controller === current) loading.value = false
@@ -139,6 +150,28 @@ function openReject(row: AccountRequestRecord) {
   reason.value = ''
   rejectError.value = ''
   rejectOpen.value = true
+}
+
+function openDelete(row: AccountRequestRecord) {
+  selected.value = row
+  deleteOpen.value = true
+}
+
+async function deleteRequest() {
+  const row = selected.value
+  if (!row || saving.value) return
+  saving.value = true
+  let failure = ''
+  try {
+    await accountRequestApi.deleteNewOrganizationRequest(row.id)
+    toast.success(`Die Anfrage für ${row.organizationName} wurde gelöscht.`)
+  }
+  catch (e) {
+    failure = accountRequestErrorMessage(e, 'Die Anfrage konnte nicht gelöscht werden.')
+  }
+  saving.value = false
+  await load()
+  if (failure) error.value = failure
 }
 
 async function approve() {
@@ -191,7 +224,7 @@ async function reject() {
     toast.success(`Die Anfrage von ${fullName(row)} wurde abgelehnt.`)
   }
   catch (e) {
-    rejectError.value = accountRequestErrorMessage(e, 'Die Account-Anfrage konnte nicht abgelehnt werden.')
+    rejectError.value = accountRequestErrorMessage(e, 'Die Anfrage konnte nicht abgelehnt werden.')
   }
   saving.value = false
   await load()
@@ -206,6 +239,7 @@ watch(context, () => {
   approveOpen.value = false
   createOpen.value = false
   rejectOpen.value = false
+  deleteOpen.value = false
   selected.value = null
   rows.value = []
   void load()
@@ -218,7 +252,7 @@ onBeforeUnmount(() => controller?.abort())
 <template>
   <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 py-4">
     <p v-if="!context" role="status" class="text-sm text-muted-foreground">
-      Account-Anfragen benötigen eine Backend-Verbindung, eine aktive Organisation und die entsprechende Berechtigung.
+      {{ requestsLabel }} benötigen eine Backend-Verbindung, eine aktive Organisation und die entsprechende Berechtigung.
     </p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
@@ -231,7 +265,7 @@ onBeforeUnmount(() => controller?.abort())
         </Select>
         <SearchInput
           v-model="search"
-          aria-label="Account-Anfragen durchsuchen"
+          :aria-label="`${requestsLabel} durchsuchen`"
           :placeholder="platform ? 'Name, E-Mail, Organisation …' : 'Name oder E-Mail …'"
         />
         <Button variant="outline" class="sm:ml-auto" :disabled="loading || saving" @click="load">
@@ -249,10 +283,7 @@ onBeforeUnmount(() => controller?.abort())
               <div class="truncate font-medium">{{ fullName(row) }}</div>
               <div class="truncate text-xs text-muted-foreground" :title="row.email">{{ row.email }}</div>
             </TableCell>
-            <TableCell v-if="platform">
-              <div class="truncate" :title="row.organizationName">{{ row.organizationName }}</div>
-              <Badge v-if="row.isNewOrganization" variant="outline" class="mt-1">Neue Organisation</Badge>
-            </TableCell>
+            <TableCell v-if="platform" class="truncate" :title="row.organizationName">{{ row.organizationName }}</TableCell>
             <TableCell>{{ formatTime(row.createdAt) }}</TableCell>
             <TableCell class="whitespace-normal">
               <Badge :variant="statusVariants[row.status]">{{ statusLabels[row.status] }}</Badge>
@@ -264,9 +295,21 @@ onBeforeUnmount(() => controller?.abort())
               </div>
             </TableCell>
             <TableCell>
-              <div v-if="row.status === 'pending'" class="flex justify-end gap-2">
-                <Button size="sm" variant="outline" :disabled="saving" :aria-label="`Anfrage von ${fullName(row)} ablehnen`" @click="openReject(row)">Ablehnen</Button>
-                <Button size="sm" :disabled="saving" :aria-label="`Anfrage von ${fullName(row)} genehmigen`" @click="openApprove(row)">Genehmigen</Button>
+              <div class="flex justify-end gap-2">
+                <Button
+                  v-if="newOrganizations && row.organizationId === null"
+                  size="icon-sm"
+                  variant="ghost"
+                  :disabled="saving"
+                  :aria-label="`Anfrage für ${row.organizationName} löschen`"
+                  @click="openDelete(row)"
+                >
+                  <Trash2 class="size-4 text-destructive" />
+                </Button>
+                <template v-if="row.status === 'pending'">
+                  <Button size="sm" variant="outline" :disabled="saving" :aria-label="`Anfrage von ${fullName(row)} ablehnen`" @click="openReject(row)">Ablehnen</Button>
+                  <Button size="sm" :disabled="saving" :aria-label="`Anfrage von ${fullName(row)} genehmigen`" @click="openApprove(row)">Genehmigen</Button>
+                </template>
               </div>
             </TableCell>
           </TableRow>
@@ -281,6 +324,12 @@ onBeforeUnmount(() => controller?.abort())
       confirm-label="Genehmigen"
       :destructive="false"
       @confirm="approve"
+    />
+    <ConfirmDialog
+      v-model:open="deleteOpen"
+      title="Organisationsanfrage löschen?"
+      :description="`Die Anfrage von ${selectedName} für ${selected?.organizationName ?? ''} wird endgültig entfernt. Es wird keine Organisation und kein Konto angelegt.`"
+      @confirm="deleteRequest"
     />
     <AppModal
       v-model:open="createOpen"
@@ -307,7 +356,7 @@ onBeforeUnmount(() => controller?.abort())
         <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
       </div>
     </AppModal>
-    <AppModal v-model:open="rejectOpen" title="Account-Anfrage ablehnen" size="sm" :loading="saving">
+    <AppModal v-model:open="rejectOpen" :title="newOrganizations ? 'Organisationsanfrage ablehnen' : 'Account-Anfrage ablehnen'" size="sm" :loading="saving">
       <form id="reject-account-request" class="flex flex-col gap-4" @submit.prevent="reject">
         <p class="text-sm">{{ selectedName }} erhält kein Konto. Eine neue Anfrage bleibt möglich.</p>
         <div class="flex flex-col gap-2">
