@@ -494,7 +494,7 @@ internal static partial class ActionValidation
 
   private static readonly HashSet<string> AllowedColors = new(StringComparer.Ordinal)
   {
-    "indigo", "mint", "amber", "blue", "rose"
+    "indigo", "mint", "amber", "yellow", "blue", "rose", "cosmos", "ember", "holo"
   };
 
   private static readonly HashSet<string> AllowedActionIcons = new(StringComparer.Ordinal)
@@ -618,7 +618,7 @@ internal static partial class ActionValidation
   {
     var value = raw.Trim();
     if (!AllowedColors.Contains(value))
-      throw new AppException(400, "INVALID_ACTION_COLOR", "Ungültige Aktionsfarbe.");
+      throw new AppException(400, "INVALID_ACTION_COLOR", "Ungültige Aktionsfarbe oder Kartenhintergrund.");
     return value;
   }
 

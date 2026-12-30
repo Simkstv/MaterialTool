@@ -238,8 +238,8 @@ const dateRangeModel = computed<DateRange>({
 
 const dayCount = computed(() => {
   if (!form.startDate || !form.endDate) return 0
-  const start = new Date(`${form.startDate}T00:00:00`)
-  const end = new Date(`${form.endDate}T00:00:00`)
+  const start = new Date(`${form.startDate}T00:00:00Z`)
+  const end = new Date(`${form.endDate}T00:00:00Z`)
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0
   return Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
 })

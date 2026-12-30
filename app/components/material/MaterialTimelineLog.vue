@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateDe } from '@/lib/format'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
@@ -253,12 +254,12 @@ const filteredTimelineEntries = computed(() => {
 
 function formatMonthYearDe(timestamp?: string): string | null {
   if (!timestamp) return null
-  const date = new Date(timestamp)
-  if (Number.isNaN(date.getTime())) return null
-  return new Intl.DateTimeFormat('de-DE', {
-    month: 'long',
-    year: 'numeric',
-  }).format(date)
+  try {
+    return formatDateDe(timestamp, { month: 'long', year: 'numeric' })
+  }
+  catch {
+    return null
+  }
 }
 
 const timelineRows = computed(() => {

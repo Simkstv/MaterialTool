@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateDe } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
@@ -261,10 +262,7 @@ const ENTRY_TYPE_TITLES: Record<AddLogEntryPayload['type'], string> = {
 }
 
 function formatTodayShortDe(): string {
-  return new Intl.DateTimeFormat('de-DE', {
-    day: '2-digit',
-    month: 'short',
-  }).format(new Date())
+  return formatDateDe(new Date(), { day: '2-digit', month: 'short' })
 }
 
 function handleAddGroupEntry(payload: AddLogEntryPayload) {

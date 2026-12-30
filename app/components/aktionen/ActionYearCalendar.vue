@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { berlinCalendarDate } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ExternalLink, Plus, Sticker, X } from '@lucide/vue'
 
@@ -484,9 +485,9 @@ function scrollToMonth(year: number, monthIndex: number, behavior: ScrollBehavio
 }
 
 function scrollToInitialPosition(year: number, behavior: ScrollBehavior = 'instant') {
-  const now = new Date()
-  if (year === now.getFullYear()) {
-    scrollToMonth(year, now.getMonth(), behavior)
+  const now = berlinCalendarDate()
+  if (year === now.getUTCFullYear()) {
+    scrollToMonth(year, now.getUTCMonth(), behavior)
   }
   else {
     scrollToYear(year, behavior)

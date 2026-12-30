@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateDe } from '@/lib/format'
 import { computed, reactive, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import {
@@ -96,16 +97,14 @@ const inventoryNumber = computed(() =>
   props.material?.inventoryNumber ?? (props.readOnly ? '—' : 'DB-K-8059-E7C5-C200'),
 )
 
-const LAST_CHECKED_DATE_FORMATTER = new Intl.DateTimeFormat('de-DE', {
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
-})
-
 function formatLastCheckedDate(raw: string): string {
   if (!/^\d{4}-\d{2}-\d{2}T/.test(raw)) return raw
-  const parsed = new Date(raw)
-  return Number.isNaN(parsed.getTime()) ? raw : LAST_CHECKED_DATE_FORMATTER.format(parsed)
+  try {
+    return formatDateDe(raw, { day: '2-digit', month: 'short', year: 'numeric' })
+  }
+  catch {
+    return raw
+  }
 }
 
 const lastCheckedText = computed(() => {
@@ -189,10 +188,7 @@ watch(
 
 function formatShortDateDe(isoString: string): string {
   try {
-    return new Intl.DateTimeFormat('de-DE', {
-      day: '2-digit',
-      month: 'short',
-    }).format(new Date(isoString))
+    return formatDateDe(isoString, { day: '2-digit', month: 'short' })
   }
   catch {
     return ''
@@ -223,10 +219,7 @@ function canEditEntry(entry: MaterialLogEntry): boolean {
 }
 
 function formatTodayShortDe(): string {
-  return new Intl.DateTimeFormat('de-DE', {
-    day: '2-digit',
-    month: 'short',
-  }).format(new Date())
+  return formatDateDe(new Date(), { day: '2-digit', month: 'short' })
 }
 
 const ENTRY_TYPE_TITLES: Record<AddLogEntryPayload['type'], string> = {
