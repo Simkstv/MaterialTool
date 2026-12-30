@@ -606,15 +606,6 @@ public sealed class ActionRepository(
   )
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
-<<<<<<< HEAD
-    await EnsureAttachmentLimitAsync(c, t, orgId, actionId, ct);
-
-    await using var cmd = Command(c, t, """
-      INSERT INTO action_attachments (
-        organization_id, action_id, uploaded_by_user_id, kind, file_name, content_type, byte_size, sha256_hex, content, revision
-      ) VALUES (
-        @org, @action, @actor, 'file', @fileName, @contentType, @byteSize, @sha256, @content, 1
-=======
     if (blockId is null) return;
     await using var cmd = Command(c, t, """
       SELECT 1 FROM action_planner_blocks
@@ -638,19 +629,13 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
-    await using var countCmd = Command(c, t, """
-      SELECT COUNT(*) FROM action_attachments
-      WHERE organization_id = @org AND action_id = @action AND archived_at IS NULL;
-      """, ("@org", orgId), ("@action", actionId));
-    if (Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) >= 50)
-      throw new AppException(400, "ATTACHMENT_LIMIT_REACHED", "Maximal 50 Anhänge pro Aktion sind erlaubt.");
+    await EnsureAttachmentLimitAsync(c, t, orgId, actionId, ct);
 
     await using var cmd = Command(c, t, """
       INSERT INTO action_attachments (
-        organization_id, action_id, planner_block_id, uploaded_by_user_id, file_name, content_type, byte_size, sha256_hex, content, revision
+        organization_id, action_id, planner_block_id, uploaded_by_user_id, kind, file_name, content_type, byte_size, sha256_hex, content, revision
       ) VALUES (
-        @org, @action, @block, @actor, @fileName, @contentType, @byteSize, @sha256, @content, 1
->>>>>>> a248ebe0c57ca2ff56207c6fc5abb0e51f072546
+        @org, @action, @block, @actor, 'file', @fileName, @contentType, @byteSize, @sha256, @content, 1
       );
       """,
       ("@org", orgId), ("@action", actionId), ("@actor", actorId), ("@block", (object?)blockId ?? DBNull.Value),
@@ -709,15 +694,9 @@ public sealed class ActionRepository(
   {
     await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     await using var cmd = Command(c, t, """
-<<<<<<< HEAD
       SELECT kind, file_name, content_type, content FROM action_attachments
-      WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
-      """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId));
-=======
-      SELECT file_name, content_type, content FROM action_attachments
       WHERE organization_id = @org AND action_id = @action AND id = @id AND planner_block_id <=> @block AND archived_at IS NULL;
       """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId), ("@block", (object?)blockId ?? DBNull.Value));
->>>>>>> a248ebe0c57ca2ff56207c6fc5abb0e51f072546
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
       throw new AppException(404, "ACTION_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.");

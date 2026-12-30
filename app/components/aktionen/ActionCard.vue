@@ -106,6 +106,23 @@ const isPastAction = computed(() => {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   return props.action.endDate < today
 })
+const hasVisibleLocation = computed(() => {
+  const loc = props.action.location?.trim()
+  return Boolean(loc && loc !== 'Ort offen')
+})
+const hasVisibleParticipants = computed(() => {
+  const label = props.action.participantsLabel?.trim()
+  return Boolean(label && label !== 'TN offen')
+})
+const subtitleLabel = computed(() => {
+  const duration = formatDurationLabel(props.action)
+  return hasVisibleLocation.value ? `${props.action.location.trim()} · ${duration}` : duration
+})
+const footerMetaLabel = computed(() => {
+  return hasVisibleParticipants.value
+    ? `${props.action.scope} · ${props.action.participantsLabel.trim()}`
+    : props.action.scope
+})
 const effectiveSheenStrength = computed(() =>
   isPastAction.value ? props.sheenStrength * 0.45 : props.sheenStrength,
 )
@@ -297,7 +314,7 @@ function handleCardClick() {
               {{ props.action.title }}
             </h3>
             <p class="action-card-subtitle truncate font-medium opacity-70">
-              {{ props.action.location }} · {{ formatDurationLabel(props.action) }}
+              {{ subtitleLabel }}
             </p>
           </div>
         </div>
@@ -305,7 +322,7 @@ function handleCardClick() {
         <!-- Footer: Date left, scope & participants right -->
         <div class="action-card-footer flex items-center justify-between gap-2 font-semibold opacity-80 tabular-nums">
           <span class="truncate">{{ dateRange }}</span>
-          <span class="shrink-0">{{ props.action.scope }} · {{ props.action.participantsLabel }}</span>
+          <span class="shrink-0">{{ footerMetaLabel }}</span>
         </div>
       </div>
 
@@ -372,7 +389,7 @@ function handleCardClick() {
 
 .action-card-surface {
   container-type: inline-size;
-  padding: clamp(12px, 5.6cqi, 24px);
+  padding: clamp(10px, 4.8cqi, 12px) clamp(12px, 5.7cqi, 14px);
 }
 
 .action-card-content {

@@ -77,7 +77,8 @@ Vor dem Schreiben neuer UI-Elemente immer diese Reihenfolge einhalten:
   - UI-Texte, Labels, Aria-Labels und Fehlertexte für Nutzer: **Deutsch**
   - Code-Bezeichner (Dateinamen, Props, Variablen, Funktionen, Interfaces): **Englisch** (oder konsistent zum jeweiligen Feature-Ordner)
 - **Zustände berücksichtigen:** Wo sinnvoll Loading-, Empty-, Disabled- und Error-Zustände mitdenken (z. B. `EmptyState`, `Skeleton`, `Spinner`).
-- **Barrierefreiheit (A11y):** Icon-Buttons immer mit `aria-label` versehen; Fokus-Zustände (`focus-visible`) und Keyboard-Bedienung nicht deaktivieren; Dialoge brauchen `DialogTitle` und `DialogDescription` (ggf. `sr-only`).
+- **Barrierefreiheit (A11y):** Icon-Buttons immer mit `aria-label` versehen; Fokus-Zustände (`focus-visible`) und Keyboard-Bedienung nicht deaktivieren; Dialoge brauchen `DialogTitle` und `DialogDescription` (bei Modals **ohne** sichtbare Subline — `DialogDescription` ggf. `sr-only`).
+- **Keine Sublines in Modals:** In Modal-/Dialog-Headern keine sichtbaren Beschreibungstexte/Sublines unter dem Titel anzeigen (weder in Figma-Entwürfen noch im Code). Für Barrierefreiheit `DialogDescription` ggf. als `sr-only` belassen.
 
 ---
 

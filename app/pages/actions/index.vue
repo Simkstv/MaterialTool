@@ -12,39 +12,26 @@ import {
 import { toast } from 'vue-sonner'
 
 import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
-import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
+import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
 import ActionYearCalendar from '@/components/aktionen/ActionYearCalendar.vue'
-import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useActions } from '@/composables/useActions'
+import { useActionStickers } from '@/composables/useActionStickers'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TabsContent } from '@/components/ui/tabs'
-import {
-  DEFAULT_ACTION_APPEARANCE,
-  type ActionColorKey,
-  type ActionIconKey,
-} from '@/lib/actionAppearance'
+import { DEFAULT_ACTION_APPEARANCE } from '@/lib/actionAppearance'
 import {
   buildPreselectedMonthDates,
+  normalizeActionStickersForApi,
   validateActionWritePayload,
 } from '@/lib/actionsApiModel'
 import {
   ACTION_SCOPES,
-  GERMAN_MONTHS,
   getActionYear,
   isActionInPlanning,
   MOCK_ACTIONS,
@@ -79,6 +66,7 @@ const {
   createAction,
   saveActionStickers,
 } = useActions()
+const { setStickers } = useActionStickers()
 
 const demoCreatedActions = ref<ActionItem[]>([])
 const sourceActions = computed<ActionItem[]>(() =>
@@ -428,18 +416,16 @@ onBeforeUnmount(() => {
 // ---------------------------------------------------------------------------
 const createModalOpen = ref(false)
 const createFormError = ref('')
-const preselectedMonthLabel = ref('')
 
-const createForm = reactive({
+const createInitialValues = ref<ActionFormInitialValues>({
   title: '',
   startDate: '',
   endDate: '',
-  scope: 'Stamm' as ActionScope,
-  locationName: '',
-  participantsCount: '',
-  helpersCount: '',
-  icon: DEFAULT_ACTION_APPEARANCE.icon as ActionIconKey,
-  color: DEFAULT_ACTION_APPEARANCE.color as ActionColorKey,
+  scope: 'Stamm',
+  icon: DEFAULT_ACTION_APPEARANCE.icon,
+  color: DEFAULT_ACTION_APPEARANCE.color,
+  stickers: [],
+  modules: ['planner', 'shopping'],
 })
 
 function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
@@ -447,24 +433,17 @@ function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
   const targetMonth = preselect?.monthIndex ?? new Date().getMonth()
   const { startDate, endDate } = buildPreselectedMonthDates(targetYear, targetMonth, 1)
 
-  createForm.title = ''
-  createForm.startDate = startDate
-  createForm.endDate = endDate
-  createForm.scope = 'Stamm'
-  createForm.locationName = ''
-  createForm.participantsCount = ''
-  createForm.helpersCount = ''
-  createForm.icon = DEFAULT_ACTION_APPEARANCE.icon
-  createForm.color = DEFAULT_ACTION_APPEARANCE.color
+  createInitialValues.value = {
+    title: '',
+    startDate,
+    endDate,
+    scope: 'Stamm',
+    icon: DEFAULT_ACTION_APPEARANCE.icon,
+    color: DEFAULT_ACTION_APPEARANCE.color,
+    stickers: [],
+    modules: ['planner', 'shopping'],
+  }
   createFormError.value = ''
-
-  if (preselect) {
-    preselectedMonthLabel.value = `${GERMAN_MONTHS[preselect.monthIndex] ?? ''} ${preselect.year}`.trim()
-  }
-  else {
-    preselectedMonthLabel.value = ''
-  }
-
   createModalOpen.value = true
 }
 
@@ -472,35 +451,22 @@ function handleAddInMonth(payload: { year: number, monthIndex: number }) {
   openCreateDialog(payload)
 }
 
-function parseOptionalCount(raw: string): number | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  const num = Number(trimmed)
-  if (!Number.isInteger(num) || num < 0) return Number.NaN
-  return num
-}
-
-async function handleCreateSubmit() {
+async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
   createFormError.value = ''
-  const participantsCount = parseOptionalCount(createForm.participantsCount)
-  const helpersCount = parseOptionalCount(createForm.helpersCount)
-
-  if (Number.isNaN(participantsCount) || Number.isNaN(helpersCount)) {
-    createFormError.value = 'Bitte gib gültige ganze Zahlen für Teilnehmende und Helfende ein.'
-    return
-  }
+  const normalizedStickers = normalizeActionStickersForApi(formPayload.stickers)
 
   const payload = {
-    title: createForm.title.trim(),
-    startDate: createForm.startDate,
-    endDate: createForm.endDate,
-    scope: createForm.scope,
-    icon: createForm.icon,
-    color: createForm.color,
-    locationName: createForm.locationName.trim(),
+    title: formPayload.title,
+    startDate: formPayload.startDate,
+    endDate: formPayload.endDate,
+    scope: formPayload.scope,
+    icon: formPayload.icon,
+    color: formPayload.color,
+    stickers: normalizedStickers,
+    locationName: '',
     locationAddress: '',
-    participantsCount,
-    helpersCount,
+    participantsCount: null,
+    helpersCount: null,
     participantsLabel: '',
   }
 
@@ -512,13 +478,9 @@ async function handleCreateSubmit() {
 
   if (frontendOnly) {
     const newId = `demo-${Date.now()}`
-    const participantsLabel = participantsCount !== null && helpersCount !== null
-      ? `${participantsCount} TN · ${helpersCount} H`
-      : participantsCount !== null
-        ? `${participantsCount} TN`
-        : helpersCount !== null
-          ? `${helpersCount} H`
-          : 'TN offen'
+    if (normalizedStickers.length > 0) {
+      setStickers(newId, normalizedStickers)
+    }
     demoCreatedActions.value = [
       ...demoCreatedActions.value,
       {
@@ -526,11 +488,12 @@ async function handleCreateSubmit() {
         title: payload.title,
         startDate: payload.startDate,
         endDate: payload.endDate,
-        location: payload.locationName || 'Ort offen',
+        location: '',
         scope: payload.scope,
-        participantsLabel,
+        participantsLabel: '',
         icon: payload.icon,
         color: payload.color,
+        stickers: normalizedStickers,
         hasContent: false,
       },
     ]
@@ -542,7 +505,7 @@ async function handleCreateSubmit() {
   const result = await createAction(payload)
   if (result.status === 'success') {
     createModalOpen.value = false
-    selectedYear.value = getActionYear( {
+    selectedYear.value = getActionYear({
       id: result.data.id,
       title: result.data.title,
       startDate: result.data.startDate,
@@ -697,133 +660,13 @@ async function handleCreateSubmit() {
       </template>
     </div>
 
-    <AppModal
+    <ActionFormModal
       v-model:open="createModalOpen"
-      title="Neue Aktion anlegen"
-      :description="preselectedMonthLabel
-        ? `Vorausgewählter Kalendermonat: ${preselectedMonthLabel}`
-        : 'Erfasse Name, Zeitraum, Ort und Erscheinungsbild der Aktion.'"
-      save-label="Aktion anlegen"
+      mode="create"
+      :initial-values="createInitialValues"
       :loading="isCreatingAction"
-      size="md"
-      @save="handleCreateSubmit"
-    >
-      <form
-        class="flex flex-col gap-4"
-        @submit.prevent="handleCreateSubmit"
-      >
-        <div
-          v-if="createFormError"
-          role="alert"
-          class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {{ createFormError }}
-        </div>
-
-        <div class="flex flex-col gap-1.5">
-          <Label for="create-action-title">Aktionsname</Label>
-          <div class="flex items-center gap-2">
-            <ActionAppearancePicker
-              v-model:icon="createForm.icon"
-              v-model:color="createForm.color"
-            />
-            <Input
-              id="create-action-title"
-              v-model="createForm.title"
-              placeholder="z. B. Sommerlager 2027"
-              maxlength="150"
-              required
-              class="flex-1"
-            />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1.5">
-            <Label for="create-action-start">Startdatum</Label>
-            <Input
-              id="create-action-start"
-              v-model="createForm.startDate"
-              type="date"
-              required
-            />
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <Label for="create-action-end">Enddatum</Label>
-            <Input
-              id="create-action-end"
-              v-model="createForm.endDate"
-              type="date"
-              :min="createForm.startDate || undefined"
-              required
-            />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1.5">
-            <Label for="create-action-scope">Ebene / Stufe</Label>
-            <Select v-model="createForm.scope">
-              <SelectTrigger id="create-action-scope" class="w-full">
-                <SelectValue placeholder="Stufe wählen" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  v-for="scope in ACTION_SCOPES"
-                  :key="scope"
-                  :value="scope"
-                >
-                  {{ scope }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <Label for="create-action-location">Ort (optional)</Label>
-            <Input
-              id="create-action-location"
-              v-model="createForm.locationName"
-              placeholder="z. B. Zeltplatz Westerwald"
-              maxlength="200"
-            />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1.5">
-            <Label for="create-action-participants">Teilnehmende (optional)</Label>
-            <Input
-              id="create-action-participants"
-              v-model="createForm.participantsCount"
-              type="number"
-              min="0"
-              max="100000"
-              step="1"
-              placeholder="z. B. 40"
-            />
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <Label for="create-action-helpers">Helfende (optional)</Label>
-            <Input
-              id="create-action-helpers"
-              v-model="createForm.helpersCount"
-              type="number"
-              min="0"
-              max="100000"
-              step="1"
-              placeholder="z. B. 8"
-            />
-          </div>
-        </div>
-
-        <p
-          v-if="isCreatingAction"
-          class="flex items-center gap-2 text-xs text-muted-foreground"
-        >
-          <Loader2 class="size-3.5 animate-spin" />
-          Aktion wird gespeichert …
-        </p>
-      </form>
-    </AppModal>
+      :error="createFormError"
+      @submit="handleCreateSubmit"
+    />
   </PageHeader>
 </template>

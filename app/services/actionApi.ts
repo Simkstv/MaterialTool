@@ -223,7 +223,6 @@ export const actionApi = {
     return mapActionAttachmentMeta(raw, organizationId, actionId)
   },
 
-<<<<<<< HEAD
   async createLinkAttachment(
     organizationId: string,
     actionId: string,
@@ -237,13 +236,9 @@ export const actionApi = {
     return mapActionAttachmentMeta(raw, organizationId, actionId)
   },
 
-  attachmentDownloadUrl(organizationId: string, actionId: string, attachmentId: string): string {
-    return actionAttachmentPath(organizationId, actionId, attachmentId)
-=======
   attachmentDownloadUrl(organizationId: string, actionId: string, attachmentId: string, blockId?: string): string {
     const path = actionAttachmentPath(organizationId, actionId, attachmentId)
     return blockId ? `${path}?blockId=${assertUnsignedBigIntId(blockId, 'Planerblock-ID')}` : path
->>>>>>> a248ebe0c57ca2ff56207c6fc5abb0e51f072546
   },
 
   async archiveAttachment(

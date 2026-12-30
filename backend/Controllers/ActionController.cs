@@ -403,14 +403,9 @@ public sealed class ActionController(
   {
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId, actionId);
-<<<<<<< HEAD
-    if (attachmentId == 0) return BadRequest();
-    var file = await actionRepository.DownloadAttachmentAsync(userId, organizationId, actionId, attachmentId, ct);
-    var isInline = InlineAttachmentContentTypes.Contains(file.ContentType);
-=======
     if (attachmentId == 0 || blockId == 0) return BadRequest();
     var file = await actionRepository.DownloadAttachmentAsync(userId, organizationId, actionId, attachmentId, ct, blockId);
->>>>>>> a248ebe0c57ca2ff56207c6fc5abb0e51f072546
+    var isInline = InlineAttachmentContentTypes.Contains(file.ContentType);
     Response.Headers["X-Content-Type-Options"] = "nosniff";
     if (!isInline)
     {

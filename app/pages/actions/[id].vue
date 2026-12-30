@@ -16,6 +16,7 @@ import {
 import { toast } from 'vue-sonner'
 
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
+import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
 import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -35,6 +36,7 @@ import {
   inferAttachmentContentType,
   isPositiveBigIntId,
   MAX_ACTION_ATTACHMENT_BYTES,
+  normalizeActionStickersForApi,
   validateActionAttachmentFile,
   validateActionWritePayload,
   type ActionDetailApiDto,
@@ -436,73 +438,52 @@ watch(actionId, (nextId, prevId) => {
 const settingsOpen = ref(false)
 const confirmArchive = ref(false)
 const settingsError = ref('')
-const settingsForm = reactive({
+const settingsInitialValues = ref<ActionFormInitialValues>({
   title: '',
   startDate: '',
   endDate: '',
-  scope: 'Stamm' as ActionScope,
-  icon: DEFAULT_ACTION_APPEARANCE.icon as ActionIconKey,
-  color: DEFAULT_ACTION_APPEARANCE.color as ActionColorKey,
+  scope: 'Stamm',
+  icon: DEFAULT_ACTION_APPEARANCE.icon,
+  color: DEFAULT_ACTION_APPEARANCE.color,
   locationName: '',
-  locationAddress: '',
-  participantsCount: '',
-  helpersCount: '',
-  participantsLabel: '',
+  stickers: [],
+  modules: ['planner', 'shopping'],
 })
 
 function openSettingsModal() {
   if (!detail.value) return
-  settingsForm.title = detail.value.title
-  settingsForm.startDate = detail.value.startDate
-  settingsForm.endDate = detail.value.endDate
-  settingsForm.scope = detail.value.scope
-  settingsForm.icon = detail.value.icon
-  settingsForm.color = detail.value.color
-  settingsForm.locationName = detail.value.locationName
-  settingsForm.locationAddress = detail.value.locationAddress
-  settingsForm.participantsCount = detail.value.participantsCount != null ? String(detail.value.participantsCount) : ''
-  settingsForm.helpersCount = detail.value.helpersCount != null ? String(detail.value.helpersCount) : ''
-  settingsForm.participantsLabel = detail.value.participantsLabel
+  settingsInitialValues.value = {
+    id: detail.value.id,
+    title: detail.value.title,
+    startDate: detail.value.startDate,
+    endDate: detail.value.endDate,
+    scope: detail.value.scope,
+    icon: detail.value.icon,
+    color: detail.value.color,
+    locationName: detail.value.locationName,
+    stickers: detail.value.stickers.map(s => ({ ...s })),
+    modules: ['planner', 'shopping'],
+  }
   settingsError.value = ''
   confirmArchive.value = false
   settingsOpen.value = true
 }
 
-function parseOptionalCount(raw: string): number | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  const num = Number(trimmed)
-  return Number.isInteger(num) && num >= 0 ? num : Number.NaN
-}
-
-async function handleSaveSettings() {
+async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
   settingsError.value = ''
   const current = detail.value
-  const participantsCount = parseOptionalCount(settingsForm.participantsCount)
-  const helpersCount = parseOptionalCount(settingsForm.helpersCount)
-  if (Number.isNaN(participantsCount) || Number.isNaN(helpersCount)) {
-    settingsError.value = 'Bitte gib gültige ganze Zahlen für Teilnehmende und Helfende ein.'
-    return
-  }
-  const nextLocationName = settingsForm.locationName.trim()
-  const nextLocationAddress = settingsForm.locationAddress.trim()
-  const locationChanged = current !== null && (
-    nextLocationName !== current.locationName.trim()
-    || nextLocationAddress !== current.locationAddress.trim()
-  )
+  const nextLocationName = formPayload.locationName.trim()
+  const locationChanged = current !== null && nextLocationName !== current.locationName.trim()
   const ok = await persistActionPatch({
-    title: settingsForm.title.trim(),
-    startDate: settingsForm.startDate,
-    endDate: settingsForm.endDate,
-    scope: settingsForm.scope,
-    icon: settingsForm.icon,
-    color: settingsForm.color,
+    title: formPayload.title,
+    startDate: formPayload.startDate,
+    endDate: formPayload.endDate,
+    scope: formPayload.scope,
+    icon: formPayload.icon,
+    color: formPayload.color,
+    stickers: normalizeActionStickersForApi(formPayload.stickers),
     locationName: nextLocationName,
-    locationAddress: nextLocationAddress,
     ...(locationChanged ? { locationLat: null, locationLon: null } : {}),
-    participantsCount,
-    helpersCount,
-    participantsLabel: settingsForm.participantsLabel.trim(),
   }, 'Einstellungen gespeichert')
   if (ok) settingsOpen.value = false
 }
@@ -1639,90 +1620,16 @@ watch(activeTab, (tab) => {
     </PageHeader>
 
     <!-- Action Settings & Archive Modal -->
-    <AppModal
+    <ActionFormModal
       v-if="detail"
       v-model:open="settingsOpen"
-      title="Aktion bearbeiten"
-      description="Passe Zeitraum, Ort, Teilnehmende und Erscheinungsbild an."
-      save-label="Speichern"
+      mode="edit"
+      :initial-values="settingsInitialValues"
       :loading="isSavingAction"
-      size="md"
-      @save="handleSaveSettings"
-    >
-      <div class="flex flex-col gap-4">
-        <div
-          v-if="settingsError"
-          role="alert"
-          class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {{ settingsError }}
-        </div>
-        <div class="flex flex-col gap-1.5">
-          <Label for="settings-title">Aktionsname</Label>
-          <div class="flex items-center gap-2">
-            <ActionAppearancePicker v-model:icon="settingsForm.icon" v-model:color="settingsForm.color" />
-            <Input id="settings-title" v-model="settingsForm.title" maxlength="150" class="flex-1" />
-          </div>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1.5">
-            <Label for="settings-start">Startdatum</Label>
-            <Input id="settings-start" v-model="settingsForm.startDate" type="date" />
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <Label for="settings-end">Enddatum</Label>
-            <Input id="settings-end" v-model="settingsForm.endDate" type="date" />
-          </div>
-        </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div class="flex flex-col gap-1.5">
-            <Label for="settings-scope">Ebene / Stufe</Label>
-            <Select v-model="settingsForm.scope">
-              <SelectTrigger id="settings-scope" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="scope in ACTION_SCOPES" :key="scope" :value="scope">
-                  {{ scope }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <Label for="settings-location-name">Ortsname</Label>
-            <Input id="settings-location-name" v-model="settingsForm.locationName" maxlength="200" />
-          </div>
-        </div>
-        <div class="flex flex-col gap-1.5">
-          <Label for="settings-location-address">Adresse</Label>
-          <Input id="settings-location-address" v-model="settingsForm.locationAddress" maxlength="300" />
-        </div>
-        <Separator />
-        <div class="flex items-center justify-between gap-2">
-          <p class="text-xs text-muted-foreground">
-            Archivierte Aktionen werden aus dem Kalender ausgeblendet.
-          </p>
-          <Button
-            v-if="!confirmArchive"
-            type="button"
-            variant="destructive"
-            size="sm"
-            @click="confirmArchive = true"
-          >
-            <Trash2 class="size-3.5" />
-            Archivieren
-          </Button>
-          <div v-else class="flex items-center gap-1.5">
-            <Button type="button" variant="ghost" size="sm" @click="confirmArchive = false">
-              Abbrechen
-            </Button>
-            <Button type="button" variant="destructive" size="sm" :disabled="isSavingAction" @click="handleArchiveAction">
-              Endgültig archivieren
-            </Button>
-          </div>
-        </div>
-      </div>
-    </AppModal>
+      :error="settingsError"
+      @submit="handleSaveSettings"
+      @archive="handleArchiveAction"
+    />
 
     <!-- Create Workgroup Modal -->
     <AppModal
