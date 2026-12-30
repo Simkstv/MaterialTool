@@ -172,6 +172,15 @@ Quelle: Security-Checkliste aus dem bereitgestellten Instagram-Reel, ergänzt um
 - [ ] SEC-010 (P1) – Passwort-Reset: Ablaufzeit, Einmalverwendung und Ablehnung ungültiger Tokens prüfen. Keine Weiterentwicklung oder Aktivierung der E-Mail-Wiederherstellung ohne Freigabe.
 - [ ] SEC-027 (P2) – 2FA und Recovery-Codes: vorhandene Implementierung nach Freigabe prüfen und gegebenenfalls aktivieren; bis dahin `Auth:EnableTwoFactor=false` unverändert lassen.
 
+### P0/P1 – Sicherheitsdokumentation und Release-Freigabe
+- [ ] SEC-028 (P0) – Security Rules: `docs/security/security-rules.md` erstellen; Eingabevalidierung, Passwort- und Secret-Handling, Brute-Force-Schutz, HTTPS und Sicherheitsupdates verbindlich dokumentieren. Bestehende technische SEC-Aufgaben referenzieren.
+- [ ] SEC-029 (P0) – Login Rules: `docs/security/login-rules.md` erstellen; Rollen- und Berechtigungsmatrix, Organisations- und Modulzugriffe, administrative Rechte, Session-Laufzeiten und Inaktivitätsregeln dokumentieren. Grenzwerte begründen und abstimmen.
+- [ ] SEC-030 (P0) – Data Rules: `docs/security/data-rules.md` erstellen; personenbezogene Daten, Verarbeitungszwecke, Aufbewahrung und Löschung, Verschlüsselung bei Übertragung und Speicherung, Datenminimierung und DSGVO-Anforderungen dokumentieren; offene rechtliche Entscheidungen kennzeichnen.
+- [ ] SEC-031 (P0) – Threat Map: `docs/security/threat-map.md` erstellen; Architektur, Datenflüsse, Vertrauensgrenzen, Login, Registrierung, API, Uploads, Administration und Mandantentrennung erfassen; Risiken nach Wahrscheinlichkeit und Auswirkung bewerten, Schutzmaßnahmen zuordnen und autorisierte Sicherheitstests sowie Restrisiken dokumentieren.
+- [ ] SEC-032 (P1) – Launch Checklist: `docs/security/launch-checklist.md` erstellen; Sicherheitsregeln, Authentifizierung, Berechtigungen, Verschlüsselung, Bedrohungsmodell und Testergebnisse vor künftigen Produktionsfreigaben prüfen; kritische Befunde beheben und technische sowie projektverantwortliche Freigabe dokumentieren.
+
+Die Dokumente unterscheiden nachgewiesenen Ist-Stand, Soll-Regeln und offene Entscheidungen. SEC-028 bis SEC-031 bilden die Grundlage für SEC-032; technische Umsetzung und Tests bleiben in den bestehenden SEC-Aufgaben. 2FA, SMTP und E-Mail-bezogene Weiterentwicklung bleiben zurückgestellt. Keine Secrets oder personenbezogenen Echtdaten in die Dokumentation aufnehmen.
+
 ### Arbeitsaufteilung und Abnahme
 - Agent 1: Authentifizierung, Sessions, Rollen, Mandantentrennung.
 - Agent 2: API, Validierung, SQL-Injection, Rate Limiting.
