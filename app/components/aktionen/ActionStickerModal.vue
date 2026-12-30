@@ -34,6 +34,7 @@ const saveError = ref('')
 const draftStickers = ref<ActionSticker[]>([])
 const draftIcon = ref<ActionIconKey>('tent')
 const draftColor = ref<ActionColorKey>('indigo')
+const stickersOpen = ref(true)
 
 watch(
   [open, () => props.action?.id],
@@ -44,6 +45,7 @@ watch(
       draftStickers.value = source.map(s => ({ ...s }))
       draftIcon.value = savedAppearance?.icon ?? props.action.icon
       draftColor.value = savedAppearance?.color ?? props.action.color
+      stickersOpen.value = true
       saveError.value = ''
     }
     else if (!isOpen) {
@@ -129,6 +131,7 @@ function handleCancel() {
       v-model:icon="draftIcon"
       v-model:color="draftColor"
       v-model:stickers="draftStickers"
+      v-model:stickers-open="stickersOpen"
       :action="props.action"
       :active="open"
       :saving="saving"

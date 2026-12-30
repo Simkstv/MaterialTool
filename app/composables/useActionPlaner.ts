@@ -29,6 +29,7 @@ import {
   type PlannerBlockMovePayload,
   type PlannerBlockWritePayload,
   type PlannerDateRange,
+  type PlannerDayModel,
   type PlannerParticipantSummary,
   type PlannerPersonOptionDto,
   type PlannerRevisionResult,
@@ -124,6 +125,17 @@ function mapDtoToPlanerEvent(block: PlannerBlockDto): PlanerEvent {
   }
 }
 
+function toPlanerDay(day: PlannerDayModel): PlanerDay {
+  return {
+    id: day.id,
+    label: day.label,
+    shortLabel: day.shortLabel,
+    date: day.date,
+    dayNumber: day.dayNumber,
+    iso: new CalendarDate(day.year, day.month, day.day),
+  }
+}
+
 function isAbortError(error: unknown, signal: AbortSignal): boolean {
   if (signal.aborted) return true
   if (error && typeof error === 'object' && 'name' in error && (error as { name?: string }).name === 'AbortError') {
@@ -153,13 +165,13 @@ export function useActionPlaner(explicitActionId?: string) {
   const availabilityError = ref('')
   const peopleError = ref('')
   const participantSummary = useScopedFeatureState<PlannerParticipantSummary | null>('planer-participants', () => null, { action: true, actionId: explicitActionId })
-  const liveDays = useScopedFeatureState<PlanerDay[]>('planer-days', () => [], { action: true, actionId: explicitActionId })
+  const liveDays = useScopedFeatureState<PlannerDayModel[]>('planer-days', () => [], { action: true, actionId: explicitActionId })
 
   const saving = ref(false)
   const activeEdit = ref<ActiveBlockEdit | null>(null)
   const remoteConflict = ref<PlannerRemoteConflict<PlanerEvent> | null>(null)
 
-  const days = computed<PlanerDay[]>(() => liveDays.value)
+  const days = computed<PlanerDay[]>(() => liveDays.value.map(toPlanerDay))
   const mappedPeopleOptions = computed<PersonOption[]>(() =>
     peopleOptions.value.map(mapPlannerPersonOption),
   )
@@ -247,12 +259,14 @@ export function useActionPlaner(explicitActionId?: string) {
         void loadPeople()
       }
       if (
-        (event.type === 'cookbook.recipe.changed' || event.type === 'material.changed')
+        (event.type === 'cookbook.recipe.changed'
+          || event.type === 'material.changed'
+          || (event.type === 'action.updated' && event.actionId === ctx.actionId))
         && !activeEdit.value?.isDirty
         && !remoteConflict.value
       ) {
         void session.load()
-        if (event.type === 'material.changed') {
+        if (event.type === 'material.changed' || event.type === 'action.updated') {
           void refreshAvailability()
         }
       }
@@ -307,14 +321,6 @@ export function useActionPlaner(explicitActionId?: string) {
         }
         if (next.data.dateRange) {
           liveDays.value = generatePlannerDays(next.data.dateRange.startDate, next.data.dateRange.endDate)
-            .map(day => ({
-              id: day.id,
-              label: day.label,
-              shortLabel: day.shortLabel,
-              date: day.date,
-              dayNumber: day.dayNumber,
-              iso: new CalendarDate(day.year, day.month, day.day),
-            }))
         }
       } else if (next.status === 'error' && liveContext.value) {
         events.value = []
@@ -561,6 +567,11 @@ export function useActionPlaner(explicitActionId?: string) {
     session.invalidate()
   })
 
+  function setLocalDateRange(startDate: string, endDate: string) {
+    if (!startDate || !endDate) return
+    liveDays.value = generatePlannerDays(startDate, endDate)
+  }
+
   return {
     days,
     liveDays,
@@ -574,6 +585,7 @@ export function useActionPlaner(explicitActionId?: string) {
     contextKey,
     plannerState,
     actionDateRange,
+    setLocalDateRange,
     participantSummary,
     peopleOptions,
     mappedPeopleOptions,

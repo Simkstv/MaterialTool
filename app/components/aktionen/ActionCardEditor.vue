@@ -53,8 +53,7 @@ const props = withDefaults(defineProps<{
   active: true,
 })
 
-const isStandalone = computed(() => props.mode === 'standalone')
-const showStickerPanel = computed(() => isStandalone.value || stickersOpen.value)
+const showStickerPanel = computed(() => stickersOpen.value)
 
 const iconPopoverOpen = ref(false)
 const activeColorConfig = computed(() => getActionColorConfig(color.value))
@@ -807,7 +806,6 @@ defineExpose({ resetTransientState })
 
         <!-- Sticker Inline Toggle (ghost when closed, only subtle bg when active) -->
         <button
-          v-if="!isStandalone"
           type="button"
           :aria-expanded="stickersOpen"
           :class="cn(

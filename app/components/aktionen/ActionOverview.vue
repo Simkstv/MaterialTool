@@ -1,20 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { onClickOutside } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import {
   ArrowRight,
-  Compass,
-  Loader2,
-  MapPin,
   MoreHorizontal,
   Pencil,
   Plus,
-  Search,
   Trash2,
   UserMinus,
-  X,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import ActionCard from '@/components/aktionen/ActionCard.vue'
 import PlanerAttachments, { type PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
 import PlanerPeopleList from '@/components/aktionen/PlanerPeopleList.vue'
 import ActionWorkgroupForm, { AK_ICON_OPTIONS, getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
@@ -25,21 +20,11 @@ import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { useDragWiggle } from '@/composables/useDragWiggle'
-import { useLocationAutocomplete, type LocationSuggestion } from '@/composables/useLocationAutocomplete'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Combobox,
-  ComboboxAnchor,
-  ComboboxEmpty,
-  ComboboxGroup,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from '@/components/ui/combobox'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -64,6 +49,7 @@ import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { formatFileSize } from '@/lib/format'
+import type { ActionItem } from '@/lib/actionsData'
 import { cn } from '@/lib/utils'
 
 export interface ActionOverviewTodo {
@@ -78,28 +64,16 @@ export interface ActionOverviewTodo {
 
 const props = withDefaults(defineProps<{
   actionTitle: string
-  initialLocation?: string
+  actionCard?: ActionItem
   live?: boolean
-  dateLabel?: string
-  scopeLabel?: string
-  locationName?: string
-  locationAddress?: string
-  locationLat?: number | null
-  locationLon?: number | null
   attachments?: PlanerAttachment[]
   acceptedAttachments?: string
   maxAttachmentBytes?: number
   isUploadingAttachment?: boolean
   todos?: ActionOverviewTodo[]
 }>(), {
-  initialLocation: 'Westerwald',
+  actionCard: undefined,
   live: false,
-  dateLabel: '',
-  scopeLabel: '',
-  locationName: '',
-  locationAddress: '',
-  locationLat: null,
-  locationLon: null,
   attachments: undefined,
   acceptedAttachments: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
   maxAttachmentBytes: 5 * 1024 * 1024,
@@ -109,7 +83,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   navigateTab: [tab: string]
-  updateLocation: [payload: { name: string, address: string, lat: number | null, lon: number | null }]
+  editCard: []
   createWorkgroup: [payload: { name: string, icon: AkIconKey }]
   updateWorkgroup: [payload: { groupId: string, name: string, icon: AkIconKey }]
   deleteWorkgroup: [groupId: string]
@@ -125,168 +99,6 @@ const emit = defineEmits<{
   toggleTodo: [payload: { id: string, done: boolean }]
   removeTodo: [id: string]
 }>()
-
-// ---------------------------------------------------------------------------
-// Ort (Inline-Editor mit Autocomplete)
-// ---------------------------------------------------------------------------
-const mockLocationName = ref('Zeltplatz Fuchsbau')
-const mockLocationAddress = ref(props.initialLocation ? `Waldstraße 12, 56457 ${props.initialLocation}` : 'Waldstraße 12, 56457 Westerwald')
-const mockLocationCoords = ref<{ lat: number, lon: number } | null>(null)
-
-const displayedLocationName = computed(() => (props.live ? props.locationName : mockLocationName.value))
-const displayedLocationAddress = computed(() => (props.live ? props.locationAddress : mockLocationAddress.value))
-const displayedLocationCoords = computed<{ lat: number, lon: number } | null>(() => {
-  if (props.live) {
-    return props.locationLat !== null && props.locationLon !== null
-      ? { lat: props.locationLat, lon: props.locationLon }
-      : null
-  }
-  return mockLocationCoords.value
-})
-const hasLocation = computed(() => Boolean(displayedLocationName.value.trim() || displayedLocationAddress.value.trim()))
-
-const isEditingLocation = ref(false)
-const locationQuery = ref('')
-const isLocationDropdownOpen = ref(false)
-const locationEditRef = ref<HTMLElement | null>(null)
-const locationSearchInputRef = ref<{ $el?: HTMLInputElement } | HTMLInputElement | null>(null)
-
-const {
-  suggestions: locationSuggestions,
-  isLoading: isSearchingLocation,
-  hasSearched: hasSearchedLocation,
-  error: locationSearchError,
-  search: searchLocationSuggestions,
-  clear: clearLocationSuggestions,
-} = useLocationAutocomplete()
-
-onClickOutside(
-  locationEditRef,
-  () => {
-    if (isEditingLocation.value) cancelLocationEdit()
-  },
-  { ignore: ['[data-slot="combobox-list"]'] },
-)
-
-watch(
-  [locationSuggestions, locationSearchError, hasSearchedLocation, isSearchingLocation, locationQuery],
-  () => {
-    if (!isEditingLocation.value) {
-      isLocationDropdownOpen.value = false
-      return
-    }
-    const query = locationQuery.value.trim()
-    if (query.length < 2) {
-      isLocationDropdownOpen.value = false
-      return
-    }
-    isLocationDropdownOpen.value = (
-      locationSuggestions.value.length > 0
-      || Boolean(locationSearchError.value)
-      || (hasSearchedLocation.value && !isSearchingLocation.value)
-    )
-  },
-)
-
-watch(
-  () => props.initialLocation,
-  (nextLocation) => {
-    if (!props.live && nextLocation) {
-      mockLocationAddress.value = `Waldstraße 12, 56457 ${nextLocation}`
-    }
-  },
-)
-
-function focusInputRef(target: { $el?: HTMLInputElement } | HTMLInputElement | null, select = false) {
-  const el = target instanceof HTMLInputElement ? target : target?.$el
-  const input = el instanceof HTMLInputElement ? el : el?.querySelector?.('input')
-  if (!input) return
-  input.focus()
-  if (select) input.select()
-}
-
-async function startLocationEdit() {
-  locationQuery.value = displayedLocationName.value
-  isLocationDropdownOpen.value = false
-  clearLocationSuggestions()
-  isEditingLocation.value = true
-  await nextTick()
-  focusInputRef(locationSearchInputRef.value, true)
-}
-
-function cancelLocationEdit() {
-  isEditingLocation.value = false
-  isLocationDropdownOpen.value = false
-  clearLocationSuggestions()
-}
-
-function handleLocationQueryInput(value: string | number) {
-  const query = String(value)
-  locationQuery.value = query
-  searchLocationSuggestions(query)
-}
-
-function selectLocationSuggestion(suggestion: LocationSuggestion) {
-  if (props.live) {
-    emit('updateLocation', {
-      name: suggestion.name,
-      address: suggestion.address,
-      lat: suggestion.lat,
-      lon: suggestion.lon,
-    })
-  }
-  else {
-    mockLocationName.value = suggestion.name
-    mockLocationAddress.value = suggestion.address
-    mockLocationCoords.value = { lat: suggestion.lat, lon: suggestion.lon }
-    toast.success('Ort aktualisiert')
-  }
-  cancelLocationEdit()
-}
-
-function saveLocationFromQuery() {
-  const trimmed = locationQuery.value.trim()
-  if (!trimmed) return
-  if (trimmed !== displayedLocationName.value) {
-    if (props.live) {
-      emit('updateLocation', {
-        name: trimmed,
-        address: '',
-        lat: null,
-        lon: null,
-      })
-    }
-    else {
-      mockLocationName.value = trimmed
-      mockLocationAddress.value = ''
-      mockLocationCoords.value = null
-      toast.success('Ort aktualisiert')
-    }
-  }
-  cancelLocationEdit()
-}
-
-function handleLocationSearchKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && !isLocationDropdownOpen.value) {
-    event.preventDefault()
-    cancelLocationEdit()
-    return
-  }
-
-  if (event.key === 'Enter' && !isLocationDropdownOpen.value) {
-    event.preventDefault()
-    saveLocationFromQuery()
-  }
-}
-
-const mapsUrl = computed(() => {
-  if (displayedLocationCoords.value) {
-    return `https://www.google.com/maps/search/?api=1&query=${displayedLocationCoords.value.lat},${displayedLocationCoords.value.lon}`
-  }
-  const query = [displayedLocationName.value, displayedLocationAddress.value].filter(Boolean).join(', ')
-  if (!query) return null
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
-})
 
 // ---------------------------------------------------------------------------
 // Verantwortliche & AKs (Single Source of Truth via useActionWorkgroups)
@@ -716,34 +528,7 @@ onBeforeUnmount(() => {
 // ---------------------------------------------------------------------------
 // Anhänge (bestehende PlanerAttachments-Komponente)
 // ---------------------------------------------------------------------------
-const mockAttachments = ref<PlanerAttachment[]>([
-  {
-    id: 'att-vertrag',
-    name: 'Mietvertrag.pdf',
-    ext: 'pdf',
-    sizeLabel: '1,4 MB',
-    uploadedBy: 'Jacob',
-    kind: 'pdf',
-  },
-  {
-    id: 'att-einkauf',
-    name: 'Einkaufsplan',
-    ext: 'sheet',
-    sizeLabel: 'Google Sheets',
-    uploadedBy: 'Theresa',
-    kind: 'google-sheet',
-    url: 'https://docs.google.com/spreadsheets',
-  },
-  {
-    id: 'att-elternbrief',
-    name: 'Elternbrief',
-    ext: 'doc',
-    sizeLabel: 'Google Docs',
-    uploadedBy: 'Benjamin',
-    kind: 'google-doc',
-    url: 'https://docs.google.com/document',
-  },
-])
+const mockAttachments = ref<PlanerAttachment[]>([])
 
 const displayedAttachments = computed<PlanerAttachment[]>(() =>
   props.live ? (props.attachments ?? []) : mockAttachments.value,
@@ -916,7 +701,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
 </script>
 
 <template>
-  <ScrollArea class="min-h-0 flex-1 lg:-mx-4">
+  <ScrollArea class="min-h-0 flex-1">
     <div class="flex flex-col gap-6 pb-4 lg:flex-row lg:items-start lg:gap-0 lg:pr-4 lg:pb-10">
       <!-- Linke Spalte: zentrierter max-w-Container -->
       <div class="flex min-w-0 flex-1 flex-col items-center lg:px-10 lg:pt-6 xl:px-16">
@@ -1285,200 +1070,21 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
 
     <!-- Rechte Spalte: sticky auf Desktop, scrollt über die gemeinsame Scrollbar ganz rechts -->
     <aside :class="cn('flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-6 lg:mt-6 lg:w-[360px] lg:pl-4', dragState && 'pointer-events-none select-none')">
-      <!-- Ort (kompakt mit 72x72 Mini-Map + Inline-Autocomplete) -->
-      <Card
-        variant="tonal"
-        class="gap-2.5 p-4"
+      <!-- Aktionskarte (Vorschau, Klick öffnet Kartengestaltung) -->
+      <button
+        v-if="props.actionCard"
+        type="button"
+        aria-label="Aktionskarte gestalten"
+        class="block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        @click="emit('editCard')"
       >
-        <section class="flex flex-col gap-2.5">
-        <!-- Inline Edit Mode (Autocomplete) -->
-        <template v-if="isEditingLocation">
-          <div class="flex min-h-8 items-center justify-between gap-2">
-            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-              Ort
-            </h2>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              @click="cancelLocationEdit"
-            >
-              Abbrechen
-            </Button>
-          </div>
-
-          <div
-            ref="locationEditRef"
-            class="flex flex-col gap-2.5"
-          >
-          <Combobox
-            v-model:open="isLocationDropdownOpen"
-            :ignore-filter="true"
-            :reset-search-term-on-blur="false"
-            :reset-search-term-on-select="false"
-          >
-            <ComboboxAnchor class="relative flex items-center">
-              <Loader2
-                v-if="isSearchingLocation"
-                class="pointer-events-none absolute left-2.5 size-4 animate-spin text-muted-foreground"
-              />
-              <Search
-                v-else
-                class="pointer-events-none absolute left-2.5 size-4 text-muted-foreground"
-              />
-              <ComboboxInput
-                ref="locationSearchInputRef"
-                :model-value="locationQuery"
-                aria-label="Ort oder Adresse suchen"
-                placeholder="Ort oder Adresse suchen…"
-                class="pr-8 pl-8"
-                @update:model-value="handleLocationQueryInput"
-                @keydown="handleLocationSearchKeydown"
-              />
-              <button
-                v-if="locationQuery"
-                type="button"
-                aria-label="Suche leeren"
-                class="absolute right-2 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                @click="handleLocationQueryInput(''); focusInputRef(locationSearchInputRef)"
-              >
-                <X class="size-3.5" />
-              </button>
-            </ComboboxAnchor>
-
-            <ComboboxList>
-              <ComboboxGroup
-                v-if="locationSuggestions.length > 0"
-                aria-label="Ortsvorschläge"
-              >
-                <ComboboxItem
-                  v-for="suggestion in locationSuggestions"
-                  :key="suggestion.id"
-                  :value="suggestion"
-                  @select.prevent="selectLocationSuggestion(suggestion)"
-                >
-                  <MapPin class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                  <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-sm font-medium leading-4 text-foreground">
-                      {{ suggestion.name }}
-                    </span>
-                    <span
-                      v-if="suggestion.address"
-                      class="truncate text-xs leading-4 text-muted-foreground"
-                    >
-                      {{ suggestion.address }}
-                    </span>
-                  </span>
-                </ComboboxItem>
-              </ComboboxGroup>
-              <ComboboxEmpty v-else-if="locationSearchError">
-                {{ locationSearchError }}
-              </ComboboxEmpty>
-              <ComboboxEmpty v-else-if="hasSearchedLocation && !isSearchingLocation && locationQuery.trim().length >= 2">
-                Keine Treffer gefunden.
-              </ComboboxEmpty>
-            </ComboboxList>
-          </Combobox>
-
-          <div
-            v-if="locationQuery.trim() && locationQuery.trim() !== displayedLocationName"
-            class="flex items-center justify-end pt-0.5"
-          >
-            <Button
-              type="button"
-              size="sm"
-              @click="saveLocationFromQuery"
-            >
-              Übernehmen
-            </Button>
-          </div>
-          </div>
-        </template>
-
-        <!-- View Mode -->
-        <div
-          v-else
-          class="flex items-center justify-between gap-3"
-        >
-          <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div class="flex items-center gap-2">
-              <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-                Ort
-              </h2>
-              <span
-                v-if="props.dateLabel || props.scopeLabel"
-                class="truncate text-xs leading-4 text-muted-foreground/80"
-              >
-                {{ [props.dateLabel, props.scopeLabel].filter(Boolean).join(' · ') }}
-              </span>
-            </div>
-            <button
-              type="button"
-              aria-label="Ort bearbeiten"
-              class="group flex w-full min-w-0 items-center justify-between gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              @click="startLocationEdit"
-            >
-              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span
-                  :class="cn(
-                    'truncate text-sm font-semibold leading-5',
-                    hasLocation ? 'text-foreground' : 'text-muted-foreground',
-                  )"
-                >
-                  {{ displayedLocationName || 'Ort festlegen' }}
-                </span>
-                <span
-                  v-if="displayedLocationAddress"
-                  class="truncate text-xs leading-4 text-muted-foreground"
-                >
-                  {{ displayedLocationAddress }}
-                </span>
-                <span
-                  v-else-if="!hasLocation"
-                  class="truncate text-xs leading-4 text-muted-foreground/80"
-                >
-                  Klicken, um einen Ort zu suchen
-                </span>
-              </span>
-              <Pencil
-                aria-hidden="true"
-                class="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-              />
-            </button>
-          </div>
-
-          <!-- Kompaktes abstraktes Karten-Thumbnail (Link zu Google Maps) -->
-          <component
-            :is="mapsUrl ? 'a' : 'button'"
-            :href="mapsUrl || undefined"
-            :target="mapsUrl ? '_blank' : undefined"
-            :rel="mapsUrl ? 'noopener noreferrer' : undefined"
-            :type="mapsUrl ? undefined : 'button'"
-            :aria-label="mapsUrl ? `Route zu ${displayedLocationName} auf Karte öffnen` : 'Ort festlegen'"
-            class="group relative flex size-18 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-background/80 transition-colors hover:bg-background"
-            @click="!mapsUrl && startLocationEdit()"
-          >
-            <span
-              aria-hidden="true"
-              class="pointer-events-none absolute size-14 rounded-full border border-border/70"
-            />
-            <span
-              aria-hidden="true"
-              class="pointer-events-none absolute size-9 rounded-full border border-border bg-background/60 transition-transform duration-200 group-hover:scale-105"
-            />
-            <span
-              :class="cn(
-                'relative flex size-7 items-center justify-center rounded-full shadow-xs transition-transform duration-200 group-hover:scale-105',
-                mapsUrl ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
-              )"
-            >
-              <MapPin class="size-3.5" />
-            </span>
-          </component>
-        </div>
-        </section>
-      </Card>
+        <ActionCard
+          :action="props.actionCard"
+          :stickers="props.actionCard.stickers"
+          :interactive="false"
+          :disable-transition="true"
+        />
+      </button>
 
       <!-- ToDos -->
       <Card

@@ -17,10 +17,12 @@ import { toast } from 'vue-sonner'
 
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
+import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { useActionPlaner } from '@/composables/useActionPlaner'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -51,6 +53,7 @@ import {
   formatDateRange,
   getActionYear,
   MOCK_ACTIONS,
+  type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
 import {
@@ -58,6 +61,7 @@ import {
   type ActionColorKey,
   type ActionIconKey,
 } from '@/lib/actionAppearance'
+import type { ActionSticker } from '@/lib/actionStickers'
 import {
   ALL_MODULE_TAB_VALUES,
   moduleKeysToTabValues,
@@ -119,6 +123,7 @@ const {
 } = useRecentActions()
 const { syncRemoteWorkgroups } = useActionWorkgroups()
 const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
+const { reloadPlanner, refreshAvailability, setLocalDateRange } = useActionPlaner()
 
 // Optional catalogs for action-linked material list (self-guarded by permissions & modules)
 const materialInventory = useMaterialInventory()
@@ -253,6 +258,8 @@ const titleDraft = ref(actionTitle.value)
 const titleBeforeEdit = ref(actionTitle.value)
 const actionIcon = ref<ActionIconKey>(matchedMockAction.value?.icon ?? DEFAULT_ACTION_APPEARANCE.icon)
 const actionColor = ref<ActionColorKey>(matchedMockAction.value?.color ?? DEFAULT_ACTION_APPEARANCE.color)
+const demoStartDate = ref(matchedMockAction.value?.startDate ?? '2027-05-14')
+const demoEndDate = ref(matchedMockAction.value?.endDate ?? '2027-05-27')
 
 watch(
   [actionId, () => matchedMockAction.value?.id],
@@ -261,6 +268,11 @@ watch(
     const saved = getAppearance(actionId.value)
     if (saved?.icon) actionIcon.value = saved.icon
     if (saved?.color) actionColor.value = saved.color
+    const nextStart = matchedMockAction.value?.startDate ?? '2027-05-14'
+    const nextEnd = matchedMockAction.value?.endDate ?? '2027-05-27'
+    demoStartDate.value = nextStart
+    demoEndDate.value = nextEnd
+    setLocalDateRange(nextStart, nextEnd)
   },
   { immediate: true },
 )
@@ -281,9 +293,19 @@ const actionDateRange = computed(() => {
     }
     return `${formatDateRange(pseudo)} ${getActionYear(pseudo)}`
   }
-  return matchedMockAction.value
-    ? `${formatDateRange(matchedMockAction.value)} ${getActionYear(matchedMockAction.value)}`
-    : '14.–27. Mai 2027'
+  const pseudoDemo = {
+    id: actionId.value,
+    title: actionTitle.value || matchedMockAction.value?.title || 'Sommerlager',
+    startDate: demoStartDate.value,
+    endDate: demoEndDate.value,
+    location: matchedMockAction.value?.location ?? '',
+    scope: matchedMockAction.value?.scope ?? 'Stamm',
+    participantsLabel: matchedMockAction.value?.participantsLabel ?? '',
+    icon: actionIcon.value,
+    color: actionColor.value,
+    hasContent: matchedMockAction.value?.hasContent ?? false,
+  }
+  return `${formatDateRange(pseudoDemo)} ${getActionYear(pseudoDemo)}`
 })
 
 function hydrateFromDetail(next: ActionDetailApiDto) {
@@ -309,6 +331,7 @@ function buildUpdatePayload(current: ActionDetailApiDto, overrides: Partial<{
   scope: ActionScope
   icon: ActionIconKey
   color: ActionColorKey
+  stickers: ActionSticker[]
   locationName: string
   locationAddress: string
   locationLat: number | null
@@ -325,7 +348,7 @@ function buildUpdatePayload(current: ActionDetailApiDto, overrides: Partial<{
     scope: overrides.scope ?? current.scope,
     icon: overrides.icon ?? current.icon,
     color: overrides.color ?? current.color,
-    stickers: current.stickers,
+    stickers: overrides.stickers ?? current.stickers,
     locationName: overrides.locationName ?? current.locationName,
     locationAddress: overrides.locationAddress ?? current.locationAddress,
     locationLat: overrides.locationLat !== undefined ? overrides.locationLat : current.locationLat,
@@ -461,6 +484,58 @@ watch(actionId, (nextId, prevId) => {
 })
 
 // ---------------------------------------------------------------------------
+// Card design modal (stickers, icon, color)
+// ---------------------------------------------------------------------------
+const stickerModalOpen = ref(false)
+
+watch(stickerModalOpen, (isOpen) => {
+  if (isOpen || !frontendOnly) return
+  const saved = getAppearance(actionId.value)
+  if (saved?.icon) actionIcon.value = saved.icon
+  if (saved?.color) actionColor.value = saved.color
+})
+
+async function handleSaveCardStickers(
+  _actionId: string,
+  stickers: ActionSticker[],
+  appearance?: { icon?: ActionIconKey, color?: ActionColorKey },
+): Promise<{ status: 'success' | 'error' | 'stale', error?: string }> {
+  const ctx = detailContext.value
+  const current = detail.value
+  if (!ctx || !current) return { status: 'stale' }
+
+  const payload = buildUpdatePayload(current, {
+    stickers,
+    ...(appearance?.icon ? { icon: appearance.icon } : {}),
+    ...(appearance?.color ? { color: appearance.color } : {}),
+  })
+  const validationError = validateActionWritePayload(payload, true)
+  if (validationError) {
+    return { status: 'error', error: validationError }
+  }
+
+  const capturedKey = detailContextKey.value
+  isSavingAction.value = true
+  try {
+    const updated = await actionApi.update(ctx.organizationId, ctx.actionId, payload)
+    if (!mounted || detailContextKey.value !== capturedKey) return { status: 'stale' }
+    liveDetailState.value = { status: 'ready', item: updated, error: '' }
+    hydrateFromDetail(updated)
+    return { status: 'success' }
+  }
+  catch (error) {
+    if (!mounted || detailContextKey.value !== capturedKey) return { status: 'stale' }
+    return {
+      status: 'error',
+      error: formatActionApiError(error, 'Die Karte konnte nicht gespeichert werden.'),
+    }
+  }
+  finally {
+    if (detailContextKey.value === capturedKey) isSavingAction.value = false
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Settings & Archive modal
 // ---------------------------------------------------------------------------
 const settingsOpen = ref(false)
@@ -502,8 +577,8 @@ function openSettingsModal() {
     settingsInitialValues.value = {
       id: actionId.value,
       title: actionTitle.value || mock?.title || 'Sommerlager',
-      startDate: mock?.startDate ?? '2027-05-14',
-      endDate: mock?.endDate ?? '2027-05-27',
+      startDate: demoStartDate.value,
+      endDate: demoEndDate.value,
       scope: mock?.scope ?? 'Stamm',
       icon: savedAppearance?.icon ?? actionIcon.value,
       color: savedAppearance?.color ?? actionColor.value,
@@ -538,6 +613,9 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
     titleBeforeEdit.value = formPayload.title
     actionIcon.value = formPayload.icon
     actionColor.value = formPayload.color
+    demoStartDate.value = formPayload.startDate
+    demoEndDate.value = formPayload.endDate
+    setLocalDateRange(formPayload.startDate, formPayload.endDate)
     setStickers(actionId.value, normalizedStickers)
     setAppearance(actionId.value, {
       icon: formPayload.icon,
@@ -554,6 +632,8 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
     return
   }
   const current = detail.value
+  const dateRangeChanged = current !== null
+    && (formPayload.startDate !== current.startDate || formPayload.endDate !== current.endDate)
   const nextLocationName = formPayload.locationName.trim()
   const locationChanged = current !== null && nextLocationName !== current.locationName.trim()
   const hasPickedCoords = formPayload.locationLat !== null && formPayload.locationLon !== null
@@ -577,6 +657,10 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
         : {}),
   }, 'Einstellungen gespeichert')
   if (ok) {
+    if (dateRangeChanged) {
+      void reloadPlanner()
+      void refreshAvailability()
+    }
     applyModuleSelectionFromForm(formPayload.modules)
     settingsOpen.value = false
   }
@@ -605,6 +689,42 @@ async function handleArchiveAction() {
 // Overview live mappings & CRUD handlers
 // ---------------------------------------------------------------------------
 const ACTION_ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp'
+
+const overviewActionCard = computed<ActionItem | undefined>(() => {
+  if (detail.value) {
+    return {
+      id: detail.value.id,
+      title: actionTitle.value || detail.value.title,
+      startDate: detail.value.startDate,
+      endDate: detail.value.endDate,
+      location: detail.value.locationName,
+      scope: detail.value.scope,
+      participantsLabel: detail.value.participantsLabel,
+      icon: actionIcon.value,
+      color: actionColor.value,
+      hasContent: detail.value.hasContent,
+      stickers: detail.value.stickers,
+    }
+  }
+  if (frontendOnly) {
+    const mock = matchedMockAction.value
+    const savedAppearance = getAppearance(actionId.value)
+    return {
+      id: actionId.value,
+      title: actionTitle.value || mock?.title || 'Sommerlager',
+      startDate: mock?.startDate ?? '2027-05-14',
+      endDate: mock?.endDate ?? '2027-05-27',
+      location: mock?.location ?? '',
+      scope: mock?.scope ?? 'Stamm',
+      participantsLabel: mock?.participantsLabel ?? '',
+      icon: savedAppearance?.icon ?? actionIcon.value,
+      color: savedAppearance?.color ?? actionColor.value,
+      hasContent: mock?.hasContent ?? true,
+      stickers: getStickers(actionId.value),
+    }
+  }
+  return undefined
+})
 
 const overviewAttachments = computed<PlanerAttachment[]>(() => {
   const current = detail.value
@@ -645,15 +765,6 @@ const overviewTodos = computed<ActionOverviewTodo[]>(() => {
     dueDate: task.dueDate,
   }))
 })
-
-async function handleOverviewUpdateLocation(payload: { name: string, address: string, lat: number | null, lon: number | null }) {
-  await persistActionPatch({
-    locationName: payload.name,
-    locationAddress: payload.address,
-    locationLat: payload.lat,
-    locationLon: payload.lon,
-  }, 'Ort aktualisiert')
-}
 
 async function handleCreateTask(title: string) {
   const ctx = detailContext.value
@@ -1502,7 +1613,7 @@ watch(activeTab, (tab) => {
 
       <template v-else>
         <!-- Übersicht -->
-        <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mb-4 lg:pt-4 lg:pb-4">
+        <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mx-4 lg:-mb-4 lg:overflow-hidden lg:pt-4 lg:pb-4">
           <div
             :class="cn(
               'flex min-h-0 flex-1 origin-center flex-col transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]',
@@ -1512,21 +1623,15 @@ watch(activeTab, (tab) => {
             <ActionOverview
               v-if="isBodyMounted && (frontendOnly || detail)"
               :action-title="actionTitle"
-              :initial-location="matchedMockAction?.location"
+              :action-card="overviewActionCard"
               :live="!frontendOnly"
-              :date-label="actionDateRange"
-              :scope-label="detail?.scope ?? matchedMockAction?.scope ?? ''"
-              :location-name="detail?.locationName ?? ''"
-              :location-address="detail?.locationAddress ?? ''"
-              :location-lat="detail?.locationLat ?? null"
-              :location-lon="detail?.locationLon ?? null"
               :attachments="overviewAttachments"
               :accepted-attachments="ACTION_ATTACHMENT_ACCEPT"
               :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
               :is-uploading-attachment="isUploadingAttachment"
               :todos="overviewTodos"
               @navigate-tab="activeTab = $event"
-              @update-location="handleOverviewUpdateLocation"
+              @edit-card="stickerModalOpen = true"
               @create-workgroup="handleCreateWorkgroup"
               @update-workgroup="handleUpdateWorkgroup"
               @delete-workgroup="handleDeleteWorkgroupById"
@@ -1790,6 +1895,14 @@ watch(activeTab, (tab) => {
         </TabsContent>
       </template>
     </PageHeader>
+
+    <!-- Action Card Design Modal (stickers, icon, color) -->
+    <ActionStickerModal
+      v-if="overviewActionCard"
+      v-model:open="stickerModalOpen"
+      :action="overviewActionCard"
+      :save-stickers="handleSaveCardStickers"
+    />
 
     <!-- Action Settings & Archive Modal -->
     <ActionFormModal

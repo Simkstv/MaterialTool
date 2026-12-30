@@ -304,12 +304,16 @@ watch(contextKey, () => {
 watch(
   [() => days.value.length, () => isPlannerLoading.value],
   async ([count, loading]) => {
+    if (visibleStartIndex.value > maxStartIndex.value) {
+      visibleStartIndex.value = maxStartIndex.value
+    }
     if (count > 0 && !loading) {
       await nextTick()
       if (isMobileViewport.value) {
         scrollMobileToFirstBlock()
       }
       else {
+        handleBodyResize()
         setupDesktopObserver()
       }
     }

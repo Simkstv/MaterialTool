@@ -58,7 +58,7 @@ function measureIndicator() {
   if (!listEl)
     return
 
-  const activeTrigger = listEl.querySelector<HTMLElement>("[data-slot=\"tabs-trigger\"][data-state=\"active\"]")
+  const activeTrigger = listEl.querySelector<HTMLElement>("[role=\"tab\"][data-state=\"active\"]")
   if (!activeTrigger) {
     indicatorStyle.value = {
       ...indicatorStyle.value,

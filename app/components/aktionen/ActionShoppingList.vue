@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
 import { useRecipes } from '@/composables/useRecipes'
@@ -54,6 +55,8 @@ const lastActiveListId = ref<string | null>(null)
 const pushedListHistory = ref(false)
 const modalOpen = ref(false)
 const editingList = ref<ShoppingListRecord | null>(null)
+const pendingDeleteList = ref<{ id: string; title: string } | null>(null)
+const confirmDeleteOpen = ref(false)
 
 const activeListId = computed<string | null>(() => {
   const raw = route.query.list
@@ -264,6 +267,25 @@ function handleDeleteActiveList() {
   closeDetail()
 }
 
+function requestDeleteList(id: string, title: string) {
+  pendingDeleteList.value = { id, title }
+  confirmDeleteOpen.value = true
+}
+
+function confirmDeletePendingList() {
+  if (!pendingDeleteList.value) return
+  const targetId = pendingDeleteList.value.id
+  confirmDeleteOpen.value = false
+  pendingDeleteList.value = null
+  deleteShoppingList(targetId)
+  if (lastActiveListId.value === targetId) {
+    lastActiveListId.value = null
+  }
+  if (activeListId.value === targetId) {
+    closeDetail()
+  }
+}
+
 function handleRemoveItem(listId: string, item: AggregatedIngredient) {
   const list = shoppingLists.value.find(l => l.id === listId)
   if (!list) return
@@ -333,6 +355,7 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
           :progress-percent="summary.progressPercent"
           :is-complete="summary.isComplete"
           @click="openDetail(summary.list.id)"
+          @delete="requestDeleteList(summary.list.id, summary.title)"
         />
 
         <!-- Inline-Karte zum Anlegen einer weiteren Einkaufsliste -->
@@ -388,6 +411,16 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
       :default-portions="defaultPortions"
       :editing-list="editingList"
       @save="handleSaveModal"
+    />
+
+    <!-- Löschbestätigung (Kontextmenü) -->
+    <ConfirmDialog
+      v-model:open="confirmDeleteOpen"
+      title="Einkaufsliste löschen?"
+      :description="`Möchtest du die Einkaufsliste für „${pendingDeleteList?.title ?? ''}“ wirklich löschen? Die zugehörigen Rezepte im Planer bleiben erhalten.`"
+      confirm-label="Löschen"
+      destructive
+      @confirm="confirmDeletePendingList"
     />
   </div>
 </template>
