@@ -114,7 +114,7 @@
 ## P3 – Administration und Stammdaten
 - [x] Organisationsdaten nachträglich bearbeiten (Plattformadministration: Name, Slug, Beschreibung und Logo; Laufzeitprüfung noch offen)
 - [x] Organisationen archivieren bzw. sperren (reversible Statuswechsel mit serverseitiger Autorisierung und Audit-Einträgen; Laufzeitprüfung noch offen)
-- [ ] Individuelle Organisationsrollen verwalten
+- [ ] Individuelle Organisationsrollen verwalten (erste Stufe: organisationsgebundene Rollenliste und Neuanlage ohne Rechte; Bearbeiten, Löschen, Zuweisung und Laufzeittests offen)
 - [ ] Rollenberechtigungen verwalten
 - [ ] Globale Systemeinstellungen speichern
 - [ ] Audit-Log im Frontend anzeigen

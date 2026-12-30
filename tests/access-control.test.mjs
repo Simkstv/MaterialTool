@@ -48,7 +48,7 @@ const admin = (...permissions) => ({ id: '2', roles: ['OrganizationAdmin'], perm
 
 const routes = ['/material', '/material/gruppen', '/cookbook', '/cookbook/123/print',
   '/scanner', '/damages', '/actions', '/actions/123', '/inventur', '/stammdata',
-  '/admin', '/admin/UserManagement', '/admin/OrganisationsManagement']
+  '/admin', '/admin/UserManagement', '/admin/OrganisationsManagement', '/admin/Roles']
 
 test('unauthenticated accounts cannot access application routes', () => {
   const access = context({ signedIn: false, organization: admin('Material.all') })
@@ -121,4 +121,15 @@ test('action detail requires a membership and unknown protected subroutes fail c
   assert.equal(access.canAccessRoute('/material/unknown'), false)
   assert.equal(access.canAccessRoute('/toolverwaltung/unknown'), false)
   assert.equal(accessMap.isProtectedPath('/admin-other'), false)
+})
+
+
+test('role administration requires an organization system admin or platform admin', () => {
+  assert.equal(context({ organization: member('User.all', 'Role.all') }).canAccessRoute('/admin/Roles'), false)
+  assert.equal(context({ organization: admin() }).canAccessRoute('/admin/Roles'), true)
+  assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/admin/Roles'), false)
+  assert.equal(context({ platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin/Roles'), true)
+  const access = context({ organization: admin() })
+  access.currentUser.activeOrganization.value = member('Role.all')
+  assert.equal(access.canAccessRoute('/admin/Roles'), false)
 })

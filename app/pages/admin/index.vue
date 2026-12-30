@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, Users } from '@lucide/vue'
+import { Building2, Shield, Users } from '@lucide/vue'
 import AdministrationSections from '@/components/common/AdministrationSections.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 
@@ -17,6 +17,12 @@ const sections = [
     description: 'Mitglieder verwalten und Organisationsadministratorrechte zuweisen.',
     path: '/admin/UserManagement',
     icon: Users,
+  },
+  {
+    title: 'Rollenverwaltung',
+    description: 'Vorhandene Rollen ansehen und individuelle Organisationsrollen erstellen.',
+    path: '/admin/Roles',
+    icon: Shield,
   },
 ] as const
 </script>

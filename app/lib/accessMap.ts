@@ -80,6 +80,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   },
   '/admin/OrganisationsManagement': organizationAdminRule,
   '/admin/UserManagement': organizationAdminRule,
+  '/admin/Roles': organizationAdminRule,
 
   // Tool-Verwaltung (in der Sidebar als ein Eintrag zusammengefasst)
 
