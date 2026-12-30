@@ -3,6 +3,8 @@ import donBoscoSquareLogo from '~/assets/img/logo/don-bosco-square.svg?url'
 
 export { profileImages, defaultAvatar } from './profileImages'
 
+// Name, Beschreibung, Version und Entwickler sind in der Toolverwaltung bearbeitbar.
+// Diese Werte gelten nur, wenn das Backend nicht erreichbar ist (siehe useProgramData).
 export const programData = {
   programName: 'VatiPlani',
   programDescripption: 'Materialverwaltung für Pfadfinder',
