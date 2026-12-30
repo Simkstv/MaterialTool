@@ -172,6 +172,8 @@ const props = withDefaults(defineProps<{
   remoteConflict?: { kind: 'updated' | 'deleted' } | null
   /** Wird erhöht, um den Entwurf explizit mit dem Remote-Stand zu überschreiben (z. B. nach „Neu laden“). */
   reloadKey?: number
+  /** Optionaler Start-Tab beim Öffnen des Drawers. */
+  initialTab?: 'overview' | 'material' | 'recipe'
   /** Echter Speicherstatus aus dem übergeordneten API-Call (nur im Live-Modus). */
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error'
   saveError?: string
@@ -554,7 +556,10 @@ watch(
     }
     hydrateDraftFromBlock(props.block)
     isLocalDirty.value = false
-    activeTab.value = draft.value.type === 'Essen' ? 'recipe' : 'overview'
+    const defaultTab = draft.value.type === 'Essen' ? 'recipe' : 'overview'
+    activeTab.value = props.initialTab && (props.initialTab !== 'recipe' || draft.value.type === 'Essen')
+      ? props.initialTab
+      : defaultTab
     resetPeoplePicker()
     recipeOpen.value = false
     recipeQuery.value = ''

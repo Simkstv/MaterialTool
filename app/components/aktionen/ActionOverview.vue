@@ -40,14 +40,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { formatFileSize } from '@/lib/format'
 import type { ActionItem } from '@/lib/actionsData'
 import { cn } from '@/lib/utils'
@@ -125,20 +119,8 @@ const visibleWorkgroups = computed(() =>
   orderedWorkgroups.value.filter(group => group.kind !== 'other' || group.memberIds.length > 0),
 )
 
-// Personen-Aktionen per Klick-Popover (ruhige Chips, auch auf Touch sofort auffindbar)
-const openPersonMenuKey = ref<string | null>(null)
-
-function getPersonChipKey(groupId: string, personId: string) {
-  return `${groupId}-${personId}`
-}
-
-function closePersonMenu() {
-  openPersonMenuKey.value = null
-}
-
-// Personen aus AK entfernen (sofort, ohne Modal-Reibung) oder per Menü aus gesamter Aktion
+// Personen per X aus AK entfernen oder per Rechtsklick aus gesamter Aktion
 function executeRemovePersonFromAction(personId: string, personName: string) {
-  closePersonMenu()
   if (props.live) {
     emit('removePersonFromAction', personId)
     return
@@ -148,7 +130,6 @@ function executeRemovePersonFromAction(personId: string, personName: string) {
 }
 
 function executeRemovePersonFromWorkgroup(personId: string, groupId: string) {
-  closePersonMenu()
   if (props.live) {
     emit('removePersonFromWorkgroup', { groupId, personId })
     return
@@ -408,7 +389,6 @@ function handleWindowPointerMove(event: PointerEvent) {
     if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
 
     candidate.hasMoved = true
-    openPersonMenuKey.value = null
     pendingPointerDrag.value = null
     dragState.value = candidate
     document.body.style.userSelect = 'none'
@@ -451,7 +431,6 @@ function handleWindowPointerCancel() {
 
 function handleWindowPointerUp(event: PointerEvent) {
   cleanupPointerListeners()
-  const clicked = pendingPointerDrag.value
   const active = dragState.value
   const targetGroupId = active ? findDropGroupId(event.clientX, event.clientY) : null
   const insertAt = targetGroupId ? computeInsertIndex(targetGroupId, event.clientX, event.clientY) : 0
@@ -461,13 +440,6 @@ function handleWindowPointerUp(event: PointerEvent) {
   dragOverGroupId.value = null
   dragInsertIndex.value = null
   dragWiggle.reset()
-
-  // Kurzer Klick ohne Drag -> Aktions-Popover für den Chip umschalten
-  if (!active && clicked) {
-    const key = getPersonChipKey(clicked.sourceGroupId, clicked.person.id)
-    openPersonMenuKey.value = openPersonMenuKey.value === key ? null : key
-    return
-  }
 
   if (!active || !targetGroupId) return
 
@@ -968,68 +940,37 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                     aria-hidden="true"
                   />
 
-                  <Popover
-                    :open="openPersonMenuKey === getPersonChipKey(group.id, person.id)"
-                    @update:open="(open) => { if (!open && openPersonMenuKey === getPersonChipKey(group.id, person.id)) openPersonMenuKey = null }"
-                  >
-                    <ContextMenu>
-                      <ContextMenuTrigger as-child>
-                        <PopoverAnchor as-child>
-                          <PersonTag
-                            v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
-                            data-person-chip
-                            :name="person.name"
-                            :avatar="person.avatar"
-                            :initials="person.initials"
-                            :avatar-class="person.avatarClass"
-                            variant="outline"
-                            class="cursor-pointer touch-none select-none transition-[box-shadow,border-color,opacity] hover:border-foreground/25 hover:shadow-xs active:cursor-grabbing"
-                            @pointerdown="handlePersonPointerDown($event, person, group.id)"
-                          />
-                        </PopoverAnchor>
-                      </ContextMenuTrigger>
-                      <ContextMenuContent class="w-44">
-                        <ContextMenuItem @click="executeRemovePersonFromWorkgroup(person.id, group.id)">
-                          <UserMinus class="size-3.5" />
-                          Aus AK lösen
-                        </ContextMenuItem>
-                        <ContextMenuSeparator />
-                        <ContextMenuItem
-                          variant="destructive"
-                          @click="executeRemovePersonFromAction(person.id, person.name)"
-                        >
-                          <Trash2 class="size-3.5" />
-                          Entfernen
-                        </ContextMenuItem>
-                      </ContextMenuContent>
-                    </ContextMenu>
-
-                    <PopoverContent
-                      align="start"
-                      :side-offset="6"
-                      class="w-44 p-1"
-                    >
-                      <div class="flex flex-col">
-                        <button
-                          type="button"
-                          class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:outline-none"
-                          @click="executeRemovePersonFromWorkgroup(person.id, group.id)"
-                        >
-                          <UserMinus class="size-3.5 shrink-0 text-muted-foreground" />
-                          Aus AK lösen
-                        </button>
-                        <Separator class="my-1" />
-                        <button
-                          type="button"
-                          class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-destructive transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10 focus-visible:outline-none"
-                          @click="executeRemovePersonFromAction(person.id, person.name)"
-                        >
-                          <Trash2 class="size-3.5 shrink-0" />
-                          Entfernen
-                        </button>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <ContextMenu>
+                    <ContextMenuTrigger as-child>
+                      <PersonTag
+                        v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
+                        data-person-chip
+                        :name="person.name"
+                        :avatar="person.avatar"
+                        :initials="person.initials"
+                        :avatar-class="person.avatarClass"
+                        variant="outline"
+                        removable
+                        class="cursor-grab touch-none select-none transition-[box-shadow,border-color,opacity] hover:border-foreground/25 hover:shadow-xs active:cursor-grabbing"
+                        @pointerdown="handlePersonPointerDown($event, person, group.id)"
+                        @remove="executeRemovePersonFromWorkgroup(person.id, group.id)"
+                      />
+                    </ContextMenuTrigger>
+                    <ContextMenuContent class="w-48">
+                      <ContextMenuItem @click="executeRemovePersonFromWorkgroup(person.id, group.id)">
+                        <UserMinus class="size-3.5" />
+                        Aus AK lösen
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        variant="destructive"
+                        @click="executeRemovePersonFromAction(person.id, person.name)"
+                      >
+                        <Trash2 class="size-3.5" />
+                        Aus Aktion entfernen
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
                 </template>
 
                 <!-- Live Drop-Platzhalter am Ende der AK-Zeile -->
@@ -1215,6 +1156,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
         :initials="dragState.person.initials"
         :avatar-class="dragState.person.avatarClass"
         variant="outline"
+        removable
         :class="cn(
           'pointer-events-none fixed z-50 shadow-lg',
           dragWiggle.transitionClass.value,

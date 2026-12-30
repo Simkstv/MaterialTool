@@ -40,6 +40,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
 import { PLANER_TIME_BOUNDS, resolvePeopleUserIds } from './planerConfig'
 import PlanerBlock, {
+  type PlanerBlockIndicatorTab,
   type PlanerBlockSize,
   type PlanerBlockType,
 } from './PlanerBlock.vue'
@@ -942,6 +943,7 @@ function toAnchorRect(rect?: DOMRect | null): PlanerAnchorRect | null {
 }
 
 const editDrawerOpen = ref(false)
+const editDrawerInitialTab = ref<PlanerBlockIndicatorTab | undefined>(undefined)
 const editDrawerBlockId = ref<string | null>(null)
 const editDrawerCreateBlock = ref<PlanerDrawerBlock | null>(null)
 const isDrawerCreateMode = computed(() => editDrawerCreateBlock.value !== null)
@@ -1029,6 +1031,7 @@ watch(remoteConflict, (conflict) => {
 watch(editDrawerOpen, (isOpen) => {
   if (!isOpen) {
     editDrawerBlockId.value = null
+    editDrawerInitialTab.value = undefined
     editDrawerCreateBlock.value = null
     draftCreateBlock.value = null
     deletedDrawerFallback.value = null
@@ -1130,7 +1133,8 @@ function handleRecreateFromDeletedBlock(payload: PlanerDrawerBlock) {
   handleCreateDrawerBlock(payload)
 }
 
-function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null) {
+function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null, initialTab?: PlanerBlockIndicatorTab) {
+  editDrawerInitialTab.value = initialTab
   editDrawerBlockId.value = ev.id
   editDrawerOpen.value = true
   if (isLiveMode.value && isUnsignedBigIntId(ev.id)) {
@@ -1138,9 +1142,9 @@ function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null) {
   }
 }
 
-function handleActivateBlock(ev: PlanerEvent) {
+function handleActivateBlock(ev: PlanerEvent, initialTab?: PlanerBlockIndicatorTab) {
   selectedIds.value = [ev.id]
-  openEditModal(ev)
+  openEditModal(ev, undefined, initialTab)
 }
 
 function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
@@ -3249,6 +3253,7 @@ onBeforeUnmount(() => {
                     class="h-full"
                     @click="handleActivateBlock(item)"
                     @activate="handleActivateBlock(item)"
+                    @open-tab="(tab) => handleActivateBlock(item, tab)"
                   />
                 </div>
               </div>
@@ -3477,6 +3482,7 @@ onBeforeUnmount(() => {
                       @start-move="startMove(item, $event)"
                       @start-resize="(edge, e) => startResize(item, edge, e)"
                       @activate="handleActivateBlock(item)"
+                      @open-tab="(tab) => handleActivateBlock(item, tab)"
                     />
                   </ContextMenuTrigger>
                   <ContextMenuContent
@@ -3605,6 +3611,7 @@ onBeforeUnmount(() => {
       :action-date-range="drawerActionDateRange"
       :participant-count="defaultPortions"
       :mode="isDrawerCreateMode ? 'create' : 'edit'"
+      :initial-tab="editDrawerInitialTab"
       :remote-conflict="!isDrawerCreateMode && remoteConflict?.blockId === editDrawerBlockId ? { kind: remoteConflict.kind } : null"
       :reload-key="drawerReloadKey"
       :save-status="drawerSaveStatus"

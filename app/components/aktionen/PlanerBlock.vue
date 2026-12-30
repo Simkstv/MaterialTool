@@ -13,6 +13,7 @@ import { PLANER_BLOCK_TYPES } from './planerConfig'
 
 export type PlanerBlockType = 'Programm' | 'Essen' | 'Neutral'
 export type PlanerBlockSize = 'Default' | 'Small' | 'Tiny'
+export type PlanerBlockIndicatorTab = 'overview' | 'material'
 
 const props = withDefaults(
   defineProps<{
@@ -65,6 +66,7 @@ const emit = defineEmits<{
   startMove: [event: PointerEvent]
   startResize: [edge: 'top' | 'bottom', event: PointerEvent]
   activate: [event: KeyboardEvent]
+  openTab: [tab: PlanerBlockIndicatorTab]
 }>()
 
 const isInteractive = computed(() => props.interactive && !props.isPlaceholder && !props.isFloating)
@@ -198,15 +200,16 @@ const hiddenPeople = computed(() => {
 })
 
 const contentIndicators = computed(() => {
-  const items: Array<{ key: string; icon: typeof FileText; label: string }> = []
+  const items: Array<{ key: string; icon: typeof FileText; label: string; tab: PlanerBlockIndicatorTab }> = []
   if (props.hasNotes) {
-    items.push({ key: 'notes', icon: FileText, label: 'Notizen' })
+    items.push({ key: 'notes', icon: FileText, label: 'Notizen', tab: 'overview' })
   }
   if (props.attachmentsCount > 0) {
     items.push({
       key: 'attachments',
       icon: Paperclip,
       label: `${props.attachmentsCount} ${props.attachmentsCount === 1 ? 'Anhang' : 'Anhänge'}`,
+      tab: 'overview',
     })
   }
   if (props.materialsCount > 0) {
@@ -214,6 +217,7 @@ const contentIndicators = computed(() => {
       key: 'materials',
       icon: Package,
       label: `${props.materialsCount} Material`,
+      tab: 'material',
     })
   }
   return items
@@ -422,7 +426,7 @@ watch(
         <div
           v-if="showContentIndicators"
           :class="cn(
-            'z-10 flex shrink-0 items-center gap-1 opacity-80',
+            'z-10 flex shrink-0 items-center gap-1',
             !inlineIndicators && 'mt-auto self-end',
           )"
         >
@@ -432,9 +436,28 @@ watch(
               :key="indicator.key"
             >
               <TooltipTrigger as-child>
-                <span
+                <button
+                  v-if="isInteractive"
+                  type="button"
                   :class="cn(
-                    'inline-flex h-5 items-center rounded-full bg-background/50 px-1.5',
+                    'inline-flex h-5 cursor-pointer items-center rounded-full bg-background/50 px-1.5 opacity-80 transition-[transform,opacity,background-color] duration-150 ease-out hover:scale-115 hover:bg-background/80 hover:opacity-100 focus-visible:scale-115 focus-visible:bg-background/80 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    typeMeta.iconClass,
+                  )"
+                  :aria-label="`${indicator.label} öffnen`"
+                  @pointerdown.stop
+                  @click.stop="emit('openTab', indicator.tab)"
+                  @keydown.stop
+                >
+                  <component
+                    :is="indicator.icon"
+                    class="size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                </button>
+                <span
+                  v-else
+                  :class="cn(
+                    'inline-flex h-5 items-center rounded-full bg-background/50 px-1.5 opacity-80',
                     typeMeta.iconClass,
                   )"
                   :aria-label="indicator.label"

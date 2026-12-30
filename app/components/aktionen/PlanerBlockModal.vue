@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useWindowSize } from '@vueuse/core'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import { createRecipeFromModalData, type RecipeModalSavePayload } from '@/composables/useRecipes'
 import {
@@ -83,6 +84,39 @@ const emit = defineEmits<{
 }>()
 
 const { recipes: availableRecipes, addRecipe, findRecipe } = usePlanerRecipes()
+const { width: viewportWidth, height: viewportHeight } = useWindowSize()
+
+const MODAL_WIDTH = 480
+const MODAL_SIDE_OFFSET = 10
+const MODAL_COLLISION_PADDING = 16
+
+const popoverPlacement = computed<{
+  side: 'right' | 'left' | 'bottom' | 'top'
+  align: 'start' | 'center'
+}>(() => {
+  const rect = props.anchorRect
+  if (!rect) {
+    return { side: 'right', align: 'start' }
+  }
+
+  const requiredHorizontal = MODAL_WIDTH + MODAL_SIDE_OFFSET + MODAL_COLLISION_PADDING
+  const spaceRight = viewportWidth.value - (rect.left + rect.width)
+  if (spaceRight >= requiredHorizontal) {
+    return { side: 'right', align: 'start' }
+  }
+
+  const spaceLeft = rect.left
+  if (spaceLeft >= requiredHorizontal) {
+    return { side: 'left', align: 'start' }
+  }
+
+  const spaceBottom = viewportHeight.value - (rect.top + rect.height)
+  const spaceTop = rect.top
+  return {
+    side: spaceBottom >= spaceTop ? 'bottom' : 'top',
+    align: 'center',
+  }
+})
 
 const form = reactive({
   id: '' as string | undefined,
@@ -273,12 +307,12 @@ function removeBlock() {
     </PopoverAnchor>
 
     <PopoverContent
-      side="right"
-      align="start"
-      :side-offset="10"
-      :collision-padding="16"
+      :side="popoverPlacement.side"
+      :align="popoverPlacement.align"
+      :side-offset="MODAL_SIDE_OFFSET"
+      :collision-padding="MODAL_COLLISION_PADDING"
       avoid-collisions
-      class="flex max-h-[calc(100dvh-2rem)] w-[480px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl bg-background p-0 shadow-lg"
+      class="flex max-h-[calc(100dvh-2rem)] w-[480px] max-w-[min(calc(100vw-2rem),var(--reka-popover-content-available-width))] flex-col overflow-hidden rounded-xl bg-background p-0 shadow-lg"
       @open-auto-focus="(e) => { if (form.id) e.preventDefault() }"
       @interact-outside="(e) => { if (recipeModalOpen || dayPickerOpen) e.preventDefault() }"
     >
