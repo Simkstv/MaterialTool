@@ -585,13 +585,8 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
       </Button>
     </div>
 
-    <!-- Zwei-Spalten-Layout auf Desktop: links eigene Liste (~60%), rechts Aus dem Planer (~40%) -->
-    <div
-      :class="cn(
-        'grid grid-cols-1 gap-8',
-        filteredPlannerGroups.length > 0 && 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-12',
-      )"
-    >
+    <!-- Zwei-Spalten-Layout auf Desktop: links eigene Liste (~60%), rechts Aus dem Planer (~40%) — Spalte bleibt immer stabil gegen Layout-Shift -->
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-12">
       <!-- Prio 1 (links): Eigene Materialliste (Editor exakt wie PlanerBlockDrawer, ohne Checkboxen) -->
       <section class="flex flex-col gap-2.5">
       <div class="grid h-6 grid-cols-[minmax(0,1fr)_84px] items-center gap-2.5 text-sm font-medium text-muted-foreground">
@@ -792,29 +787,32 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
     </section>
 
     <!-- Prio 2 (rechts auf Desktop, darunter auf Mobile): Einklappbare Karten aus dem Planer -->
-    <template v-if="filteredPlannerGroups.length > 0">
-      <div class="border-t border-border pt-4 lg:border-t-0 lg:pt-0">
-        <div class="mb-2.5 flex h-6 items-center justify-between gap-2">
-          <h2 class="text-sm font-medium text-muted-foreground">
-            Aus dem Planer
-          </h2>
+    <div class="border-t border-border pt-4 lg:border-t-0 lg:pt-0">
+      <div class="mb-2.5 flex h-6 items-center justify-between gap-2">
+        <h2 class="text-sm font-medium text-muted-foreground">
+          Aus dem Planer
+        </h2>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            class="text-muted-foreground hover:text-foreground"
-            @click="toggleAllPlannerGroups"
-          >
-            <component
-              :is="allPlannerCollapsed ? ChevronDown : ChevronUp"
-              class="size-3.5"
-            />
-            {{ allPlannerCollapsed ? 'Alle ausklappen' : 'Alle einklappen' }}
-          </Button>
-        </div>
+        <Button
+          v-if="filteredPlannerGroups.length > 0"
+          type="button"
+          variant="ghost"
+          size="xs"
+          class="text-muted-foreground hover:text-foreground"
+          @click="toggleAllPlannerGroups"
+        >
+          <component
+            :is="allPlannerCollapsed ? ChevronDown : ChevronUp"
+            class="size-3.5"
+          />
+          {{ allPlannerCollapsed ? 'Alle ausklappen' : 'Alle einklappen' }}
+        </Button>
+      </div>
 
-        <div class="flex flex-col gap-3">
+      <div
+        v-if="filteredPlannerGroups.length > 0"
+        class="flex flex-col gap-3"
+      >
           <section
             v-for="group in filteredPlannerGroups"
             :key="group.key"
@@ -892,9 +890,20 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
               </li>
             </ul>
           </section>
-        </div>
       </div>
-    </template>
+
+      <div
+        v-else-if="!normalizedSearch"
+        class="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border px-5 py-8 text-center"
+      >
+        <p class="text-sm font-medium text-foreground">
+          Noch kein Material im Planer
+        </p>
+        <p class="max-w-xs text-xs text-muted-foreground">
+          Material aus Programm-, Essens- und sonstigen Blöcken erscheint hier automatisch.
+        </p>
+      </div>
+    </div>
     </div>
 
     <!-- Suchtreffer leer -->
