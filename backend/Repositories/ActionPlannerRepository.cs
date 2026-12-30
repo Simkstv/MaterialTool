@@ -410,6 +410,7 @@ public sealed class ActionPlannerRepository(
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
+      await EnsureAttachmentLimitAsync(c, t, orgId, blockId, ct);
 
       await using var cmd = Command(c, t, """
         INSERT INTO action_planner_block_attachments (
@@ -461,6 +462,7 @@ public sealed class ActionPlannerRepository(
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
+      await EnsureAttachmentLimitAsync(c, t, orgId, blockId, ct);
 
       await using var cmd = Command(c, t, """
         INSERT INTO action_planner_block_attachments (
@@ -496,6 +498,18 @@ public sealed class ActionPlannerRepository(
       var attachment = block.Attachments.First(a => a.Id == IdText(attachmentId));
       return (attachment, block);
     }, ct);
+
+  private static async Task EnsureAttachmentLimitAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong blockId, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT COUNT(*) FROM action_planner_block_attachments
+      WHERE organization_id = @org AND block_id = @block AND archived_at IS NULL;
+      """, ("@org", orgId), ("@block", blockId));
+    if (Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) >= 50)
+      throw new AppException(400, "ATTACHMENT_LIMIT_REACHED", "Maximal 50 Anhänge pro Block sind erlaubt.");
+  }
 
   public Task<ActionPlannerBlockAttachmentDownloadDto> DownloadAttachmentAsync(
     ulong actorId,

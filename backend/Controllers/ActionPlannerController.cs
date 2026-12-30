@@ -289,11 +289,13 @@ public sealed class ActionPlannerController(
     ActionPlannerValidation.RequireAttachmentId(attachmentId);
     var file = await plannerRepository.DownloadAttachmentAsync(
       userId, organizationId, actionId, blockId, attachmentId, ct);
-    var contentDisposition = new ContentDispositionHeaderValue("inline");
+    var isInline = ActionValidation.IsInlineContentType(file.ContentType);
+    var contentDisposition = new ContentDispositionHeaderValue(isInline ? "inline" : "attachment");
     contentDisposition.SetHttpFileName(file.FileName);
     Response.Headers[HeaderNames.ContentDisposition] = contentDisposition.ToString();
     Response.Headers["X-Content-Type-Options"] = "nosniff";
-    // Intentionally omit Content-Security-Policy: sandbox so inline PDF iframe previews work.
+    // Inline files omit Content-Security-Policy: sandbox so PDF iframe previews work.
+    if (!isInline) Response.Headers["Content-Security-Policy"] = "sandbox";
     return File(file.Content, file.ContentType);
   }
 

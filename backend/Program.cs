@@ -73,6 +73,7 @@ builder.Services.AddScoped<MaterialService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AuthAuditService>();
 builder.Services.AddSingleton<LoginAttemptLimiter>();
+builder.Services.AddHostedService<ClientIpRetentionService>();
 builder.Services.AddSingleton<RealtimeEventBroker>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<OrganizationService>();

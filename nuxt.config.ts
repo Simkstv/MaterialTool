@@ -122,6 +122,10 @@ export default defineNuxtConfig({
     apiProxyTarget:
       process.env.NUXT_API_PROXY_TARGET || 'http://127.0.0.1:5000',
 
+    // Eigene Adressen, die der Link-Titel-Abruf nicht aufrufen darf
+    // (NUXT_LINK_TITLE_BLOCKED_HOSTS, IPv4 und Domains durch Komma getrennt).
+    linkTitleBlockedHosts: '',
+
     public: {
       frontendOnly,
     },

@@ -208,6 +208,12 @@ API-Aufrufe leitet Nuxt über `server/api/[...].ts` an das Backend weiter. Das Z
 Browser → Nuxt (localhost:3000) → ASP.NET Core (localhost:5000) → MariaDB (localhost:3306)
 ```
 
+Für Link-Titel ruft Nuxt fremde Webseiten ab. Die öffentliche IPv4-Adresse und die Domain des eigenen Servers werden dabei über die Umgebung gesperrt, durch Komma getrennt:
+
+```bash
+NUXT_LINK_TITLE_BLOCKED_HOSTS=203.0.113.10,example.org
+```
+
 Für die Login-Begrenzung je Client reicht Nuxt die Client-IP per `X-Forwarded-For` weiter. Steht davor ein Nginx, muss er die Adresse ergänzen:
 
 ```nginx

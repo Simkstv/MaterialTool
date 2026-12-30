@@ -8,6 +8,9 @@ dist/
 # .NET
 **/bin/
 **/obj/
+**/.nuget/
+**/.local/
+/Library/
 .vs/
 *.user
 *.suo
