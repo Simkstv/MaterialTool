@@ -585,13 +585,6 @@ CREATE TABLE `users` (
   `updated_at` datetime(6) NOT NULL DEFAULT current_timestamp(6) ON UPDATE current_timestamp(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
---
--- Dumping data for table `users`
---
-
-INSERT INTO `users` (`id`, `firstname`, `lastname`, `email`, `password_hash`, `avatar_key`, `auth_subject`, `is_active`, `email_verified_at`, `last_login_at`, `created_at`, `updated_at`) VALUES
-(1, 'Web', 'Admin', 'webadmin@admin.de', 'AQAAAAIAAYagAAAAEC1jMIHyf2/JNRGu2mM1DPtwl6W5sB5zh4BL186y2snsTrBP2gwq+4wGt1PqkAKcfQ==', NULL, NULL, 1, NULL, '2026-12-14 14:30:28.344464', '2026-12-14 14:42:39.897085', '2026-12-14 15:30:28.344464');
-
 -- --------------------------------------------------------
 
 --
@@ -602,13 +595,6 @@ CREATE TABLE `user_platform_roles` (
   `user_id` bigint(20) UNSIGNED NOT NULL,
   `role_id` bigint(20) UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
---
--- Dumping data for table `user_platform_roles`
---
-
-INSERT INTO `user_platform_roles` (`user_id`, `role_id`) VALUES
-(1, 1);
 
 -- --------------------------------------------------------
 
@@ -773,7 +759,7 @@ ALTER TABLE `role_templates`
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- Constraints for dumped tables
