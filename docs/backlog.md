@@ -128,13 +128,21 @@
 - [ ] Ereignisbezogene Leserechte für alle Live-Kanäle sowie vollständige Durchsetzung sämtlicher Katalogberechtigungen in den jeweiligen Fachmodulen verifizieren.
 
 ## P3 – Inventur und Dashboard
-- [ ] Inventurübersicht implementieren
-- [ ] Inventursitzungen starten und abschließen
-- [ ] Materialbestände prüfen und abgleichen
-- [ ] Inventurhistorie speichern
-- [ ] Dashboard mit tatsächlichen Kennzahlen füllen
-- [ ] Kommende Aktionen auf dem Dashboard anzeigen
-- [ ] Offene Schäden und Materialengpässe anzeigen
+- [x] Materialbestände prüfen und abgleichen
+- [x] Dashboard mit tatsächlichen Kennzahlen füllen
+- [x] Kommende Aktionen auf dem Dashboard anzeigen
+- [ ] (ZURÜCKGESTELLT) Inventurübersicht implementieren 
+- [ ] (ZURÜCKGESTELLT) Inventursitzungen starten und abschließen
+- [ ] (ZURÜCKGESTELLT) Inventurhistorie speichern
+- [ ] Offene Schäden und Materialengpässe anzeigen,
+
+
+## P1 - Aktionen und Zugriffsrechte
+- [ ] Nach erstellen von Aktionen soll diese nicht geöffnet werden
+- [ ] Helfende müssen durch Ersteller aktion zugewiesen werden, Aktionsersteller ist automatisch im AK-Leitung
+- [ ] Sofern keine weiter aktionsleitung definiert ist, kann der ersteller sich nicht aus dem projekt ziehen.
+- [ ] AK-Leitung wird in jeder Aktion fest eingebaut und erhält rechte zum hinzugfügen und entfernen von Personen aus der Aktion (aus den AK's)
+- [ ] Personen in AK-Leitung haben vollen zugriff auf die Teilnehmerliste, Personen die nicht teil der AK-Leitung sind, dürfen nur einen ausschnitt der Teilnehmerliste sehen.
 
 
 ## P4 - Fixes bestehender Features
