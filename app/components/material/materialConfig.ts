@@ -40,6 +40,8 @@ export interface MaterialLogEntry {
   sourceLabel?: string
   /** Optionale Referenz auf die Material-/Katalog-ID für Deep-Links */
   sourceId?: string
+  /** Optionale Referenz auf eine Aktion für Direktlink */
+  actionId?: string
   /** Read-only Einträge (z. B. von Einzelitems innerhalb einer Gruppe) */
   readonly?: boolean
   /** Oben im Logbuch angepinnter Hinweis */
@@ -136,7 +138,9 @@ const categoryFallbackIcons: Record<MaterialCategory, MaterialIconName> = {
   sonstiges: 'Papier',
 }
 
-export function resolveMaterialIcon(material: Material): MaterialIconName {
+export function resolveMaterialIcon(
+  material: Pick<Material, 'name' | 'category' | 'icon' | 'isContainer' | 'children'>,
+): MaterialIconName {
   if (material.icon) {
     return material.icon
   }

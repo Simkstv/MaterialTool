@@ -26,8 +26,11 @@ public sealed class MaterialLogRepository(
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t, _) =>
     {
       await EnsureMaterialExistsAsync(c, t, orgId, materialId, requireActive: false, ct);
+      var actionIdSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_log_entries", ct)
+        ? "l.action_id"
+        : "NULL";
 
-      await using var cmd = Command(c, t, """
+      await using var cmd = Command(c, t, $"""
         SELECT
           l.id,
           l.organization_id,
@@ -41,7 +44,8 @@ public sealed class MaterialLogRepository(
           l.resolved_at,
           l.revision,
           l.created_at,
-          l.updated_at
+          l.updated_at,
+          {actionIdSelect}
         FROM material_log_entries l
         LEFT JOIN users u ON u.id = l.author_user_id
         WHERE l.organization_id = @org
@@ -457,7 +461,10 @@ public sealed class MaterialLogRepository(
     CancellationToken ct
   )
   {
-    await using var cmd = Command(c, t, """
+    var actionIdSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_log_entries", ct)
+      ? "l.action_id"
+      : "NULL";
+    await using var cmd = Command(c, t, $"""
       SELECT
         l.id,
         l.organization_id,
@@ -471,7 +478,8 @@ public sealed class MaterialLogRepository(
         l.resolved_at,
         l.revision,
         l.created_at,
-        l.updated_at
+        l.updated_at,
+        {actionIdSelect}
       FROM material_log_entries l
       LEFT JOIN users u ON u.id = l.author_user_id
       WHERE l.organization_id = @org
@@ -585,7 +593,8 @@ public sealed class MaterialLogRepository(
       ResolvedAt: reader.IsDBNull(9) ? null : FormatTimestamp(reader.GetDateTime(9)),
       Revision: reader.GetUInt32(10),
       CreatedAt: FormatTimestamp(reader.GetDateTime(11)),
-      UpdatedAt: FormatTimestamp(reader.GetDateTime(12)));
+      UpdatedAt: FormatTimestamp(reader.GetDateTime(12)),
+      ActionId: reader.IsDBNull(13) ? null : reader.GetUInt64(13).ToString(CultureInfo.InvariantCulture));
   }
 
   // DATETIME(6) has no zone. Preserve the stored wall-clock value rather than inventing an offset.

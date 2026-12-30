@@ -1,6 +1,32 @@
+import type { Component } from 'vue'
+import { Flag, Layers, Package, Tent, Utensils, Wifi } from '@lucide/vue'
 import { parseQuickShoppingItem } from '@/lib/shoppingList'
 import type { PlanerBlockType } from '@/components/aktionen/PlanerBlock.vue'
 import type { PlanerDay, PlanerEvent } from '@/composables/useActionPlaner'
+
+export function getMaterialCategoryIcon(
+  category?: string,
+  kind?: 'material' | 'group' | 'custom',
+): Component {
+  if (kind === 'group') return Layers
+  const normalized = (category ?? '').trim().toLowerCase()
+  switch (normalized) {
+    case 'zelt':
+    case 'zelte':
+      return Tent
+    case 'orga':
+      return Flag
+    case 'technik':
+      return Wifi
+    case 'küche':
+    case 'kueche':
+      return Utensils
+    case 'sonstiges':
+      return Package
+    default:
+      return Package
+  }
+}
 
 export type MaterialPlannerGroupKey = 'Programm' | 'Essen' | 'Neutral'
 
@@ -71,6 +97,7 @@ export interface ActionMaterialOwnRow {
   groupId?: number | null
   name: string
   quantity: number
+  category?: string
   subtitle?: string
   note?: string
   isCustom?: boolean

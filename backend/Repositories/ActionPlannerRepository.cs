@@ -84,6 +84,11 @@ public sealed class ActionPlannerRepository(
       await ReplaceBlockCustomMaterialsAsync(c, t, orgId, blockId, values.CustomMaterials, ct);
       await ReplaceBlockRecipesAsync(c, t, orgId, blockId, values.RecipeIds, ct);
 
+      await LogPlannerMaterialsDiffAsync(
+        c, t, orgId, actionId, actorId,
+        previousTitle: values.Title, previousDate: values.BlockDate, previousMaterials: [],
+        nextTitle: values.Title, nextDate: values.BlockDate, nextMaterials: values.Materials, ct);
+
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.create", new
       {
         actionId = IdText(actionId),
@@ -115,6 +120,9 @@ public sealed class ActionPlannerRepository(
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
       await LockBlockAsync(c, t, orgId, actionId, blockId, values.Revision, ct);
+
+      var previousBlockMeta = await ReadBlockLogMetaAsync(c, t, orgId, blockId, ct);
+      var previousMaterials = await ReadBlockMaterialRowsAsync(c, t, orgId, blockId, ct);
 
       await ValidateWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId, ct);
       await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, ct);
@@ -163,6 +171,11 @@ public sealed class ActionPlannerRepository(
       await ReplaceBlockMaterialsAsync(c, t, orgId, blockId, values.Materials, ct);
       await ReplaceBlockCustomMaterialsAsync(c, t, orgId, blockId, values.CustomMaterials, ct);
       await ReplaceBlockRecipesAsync(c, t, orgId, blockId, values.RecipeIds, ct);
+
+      await LogPlannerMaterialsDiffAsync(
+        c, t, orgId, actionId, actorId,
+        previousBlockMeta.Title, previousBlockMeta.BlockDate, previousMaterials,
+        values.Title, values.BlockDate, values.Materials, ct);
 
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.edit", new
       {
@@ -255,6 +268,8 @@ public sealed class ActionPlannerRepository(
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       await LockBlockAsync(c, t, orgId, actionId, blockId, revision, ct);
+      var blockMeta = await ReadBlockLogMetaAsync(c, t, orgId, blockId, ct);
+      var existingMaterials = await ReadBlockMaterialRowsAsync(c, t, orgId, blockId, ct);
 
       await using var cmd = Command(c, t, """
         UPDATE action_planner_blocks
@@ -282,6 +297,11 @@ public sealed class ActionPlannerRepository(
       {
         await attachments.ExecuteNonQueryAsync(ct);
       }
+
+      await LogPlannerMaterialsDiffAsync(
+        c, t, orgId, actionId, actorId,
+        blockMeta.Title, blockMeta.BlockDate, existingMaterials,
+        blockMeta.Title, blockMeta.BlockDate, [], ct);
 
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.delete", new
       {
@@ -334,6 +354,7 @@ public sealed class ActionPlannerRepository(
       EnsureBlockDateWithinAction(blockDate, metadata.DateRange);
 
       var existingMaterials = await ReadBlockMaterialRowsAsync(c, t, orgId, blockId, ct);
+      var blockMeta = await ReadBlockLogMetaAsync(c, t, orgId, blockId, ct);
       if (existingMaterials.Count > 0)
       {
         await ValidateMaterialsAndAvailabilityAsync(
@@ -359,6 +380,11 @@ public sealed class ActionPlannerRepository(
         ("@actor", actorId));
       if (await cmd.ExecuteNonQueryAsync(ct) != 1)
         throw RevisionConflict();
+
+      await LogPlannerMaterialsDiffAsync(
+        c, t, orgId, actionId, actorId,
+        blockMeta.Title, blockMeta.BlockDate, [],
+        blockMeta.Title, blockMeta.BlockDate, existingMaterials, ct);
 
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.restore", new
       {
@@ -1339,6 +1365,70 @@ public sealed class ActionPlannerRepository(
         VALUES (@org, @block, @user, @position);
         """, ("@org", orgId), ("@block", blockId), ("@user", userIds[i]), ("@position", (uint)i));
       await ins.ExecuteNonQueryAsync(ct);
+    }
+  }
+
+  private static async Task<(string Title, DateOnly BlockDate)> ReadBlockLogMetaAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong blockId,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT title, block_date
+      FROM action_planner_blocks
+      WHERE organization_id = @org AND id = @block
+      LIMIT 1;
+      """, ("@org", orgId), ("@block", blockId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    if (!await reader.ReadAsync(ct))
+      return ("Planer-Block", DateOnly.FromDateTime(DateTime.UtcNow));
+
+    var title = reader.IsDBNull(0) ? "Planer-Block" : reader.GetString(0).Trim();
+    if (string.IsNullOrEmpty(title)) title = "Planer-Block";
+    var date = DateOnly.FromDateTime(reader.GetDateTime(1));
+    return (title, date);
+  }
+
+  private static async Task LogPlannerMaterialsDiffAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong actionId,
+    ulong actorId,
+    string previousTitle,
+    DateOnly previousDate,
+    IReadOnlyList<ActionPlannerMaterialWriteValues> previousMaterials,
+    string nextTitle,
+    DateOnly nextDate,
+    IReadOnlyList<ActionPlannerMaterialWriteValues> nextMaterials,
+    CancellationToken ct
+  )
+  {
+    var prevById = previousMaterials.ToDictionary(m => m.MaterialId, m => m.Quantity);
+    var nextById = nextMaterials.ToDictionary(m => m.MaterialId, m => m.Quantity);
+
+    var removed = previousMaterials.Where(m => !nextById.ContainsKey(m.MaterialId)).ToList();
+    var added = nextMaterials.Where(m => !prevById.ContainsKey(m.MaterialId)).ToList();
+    if (removed.Count == 0 && added.Count == 0)
+      return;
+
+    var actionSummary = await MaterialBookingLog.ReadActionSummaryAsync(c, t, orgId, actionId, ct);
+    var prevDateText = MaterialBookingLog.FormatDate(previousDate);
+    var nextDateText = MaterialBookingLog.FormatDate(nextDate);
+
+    foreach (var item in removed)
+    {
+      var body = $"Aus Planer-Block „{previousTitle}“ in Aktion „{actionSummary.Title}“ ({prevDateText}) entfernt ({item.Quantity}×).";
+      await MaterialBookingLog.WriteMaterialInfoAsync(c, t, orgId, item.MaterialId, actorId, body, ct, actionId);
+    }
+
+    foreach (var item in added)
+    {
+      var body = $"Für Planer-Block „{nextTitle}“ in Aktion „{actionSummary.Title}“ ({nextDateText}) eingeplant ({item.Quantity}×).";
+      await MaterialBookingLog.WriteMaterialInfoAsync(c, t, orgId, item.MaterialId, actorId, body, ct, actionId);
     }
   }
 

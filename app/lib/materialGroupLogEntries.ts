@@ -40,6 +40,7 @@ export interface MaterialGroupLogEntryRecord {
   updatedAt: string
   photoUrl?: string | null
   photoName?: string | null
+  actionId?: string | null
 }
 
 export interface MaterialGroupLogState {
@@ -133,6 +134,9 @@ export function mapMaterialGroupLogEntry(
     : typeof row.photoName === 'string' && row.photoName.length <= 255
       ? row.photoName
       : invalidResponse()
+  const actionId = row.actionId === undefined || row.actionId === null
+    ? null
+    : bigintText(row.actionId)
 
   return {
     sourceType,
@@ -154,6 +158,7 @@ export function mapMaterialGroupLogEntry(
     updatedAt: wallClock(row.updatedAt),
     photoUrl,
     photoName,
+    actionId,
   }
 }
 
@@ -194,6 +199,7 @@ export function toGroupTimelineEntry(record: MaterialGroupLogEntryRecord): Mater
     author: record.authorName,
     sourceLabel: record.sourceType === 'material' ? (record.materialName ?? undefined) : undefined,
     sourceId: record.sourceType === 'material' && record.materialId != null ? String(record.materialId) : undefined,
+    ...(record.actionId ? { actionId: record.actionId } : {}),
     // Material entries are owned by the single material; editing/deleting their text stays there.
     // Resolving/pinning in the group delegates directly to the material log flags endpoint.
     readonly: record.sourceType === 'material',

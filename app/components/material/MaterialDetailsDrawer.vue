@@ -136,11 +136,11 @@ function buildFallbackLog(material: Material): MaterialLogEntry[] {
   entries.push(
     {
       id: `log-${material.id}-1`,
-      type: 'booking',
+      type: 'note',
       date: '10.–12. Okt.',
       timestamp: '2026-10-12T17:00:00.000Z',
-      title: 'Stufenwochenende',
-      text: 'Vollständig und trocken zurückgegeben.',
+      title: 'Hinweis',
+      text: 'Für Aktion „Stufenwochenende“ (10.–12. Okt.) eingeplant. Vollständig und trocken zurückgegeben.',
       author: currentUserName.value,
     },
     {

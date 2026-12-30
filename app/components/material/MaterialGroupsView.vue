@@ -63,10 +63,11 @@ import { cn } from '@/lib/utils'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import MaterialDetailsDrawer from './MaterialDetailsDrawer.vue'
+import MaterialIcons, { type MaterialIconName } from './MaterialIcons.vue'
 import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
-import { isEntryPinned, type Material, type MaterialLogEntry, statusStyles } from './materialConfig'
+import { isEntryPinned, resolveMaterialIcon, type Material, type MaterialLogEntry, statusStyles } from './materialConfig'
 import {
   INITIAL_MATERIAL_CATALOG,
   INITIAL_MATERIAL_GROUPS,
@@ -237,11 +238,13 @@ const activeLogEntries = computed<MaterialLogEntry[]>(() => {
   const groupEntries = group.logEntries ?? []
   const pastBookingEntries: MaterialLogEntry[] = pastBookings.value.map(booking => ({
     id: `grp-booking-${booking.id}`,
-    type: 'booking',
+    type: 'note',
     date: booking.dateRange,
     timestamp: booking.timestamp,
-    title: booking.actionName,
-    text: booking.returnNote || undefined,
+    title: 'Hinweis',
+    text: booking.returnNote
+      ? `Aktion „${booking.actionName}“ (${booking.dateRange}): ${booking.returnNote}`
+      : `Für Aktion „${booking.actionName}“ (${booking.dateRange}) eingeplant.`,
     readonly: true,
   }))
 
@@ -649,6 +652,16 @@ function handleItemNameInput(row: MaterialGroupItem) {
 function getCatalogMeta(catalogId?: string): MaterialGroupCatalogItem | undefined {
   if (!catalogId) return undefined
   return catalog.value.find(c => c.id === catalogId)
+}
+
+function resolveGroupItemIcon(item: MaterialGroupItem): MaterialIconName | undefined {
+  const meta = getCatalogMeta(item.catalogId)
+  if (meta) return resolveMaterialIcon(meta)
+  if (!item.name.trim()) return undefined
+  return resolveMaterialIcon({
+    name: item.name,
+    category: activeGroup.value?.category ?? 'sonstiges',
+  })
 }
 
 function getCompletionSuffix(row: MaterialGroupItem): string {
@@ -1152,10 +1165,22 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                           :ref="(el) => setItemAnchorRef(item.id, el)"
                           class="relative min-w-0"
                         >
+                          <span
+                            v-if="resolveGroupItemIcon(item)"
+                            class="pointer-events-none absolute top-1/2 left-1.5 z-10 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-secondary text-foreground"
+                          >
+                            <MaterialIcons
+                              :icon="resolveGroupItemIcon(item)"
+                              class="size-3.5"
+                            />
+                          </span>
                           <div
                             v-if="getCompletionSuffix(item)"
                             aria-hidden="true"
-                            class="pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent px-3 text-sm whitespace-pre"
+                            :class="cn(
+                              'pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent pr-3 text-sm whitespace-pre',
+                              resolveGroupItemIcon(item) ? 'pl-9.5' : 'pl-3',
+                            )"
                           >
                             <span class="invisible">{{ item.name }}</span>
                             <span class="text-muted-foreground">{{ getCompletionSuffix(item) }}</span>
@@ -1165,6 +1190,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                             v-model="item.name"
                             placeholder="Material"
                             aria-label="Material"
+                            :class="resolveGroupItemIcon(item) ? 'pl-9.5' : undefined"
                             :title="getCatalogMeta(item.catalogId)?.inventoryNumber
                               ? `${getCatalogMeta(item.catalogId)?.materialType ?? item.name} · ID ${getCatalogMeta(item.catalogId)?.inventoryNumber}`
                               : undefined"
@@ -1198,8 +1224,8 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                               @click="selectCatalogItemForRow(item, catItem)"
                             >
                               <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
-                                <component
-                                  :is="getGroupCategoryMeta(catItem.category).icon"
+                                <MaterialIcons
+                                  :icon="resolveMaterialIcon(catItem)"
                                   class="size-3.5"
                                 />
                               </span>
@@ -1279,12 +1305,24 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                   </template>
 
                   <template #ghost="{ item }">
-                    <Input
-                      :model-value="item.name"
-                      placeholder="Material"
-                      readonly
-                      tabindex="-1"
-                    />
+                    <div class="relative min-w-0">
+                      <span
+                        v-if="resolveGroupItemIcon(item)"
+                        class="pointer-events-none absolute top-1/2 left-1.5 z-10 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-secondary text-foreground"
+                      >
+                        <MaterialIcons
+                          :icon="resolveGroupItemIcon(item)"
+                          class="size-3.5"
+                        />
+                      </span>
+                      <Input
+                        :model-value="item.name"
+                        placeholder="Material"
+                        readonly
+                        tabindex="-1"
+                        :class="resolveGroupItemIcon(item) ? 'pl-9.5' : undefined"
+                      />
+                    </div>
                     <Input
                       :model-value="item.amount"
                       type="number"

@@ -74,9 +74,10 @@ import { cn } from '@/lib/utils'
 import MaterialDetailsDrawer from './MaterialDetailsDrawer.vue'
 import MaterialGroupBookingsPanel from './MaterialGroupBookingsPanel.vue'
 import MaterialGroupLiveLogbook from './MaterialGroupLiveLogbook.vue'
+import MaterialIcons from './MaterialIcons.vue'
 import MaterialPinnedNotes from './MaterialPinnedNotes.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
-import { statusStyles, type Material, type MaterialLogEntry, type MaterialStatus } from './materialConfig'
+import { resolveMaterialIcon, statusStyles, type Material, type MaterialLogEntry, type MaterialStatus } from './materialConfig'
 import { MATERIAL_GROUP_CATEGORIES, getGroupCategoryMeta } from './materialGroupsConfig'
 
 type GroupFilter = 'all' | 'issues' | 'locked' | 'incomplete' | 'empty'
@@ -1261,23 +1262,37 @@ async function confirmArchive() {
                     <template #row="{ item }">
                       <!-- Material Name (einzeilig, bündig zu Menge & Status) -->
                       <div
-                        class="flex h-9 min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-background px-3 shadow-xs transition-colors hover:border-ring/40"
+                        :class="cn(
+                          'flex h-9 min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-background pr-3 shadow-xs transition-colors hover:border-ring/40',
+                          lookup.get(item.materialId) ? 'pl-1.5' : 'pl-3',
+                        )"
                         :title="rowMetaTitle(item.materialId)"
                       >
-                        <button
-                          v-if="lookup.has(item.materialId)"
-                          type="button"
-                          class="min-w-0 flex-1 cursor-pointer truncate text-left text-sm text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          @click="openCatalogMaterialById(item.materialId)"
-                        >
-                          {{ lookup.get(item.materialId)?.name }}
-                        </button>
-                        <span
-                          v-else
-                          class="min-w-0 flex-1 truncate text-sm text-foreground"
-                        >
-                          Material #{{ item.materialId }}
-                        </span>
+                        <div class="flex min-w-0 flex-1 items-center gap-2">
+                          <span
+                            v-if="lookup.get(item.materialId)"
+                            class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground"
+                          >
+                            <MaterialIcons
+                              :icon="resolveMaterialIcon(lookup.get(item.materialId)!)"
+                              class="size-3.5"
+                            />
+                          </span>
+                          <button
+                            v-if="lookup.has(item.materialId)"
+                            type="button"
+                            class="min-w-0 flex-1 cursor-pointer truncate text-left text-sm text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            @click="openCatalogMaterialById(item.materialId)"
+                          >
+                            {{ lookup.get(item.materialId)?.name }}
+                          </button>
+                          <span
+                            v-else
+                            class="min-w-0 flex-1 truncate text-sm text-foreground"
+                          >
+                            Material #{{ item.materialId }}
+                          </span>
+                        </div>
                         <Badge
                           v-if="rowShortage(item.materialId, item.amount)"
                           variant="secondary"
@@ -1341,7 +1356,21 @@ async function confirmArchive() {
                     </template>
 
                     <template #ghost="{ item }">
-                      <div class="flex h-9 min-w-0 items-center rounded-md border border-border bg-background px-3 text-sm">
+                      <div
+                        :class="cn(
+                          'flex h-9 min-w-0 items-center gap-2 rounded-md border border-border bg-background pr-3 text-sm',
+                          lookup.get(item.materialId) ? 'pl-1.5' : 'pl-3',
+                        )"
+                      >
+                        <span
+                          v-if="lookup.get(item.materialId)"
+                          class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground"
+                        >
+                          <MaterialIcons
+                            :icon="resolveMaterialIcon(lookup.get(item.materialId)!)"
+                            class="size-3.5"
+                          />
+                        </span>
                         <span class="truncate">{{ lookup.get(item.materialId)?.name ?? `Material #${item.materialId}` }}</span>
                       </div>
                       <Input
@@ -1414,8 +1443,8 @@ async function confirmArchive() {
                               @click="addMaterialById(catItem.id)"
                             >
                               <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
-                                <component
-                                  :is="getGroupCategoryMeta(catItem.category).icon"
+                                <MaterialIcons
+                                  :icon="resolveMaterialIcon(catItem)"
                                   class="size-3.5"
                                 />
                               </span>

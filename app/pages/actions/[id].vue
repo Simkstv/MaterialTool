@@ -995,7 +995,9 @@ const availableMaterials = computed(() =>
   materialInventory.state.value.status === 'ready' ? flattenMaterials(materialInventory.state.value.items) : [],
 )
 const availableGroups = computed(() =>
-  materialGroups.state.value.status === 'ready' ? materialGroups.state.value.groups : [],
+  materialGroups.state.value.status === 'ready'
+    ? (materialGroups.state.value.snapshot?.groups ?? [])
+    : [],
 )
 
 const actionMaterialCatalogOptions = computed(() => [

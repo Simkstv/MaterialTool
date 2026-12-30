@@ -20,13 +20,10 @@ import {
   Plus,
   RefreshCw,
   Rocket,
-  Tag,
-  Tent,
   Trash2,
   Users,
   Utensils,
   UtensilsCrossed,
-  Wifi,
   X,
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
@@ -85,6 +82,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getMaterialCategoryIcon } from '@/lib/actionMaterialList'
 import { formatFileSize, formatMinutes } from '@/lib/format'
 import { fileToBase64, inferAttachmentMimeType, MAX_PLANNER_ATTACHMENT_BYTES } from '@/lib/actionPlannerModel'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
@@ -219,18 +217,6 @@ const isCreateMode = computed(() => props.mode === 'create')
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif'
 const MAX_FILE_SIZE_BYTES = MAX_PLANNER_ATTACHMENT_BYTES
 const NOTES_DEBOUNCE_MS = 600
-
-const materialCategories = [
-  { label: 'Zelte', icon: Tent },
-  { label: 'Orga', icon: Flag },
-  { label: 'Technik', icon: Wifi },
-  { label: 'Küche', icon: Utensils },
-  { label: 'Sonstiges', icon: Package },
-] as const
-
-function getMaterialCategoryIcon(label: string) {
-  return materialCategories.find(c => c.label === label)?.icon ?? Tag
-}
 
 const { recipes: availableRecipes, addRecipe } = usePlanerRecipes()
 const isMobileViewport = useMediaQuery('(max-width: 767px)')
@@ -997,8 +983,7 @@ function selectCustomMaterialForRow(row: PlanerBlockMaterial) {
   row.maxAvailable = undefined
   row.category = ''
   closeMaterialSuggestions()
-  isLocalDirty.value = true
-  emit('dirtyChange', true)
+  emitUpdate()
   focusMaterialAmount(row.id)
 }
 
@@ -1882,10 +1867,23 @@ function confirmDelete() {
                         :ref="(el) => setMaterialAnchorRef(item.id, el)"
                         class="relative min-w-0"
                       >
+                        <span
+                          v-if="item.name.trim()"
+                          aria-hidden="true"
+                          class="pointer-events-none absolute top-1/2 left-1.5 z-10 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-secondary text-foreground"
+                        >
+                          <component
+                            :is="getMaterialCategoryIcon(item.category)"
+                            class="size-3.5"
+                          />
+                        </span>
                         <div
                           v-if="getMaterialCompletionSuffix(item)"
                           aria-hidden="true"
-                          class="pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent px-3 text-sm whitespace-pre"
+                          :class="cn(
+                            'pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent pr-3 text-sm whitespace-pre',
+                            item.name.trim() ? 'pl-9.5' : 'pl-3',
+                          )"
                         >
                           <span class="invisible">{{ item.name }}</span>
                           <span class="text-muted-foreground">{{ getMaterialCompletionSuffix(item) }}</span>
@@ -1895,6 +1893,7 @@ function confirmDelete() {
                           v-model="item.name"
                           placeholder="Material"
                           aria-label="Material"
+                          :class="item.name.trim() ? 'pl-9.5' : undefined"
                           @focus="handleMaterialNameFocus(item.id)"
                           @blur="handleMaterialNameBlur(item)"
                           @input="handleMaterialNameInput(item)"
@@ -2011,12 +2010,25 @@ function confirmDelete() {
                 </template>
 
                 <template #ghost="{ item }">
-                  <Input
-                    :model-value="item.name"
-                    placeholder="Material"
-                    readonly
-                    tabindex="-1"
-                  />
+                  <div class="relative min-w-0">
+                    <span
+                      v-if="item.name.trim()"
+                      aria-hidden="true"
+                      class="pointer-events-none absolute top-1/2 left-1.5 z-10 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-secondary text-foreground"
+                    >
+                      <component
+                        :is="getMaterialCategoryIcon(item.category)"
+                        class="size-3.5"
+                      />
+                    </span>
+                    <Input
+                      :model-value="item.name"
+                      placeholder="Material"
+                      readonly
+                      tabindex="-1"
+                      :class="item.name.trim() ? 'pl-9.5' : undefined"
+                    />
+                  </div>
                   <Input
                     :model-value="!item.name.trim() && item.amount === 1 ? '' : item.amount"
                     type="number"

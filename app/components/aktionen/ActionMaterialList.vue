@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Layers,
   Package,
   Plus,
 } from '@lucide/vue'
@@ -26,6 +25,7 @@ import { useActionPlaner } from '@/composables/useActionPlaner'
 import {
   buildPlannerMaterialGroups,
   formatMaterialQuantity,
+  getMaterialCategoryIcon,
   type ActionMaterialOwnRow,
   type MaterialPlannerGroupKey,
   type PacklistRowItem,
@@ -157,6 +157,7 @@ const ownRows = computed<ActionMaterialOwnRow[]>(() => {
         groupId: item.groupId,
         name: item.name,
         quantity: item.quantity,
+        category: item.category || undefined,
         subtitle: item.kind === 'group'
           ? 'Gruppe komplett'
           : (item.category ? item.category : 'Einzelmaterial'),
@@ -336,7 +337,7 @@ function resetDraft() {
   closeSuggestions()
 }
 
-function selectCatalogOption(option: ActionMaterialCatalogOption) {
+function selectCatalogOption(option: ActionMaterialCatalogOption, options: { refocus?: boolean } = {}) {
   if (ownCatalogKeySet.value.has(option.key)) return
   const qty = Math.max(1, Math.round(draftRow.quantity || 1))
   if (props.live) {
@@ -357,10 +358,10 @@ function selectCatalogOption(option: ActionMaterialCatalogOption) {
     persistLocalState()
   }
   resetDraft()
-  focusDraftName()
+  if (options.refocus !== false) focusDraftName()
 }
 
-function submitCustomDraft() {
+function submitCustomDraft(options: { refocus?: boolean } = {}) {
   const trimmed = draftRow.name.trim()
   if (!trimmed) return
   localState.customItems.push({
@@ -370,7 +371,23 @@ function submitCustomDraft() {
   })
   persistLocalState()
   resetDraft()
-  focusDraftName()
+  if (options.refocus !== false) focusDraftName()
+}
+
+function commitDraft(options: { refocus?: boolean } = {}) {
+  const trimmed = draftRow.name.trim()
+  if (!trimmed) return
+  const lower = trimmed.toLowerCase()
+  const exactMatch = props.catalogOptions.find(opt => opt.name.trim().toLowerCase() === lower)
+  if (exactMatch) {
+    if (ownCatalogKeySet.value.has(exactMatch.key)) {
+      closeSuggestions()
+      return
+    }
+    selectCatalogOption(exactMatch, options)
+    return
+  }
+  submitCustomDraft(options)
 }
 
 function handleDraftKeydown(event: KeyboardEvent) {
@@ -451,19 +468,22 @@ function handleDraftBlur() {
     const amountEl = draftAmountInputRef.value?.$el
     if (amountEl && activeEl === amountEl) return
     if (activeRowId.value === draftRow.id) closeSuggestions()
+    commitDraft({ refocus: false })
+  }, 120)
+}
+
+function handleDraftAmountBlur() {
+  window.setTimeout(() => {
+    const activeEl = document.activeElement
+    if (draftAnchorRef.value && activeEl instanceof Node && draftAnchorRef.value.contains(activeEl)) return
+    const amountEl = draftAmountInputRef.value?.$el
+    if (amountEl && activeEl === amountEl) return
+    commitDraft({ refocus: false })
   }, 120)
 }
 
 function handleDraftAmountEnter() {
-  if (!draftRow.name.trim()) return
-  const exactMatch = filteredCatalog.value.find(
-    opt => !ownCatalogKeySet.value.has(opt.key) && opt.name.toLowerCase() === draftRow.name.trim().toLowerCase(),
-  )
-  if (exactMatch) {
-    selectCatalogOption(exactMatch)
-    return
-  }
-  submitCustomDraft()
+  commitDraft({ refocus: true })
 }
 
 function handleUpdateOwnQuantity(row: ActionMaterialOwnRow, raw: string | number) {
@@ -605,8 +625,16 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
         @drag-end="isDragging = false"
       >
         <template #row="{ item }">
-          <div class="flex h-9 min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 text-sm">
-            <span class="truncate font-medium text-foreground">{{ item.name }}</span>
+          <div class="flex h-9 min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-background pl-1.5 pr-3 text-sm">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
+                <component
+                  :is="getMaterialCategoryIcon(item.category, item.kind)"
+                  class="size-3.5"
+                />
+              </span>
+              <span class="truncate font-medium text-foreground">{{ item.name }}</span>
+            </div>
             <span
               v-if="item.subtitle"
               class="hidden shrink-0 text-xs text-muted-foreground sm:inline"
@@ -697,7 +725,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
               >
                 <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
                   <component
-                    :is="option.kind === 'group' ? Layers : Package"
+                    :is="getMaterialCategoryIcon(option.category, option.kind)"
                     class="size-3.5"
                   />
                 </span>
@@ -769,6 +797,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
           aria-label="Menge"
           :disabled="props.busy"
           class="text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          @blur="handleDraftAmountBlur"
           @keydown.enter.prevent="handleDraftAmountEnter"
         />
       </div>

@@ -753,6 +753,10 @@ public sealed class ActionRepository(
     await cmd.ExecuteNonQueryAsync(ct);
 
     var itemId = checked((ulong)cmd.LastInsertedId);
+    var actionSummary = await MaterialBookingLog.ReadActionSummaryAsync(c, t, orgId, actionId, ct);
+    await MaterialBookingLog.WriteActionItemInfoAsync(
+      c, t, orgId, values.MaterialId, values.GroupId, actorId, actionId,
+      actionSummary.Title, actionSummary.DateRange, values.Quantity, added: true, ct);
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.material.create",
       new { itemId = IdText(itemId), materialId = values.MaterialId, groupId = values.GroupId, quantity = values.Quantity }, ct);
     return await ReadMaterialItemByIdAsync(c, t, orgId, actionId, itemId, ct);
@@ -765,18 +769,20 @@ public sealed class ActionRepository(
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     uint? existingMaterialId = null;
     uint? existingGroupId = null;
+    uint existingQuantity = 0;
     await using (var check = Command(c, t, """
-      SELECT material_id, group_id, revision FROM action_material_items
+      SELECT material_id, group_id, quantity, revision FROM action_material_items
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL FOR UPDATE;
       """, ("@org", orgId), ("@action", actionId), ("@id", itemId)))
     await using (var reader = await check.ExecuteReaderAsync(ct))
     {
       if (!await reader.ReadAsync(ct))
         throw new AppException(404, "ACTION_MATERIAL_NOT_FOUND", "Der Materialeintrag wurde nicht gefunden.");
-      if (reader.GetUInt32(2) != values.Revision!.Value)
+      if (reader.GetUInt32(3) != values.Revision!.Value)
         throw new AppException(409, "ACTION_MATERIAL_CONFLICT", "Der Materialeintrag wurde zwischenzeitlich geändert.");
       existingMaterialId = reader.IsDBNull(0) ? null : reader.GetUInt32(0);
       existingGroupId = reader.IsDBNull(1) ? null : reader.GetUInt32(1);
+      existingQuantity = reader.GetUInt32(2);
     }
 
     var targetChanged = existingMaterialId != values.MaterialId || existingGroupId != values.GroupId;
@@ -799,6 +805,17 @@ public sealed class ActionRepository(
       ("@position", values.Position.HasValue ? (object)values.Position.Value : DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
 
+    if (targetChanged)
+    {
+      var actionSummary = await MaterialBookingLog.ReadActionSummaryAsync(c, t, orgId, actionId, ct);
+      await MaterialBookingLog.WriteActionItemInfoAsync(
+        c, t, orgId, existingMaterialId, existingGroupId, actorId, actionId,
+        actionSummary.Title, actionSummary.DateRange, existingQuantity, added: false, ct);
+      await MaterialBookingLog.WriteActionItemInfoAsync(
+        c, t, orgId, values.MaterialId, values.GroupId, actorId, actionId,
+        actionSummary.Title, actionSummary.DateRange, values.Quantity, added: true, ct);
+    }
+
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.material.edit",
       new { itemId = IdText(itemId), materialId = values.MaterialId, groupId = values.GroupId, quantity = values.Quantity }, ct);
     return await ReadMaterialItemByIdAsync(c, t, orgId, actionId, itemId, ct);
@@ -809,14 +826,35 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
-    await LockChildRevisionAsync(c, t, "action_material_items", orgId, actionId, itemId, revision,
-      "ACTION_MATERIAL_NOT_FOUND", "Der Materialeintrag wurde nicht gefunden.",
-      "ACTION_MATERIAL_CONFLICT", "Der Materialeintrag wurde zwischenzeitlich geändert.", ct);
+    uint? existingMaterialId = null;
+    uint? existingGroupId = null;
+    uint existingQuantity = 0;
+    await using (var check = Command(c, t, """
+      SELECT material_id, group_id, quantity, revision FROM action_material_items
+      WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL FOR UPDATE;
+      """, ("@org", orgId), ("@action", actionId), ("@id", itemId)))
+    await using (var reader = await check.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "ACTION_MATERIAL_NOT_FOUND", "Der Materialeintrag wurde nicht gefunden.");
+      if (reader.GetUInt32(3) != revision)
+        throw new AppException(409, "ACTION_MATERIAL_CONFLICT", "Der Materialeintrag wurde zwischenzeitlich geändert.");
+      existingMaterialId = reader.IsDBNull(0) ? null : reader.GetUInt32(0);
+      existingGroupId = reader.IsDBNull(1) ? null : reader.GetUInt32(1);
+      existingQuantity = reader.GetUInt32(2);
+    }
+
     await using var cmd = Command(c, t, """
       UPDATE action_material_items SET archived_at = CURRENT_TIMESTAMP(6), revision = revision + 1
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
       """, ("@org", orgId), ("@action", actionId), ("@id", itemId));
     await cmd.ExecuteNonQueryAsync(ct);
+
+    var actionSummary = await MaterialBookingLog.ReadActionSummaryAsync(c, t, orgId, actionId, ct);
+    await MaterialBookingLog.WriteActionItemInfoAsync(
+      c, t, orgId, existingMaterialId, existingGroupId, actorId, actionId,
+      actionSummary.Title, actionSummary.DateRange, existingQuantity, added: false, ct);
+
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.material.archive", new { itemId = IdText(itemId) }, ct);
     return true;
   }, ct);

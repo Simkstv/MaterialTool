@@ -2,6 +2,8 @@
 import { formatDateDe } from '@/lib/format'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { toast } from 'vue-sonner'
+import { useOrganizationModules } from '@/composables/useOrganizationModules'
+import { usePermissions } from '@/composables/usePermissions'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 import {
   MAX_MATERIAL_LOG_PHOTO_BYTES,
@@ -9,6 +11,7 @@ import {
 } from '@/lib/materialLogEntries'
 import {
   AlertTriangle,
+  ArrowUpRight,
   Calendar,
   Check,
   ChevronDown,
@@ -59,7 +62,7 @@ import { isDefectEntry, isEntryPinned, type MaterialLogEntry, type MaterialLogTy
 
 export type ComposerLogType = Exclude<MaterialLogType, 'booking'>
 type ComposerOptionKey = 'note' | 'checked' | 'damaged' | 'defect'
-type LogFilterKey = 'all' | 'damage' | 'note' | 'booking'
+type LogFilterKey = 'all' | 'damage' | 'note'
 
 export type TimelineLogEntry = MaterialLogEntry & { isAudit?: boolean }
 
@@ -121,6 +124,10 @@ const activeFilter = ref<LogFilterKey>('all')
 
 const previewDialogOpen = ref(false)
 const previewEntry = ref<MaterialLogEntry | null>(null)
+
+const { hasPermission } = usePermissions()
+const { isModuleEnabled } = useOrganizationModules()
+const canOpenActions = computed(() => hasPermission('Actions.view') && isModuleEnabled('actions'))
 
 const pendingDeleteEntry = ref<MaterialLogEntry | null>(null)
 const deleteDialogOpen = ref(false)
@@ -209,7 +216,6 @@ const filterOptions = computed<{ key: LogFilterKey; label: string; count: number
   { key: 'all', label: 'Alle', count: props.entries.length },
   { key: 'damage', label: 'Schäden', count: props.entries.filter(e => e.type === 'damage').length },
   { key: 'note', label: 'Notizen', count: props.entries.filter(e => e.type === 'note' || e.type === 'checked').length },
-  { key: 'booking', label: 'Buchungen', count: props.entries.filter(e => e.type === 'booking').length },
 ])
 
 function isAuditEntry(entry: TimelineLogEntry): boolean {
@@ -245,9 +251,6 @@ const filteredTimelineEntries = computed(() => {
   }
   else if (activeFilter.value === 'note') {
     list = list.filter(entry => entry.type === 'note' || entry.type === 'checked')
-  }
-  else if (activeFilter.value === 'booking') {
-    list = list.filter(entry => entry.type === 'booking')
   }
   return sortEntriesChronologically(list)
 })
@@ -898,6 +901,21 @@ defineExpose({ resetState })
                   >
                     {{ entry.sourceLabel }}
                   </Badge>
+                  <NuxtLink
+                    v-if="entry.actionId && canOpenActions"
+                    :to="`/actions/${encodeURIComponent(entry.actionId)}`"
+                    class="inline-flex shrink-0 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="Zugehörige Aktion öffnen"
+                  >
+                    <Badge
+                      variant="outline"
+                      size="sm"
+                      class="gap-1 transition-colors hover:bg-accent hover:text-accent-foreground"
+                    >
+                      Zur Aktion
+                      <ArrowUpRight class="size-3" />
+                    </Badge>
+                  </NuxtLink>
                   <Pin
                     v-if="isEntryPinned(entry)"
                     class="size-3.5 shrink-0 text-muted-foreground"

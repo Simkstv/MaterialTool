@@ -60,6 +60,8 @@ public sealed class ActionPlannerController(
       clientId: ReadClientId(),
       payload: created,
       requiredModuleFlag: OrganizationModulePolicy.Actions);
+    if (created.Materials.Count > 0)
+      PublishMaterialLogChanged(organizationId, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -109,6 +111,7 @@ public sealed class ActionPlannerController(
       clientId: ReadClientId(),
       payload: updated,
       requiredModuleFlag: OrganizationModulePolicy.Actions);
+    PublishMaterialLogChanged(organizationId, userId);
     return Ok(updated);
   }
 
@@ -163,6 +166,7 @@ public sealed class ActionPlannerController(
       actorUserId: userId,
       clientId: ReadClientId(),
       requiredModuleFlag: OrganizationModulePolicy.Actions);
+    PublishMaterialLogChanged(organizationId, userId);
     return Ok(new ActionPlannerRevisionResultDto(blockId.ToString(), nextRevision));
   }
 
@@ -191,8 +195,18 @@ public sealed class ActionPlannerController(
       clientId: ReadClientId(),
       payload: restored,
       requiredModuleFlag: OrganizationModulePolicy.Actions);
+    if (restored.Materials.Count > 0)
+      PublishMaterialLogChanged(organizationId, userId);
     return Ok(restored);
   }
+
+  private void PublishMaterialLogChanged(ulong organizationId, ulong userId) =>
+    realtimeBroker.Publish(
+      "material.log.changed",
+      organizationId,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      requiredModuleFlag: OrganizationModulePolicy.Material);
 
   // --------------------------------------------------
   // Block attachments (files <= 5 MB and external links)

@@ -40,6 +40,7 @@ export interface MaterialLogEntryRecord {
   updatedAt: string
   photoUrl?: string | null
   photoName?: string | null
+  actionId?: string | null
 }
 
 export interface MaterialLogCreatePayload {
@@ -293,6 +294,11 @@ export function mapMaterialLogEntry(raw: unknown, context: MaterialLogContext): 
     : typeof item.photoName === 'string' && item.photoName.length <= 255
       ? item.photoName
       : invalidResponse()
+  const actionId = item.actionId === undefined || item.actionId === null
+    ? null
+    : isBigIntId(item.actionId)
+      ? item.actionId
+      : invalidResponse()
 
   return {
     id,
@@ -310,6 +316,7 @@ export function mapMaterialLogEntry(raw: unknown, context: MaterialLogContext): 
     updatedAt: requireWallClockTimestamp(item.updatedAt),
     photoUrl,
     photoName,
+    actionId,
   }
 }
 
@@ -353,6 +360,7 @@ export function toTimelineLogEntry(
     title: mapped.title,
     text: entry.body,
     author: entry.authorName,
+    ...(entry.actionId ? { actionId: entry.actionId } : {}),
     // Always pass an explicit boolean so unpinned issues stay unpinned in MaterialTimelineLog/isEntryPinned.
     pinned: entry.isPinned,
     resolved: entry.isResolved,

@@ -153,7 +153,8 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
       reader.IsDBNull(9) ? null : reader.GetDateTime(9).ToString(WallClockFormat, CultureInfo.InvariantCulture),
       reader.GetUInt32(10),
       reader.GetDateTime(11).ToString(WallClockFormat, CultureInfo.InvariantCulture),
-      reader.GetDateTime(12).ToString(WallClockFormat, CultureInfo.InvariantCulture));
+      reader.GetDateTime(12).ToString(WallClockFormat, CultureInfo.InvariantCulture),
+      ActionId: reader.IsDBNull(13) ? null : IdText(reader.GetUInt64(13)));
   }
 
   private static async Task<MaterialGroupLogEntryDto> ReadGroupEntryByIdAsync(
@@ -164,10 +165,13 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
     ulong entryId,
     CancellationToken ct)
   {
-    await using var cmd = Command(c, t, """
+    var actionIdSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_group_log_entries", ct)
+      ? "e.action_id"
+      : "NULL";
+    await using var cmd = Command(c, t, $"""
       SELECT e.id, NULL, NULL, e.author_user_id, CONCAT_WS(' ', u.firstname, u.lastname),
              e.entry_type, e.body, e.is_pinned, e.is_resolved, e.resolved_at,
-             e.revision, e.created_at, e.updated_at
+             e.revision, e.created_at, e.updated_at, {actionIdSelect}
       FROM material_group_log_entries e
       LEFT JOIN users u ON u.id = e.author_user_id
       WHERE e.organization_id = @org AND e.group_id = @group AND e.id = @id;
@@ -308,10 +312,17 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
     {
       var entries = new List<MaterialGroupLogEntryDto>();
 
-      await using (var cmd = Command(c, t, """
+      var groupActionSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_group_log_entries", ct)
+        ? "e.action_id"
+        : "NULL";
+      var materialActionSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_log_entries", ct)
+        ? "e.action_id"
+        : "NULL";
+
+      await using (var cmd = Command(c, t, $"""
         SELECT e.id, NULL, NULL, e.author_user_id, CONCAT_WS(' ', u.firstname, u.lastname),
                e.entry_type, e.body, e.is_pinned, e.is_resolved, e.resolved_at,
-               e.revision, e.created_at, e.updated_at
+               e.revision, e.created_at, e.updated_at, {groupActionSelect}
         FROM material_group_log_entries e
         LEFT JOIN users u ON u.id = e.author_user_id
         WHERE e.organization_id = @org AND e.group_id = @group AND e.archived_at IS NULL
@@ -324,10 +335,10 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
           entries.Add(MapRow(reader, "group", orgId, groupId));
       }
 
-      await using (var cmd = Command(c, t, """
+      await using (var cmd = Command(c, t, $"""
         SELECT e.id, e.material_id, m.name, e.author_user_id, CONCAT_WS(' ', u.firstname, u.lastname),
                e.entry_type, e.body, e.is_pinned, e.is_resolved, e.resolved_at,
-               e.revision, e.created_at, e.updated_at
+               e.revision, e.created_at, e.updated_at, {materialActionSelect}
         FROM material_group_items i
         JOIN materials m ON m.organization_id = i.organization_id AND m.id = i.material_id
         JOIN material_log_entries e ON e.organization_id = i.organization_id AND e.material_id = i.material_id

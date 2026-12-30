@@ -454,6 +454,7 @@ public sealed class ActionController(
     var values = request.Validate(updating: false);
     var created = await actionRepository.CreateMaterialItemAsync(userId, organizationId, actionId, values, ct);
     PublishActionDetailChanged("action.material.changed", organizationId, actionId, created.Id, created.Revision, userId);
+    PublishMaterialLogChanged(organizationId, created.MaterialId, created.GroupId, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -490,7 +491,17 @@ public sealed class ActionController(
     ActionValidation.RequireEntityRevision(itemId, revision, "INVALID_ACTION_MATERIAL_REVISION");
     await actionRepository.ArchiveMaterialItemAsync(userId, organizationId, actionId, itemId, revision, ct);
     PublishActionDetailChanged("action.material.changed", organizationId, actionId, itemId.ToString(), revision + 1, userId);
+    realtimeBroker.Publish("material.log.changed", organizationId, actorUserId: userId, clientId: ReadClientId(), requiredModuleFlag: OrganizationModulePolicy.Material);
+    realtimeBroker.Publish("material.group.log.changed", organizationId, actorUserId: userId, clientId: ReadClientId(), requiredModuleFlag: OrganizationModulePolicy.MaterialGroups);
     return NoContent();
+  }
+
+  private void PublishMaterialLogChanged(ulong organizationId, uint? materialId, uint? groupId, ulong userId)
+  {
+    if (materialId.HasValue)
+      realtimeBroker.Publish("material.log.changed", organizationId, entityId: materialId.Value.ToString(), actorUserId: userId, clientId: ReadClientId(), requiredModuleFlag: OrganizationModulePolicy.Material);
+    if (groupId.HasValue)
+      realtimeBroker.Publish("material.group.log.changed", organizationId, entityId: groupId.Value.ToString(), actorUserId: userId, clientId: ReadClientId(), requiredModuleFlag: OrganizationModulePolicy.MaterialGroups);
   }
 
   private void PublishActionDetailChanged(

@@ -19,21 +19,22 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <Button
-    type="button"
-    variant="ghost"
-    size="icon-xs"
-    :aria-label="props.label"
-    :tabindex="props.hidden ? -1 : undefined"
-    :class="cn(
-      'text-muted-foreground transition-opacity hover:text-foreground',
-      props.hidden
-        ? 'pointer-events-none opacity-0'
-        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-      props.class,
-    )"
-    @click="emit('click', $event)"
-  >
-    <X class="size-3.5" />
-  </Button>
+  <span :class="cn('inline-flex', props.hidden && 'pointer-events-none', props.class)">
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      :aria-label="props.label"
+      :tabindex="props.hidden ? -1 : undefined"
+      :class="cn(
+        'text-muted-foreground transition-opacity hover:text-foreground active:not-aria-[haspopup]:translate-y-0',
+        props.hidden
+          ? 'pointer-events-none opacity-0'
+          : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+      )"
+      @click="emit('click', $event)"
+    >
+      <X class="size-3.5" />
+    </Button>
+  </span>
 </template>
