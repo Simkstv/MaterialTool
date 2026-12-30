@@ -54,6 +54,30 @@ const roleLabels: Record<string, string> = {
   Leser: 'Leser',
 }
 
+const ACTIVE_ORGANIZATION_COOKIE_NAME = 'active_organization_id'
+const ACTIVE_ORGANIZATION_COOKIE_MAX_AGE = 60 * 60 * 24 * 30 // 30 Tage
+
+function formatOrganizationCookie(userId: string, organizationId: string): string {
+  return `${encodeURIComponent(userId)}:${encodeURIComponent(organizationId)}`
+}
+
+function parseOrganizationCookie(
+  raw: string | null | undefined,
+  expectedUserId: string,
+): string | null {
+  if (typeof raw !== 'string') return null
+  const separator = raw.indexOf(':')
+  if (separator <= 0 || separator !== raw.lastIndexOf(':')) return null
+  try {
+    const storedUserId = decodeURIComponent(raw.slice(0, separator))
+    const storedOrganizationId = decodeURIComponent(raw.slice(separator + 1))
+    if (!storedUserId || !storedOrganizationId) return null
+    return storedUserId === expectedUserId ? storedOrganizationId : null
+  } catch {
+    return null
+  }
+}
+
 export function useCurrentUser() {
   const nuxtApp = useNuxtApp()
   const requestFetch = useRequestFetch()
@@ -74,12 +98,33 @@ export function useCurrentUser() {
     () => false,
   )
 
+  // Gespeicherte Organisationsauswahl (an userId gebunden, nur Komfort-Hinweis —
+  // die Berechtigung wird immer gegen /api/auth/me validiert).
+  // Kein `default: () => null`, da sonst zweite useCookie-Instanzen im selben
+  // SSR-Request `null !== undefined` sehen und den gesetzten Cookie mit Max-Age=0 löschen.
+  const activeOrganizationCookie = useCookie<string | null | undefined>(
+    ACTIVE_ORGANIZATION_COOKIE_NAME,
+    {
+      maxAge: ACTIVE_ORGANIZATION_COOKIE_MAX_AGE,
+      path: '/',
+      sameSite: 'lax',
+      secure: !import.meta.dev,
+    },
+  )
+
   const authenticated = computed(() => !!user.value.id)
   const activeOrganizationId = useState<string | null>('active-organization-id', () => null)
   const organizations = computed(() => user.value.organizations)
   const activeOrganization = computed(() =>
     organizations.value.find(org => org.id === activeOrganizationId.value) ?? null,
   )
+
+  function syncOrganizationCookie(userId: string, organizationId: string | null) {
+    const next = organizationId ? formatOrganizationCookie(userId, organizationId) : undefined
+    if (activeOrganizationCookie.value !== next) {
+      activeOrganizationCookie.value = next
+    }
+  }
 
   function applyOrganization(organization: OrganizationMembershipDto | null) {
     activeOrganizationId.value = organization?.id ?? null
@@ -94,15 +139,21 @@ export function useCurrentUser() {
     const organization = organizations.value.find(org => org.id === id)
     if (!authenticated.value || !organization) return false
     applyOrganization(organization)
+    syncOrganizationCookie(user.value.id, organization.id)
     return true
   }
 
-  // API-Daten übernehmen; keep the selection only if the same account still has access.
+  // API-Daten übernehmen; Auswahl aus State oder Cookie nur behalten,
+  // wenn dasselbe Konto noch Zugriff auf diese Organisation hat.
   function setUser(data: ApiUser) {
     if (user.value.id && user.value.id !== data.id) {
       nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(FEATURE_STATE_PREFIX)))
     }
-    const previousId = user.value.id === data.id ? activeOrganizationId.value : null
+    const isSameUser = user.value.id === data.id
+    const cookieOrganizationId = parseOrganizationCookie(activeOrganizationCookie.value, data.id)
+    const previousId = isSameUser
+      ? (activeOrganizationId.value ?? cookieOrganizationId)
+      : cookieOrganizationId
     const memberships = Array.isArray(data.organizations) ? data.organizations : []
     user.value = {
       ...data,
@@ -113,7 +164,16 @@ export function useCurrentUser() {
       role: '',
       organization: '',
     }
-    applyOrganization(memberships.find(org => org.id === previousId) ?? memberships[0] ?? null)
+    const selected = memberships.find(org => org.id === previousId) ?? memberships[0] ?? null
+    applyOrganization(selected)
+
+    // Cookie bei initialem Laden, Konto-Wechsel oder ungültigem/entferntem Eintrag aktualisieren,
+    // aber bei Hintergrund-Refreshs nicht die gültige Auswahl eines anderen Tabs überschreiben.
+    const cookieValid = cookieOrganizationId !== null
+      && memberships.some(org => org.id === cookieOrganizationId)
+    if (!isSameUser || !cookieValid) {
+      syncOrganizationCookie(data.id, selected?.id ?? null)
+    }
   }
 
   // Benutzer zurücksetzen
@@ -169,6 +229,7 @@ export function useCurrentUser() {
       credentials: 'same-origin',
     })
 
+    activeOrganizationCookie.value = undefined
     clearUser()
 
     return navigateTo('/auth/login')
