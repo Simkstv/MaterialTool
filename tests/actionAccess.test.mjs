@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { buildActionJoinLink, parseActionJoinFragment } from '../app/lib/actionJoinLink.ts'
 import {
   createActionDetailReadSession,
   formatActionApiError,
   formatActionJoinCode,
+  listActionPeople,
   mapActionSummary,
   toActionItem,
 } from '../app/lib/actionsApiModel.ts'
@@ -46,7 +48,7 @@ test('losing access also closes an already loaded action', async () => {
 })
 
 test('every backend method for a single action runs through the access gate', async () => {
-  for (const file of ['ActionRepository.cs', 'ActionRepository.JoinCode.cs', 'ActionPlannerRepository.cs']) {
+  for (const file of ['ActionRepository.cs', 'ActionRepository.JoinCode.cs', 'ActionRepository.People.cs', 'ActionPlannerRepository.cs']) {
     const source = await read(`backend/Repositories/${file}`)
     const methods = source.split(/\n {2}public Task/).slice(1)
     assert.ok(methods.length > 0)
@@ -65,4 +67,31 @@ test('live updates are limited and join codes stay out of the audit log', async 
   const join = await read('backend/Repositories/ActionRepository.JoinCode.cs')
   assert.match(join, /"Action\.join_code\.create" : "Action\.join_code\.renew", null, ct\)/)
   assert.match(join, /FixedTimeEquals/)
+})
+
+test('join links keep the code behind the # and reject broken links', () => {
+  const link = { organizationId: '1', actionId: '18446744073709551615', code: 'ABCD2345' }
+  const url = new URL(buildActionJoinLink('https://example.org', link))
+  assert.equal(url.pathname + url.search, '/beitreten')
+  assert.deepEqual(parseActionJoinFragment(url.hash), link)
+  for (const broken of ['', '#', '#org=1&aktion=7', '#org=1&aktion=../x&code=ABCD2345', '#org=0&aktion=7&code=ABCD2345']) {
+    assert.equal(parseActionJoinFragment(broken), null)
+  }
+})
+
+test('the share dialog lists everyone with access and their role', () => {
+  const people = listActionPeople({
+    createdByUserId: '5',
+    organizationMembers: ['1', '2', '3', '4', '5', '6'].map(id => ({ id })),
+    participantMembers: [{ userId: '4', name: 'x', role: '' }, { userId: null, name: 'Gast', role: '' }],
+    workgroups: [
+      { kind: 'other', memberIds: ['1', '3'] },
+      { kind: 'lead', memberIds: ['2'] },
+      { kind: 'custom', memberIds: ['1', '2'] },
+    ],
+  })
+  assert.deepEqual(people.map(person => [person.member.id, person.role, person.isCreator]), [
+    ['2', 'AK-Leitung', false], ['1', 'Mitglied', false], ['3', 'Nicht zugeteilt', false],
+    ['4', 'Teilnehmend', false], ['5', 'Nicht zugeteilt', true],
+  ])
 })

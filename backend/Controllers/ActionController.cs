@@ -222,6 +222,34 @@ public sealed class ActionController(
     return NoContent();
   }
 
+  // Nimmt eine Person der Organisation auf oder ändert, ob sie zur AK-Leitung gehört.
+  [HttpPut("{actionId}/people/{personId}")]
+  [RequestSizeLimit(1_000)]
+  public async Task<IActionResult> SetPerson(
+    ulong organizationId,
+    ulong actionId,
+    ulong personId,
+    [FromBody] ActionPersonRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    await actionRepository.SetPersonAsync(userId, organizationId, actionId, personId, request.Lead, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, null, null, userId);
+    return NoContent();
+  }
+
+  [HttpDelete("{actionId}/people/{personId}")]
+  public async Task<IActionResult> RemovePerson(ulong organizationId, ulong actionId, ulong personId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    await actionRepository.RemovePersonAsync(userId, organizationId, actionId, personId, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, null, null, userId);
+    return NoContent();
+  }
+
   [HttpPut("{actionId}/workgroups/{workgroupId}")]
   [RequestSizeLimit(32_000)]
   public async Task<IActionResult> UpdateWorkgroup(

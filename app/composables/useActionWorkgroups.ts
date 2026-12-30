@@ -128,7 +128,7 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
   },
 ]
 
-function memberToPersonOption(member: ActionOrganizationMemberApiDto): PersonOption {
+export function memberToPersonOption(member: ActionOrganizationMemberApiDto): PersonOption {
   const first = member.firstName.trim()
   const last = member.lastName.trim()
   const name = member.displayName.trim() || `${first} ${last}`.trim() || member.email

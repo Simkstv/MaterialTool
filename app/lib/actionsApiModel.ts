@@ -241,6 +241,7 @@ export interface ActionDetailApiDto extends ActionSummaryApiDto {
   canArchive: boolean
   /** AK-Leitung: darf AKs, Personen und Teilnehmendenliste verwalten; alle anderen erhalten nur einen Ausschnitt */
   canManagePeople: boolean
+  createdByUserId: string | null
 }
 
 export interface ActionWritePayload {
@@ -773,7 +774,34 @@ export function mapActionDetail(
     organizationMembers: row.organizationMembers.map(mapOrganizationMember),
     canArchive: row.canArchive === true,
     canManagePeople: row.canManagePeople === true,
+    createdByUserId: row.createdByUserId == null ? null : asBigIntString(row.createdByUserId),
   }
+}
+
+export interface ActionPersonAccess {
+  member: ActionOrganizationMemberApiDto
+  isLead: boolean
+  isCreator: boolean
+  role: 'AK-Leitung' | 'Mitglied' | 'Teilnehmend' | 'Nicht zugeteilt'
+}
+
+/** Wer ohne Adminrechte in die Aktion kommt; die AK-Leitung steht oben */
+export function listActionPeople(
+  detail: Pick<ActionDetailApiDto, 'workgroups' | 'participantMembers' | 'organizationMembers' | 'createdByUserId'>,
+): ActionPersonAccess[] {
+  return detail.organizationMembers.flatMap((member) => {
+    const kinds = detail.workgroups.filter(group => group.memberIds.includes(member.id)).map(group => group.kind)
+    const isParticipant = detail.participantMembers.some(entry => entry.userId === member.id)
+    const isCreator = detail.createdByUserId === member.id
+    if (!kinds.length && !isParticipant && !isCreator) return []
+    const isLead = kinds.includes('lead')
+    const role = isLead
+      ? 'AK-Leitung' as const
+      : kinds.some(kind => kind !== 'other')
+        ? 'Mitglied' as const
+        : isParticipant ? 'Teilnehmend' as const : 'Nicht zugeteilt' as const
+    return [{ member, isLead, isCreator, role }]
+  }).sort((a, b) => Number(b.isLead) - Number(a.isLead))
 }
 
 export function formatParticipantsLabel(dto: Pick<ActionSummaryApiDto, 'participantsLabel' | 'participantsCount' | 'helpersCount'>): string {
@@ -957,7 +985,9 @@ export function validateActionAttachmentFile(file: { name: string, type: string,
   return null
 }
 
-const JOIN_ERROR_CODES = new Set(['ACTION_ACCESS_REQUIRED', 'INVALID_JOIN_CODE', 'TOO_MANY_ATTEMPTS'])
+const ACCESS_ERROR_CODES = new Set([
+  'ACTION_ACCESS_REQUIRED', 'INVALID_JOIN_CODE', 'TOO_MANY_ATTEMPTS', 'ACTION_LEAD_REQUIRED', 'ACTION_LEAD_REQUIRES_MEMBER',
+])
 
 export function isActionAccessRequiredError(error: unknown): boolean {
   return (error as { data?: { errorCode?: string } } | null)?.data?.errorCode === 'ACTION_ACCESS_REQUIRED'
@@ -974,7 +1004,7 @@ export function formatActionApiError(
     data?: { message?: string, error?: string, detail?: string, errorCode?: string }
   } | null
   const code = failure?.statusCode ?? failure?.status
-  if (failure?.data?.detail && JOIN_ERROR_CODES.has(failure.data.errorCode ?? '')) return failure.data.detail
+  if (failure?.data?.detail && ACCESS_ERROR_CODES.has(failure.data.errorCode ?? '')) return failure.data.detail
   const serverMessage = typeof failure?.data?.message === 'string' ? failure.data.message.trim() : ''
   if (serverMessage) return serverMessage
   if (code === 401) return 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.'

@@ -99,10 +99,11 @@ test('material list and material groups remain independently configurable', () =
 
 const passwordConfirmation = loadTs('../app/lib/passwordConfirmation.ts', {})
 
-function middleware({ signedIn = true, permission = true, moduleEnabled = true, confirmed = false, frontendOnly = false } = {}) {
+function middleware({ signedIn = true, permission = true, moduleEnabled = true, confirmed = false, frontendOnly = false, pendingJoin = null } = {}) {
   return loadTs('../app/middleware/access.global.ts', {
     '@/lib/accessMap': { isProtectedPath: path => path.startsWith('/cookbook') },
     '@/lib/passwordConfirmation': passwordConfirmation,
+    '@/lib/actionJoinLink': { ACTION_JOIN_PATH: '/beitreten', readPendingActionJoin: () => pendingJoin },
   }, {
     defineNuxtRouteMiddleware: callback => callback,
     useCurrentUser: () => ({ fetchUser: async () => signedIn, frontendOnly }),
@@ -121,6 +122,15 @@ test('direct route access requires both permission and an enabled module', async
   assert.equal(await middleware()(to), undefined)
   assert.equal(await middleware({ signedIn: false })(to), '/auth/login')
   assert.equal(await middleware({ moduleEnabled: false })({ path: '/dashboard' }), undefined)
+})
+
+test('an opened join link survives the login', async () => {
+  const dashboard = { path: '/dashboard' }
+  const login = { path: '/auth/login' }
+  assert.equal(await middleware({ signedIn: false })({ path: '/beitreten' }, login), undefined)
+  assert.equal(await middleware({ pendingJoin: {} })(dashboard, login), '/beitreten')
+  assert.equal(await middleware({ pendingJoin: {} })(dashboard, { path: '/actions' }), undefined)
+  assert.equal(await middleware()(dashboard, login), undefined)
 })
 
 test('administration opens only after the password was confirmed', async () => {
