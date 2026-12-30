@@ -150,10 +150,21 @@ export function parseRealtimeEvent(
   }
 }
 
-export function mergeActionSummaryEvent<TSummary extends { id: string, startDate: string, revision: number }>(
+// Live payloads carry the sender's own isAssigned flag. Workgroup changes carry none at all.
+export function affectsOwnActionAssignment(
+  event: Pick<RealtimeEventDto, 'type' | 'actorUserId'>,
+  currentUserId: string,
+): boolean {
+  if (event.type === 'action.workgroup.changed') return true
+  return (event.type === 'action.created' || event.type === 'action.updated')
+    && event.actorUserId !== currentUserId
+}
+
+export function mergeActionSummaryEvent<TSummary extends { id: string, startDate: string, revision: number, isAssigned?: boolean }>(
   items: TSummary[],
   event: RealtimeEventDto,
   mapSummary: (payload: unknown, organizationId: string) => TSummary | null,
+  currentUserId: string,
 ): TSummary[] {
   if (event.type === 'action.archived') {
     if (!event.actionId) return items
@@ -163,11 +174,14 @@ export function mergeActionSummaryEvent<TSummary extends { id: string, startDate
   }
 
   if (event.type !== 'action.created' && event.type !== 'action.updated') return items
-  const incoming = mapSummary(event.payload, event.organizationId)
-  if (!incoming) return items
+  const mapped = mapSummary(event.payload, event.organizationId)
+  if (!mapped) return items
 
-  const existing = items.find(item => item.id === incoming.id)
-  if (existing && incoming.revision < existing.revision) return items
+  const existing = items.find(item => item.id === mapped.id)
+  if (existing && mapped.revision < existing.revision) return items
+  const incoming = affectsOwnActionAssignment(event, currentUserId)
+    ? { ...mapped, isAssigned: existing?.isAssigned ?? false }
+    : mapped
 
   const next = existing
     ? items.map(item => (item.id === incoming.id ? incoming : item))

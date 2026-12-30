@@ -37,6 +37,7 @@ const {
   mapActionList,
   mapActionDetail,
   toActionItem,
+  toActionSummary,
   validateActionWritePayload,
   validateActionAttachmentFile,
   createActionListReadSession,
@@ -404,4 +405,12 @@ test('all action card backgrounds match the API and database allowlists', () => 
       assert.equal(mapActionList([actionSummary(ORG_A, { color, stickers })], ORG_A)[0].color, color)
     }
   }
+})
+
+test('toActionSummary keeps the assignment so a saved action stays on the dashboard', () => {
+  const detail = { ...actionSummary(), isAssigned: true, workgroups: [], tasks: [] }
+  const summary = toActionSummary(detail)
+  assert.equal(summary.isAssigned, true)
+  assert.equal(toActionItem(summary).isAssigned, true)
+  assert.equal('workgroups' in summary, false)
 })
