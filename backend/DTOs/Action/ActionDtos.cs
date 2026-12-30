@@ -176,6 +176,7 @@ public sealed record ActionDetailDto(
   IReadOnlyList<ActionMaterialItemDto> MaterialItems,
   IReadOnlyList<ActionOrganizationMemberDto> OrganizationMembers,
   bool CanArchive,
+  bool CanManagePeople,
   bool IsAssigned = false
 );
 

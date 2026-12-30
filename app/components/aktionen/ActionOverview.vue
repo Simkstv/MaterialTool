@@ -67,6 +67,7 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes?: number
   isUploadingAttachment?: boolean
   todos?: ActionOverviewTodo[]
+  canManagePeople?: boolean
 }>(), {
   actionCard: undefined,
   live: false,
@@ -75,6 +76,7 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes: 5 * 1024 * 1024,
   isUploadingAttachment: false,
   todos: undefined,
+  canManagePeople: true,
 })
 
 const emit = defineEmits<{
@@ -107,6 +109,7 @@ const {
   uniqueMemberIds,
   getMembers,
   isPersonInWorkgroup,
+  isLastLeadMember,
   togglePersonInWorkgroup,
   removePersonFromWorkgroup,
   removePersonFromAction,
@@ -121,8 +124,15 @@ const visibleWorkgroups = computed(() =>
   orderedWorkgroups.value.filter(group => group.kind !== 'other' || group.memberIds.length > 0),
 )
 
+function blockLastLeadRemoval(personId: string, groupId: string): boolean {
+  if (!isLastLeadMember(personId, groupId)) return false
+  toast.error('Die AK-Leitung braucht mindestens eine Person. Füge zuerst eine weitere Person zur AK-Leitung hinzu.')
+  return true
+}
+
 // Personen per X aus AK entfernen oder per Rechtsklick aus gesamter Aktion
 function executeRemovePersonFromAction(personId: string, personName: string) {
+  if (workgroups.value.some(group => blockLastLeadRemoval(personId, group.id))) return
   if (props.live) {
     emit('removePersonFromAction', personId)
     return
@@ -132,6 +142,7 @@ function executeRemovePersonFromAction(personId: string, personName: string) {
 }
 
 function executeRemovePersonFromWorkgroup(personId: string, groupId: string) {
+  if (blockLastLeadRemoval(personId, groupId)) return
   if (props.live) {
     emit('removePersonFromWorkgroup', { groupId, personId })
     return
@@ -224,6 +235,7 @@ function requestDeleteAk(group: ActionWorkgroup) {
 }
 
 function handleTogglePerson(personId: string, groupId: string) {
+  if (blockLastLeadRemoval(personId, groupId)) return
   if (props.live) {
     emit('toggleWorkgroupMember', { groupId, personId })
     return
@@ -356,7 +368,7 @@ function shouldShowEndPlaceholder(group: ActionWorkgroup): boolean {
 }
 
 function handlePersonPointerDown(event: PointerEvent, person: PersonOption, sourceGroupId: string) {
-  if (event.button !== 0) return
+  if (event.button !== 0 || !props.canManagePeople) return
   const target = event.target as HTMLElement | null
   if (target?.closest('button, [role="menuitem"]')) return
 
@@ -466,6 +478,8 @@ function handleWindowPointerUp(event: PointerEvent) {
     toast.info(`${active.person.name} ist bereits in ${targetGroup.name}.`)
     return
   }
+
+  if (blockLastLeadRemoval(active.person.id, active.sourceGroupId)) return
 
   if (props.live) {
     emit('movePersonBetweenWorkgroups', {
@@ -668,7 +682,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               </Badge>
             </div>
 
-            <div class="flex items-center gap-1">
+            <div v-if="props.canManagePeople" class="flex items-center gap-1">
               <ResponsivePopover
                 v-model:open="createAkPopoverOpen"
                 title="AK anlegen"
@@ -716,7 +730,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               <div class="flex items-center justify-between gap-2">
                 <div class="flex min-w-0 flex-1 items-center gap-2">
                   <ResponsivePopover
-                    v-if="!group.isProtected"
+                    v-if="props.canManagePeople && !group.isProtected"
                     :open="iconPickerAkId === group.id"
                     title="AK-Icon wählen"
                     align="start"
@@ -756,7 +770,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   </span>
 
                   <div
-                    v-if="!group.isProtected"
+                    v-if="props.canManagePeople && !group.isProtected"
                     class="inline-grid max-w-full min-w-0 items-center"
                   >
                     <span
@@ -785,7 +799,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                 </div>
 
                 <!-- Rechts: schneller + Button (Person hinzufügen) + ruhiges 3-Punkte-Menü (Bearbeiten / AK löschen) -->
-                <div class="flex shrink-0 items-center gap-1">
+                <div v-if="props.canManagePeople" class="flex shrink-0 items-center gap-1">
                   <ResponsivePopover
                     :open="openPersonPopoverAkId === group.id"
                     :title="`Person zu ${group.name}`"
@@ -914,7 +928,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   />
 
                   <ContextMenu>
-                    <ContextMenuTrigger as-child>
+                    <ContextMenuTrigger as-child :disabled="!props.canManagePeople">
                       <PersonTag
                         v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
                         data-person-chip
@@ -923,8 +937,11 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                         :initials="person.initials"
                         :avatar-class="person.avatarClass"
                         variant="outline"
-                        removable
-                        class="cursor-grab touch-none select-none transition-[box-shadow,border-color,opacity] hover:border-foreground/25 hover:shadow-xs active:cursor-grabbing"
+                        :removable="props.canManagePeople"
+                        :class="cn(
+                          'select-none transition-[box-shadow,border-color,opacity]',
+                          props.canManagePeople && 'cursor-grab touch-none hover:border-foreground/25 hover:shadow-xs active:cursor-grabbing',
+                        )"
                         @pointerdown="handlePersonPointerDown($event, person, group.id)"
                         @remove="executeRemovePersonFromWorkgroup(person.id, group.id)"
                       />
