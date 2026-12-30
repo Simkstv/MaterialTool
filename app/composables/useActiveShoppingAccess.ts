@@ -61,8 +61,8 @@ export function isWithinShoppingWindow(
 
 export function useActiveShoppingAccess() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
-  const { shoppingLists: winterLists } = useShoppingLists('winterwochenende')
-  const { shoppingLists: summerLists } = useShoppingLists('sommerlager-2027')
+  const winterLists = frontendOnly ? useShoppingLists('winterwochenende').shoppingLists : null
+  const summerLists = frontendOnly ? useShoppingLists('sommerlager-2027').shoppingLists : null
   const { canAccessRoute, hasPermission } = usePermissions()
   const { isNavigationEnabled, isModuleEnabled } = useOrganizationModules()
 
@@ -162,8 +162,8 @@ export function useActiveShoppingAccess() {
     const exampleEnd = currentDay.add({ days: 3 })
     const summerStart = new CalendarDate(2027, 5, 14)
     const summerEnd = new CalendarDate(2027, 5, 27)
-    const winterCount = winterLists.value.filter(list => list.recipeEntryKeys.length > 0).length
-    const summerCount = summerLists.value.filter(list => list.recipeEntryKeys.length > 0).length
+    const winterCount = winterLists?.value.filter(list => list.recipeEntryKeys.length > 0).length ?? 0
+    const summerCount = summerLists?.value.filter(list => list.recipeEntryKeys.length > 0).length ?? 0
 
     return [
       {

@@ -41,7 +41,7 @@ import type {
   MaterialCategory,
   MaterialStatus,
 } from '@/components/material/materialConfig'
-import { generateInventoryNumber } from '@/components/material/materialGroupsConfig'
+import { INITIAL_MATERIAL_PRESETS, generateInventoryNumber } from '@/components/material/materialGroupsConfig'
 
 const props = defineProps<{
   mode: 'items' | 'groups'
@@ -541,7 +541,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     <MaterialPresetModal
       v-if="mode === 'items'"
       v-model:open="presetModalOpen"
-      :presets="frontendOnly ? undefined : presetState.presets"
+      :presets="frontendOnly ? INITIAL_MATERIAL_PRESETS : presetState.presets"
       :presets-loading="!frontendOnly && (presetState.status === 'idle' || presetState.status === 'loading')"
       :presets-error="!frontendOnly && presetState.status === 'error' ? presetState.error : ''"
       :controlled-save="!frontendOnly"

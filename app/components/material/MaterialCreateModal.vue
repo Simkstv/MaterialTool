@@ -48,7 +48,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   material: null,
   defaultCategory: 'zelt',
-  defaultLocation: 'Materialkeller / vorne',
+  defaultLocation: '',
   showHierarchyFields: false,
 })
 

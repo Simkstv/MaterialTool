@@ -44,7 +44,7 @@
 - [x] Material bearbeiten
 - [x] Material löschen
 - [x] Materialstatus und Lagerbestand speichern
-- [ ] Materialcontainer und verschachtelte Materialien anbinden (DB/API-Basis vorhanden; in der Materialliste bewusst auf Einzelmaterial beschränkt, Gruppen nur auf `/material/gruppen`)
+- [x] Materialcontainer und verschachtelte Materialien anbinden (bewusst auf Einzelmaterial beschränkt; Gruppen werden ausschließlich über Materialgruppen unter `/material/gruppen` verwaltet)
 - [x] Materialvorlagen aus der Datenbank laden
 - [x] Materialien aus Vorlagen dauerhaft erstellen
 - [x] Materiallogbuch aus der API laden (automatische Audit-Historie)

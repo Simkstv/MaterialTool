@@ -19,7 +19,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
-  INITIAL_MATERIAL_PRESETS,
   getGroupCategoryMeta,
   type MaterialSetPreset,
 } from './materialGroupsConfig'
@@ -45,8 +44,8 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   allowCreateGroups?: boolean
 }>(), {
-  defaultLocation: 'Materialkeller / vorne',
-  presets: () => INITIAL_MATERIAL_PRESETS,
+  defaultLocation: '',
+  presets: () => [],
   presetsLoading: false,
   presetsError: '',
   allowCreateGroups: true,
