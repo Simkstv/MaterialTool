@@ -181,11 +181,18 @@ builder.Services
       var stamp = context.Principal?
         .FindFirstValue(SessionStamp.ClaimName);
 
+      var sessionId = context.Principal?
+        .FindFirstValue(SessionStamp.SessionIdClaimName);
+
       if (
         user is null ||
         !user.IsActive ||
-        string.IsNullOrEmpty(user.PasswordHash) ||
-        !SessionStamp.Matches(user.PasswordHash, stamp)
+        !SessionStamp.MatchesSession(user, stamp) ||
+        string.IsNullOrEmpty(sessionId) ||
+        await users.IsSessionRevokedAsync(
+          sessionId,
+          context.HttpContext.RequestAborted
+        )
       )
       {
         context.RejectPrincipal();

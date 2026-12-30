@@ -1,5 +1,6 @@
 
 import { defineEventHandler, getQuery } from 'h3'
+import { requireSession } from '../utils/backend'
 import { Resolver } from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
@@ -373,6 +374,8 @@ async function fetchTitle(
 }
 
 export default defineEventHandler(async (event) => {
+  await requireSession(event)
+
   const query = getQuery(event)
 
   const rawUrl = typeof query.url === 'string'

@@ -826,6 +826,11 @@ public sealed class ScannerDamageRepository(
             "in_repair" => "In Reparatur",
             _ => current.MaterialStatus,
           };
+
+        // Wer Schäden beheben darf, darf das Material nur zurück ins Lager setzen.
+        var returnsToStock = nextRepairStatus == "resolved" && nextMaterialStatus == "Im Lager";
+        if (!returnsToStock && !HasPermission(granted, "Material.edit"))
+          throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung, den Materialstatus zu ändern.");
       }
 
       await using (var updateCmd = Command(c, t, """

@@ -236,7 +236,7 @@ public sealed class ActionRepository(
     }, ct);
 
   public Task<ActionDetailDto> GetByIdAsync(ulong actorId, ulong orgId, ulong actionId, CancellationToken ct = default) =>
-    ExecuteAuthorizedAsync(actorId, orgId, (c, t) => ReadDetailAsync(c, t, orgId, actionId, ct), ct);
+    ExecuteAuthorizedAsync(actorId, orgId, (c, t) => ReadDetailAsync(c, t, actorId, orgId, actionId, ct), ct);
 
   public Task<ActionDetailDto> CreateAsync(ulong actorId, ulong orgId, ActionWriteValues values, CancellationToken ct = default) =>
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
@@ -281,7 +281,7 @@ public sealed class ActionRepository(
 
       var actionId = checked((ulong)cmd.LastInsertedId);
       await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.create", new { title = values.Title, startDate = FormatDate(values.StartDate), endDate = FormatDate(values.EndDate), scope = values.Scope }, ct);
-      return await ReadDetailAsync(c, t, orgId, actionId, ct);
+      return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
 
   public Task<ActionDetailDto> UpdateAsync(ulong actorId, ulong orgId, ulong actionId, ActionWriteValues values, CancellationToken ct = default) =>
@@ -334,12 +334,15 @@ public sealed class ActionRepository(
       await cmd.ExecuteNonQueryAsync(ct);
 
       await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.edit", new { title = values.Title }, ct);
-      return await ReadDetailAsync(c, t, orgId, actionId, ct);
+      return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
 
   public Task ArchiveAsync(ulong actorId, ulong orgId, ulong actionId, uint revision, CancellationToken ct = default) =>
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
     {
+      await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+      if (!await CanArchiveAsync(c, t, actorId, orgId, actionId, ct))
+        throw new AppException(403, "ACCESS_DENIED", "Nur wer die Aktion erstellt hat oder Administratoren dürfen sie archivieren.");
       await LockActionRevisionAsync(c, t, orgId, actionId, revision, ct);
       await using var cmd = Command(c, t, """
         UPDATE actions
@@ -863,6 +866,33 @@ public sealed class ActionRepository(
   // Internal helpers
   // --------------------------------------------------
 
+  // Ersteller sowie Organisations- und Plattformadministratoren.
+  // Die aktive Mitgliedschaft prüft bereits ExecuteAuthorizedAsync.
+  private static async Task<bool> CanArchiveAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT
+        EXISTS (
+          SELECT 1 FROM actions
+          WHERE organization_id = @org AND id = @action AND created_by_user_id = @actor
+        )
+        OR EXISTS (
+          SELECT 1 FROM organization_member_roles mr
+          JOIN roles r ON r.id = mr.role_id AND r.organization_id = mr.organization_id
+          WHERE mr.organization_id = @org AND mr.user_id = @actor
+            AND r.role_key = 'OrganizationAdmin' AND r.is_system = 1
+        )
+        OR EXISTS (
+          SELECT 1 FROM user_platform_roles pr
+          JOIN platform_roles r ON r.id = pr.role_id
+          WHERE pr.user_id = @actor AND r.role_key = 'PlatformAdmin' AND r.is_system = 1
+        );
+      """, ("@org", orgId), ("@action", actionId), ("@actor", actorId));
+    return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) == 1;
+  }
+
   private static async Task LockActionRevisionAsync(
     MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, uint revision, CancellationToken ct
   )
@@ -952,7 +982,7 @@ public sealed class ActionRepository(
   }
 
   private static async Task<ActionDetailDto> ReadDetailAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, CancellationToken ct
   )
   {
     var orgText = IdText(orgId);
@@ -1005,6 +1035,8 @@ public sealed class ActionRepository(
     var materialItems = await ReadMaterialItemsAsync(c, t, orgId, actionId, ct);
     var orgMembers = await ReadOrganizationMembersAsync(c, t, orgId, ct);
 
+    var canArchive = await CanArchiveAsync(c, t, actorId, orgId, actionId, ct);
+
     var hasContent = workgroups.Count > 0 || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
 
     return new ActionDetailDto(
@@ -1012,7 +1044,7 @@ public sealed class ActionRepository(
       locationName, locationAddress, locationLat, locationLon,
       participantsCount, helpersCount, participantsLabel, participantMembers,
       hasContent, revision, createdAt, updatedAt,
-      workgroups, tasks, notes, attachments, materialItems, orgMembers
+      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive
     );
   }
 

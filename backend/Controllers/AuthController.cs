@@ -80,28 +80,9 @@ public sealed class AuthController(
 
   private async Task SignInUserAsync(AuthUser user)
   {
-    // Benutzer-Claims erstellen
-    var claims = new[]
-    {
-      new Claim(
-        ClaimTypes.NameIdentifier,
-        user.Id.ToString(CultureInfo.InvariantCulture)
-      ),
-
-      new Claim(
-        ClaimTypes.Name,
-        $"{user.FirstName} {user.LastName}"
-      ),
-
-      new Claim(
-        SessionStamp.ClaimName,
-        SessionStamp.Create(user.PasswordHash!)
-      )
-    };
-
     // Identität erstellen
     var identity = new ClaimsIdentity(
-      claims,
+      SessionStamp.CreateClaims(user),
       CookieAuthenticationDefaults.AuthenticationScheme
     );
 
@@ -266,6 +247,21 @@ public sealed class AuthController(
   {
     var authenticated = User.Identity?.IsAuthenticated == true;
     var subject = User.FindFirstValue(ClaimTypes.NameIdentifier);
+    var sessionId = User.FindFirstValue(SessionStamp.SessionIdClaimName);
+
+    if (authenticated && !string.IsNullOrEmpty(sessionId))
+    {
+      var session = await HttpContext.AuthenticateAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme
+      );
+
+      // Eine Kopie des Cookies darf nach dem Abmelden nicht weiter gelten.
+      await users.RevokeSessionAsync(
+        sessionId,
+        session.Properties?.ExpiresUtc ?? DateTimeOffset.UtcNow.AddDays(1),
+        ct
+      );
+    }
 
     await HttpContext.SignOutAsync(
       CookieAuthenticationDefaults.AuthenticationScheme

@@ -95,9 +95,11 @@ const open = defineModel<boolean>('open', { required: true })
 const props = withDefaults(defineProps<{
   mode: 'create' | 'edit'
   initialValues: ActionFormInitialValues
+  canArchive?: boolean
   loading?: boolean
   error?: string
 }>(), {
+  canArchive: true,
   loading: false,
   error: '',
 })
@@ -580,10 +582,10 @@ function handleCancel() {
       <div
         :class="cn(
           'flex w-full items-center gap-2',
-          props.mode === 'edit' ? 'justify-between' : 'justify-end',
+          props.mode === 'edit' && props.canArchive ? 'justify-between' : 'justify-end',
         )"
       >
-        <template v-if="props.mode === 'edit'">
+        <template v-if="props.mode === 'edit' && props.canArchive">
           <Button
             v-if="!confirmArchive"
             type="button"

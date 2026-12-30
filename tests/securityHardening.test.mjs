@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import vm from 'node:vm'
+import ts from 'typescript'
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
 
@@ -39,4 +41,75 @@ test('Login und Registrierung sind je Client begrenzt', async () => {
   assert.ok(program.indexOf('app.UseForwardedHeaders()') < program.indexOf('app.UseRateLimiter()'))
   assert.match(signup, /EnableRateLimiting\("signup"\)/)
   assert.match(proxy, /'x-forwarded-for': forwardedFor/)
+})
+
+test('Materialstatus einer Meldung braucht Material.edit, außer beim Zurücklegen ins Lager', async () => {
+  const [model, repository, composable] = await Promise.all([
+    read('app/lib/scannerDamagesModel.ts'),
+    read('backend/Repositories/ScannerDamageRepository.cs'),
+    read('app/composables/useMaterialReturn.ts'),
+  ])
+  const source = model.match(/export function canUpdateDamageMaterialStatus[\s\S]*?\n\}/)[0].replace('export ', '')
+  const allowed = vm.runInNewContext(`${ts.transpile(source)}; canUpdateDamageMaterialStatus`)
+  assert.equal(allowed('open', 'Defekt', true), true)
+  assert.equal(allowed('open', 'Defekt', false), false)
+  assert.equal(allowed('in_repair', 'In Reparatur', false), false)
+  assert.equal(allowed('resolved', 'Defekt', false), false)
+  assert.equal(allowed('resolved', 'Im Lager', false), true)
+  assert.equal(allowed('resolved', undefined, false), true)
+
+  const update = repository.slice(repository.indexOf('UpdateDamageStatusAsync('), repository.indexOf('ArchiveDamageAsync('))
+  assert.match(update, /!returnsToStock && !HasPermission\(granted, "Material\.edit"\)/)
+  assert.match(composable, /canUpdateDamageMaterialStatus\(nextRepairStatus/)
+})
+
+test('Sitzungen enden beim Abmelden und mit der Sitzungsversion', async () => {
+  const [program, stamp, auth, migration] = await Promise.all([
+    read('backend/Program.cs'),
+    read('backend/services/SessionStemp.cs'),
+    read('backend/Controllers/AuthController.cs'),
+    read('backend/sql/migrations/029_revoked_sessions.sql'),
+  ])
+  assert.match(program, /SessionStamp\.MatchesSession\(user, stamp\)/)
+  assert.match(program, /users\.IsSessionRevokedAsync\(/)
+  assert.match(stamp, /user\.SessionVersion/)
+  assert.match(auth, /users\.RevokeSessionAsync\(/)
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS revoked_sessions/)
+})
+
+test('Nuxt-eigene API-Routen verlangen eine Anmeldung', async () => {
+  for (const route of ['link-title', 'location-search']) {
+    const source = await read(`server/api/${route}.get.ts`)
+    assert.match(source, /defineEventHandler\(async \(event\) => \{\s*await requireSession\(event\)/)
+  }
+})
+
+test('Migration 028 gibt Inventurhelfer und Leser das Melderecht', async () => {
+  const sql = await read('backend/sql/migrations/028_damage_create_all_roles.sql')
+  assert.equal(sql.match(/IN \('Inventurhelfer', 'Leser'\)/g).length, 2)
+  assert.match(sql, /INSERT IGNORE INTO role_template_permissions/)
+  assert.match(sql, /INSERT IGNORE INTO role_permissions/)
+})
+
+test('Aktionen archivieren nur Ersteller und Administratoren', async () => {
+  const [repository, page, modal] = await Promise.all([
+    read('backend/Repositories/ActionRepository.cs'),
+    read('app/pages/actions/[id].vue'),
+    read('app/components/aktionen/ActionFormModal.vue'),
+  ])
+  const archive = repository.slice(repository.indexOf('Task ArchiveAsync('), repository.indexOf('// Workgroups & members'))
+  assert.match(archive, /if \(!await CanArchiveAsync\([\s\S]*?AppException\(403[\s\S]*?UPDATE actions/)
+  const rule = repository.slice(repository.indexOf('Task<bool> CanArchiveAsync('), repository.indexOf('Task LockActionRevisionAsync('))
+  assert.match(rule, /created_by_user_id = @actor/)
+  assert.match(rule, /'OrganizationAdmin' AND r\.is_system = 1/)
+  assert.match(rule, /'PlatformAdmin' AND r\.is_system = 1/)
+  assert.match(page, /:can-archive="frontendOnly \|\| detail\?\.canArchive === true"/)
+  assert.match(modal, /props\.mode === 'edit' && props\.canArchive/)
+})
+
+test('Migration 030 gibt Lesern das Scanrecht', async () => {
+  const sql = await read('backend/sql/migrations/030_reader_qr_scan.sql')
+  assert.equal(sql.match(/permission_key = 'QRCode\.scan'/g).length, 2)
+  assert.match(sql, /t\.role_key = 'Leser'/)
+  assert.match(sql, /r\.role_key = 'Leser'/)
 })

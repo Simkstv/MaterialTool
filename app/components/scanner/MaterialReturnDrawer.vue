@@ -76,7 +76,7 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { default: false })
 
-const { currentUser } = useCurrentUser()
+const { fullName } = useCurrentUser()
 
 const selectedStatus = ref<ReturnStatusOption | null>(null)
 const selectedTags = ref<ReturnIssueTag[]>([])
@@ -133,7 +133,7 @@ const missingChildIds = computed(() => {
 
 const canSubmitIssue = computed(() => Boolean(selectedStatus.value && selectedStatus.value !== 'Im Lager'))
 
-const currentUserName = computed(() => currentUser.value?.name || 'Aktueller User')
+const currentUserName = computed(() => fullName.value || 'Aktueller User')
 
 function getSpeechConstructor(): SpeechRecognitionConstructor | null {
   if (typeof window === 'undefined') return null

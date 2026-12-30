@@ -1935,6 +1935,7 @@ watch(activeTab, (tab) => {
       v-model:open="settingsOpen"
       mode="edit"
       :initial-values="settingsInitialValues"
+      :can-archive="frontendOnly || detail?.canArchive === true"
       :loading="isSavingAction"
       :error="settingsError"
       @submit="handleSaveSettings"
