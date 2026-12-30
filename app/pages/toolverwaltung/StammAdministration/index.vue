@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Building2, ImagePlus, Plus, RefreshCw, Settings2 } from '@lucide/vue'
+import { ArrowRight, Building2, ImagePlus, Pencil, Plus, RefreshCw, Settings2 } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
@@ -20,8 +20,9 @@ import { organizationModules, isModuleSettings, type OrganizationModuleKey, type
 import { userManagementApi } from '@/services/userManagementApi'
 import { organizationApi } from '@/services/organizationApi'
 import type { ManagedOrganization } from '@/types/dto/userManagement'
+import type { CreatedOrganization } from '@/types/dto/organizationCreation'
 
-const { user } = useCurrentUser()
+const { user, activeOrganizationId } = useCurrentUser()
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
 const organizations = ref<ManagedOrganization[]>([])
 const search = ref('')
@@ -30,6 +31,10 @@ const error = ref('')
 const loaded = ref(false)
 const createOpen = ref(false)
 const editingLogo = ref<ManagedOrganization | null>(null)
+const editingDetails = ref<CreatedOrganization | null>(null)
+const detailsLoading = ref(false)
+const detailsError = ref('')
+const detailsNotice = ref('')
 const logoNotice = ref('')
 const saving = ref(false)
 const createError = ref('')
@@ -92,7 +97,7 @@ async function selectLogo(event: Event) {
   }
 }
 
-watch(createOpen, open => { if (!open) { clearLogo(); editingLogo.value = null } })
+watch(createOpen, open => { if (!open) { clearLogo(); editingLogo.value = null; editingDetails.value = null } })
 
 function suggestSlug(value: string) {
   return value.trim().toLowerCase()
@@ -116,7 +121,8 @@ const validCreate = computed(() => {
 })
 
 function openCreate() {
-  if (!platformAdmin.value || saving.value) return
+  if (!platformAdmin.value || saving.value || detailsLoading.value) return
+  editingDetails.value = null
   editingLogo.value = null
   name.value = ''
   slug.value = ''
@@ -127,12 +133,16 @@ function openCreate() {
   createOpen.value = true
 }
 
+const detailsDirty = computed(() => !!editingDetails.value && (name.value.trim() !== editingDetails.value.name
+  || slug.value.trim() !== editingDetails.value.slug
+  || (description.value.trim() || null) !== editingDetails.value.description))
 const validSave = computed(() => editingLogo.value
   ? platformAdmin.value && !!logoPreview.value && !logoProcessing.value && !logoError.value
-  : validCreate.value)
+  : validCreate.value && (!editingDetails.value || detailsDirty.value))
 
 function openLogo(org: ManagedOrganization) {
-  if (!platformAdmin.value || saving.value) return
+  if (!platformAdmin.value || saving.value || detailsLoading.value) return
+  editingDetails.value = null
   clearLogo()
   createError.value = ''
   logoNotice.value = ''
@@ -140,7 +150,74 @@ function openLogo(org: ManagedOrganization) {
   createOpen.value = true
 }
 
+async function openDetails(org: ManagedOrganization) {
+  if (!platformAdmin.value || saving.value || loading.value || detailsLoading.value) return
+  const actor = user.value.id
+  detailsLoading.value = true
+  detailsError.value = ''
+  detailsNotice.value = ''
+  try {
+    const result = await organizationApi.getDetails(org.id)
+    if (actor !== user.value.id || !platformAdmin.value) return
+    if (result.id !== org.id || result.status !== 'active' || typeof result.name !== 'string'
+      || typeof result.slug !== 'string' || (result.description !== null && typeof result.description !== 'string')) {
+      throw new Error('Unerwartete API-Antwort')
+    }
+    editingLogo.value = null
+    clearLogo()
+    editingDetails.value = result
+    slugEdited.value = true
+    name.value = result.name
+    slug.value = result.slug
+    description.value = result.description ?? ''
+    createError.value = ''
+    createOpen.value = true
+  } catch (e) {
+    if (actor !== user.value.id) return
+    const response = e as { data?: { detail?: string } }
+    detailsError.value = response.data?.detail || 'Die Organisationsdaten konnten nicht geladen werden.'
+  } finally {
+    detailsLoading.value = false
+  }
+}
+
+async function saveDetails() {
+  const org = editingDetails.value
+  if (!org || !validSave.value || saving.value) return
+  const actor = user.value.id
+  saving.value = true
+  createError.value = ''
+  try {
+    const result = await organizationApi.updateDetails(org.id, {
+      name: name.value.trim(), slug: slug.value.trim(), description: description.value.trim() || null,
+    })
+    if (actor !== user.value.id || !platformAdmin.value) return
+    if (result.id !== org.id || result.status !== 'active' || typeof result.name !== 'string'
+      || typeof result.slug !== 'string' || (result.description !== null && typeof result.description !== 'string')) {
+      throw new Error('Unerwartete API-Antwort')
+    }
+    organizations.value = organizations.value.map(item => item.id === org.id ? { ...item, name: result.name } : item)
+    if (created.value?.id === org.id) created.value = { ...created.value, name: result.name }
+    const membership = user.value.organizations.find(item => item.id === org.id)
+    if (membership) {
+      Object.assign(membership, { name: result.name, slug: result.slug, description: result.description })
+      if (activeOrganizationId.value === org.id) user.value.organization = result.name
+    }
+    createOpen.value = false
+    detailsNotice.value = 'Die Organisationsdaten wurden gespeichert.'
+  } catch (e) {
+    if (actor !== user.value.id) return
+    const response = e as { statusCode?: number; data?: { detail?: string } }
+    createError.value = response.data?.detail || (response.statusCode === 409
+      ? 'Diese Organisationskennung ist bereits vergeben.'
+      : 'Die Organisationsdaten konnten nicht gespeichert werden.')
+  } finally {
+    saving.value = false
+  }
+}
+
 async function saveOrganization() {
+  if (editingDetails.value) return saveDetails()
   if (!editingLogo.value) return createOrganization()
   if (!validSave.value || saving.value) return
   const org = editingLogo.value
@@ -309,11 +386,14 @@ async function saveModules() {
     @back="navigateTo('/toolverwaltung')"
   >
     <template #actions>
-      <Button v-if="platformAdmin" :disabled="saving || loading" @click="openCreate">
+      <Button v-if="platformAdmin" :disabled="saving || loading || detailsLoading" @click="openCreate">
         <Plus class="size-4" aria-hidden="true" /> Organisation anlegen
       </Button>
     </template>
     <div class="flex flex-col gap-4 py-4">
+      <p v-if="detailsNotice" role="status" class="text-sm text-muted-foreground">{{ detailsNotice }}</p>
+      <p v-if="detailsError" role="alert" class="text-sm text-destructive">{{ detailsError }}</p>
+      <p v-if="detailsLoading" role="status" class="text-sm text-muted-foreground">Organisationsdaten werden geladen …</p>
       <p v-if="logoNotice" role="status" class="text-sm text-muted-foreground">{{ logoNotice }}</p>
       <p v-if="moduleNotice" role="status" class="text-sm text-muted-foreground">{{ moduleNotice }}</p>
       <Card v-if="created && platformAdmin" variant="tonal">
@@ -361,7 +441,10 @@ async function saveModules() {
                     <Building2 v-else class="size-5 text-muted-foreground" aria-hidden="true" />
                   </div>
                   <span class="min-w-0 flex-1 break-words text-sm font-medium">{{ org.name }}</span>
-                  <Button variant="outline" size="sm" :disabled="saving || loading" @click="openLogo(org)">
+                  <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading" @click="openDetails(org)">
+                     <Pencil class="size-4" aria-hidden="true" /> Bearbeiten
+                   </Button>
+                   <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading" @click="openLogo(org)">
                     <ImagePlus class="size-4" aria-hidden="true" /> {{ org.logoKey ? 'Bild ändern' : 'Bild hochladen' }}
                   </Button>
                   <Button variant="outline" size="sm" :disabled="saving || loading || modulesSaving" @click="openModules(org)">
@@ -426,16 +509,16 @@ async function saveModules() {
     <AppModal
       v-if="platformAdmin"
       v-model:open="createOpen"
-      :title="editingLogo ? 'Organisationsbild ändern' : 'Organisation anlegen'"
-      :description="editingLogo ? editingLogo.name : 'Erstelle einen neuen Stamm mit den vorhandenen Standardrollen.'"
-      :save-label="editingLogo ? 'Bild speichern' : 'Organisation anlegen'"
+      :title="editingDetails ? 'Organisation bearbeiten' : editingLogo ? 'Organisationsbild ändern' : 'Organisation anlegen'"
+      :description="editingDetails ? 'Ändere die Stammdaten der Organisation.' : editingLogo ? editingLogo.name : 'Erstelle einen neuen Stamm mit den vorhandenen Standardrollen.'"
+      :save-label="editingDetails ? 'Speichern' : editingLogo ? 'Bild speichern' : 'Organisation anlegen'"
       :loading="saving"
       :disabled="!validSave"
       @save="saveOrganization"
     >
       <div class="flex flex-col gap-4">
         <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
-        <div class="flex flex-col gap-2">
+        <div v-if="!editingDetails" class="flex flex-col gap-2">
           <Label for="org-logo-picker">{{ editingLogo ? 'Organisationsbild' : 'Organisationsbild (optional)' }}</Label>
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
@@ -468,14 +551,14 @@ async function saveModules() {
             required :disabled="saving" aria-describedby="org-slug-help"
             @update:model-value="value => { slugEdited = true; slug = String(value) }" />
           <p id="org-slug-help" class="text-xs text-muted-foreground">
-            Kleinbuchstaben, Zahlen und Bindestriche. Die Kennung wird aus dem Namen vorgeschlagen.
+            Kleinbuchstaben, Zahlen und Bindestriche. {{ editingDetails ? 'Die vorhandene Kennung bleibt bei einer Namensänderung erhalten.' : 'Die Kennung wird aus dem Namen vorgeschlagen.' }}
           </p>
         </div>
         <div class="flex flex-col gap-2">
           <Label for="org-description">Beschreibung (optional)</Label>
           <Textarea id="org-description" v-model="description" maxlength="2000" :disabled="saving" />
         </div>
-        <p class="text-sm text-muted-foreground">
+        <p v-if="!editingDetails" class="text-sm text-muted-foreground">
           Der Stamm wird aktiv angelegt. Standardrollen und ihre Berechtigungen werden automatisch übernommen.
           Anschließend kannst du Mitglieder und Organisationsadministratoren zuordnen.
         </p>

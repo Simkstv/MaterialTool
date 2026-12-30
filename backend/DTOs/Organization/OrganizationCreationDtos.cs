@@ -17,6 +17,18 @@ public sealed class CreateOrganizationRequest
   public string? LogoPngBase64 { get; init; }
 }
 
+public sealed class UpdateOrganizationDetailsRequest
+{
+  [Required, StringLength(150)]
+  public string Name { get; init; } = string.Empty;
+
+  [Required, StringLength(100)]
+  public string Slug { get; init; } = string.Empty;
+
+  [StringLength(2000)]
+  public string? Description { get; init; }
+}
+
 public sealed class UpdateOrganizationLogoRequest
 {
   [Required, StringLength(400_000)]
