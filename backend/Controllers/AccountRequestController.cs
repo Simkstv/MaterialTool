@@ -64,6 +64,22 @@ public sealed class AccountRequestController(
     return Ok(items);
   }
 
+  [HttpGet("/api/platform/account-requests")]
+  [Authorize]
+  public async Task<IActionResult> ListForPlatform(
+    [FromQuery] string? status = null,
+    CancellationToken ct = default
+  )
+  {
+    if (!TryGetActorId(out var actorId))
+      return Unauthorized();
+
+    if (!AccountRequestValidation.IsValidStatus(status, out var normalizedStatus))
+      throw new AppException(400, "INVALID_STATUS", "Ungültiger Anfragestatus.");
+
+    return Ok(await accountRequests.ListForPlatformAsync(actorId, normalizedStatus, ct));
+  }
+
   [HttpPost("/api/organizations/{organizationId}/account-requests/{requestId}/approve")]
   [Authorize]
   public async Task<IActionResult> Approve(

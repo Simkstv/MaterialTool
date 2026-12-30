@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, FileText, Settings, Shield, Users } from '@lucide/vue'
+import { Building2, FileText, Settings, Shield, UserPlus, Users } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AdministrationSections from '@/components/common/AdministrationSections.vue'
@@ -10,6 +10,12 @@ const sections = [
     description: 'Benutzerkonten anlegen, Plattformadministratoren verwalten und Konten sperren oder löschen.',
     path: '/toolverwaltung/UserAdministration',
     icon: Users,
+  },
+  {
+    title: 'Account-Anfragen',
+    description: 'Anfragen aus der Registrierung für alle Organisationen ansehen, genehmigen oder ablehnen.',
+    path: '/toolverwaltung/AccountRequests',
+    icon: UserPlus,
   },
   {
     title: 'Organisationsverwaltung',

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AccountRequestsView from '@/components/administration/AccountRequestsView.vue'
 import AuditLogView from '@/components/administration/AuditLogView.vue'
 import MasterDataPanel from '@/components/administration/MasterDataPanel.vue'
 import OrganizationOverviewPanel from '@/components/administration/OrganizationOverviewPanel.vue'
@@ -15,7 +16,13 @@ const router = useRouter()
 const { activeOrganization } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
 
-const tabs = computed(() => organizationAdminTabs.filter(tab => canAccessRoute(tab.accessPath)))
+const pendingRequests = usePendingAccountRequestCount()
+const tabs = computed(() => organizationAdminTabs
+  .filter(tab => canAccessRoute(tab.accessPath))
+  .map(tab => ({
+    ...tab,
+    badge: tab.value === 'anfragen' ? pendingRequests.value || undefined : undefined,
+  })))
 
 // The URL is the single source of truth. Tabs without access are never
 // rendered, even when they are requested directly through the query.
@@ -48,6 +55,7 @@ const cameFromOrganizations = computed(() =>
   >
     <OrganizationOverviewPanel v-if="activeTab === 'uebersicht'" />
     <UserManagementView v-else-if="activeTab === 'mitglieder'" scope="organization" />
+    <AccountRequestsView v-else-if="activeTab === 'anfragen'" :platform="false" />
     <OrganizationRolesPanel v-else-if="activeTab === 'rollen'" />
     <MasterDataPanel v-else-if="activeTab === 'stammdaten'" />
     <AuditLogView v-else-if="activeTab === 'protokoll'" :platform="false" />

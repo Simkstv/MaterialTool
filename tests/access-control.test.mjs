@@ -93,6 +93,15 @@ test('organization admin routes require actual role or global platform admin', (
   assert.equal(access.canAccessRoute('/material'), false)
 })
 
+test('account requests: organization admins see their own page, only the platform sees the global one', () => {
+  assert.equal(context({ organization: member('User.all') }).canAccessRoute('/admin/AccountRequests'), false)
+  const access = context({ organization: admin('User.all') })
+  assert.equal(access.canAccessRoute('/admin/AccountRequests'), true)
+  assert.equal(access.canAccessRoute('/toolverwaltung/AccountRequests'), false)
+  const platform = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.users.view'] })
+  assert.equal(platform.canAccessRoute('/toolverwaltung/AccountRequests'), true)
+})
+
 test('scanner and print routes require all necessary permissions', () => {
   assert.equal(context({ organization: member('QRCode.scan') }).canAccessRoute('/scanner'), false)
   const access = context({ organization: member('Material.view', 'QRCode.scan', 'Cookbook.all') })

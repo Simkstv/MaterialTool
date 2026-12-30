@@ -10,6 +10,7 @@ import {
   mapAccountRequest,
   mapAccountRequestApproval,
   mapAccountRequestList,
+  mapPlatformAccountRequestList,
   mapRegistrationOrganizations,
 } from '@/lib/accountRequests'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
@@ -44,6 +45,15 @@ export const accountRequestApi = {
       signal,
     })
     return mapAccountRequestList(raw, organizationId)
+  },
+
+  async listForPlatform(status?: AccountRequestStatus, signal?: AbortSignal): Promise<AccountRequestRecord[]> {
+    const raw = await $fetch<unknown>('/api/platform/account-requests', {
+      ...baseOptions,
+      query: status ? { status } : undefined,
+      signal,
+    })
+    return mapPlatformAccountRequestList(raw)
   },
 
   async approve(organizationId: string, requestId: string): Promise<AccountRequestApprovalResult> {
