@@ -333,19 +333,25 @@ public sealed class CookbookRepository(
         FROM custom_ingredients
         WHERE organization_id = @org AND normalized_name = @normalized;
         """, ("@org", orgId), ("@normalized", values.NormalizedName));
-      await using var reader = await select.ExecuteReaderAsync(ct);
-      if (!await reader.ReadAsync(ct))
-        throw new AppException(500, "INGREDIENT_SAVE_FAILED", "Die Zutat konnte nicht gespeichert werden.");
+      CustomIngredientDto saved;
+      await using (var reader = await select.ExecuteReaderAsync(ct))
+      {
+        if (!await reader.ReadAsync(ct))
+          throw new AppException(500, "INGREDIENT_SAVE_FAILED", "Die Zutat konnte nicht gespeichert werden.");
 
-      return new CustomIngredientDto(
-        reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
-        org,
-        reader.GetString(1),
-        reader.GetString(2),
-        reader.GetString(3),
-        reader.GetString(4),
-        FormatDate(reader.GetDateTime(5))
-      );
+        saved = new CustomIngredientDto(
+          reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+          org,
+          reader.GetString(1),
+          reader.GetString(2),
+          reader.GetString(3),
+          reader.GetString(4),
+          FormatDate(reader.GetDateTime(5))
+        );
+      }
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.ingredient.upsert", "custom_ingredient",
+        saved.Id, new { }, ct);
+      return saved;
     }, ct);
 
   public Task DeleteCustomIngredientAsync(
@@ -363,6 +369,8 @@ public sealed class CookbookRepository(
       var affected = await cmd.ExecuteNonQueryAsync(ct);
       if (affected == 0)
         throw new AppException(404, "INGREDIENT_NOT_FOUND", "Die benutzerdefinierte Zutat wurde nicht gefunden.");
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.ingredient.delete", "custom_ingredient",
+        ingredientId.ToString(CultureInfo.InvariantCulture), new { }, ct);
       return true;
     }, ct);
 

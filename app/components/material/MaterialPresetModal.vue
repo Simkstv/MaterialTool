@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { validMaterialPreset, materialPresetRecordCount } from '@/lib/materialPreset'
 import { AlertCircle, Layers, Loader2, X } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import MaterialLocationInput from './MaterialLocationInput.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import QuantityStepper from '@/components/common/QuantityStepper.vue'
 import { Badge } from '@/components/ui/badge'
@@ -247,7 +248,7 @@ function handleSave() {
           <div v-if="controlledSave" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="flex flex-col gap-2">
               <Label for="preset-location">Lagerort</Label>
-              <Input id="preset-location" v-model="location" :disabled="loading" maxlength="255" placeholder="Lagerort eingeben" />
+              <MaterialLocationInput id="preset-location" v-model="location" :active="open && !!controlledSave" :disabled="loading" />
             </div>
             <div class="flex flex-col gap-2">
               <Label for="preset-count">Anzahl der Sets</Label>

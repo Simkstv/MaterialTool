@@ -4,6 +4,7 @@ import { validMaterialWrite, type MaterialWritePayload } from '@/lib/materialWri
 import { getContainerOptions } from '@/lib/materialHierarchy'
 import { Check, ChevronDown, X } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import MaterialLocationInput from './MaterialLocationInput.vue'
 import QuantityStepper from '@/components/common/QuantityStepper.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -261,7 +262,7 @@ function handleSave() {
 
           <div class="flex flex-col gap-2">
             <Label for="create-material-location">Lagerort</Label>
-            <Input v-if="controlledSave" id="create-material-location" v-model="location" maxlength="255" placeholder="Lagerort eingeben" />
+            <MaterialLocationInput v-if="controlledSave" id="create-material-location" v-model="location" :active="open" :disabled="loading" />
             <Select v-else v-model="location">
               <SelectTrigger
                 id="create-material-location"

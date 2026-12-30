@@ -155,3 +155,11 @@ test('global settings route requires platform read permission, not organization 
   assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), true)
   assert.equal(context({ signedIn: false, platformPermissions: ['Platform.all'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), false)
 })
+
+test('master data access requires organization permission, never platform permission alone', () => {
+  assert.equal(context({ organization: member('MasterData.view') }).canAccessRoute('/stammdata'), true)
+  assert.equal(context({ organization: member('MasterData.all') }).canAccessRoute('/stammdata'), true)
+  assert.equal(context({ organization: member('MasterData.create') }).canAccessRoute('/stammdata'), false)
+  assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/stammdata'), false)
+  assert.equal(context({ signedIn: false, organization: admin('MasterData.all') }).canAccessRoute('/stammdata'), false)
+})

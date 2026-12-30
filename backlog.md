@@ -119,7 +119,7 @@
 - [x] Globale Systemeinstellungen speichern (Migration 025, öffentliche Account-Anfragen und Registrierungshinweis mit tatsächlicher Anwendung, getrennte Plattform-Lese-/Schreibrechte, Versionskonfliktschutz und Audit-Log; Laufzeitprüfung noch offen, weitere Betriebsparameter separat spezifizieren)
 - [x] Audit-Log im Frontend anzeigen (Plattform-/Organisationsansicht, dedizierte Leserechte, Organisations-/Aktions-/Datumsfilter, Suche, Cursor-Pagination, datensparsame Details; Laufzeitprüfung und historische Zeitzonenbereinigung offen)
 - [x] Organisationsadministrations-Startseite fertigstellen (Stammesverwaltung mit Organisationsübersicht, Modulstatus und Verlinkung der Mitgliederverwaltung; Browserprüfung noch offen)
-- [ ] Stammdatenverwaltung fertigstellen
+- [x] Stammdatenverwaltung fertigstellen (Lagerortkatalog mit Migration 026 und Materialdialog-Anbindung; Materialvorlagenverwaltung über bestehende API mit Revision und Audit; zentrale benutzerdefinierte Zutatenverwaltung über Kochbuch-API mit Audit, bestehendes 200er-Limit und namensbasierte Upsert-Semantik; feste Systemkategorien/Status nicht editierbar; Laufzeitprüfung und ggf. erweiterter Stammdatenkatalog separat offen)
 
 ## P3 – Inventur und Dashboard
 - [ ] Inventurübersicht implementieren
