@@ -6,7 +6,7 @@ export { profileImages, defaultAvatar } from './profileImages'
 export const programData = {
   programName: 'VatiPlani',
   programDescripption: 'Materialverwaltung für Pfadfinder',
-  programVersion: '1.0.0',
+  programVersion: 'dev_0.5.1',
   programLogo: siteLogo,
   programLanguage: 'de-DE',
   programDeveloper: 'DPSG Stamm Don Bosco Berlin'
