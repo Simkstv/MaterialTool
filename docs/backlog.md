@@ -143,7 +143,8 @@
 - [ ] Sofern keine weiter aktionsleitung definiert ist, kann der ersteller sich nicht aus dem projekt ziehen.
 - [ ] AK-Leitung wird in jeder Aktion fest eingebaut und erhält rechte zum hinzugfügen und entfernen von Personen aus der Aktion (aus den AK's)
 - [ ] Personen in AK-Leitung haben vollen zugriff auf die Teilnehmerliste, Personen die nicht teil der AK-Leitung sind, dürfen nur einen ausschnitt der Teilnehmerliste sehen.
-
+- [ ] Personen berechtigungen innerhalb der Aktion managen durch AK-Leitung, losgelöst von den bestehen den berechtigungnen. 
+- [ ] Generelle AK-Berechtigungen sollen abgeschafft werden, außer bei AK-Leitung! 
 
 ## P4 - Fixes bestehender Features
 - Im Planer müssen uploads erlaubt werden und funktionieren
