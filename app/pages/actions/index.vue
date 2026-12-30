@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { berlinCalendarDate } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   CalendarDays,
@@ -81,7 +82,7 @@ const sourceActions = computed<ActionItem[]>(() =>
 
 const availableYears = computed<number[]>(() => {
   if (frontendOnly) return [2026, 2027, 2028]
-  const currentYear = new Date().getFullYear()
+  const currentYear = berlinCalendarDate().getUTCFullYear()
   const years = new Set<number>([currentYear - 1, currentYear, currentYear + 1])
   for (const action of sourceActions.value) {
     years.add(getActionYear(action))
@@ -90,7 +91,7 @@ const availableYears = computed<number[]>(() => {
 })
 
 const defaultYear = computed(() => {
-  const currentYear = new Date().getFullYear()
+  const currentYear = berlinCalendarDate().getUTCFullYear()
   if (availableYears.value.includes(currentYear)) return currentYear
   const planningAction = sourceActions.value.find(action => isActionInPlanning(action))
   if (planningAction) {
@@ -436,7 +437,7 @@ const createInitialValues = ref<ActionFormInitialValues>({
 
 function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
   const targetYear = preselect?.year ?? selectedYear.value
-  const targetMonth = preselect?.monthIndex ?? new Date().getMonth()
+  const targetMonth = preselect?.monthIndex ?? berlinCalendarDate().getUTCMonth()
   const { startDate, endDate } = buildPreselectedMonthDates(targetYear, targetMonth, 1)
 
   createInitialValues.value = {

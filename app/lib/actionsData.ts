@@ -1,3 +1,4 @@
+import { berlinCalendarDate } from '@/lib/format'
 import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import type { ActionSticker } from '@/lib/actionStickers'
 
@@ -202,17 +203,23 @@ export function parseIsoDate(iso: string): Date {
   return new Date(y ?? 2027, (m ?? 1) - 1, d ?? 1)
 }
 
+// UTC-backed dates keep day arithmetic independent of DST and host timezone.
+function actionCalendarDate(iso: string): Date {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y ?? 2027, (m ?? 1) - 1, d ?? 1))
+}
+
 export function getActionYear(action: ActionItem): number {
-  return parseIsoDate(action.startDate).getFullYear()
+  return actionCalendarDate(action.startDate).getUTCFullYear()
 }
 
 export function getActionMonthIndex(action: ActionItem): number {
-  return parseIsoDate(action.startDate).getMonth()
+  return actionCalendarDate(action.startDate).getUTCMonth()
 }
 
 export function getDurationDays(action: ActionItem): number {
-  const start = parseIsoDate(action.startDate).getTime()
-  const end = parseIsoDate(action.endDate).getTime()
+  const start = actionCalendarDate(action.startDate).getTime()
+  const end = actionCalendarDate(action.endDate).getTime()
   return Math.max(1, Math.round((end - start) / 86_400_000) + 1)
 }
 
@@ -222,42 +229,42 @@ export function formatDurationLabel(action: ActionItem): string {
 }
 
 export function formatDateRange(action: ActionItem): string {
-  const start = parseIsoDate(action.startDate)
-  const end = parseIsoDate(action.endDate)
-  const sDay = start.getDate()
-  const eDay = end.getDate()
-  const sMonth = GERMAN_MONTHS[start.getMonth()]
-  const eMonth = GERMAN_MONTHS[end.getMonth()]
+  const start = actionCalendarDate(action.startDate)
+  const end = actionCalendarDate(action.endDate)
+  const sDay = start.getUTCDate()
+  const eDay = end.getUTCDate()
+  const sMonth = GERMAN_MONTHS[start.getUTCMonth()]
+  const eMonth = GERMAN_MONTHS[end.getUTCMonth()]
 
   if (action.startDate === action.endDate) {
     return `${sDay}. ${sMonth}`
   }
-  if (start.getMonth() === end.getMonth()) {
+  if (start.getUTCMonth() === end.getUTCMonth()) {
     return `${sDay}.–${eDay}. ${sMonth}`
   }
   return `${sDay}. ${sMonth}–${eDay}. ${eMonth}`
 }
 
 export function formatAgendaWeekdayRange(action: ActionItem): string {
-  const start = parseIsoDate(action.startDate)
-  const end = parseIsoDate(action.endDate)
-  const sw = GERMAN_WEEKDAYS_SHORT[start.getDay()]
-  const ew = GERMAN_WEEKDAYS_SHORT[end.getDay()]
+  const start = actionCalendarDate(action.startDate)
+  const end = actionCalendarDate(action.endDate)
+  const sw = GERMAN_WEEKDAYS_SHORT[start.getUTCDay()]
+  const ew = GERMAN_WEEKDAYS_SHORT[end.getUTCDay()]
   if (action.startDate === action.endDate) return sw ?? ''
   return `${sw}–${ew}`
 }
 
 export function formatAgendaDayRange(action: ActionItem): string {
-  const start = parseIsoDate(action.startDate)
-  const end = parseIsoDate(action.endDate)
-  if (action.startDate === action.endDate) return `${start.getDate()}.`
-  return `${start.getDate()}.–${end.getDate()}.`
+  const start = actionCalendarDate(action.startDate)
+  const end = actionCalendarDate(action.endDate)
+  if (action.startDate === action.endDate) return `${start.getUTCDate()}.`
+  return `${start.getUTCDate()}.–${end.getUTCDate()}.`
 }
 
 export function formatCountdown(action: ActionItem, now: Date = new Date()): string {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const start = parseIsoDate(action.startDate).getTime()
-  const end = parseIsoDate(action.endDate).getTime()
+  const today = berlinCalendarDate(now).getTime()
+  const start = actionCalendarDate(action.startDate).getTime()
+  const end = actionCalendarDate(action.endDate).getTime()
 
   if (end < today) return 'vergangen'
   if (start <= today && today <= end) return 'läuft gerade'
@@ -278,8 +285,8 @@ export function formatCountdown(action: ActionItem, now: Date = new Date()): str
  * - Only returns 'planning' when the action has real content AND is not yet over.
  */
 export function isActionInPlanning(action: ActionItem, now: Date = new Date()): boolean {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const end = parseIsoDate(action.endDate).getTime()
+  const today = berlinCalendarDate(now).getTime()
+  const end = actionCalendarDate(action.endDate).getTime()
   return action.hasContent && end >= today
 }
 

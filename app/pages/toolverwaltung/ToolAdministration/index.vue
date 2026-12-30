@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDateDe } from '@/lib/format'
 import { onMounted, ref } from 'vue'
 import { RefreshCw, Server } from '@lucide/vue'
 
@@ -38,7 +39,7 @@ async function checkHealth() {
   } catch {
     error.value = 'Die Backend-API ist derzeit nicht erreichbar oder liefert eine unerwartete Antwort.'
   } finally {
-    checkedAt.value = new Date().toLocaleString('de-DE')
+    checkedAt.value = formatDateDe(new Date(), { dateStyle: 'short', timeStyle: 'medium' })
     loading.value = false
   }
 }

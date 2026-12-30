@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { berlinCalendarDate } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { Plus } from '@lucide/vue'
 
@@ -55,13 +56,13 @@ const {
   getCardTitleTransitionStyle,
 } = useActionTransition()
 
-const today = new Date()
-const todayYear = today.getFullYear()
-const todayMonthIndex = today.getMonth()
-const todayIso = `${todayYear}-${String(todayMonthIndex + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-const todayWeekday = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][today.getDay()] ?? ''
-const todayDayLabel = `${todayWeekday}, ${today.getDate()}.`
-const todayAriaLabel = `Heute, ${today.getDate()}. ${GERMAN_MONTHS[todayMonthIndex]} ${todayYear}`
+const today = berlinCalendarDate()
+const todayYear = today.getUTCFullYear()
+const todayMonthIndex = today.getUTCMonth()
+const todayIso = `${todayYear}-${String(todayMonthIndex + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`
+const todayWeekday = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][today.getUTCDay()] ?? ''
+const todayDayLabel = `${todayWeekday}, ${today.getUTCDate()}.`
+const todayAriaLabel = `Heute, ${today.getUTCDate()}. ${GERMAN_MONTHS[todayMonthIndex]} ${todayYear}`
 
 const yearGroups = computed<YearGroup[]>(() => {
   const byKey = new Map<string, ActionItem[]>()
@@ -196,7 +197,7 @@ function scrollToYear(year: number, behavior: ScrollBehavior = 'smooth') {
 }
 
 function scrollToCurrentMonth(behavior: ScrollBehavior = 'instant') {
-  if (todayMonthIndex === 0 && today.getDate() <= 3) {
+  if (todayMonthIndex === 0 && today.getUTCDate() <= 3) {
     scrollToYear(todayYear, behavior)
     return
   }
