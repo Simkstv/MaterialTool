@@ -410,6 +410,7 @@ export function useActionPlaner(explicitActionId?: string) {
     // Live-mode state & helpers
     frontendOnly,
     isLiveMode,
+    liveContext,
     contextKey,
     plannerState,
     actionDateRange,

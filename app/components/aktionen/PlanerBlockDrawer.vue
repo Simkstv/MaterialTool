@@ -34,6 +34,9 @@ import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.v
 import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vue'
 import { createRecipeFromModalData } from '@/composables/useRecipes'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
+import { actionApi } from '@/services/actionApi'
+import { MAX_ACTION_ATTACHMENT_BYTES, validateActionAttachmentFile, type ActionAttachmentMetaApiDto } from '@/lib/actionsApiModel'
+import { isUnsignedBigIntId, type PlannerScopeContext } from '@/lib/actionPlannerModel'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
@@ -150,6 +153,7 @@ const props = withDefaults(defineProps<{
   materialCatalog?: PlanerMaterialCatalogItem[]
   currentUserName?: string
   live?: boolean
+  attachmentContext?: PlannerScopeContext | null
   mode?: 'edit' | 'create'
   subtitle?: string
   /**
@@ -187,6 +191,7 @@ const isCreateMode = computed(() => props.mode === 'create')
 
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt'
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
+const attachmentSizeLimit = computed(() => props.live ? MAX_ACTION_ATTACHMENT_BYTES : MAX_FILE_SIZE_BYTES)
 
 const materialCategories = [
   { label: 'Zelte', icon: Tent },
@@ -613,10 +618,130 @@ const {
 })
 
 // ── Attachments helpers ─────────────────────────────────
+const liveAttachmentScope = computed(() => {
+  const ctx = props.attachmentContext
+  const blockId = props.block?.id
+  if (!props.live || !open.value || isCreateMode.value || !ctx || !blockId || !isUnsignedBigIntId(blockId)) return null
+  return { ...ctx, blockId }
+})
+const liveAttachmentKey = computed(() => JSON.stringify(liveAttachmentScope.value))
+const liveAttachments = ref<ActionAttachmentMetaApiDto[]>([])
+const attachmentsLoading = ref(false)
+const attachmentBusy = ref(false)
+const attachmentsError = ref('')
+let attachmentGeneration = 0
+
+const displayedAttachments = computed<PlanerAttachment[]>(() => {
+  if (!props.live) return draft.value?.attachments ?? []
+  const scope = liveAttachmentScope.value
+  if (!scope) return []
+  return liveAttachments.value.map(file => ({
+    id: file.id,
+    name: file.fileName,
+    ext: file.fileName.includes('.') ? file.fileName.split('.').pop()! : '',
+    sizeLabel: formatFileSize(file.byteSize),
+    uploadedBy: file.uploadedByName,
+    url: actionApi.attachmentDownloadUrl(scope.organizationId, scope.actionId, file.id, scope.blockId),
+    kind: file.contentType.startsWith('image/') ? 'image' : file.contentType === 'application/pdf' ? 'pdf' : 'file',
+  }))
+})
+
+async function loadBlockAttachments() {
+  const generation = ++attachmentGeneration
+  const scope = liveAttachmentScope.value
+  liveAttachments.value = []
+  attachmentsError.value = ''
+  attachmentsLoading.value = Boolean(scope)
+  attachmentBusy.value = false
+  if (!scope) return
+  try {
+    const data = await actionApi.getBlockAttachments(scope.organizationId, scope.actionId, scope.blockId)
+    if (generation === attachmentGeneration) liveAttachments.value = data
+  }
+  catch {
+    if (generation === attachmentGeneration) attachmentsError.value = 'Die Anhänge konnten nicht geladen werden.'
+  }
+  finally {
+    if (generation === attachmentGeneration) attachmentsLoading.value = false
+  }
+}
+watch(liveAttachmentKey, () => { void loadBlockAttachments() }, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => { attachmentGeneration++ })
+
+function attachmentError(error: unknown, fallback: string): string {
+  const data = (error as { data?: { message?: unknown } })?.data
+  return typeof data?.message === 'string' ? data.message : fallback
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Datei konnte nicht gelesen werden.'))
+    reader.onload = () => {
+      if (typeof reader.result !== 'string' || !reader.result.includes(',')) return reject(new Error('Ungültige Datei.'))
+      resolve(reader.result.slice(reader.result.indexOf(',') + 1))
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+async function uploadBlockFiles(files: File[]) {
+  const scope = liveAttachmentScope.value
+  if (!scope || attachmentsLoading.value || attachmentBusy.value || attachmentsError.value) return
+  const generation = attachmentGeneration
+  attachmentBusy.value = true
+  try {
+    for (const rawFile of files) {
+      if (generation !== attachmentGeneration) break
+      try {
+        const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
+        const validation = validateActionAttachmentFile(file)
+        if (validation) { toast.error(validation); continue }
+        const contentBase64 = await fileToBase64(file)
+        if (generation !== attachmentGeneration) break
+        const saved = await actionApi.uploadAttachment(scope.organizationId, scope.actionId, {
+          fileName: file.name,
+          contentType: file.type,
+          contentBase64,
+        }, scope.blockId)
+        if (generation === attachmentGeneration) liveAttachments.value = [saved, ...liveAttachments.value]
+      }
+      catch (error) {
+        if (generation === attachmentGeneration) toast.error(attachmentError(error, 'Der Anhang konnte nicht hochgeladen werden.'))
+      }
+    }
+  }
+  finally {
+    if (generation === attachmentGeneration) attachmentBusy.value = false
+  }
+}
+
+async function deleteBlockAttachment(id: string) {
+  const scope = liveAttachmentScope.value
+  const file = liveAttachments.value.find(item => item.id === id)
+  if (!scope || !file || attachmentBusy.value || attachmentsLoading.value) return
+  const generation = attachmentGeneration
+  attachmentBusy.value = true
+  try {
+    await actionApi.archiveAttachment(scope.organizationId, scope.actionId, id, file.revision, scope.blockId)
+    if (generation === attachmentGeneration) liveAttachments.value = liveAttachments.value.filter(item => item.id !== id)
+  }
+  catch (error) {
+    if (generation === attachmentGeneration) toast.error(attachmentError(error, 'Der Anhang konnte nicht gelöscht werden.'))
+  }
+  finally {
+    if (generation === attachmentGeneration) attachmentBusy.value = false
+  }
+}
+
+function handleRejectedFiles() {
+  toast.error(props.live ? 'Der Anhang darf maximal 5 MB groß sein.' : 'Der Anhang darf maximal 15 MB groß sein.')
+}
+
 async function addFiles(files: File[]) {
   if (!draft.value) return
   if (props.live) {
-    toast.info('Block-Anhänge werden im Backend noch nicht gespeichert.')
+    await uploadBlockFiles(files)
     return
   }
   const next = [...(draft.value.attachments ?? [])]
@@ -651,6 +776,10 @@ function addLinkAttachment(attachment: PlanerAttachment) {
 }
 
 function removeAttachment(id: string) {
+  if (props.live) {
+    void deleteBlockAttachment(id)
+    return
+  }
   if (!draft.value) return
   const target = (draft.value.attachments ?? []).find(a => a.id === id)
   if (target?.isObjectUrl && target.url) {
@@ -1479,12 +1608,28 @@ function confirmDelete() {
               </section>
 
               <!-- Anhänge (Google Drive-style preview cards + Drive link support) -->
+              <p v-if="props.live && !liveAttachmentScope" class="text-sm text-muted-foreground">
+                Speichere den Planerblock zuerst, um Dateien hinzuzufügen.
+              </p>
+              <p v-else-if="attachmentsLoading" role="status" class="text-sm text-muted-foreground">
+                Anhänge werden geladen …
+              </p>
+              <div v-else-if="attachmentsError" role="alert" class="flex flex-col items-start gap-2">
+                <p class="text-sm text-destructive">{{ attachmentsError }}</p>
+                <Button type="button" variant="outline" size="sm" @click="loadBlockAttachments">
+                  Erneut versuchen
+                </Button>
+              </div>
               <PlanerAttachments
-                :attachments="draft.attachments ?? []"
+                v-else
+                :attachments="displayedAttachments"
                 :accepted-files="ACCEPTED_FILES"
-                :max-file-size-bytes="MAX_FILE_SIZE_BYTES"
+                :max-file-size-bytes="attachmentSizeLimit"
                 :uploaded-by="props.currentUserName"
+                :show-link-action="!props.live"
+                :is-uploading="attachmentBusy"
                 @add-files="addFiles"
+                @files-rejected="handleRejectedFiles"
                 @add-link="addLinkAttachment"
                 @remove="removeAttachment"
               />

@@ -279,6 +279,14 @@ public sealed class ActionPlannerRepository(
       if (await cmd.ExecuteNonQueryAsync(ct) != 1)
         throw RevisionConflict();
 
+      await using (var attachments = Command(c, t, """
+        UPDATE action_attachments SET archived_at = CURRENT_TIMESTAMP(6), revision = revision + 1
+        WHERE organization_id = @org AND action_id = @action AND planner_block_id = @block AND archived_at IS NULL;
+        """, ("@org", orgId), ("@action", actionId), ("@block", blockId)))
+      {
+        await attachments.ExecuteNonQueryAsync(ct);
+      }
+
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.delete", new
       {
         actionId = IdText(actionId),

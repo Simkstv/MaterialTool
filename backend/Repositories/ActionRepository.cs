@@ -601,11 +601,34 @@ public sealed class ActionRepository(
   // Attachments (validated binary in DB, max 5 MB)
   // --------------------------------------------------
 
-  public Task<ActionAttachmentMetaDto> CreateAttachmentAsync(
-    ulong actorId, ulong orgId, ulong actionId, ActionAttachmentUploadValues values, CancellationToken ct = default
-  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  private static async Task EnsureAttachmentScopeAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong? blockId, CancellationToken ct
+  )
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    if (blockId is null) return;
+    await using var cmd = Command(c, t, """
+      SELECT 1 FROM action_planner_blocks
+      WHERE organization_id = @org AND action_id = @action AND id = @block AND archived_at IS NULL
+      FOR UPDATE;
+      """, ("@org", orgId), ("@action", actionId), ("@block", blockId.Value));
+    if (await cmd.ExecuteScalarAsync(ct) is null)
+      throw new AppException(404, "PLANNER_BLOCK_NOT_FOUND", "Der Planerblock wurde nicht gefunden.");
+  }
+
+  public Task<List<ActionAttachmentMetaDto>> GetAttachmentsAsync(
+    ulong actorId, ulong orgId, ulong actionId, ulong? blockId, CancellationToken ct = default
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  {
+    await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
+    return await ReadAttachmentsMetaAsync(c, t, orgId, actionId, ct, blockId);
+  }, ct);
+
+  public Task<ActionAttachmentMetaDto> CreateAttachmentAsync(
+    ulong actorId, ulong orgId, ulong actionId, ActionAttachmentUploadValues values, CancellationToken ct = default, ulong? blockId = null
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  {
+    await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     await using var countCmd = Command(c, t, """
       SELECT COUNT(*) FROM action_attachments
       WHERE organization_id = @org AND action_id = @action AND archived_at IS NULL;
@@ -615,12 +638,12 @@ public sealed class ActionRepository(
 
     await using var cmd = Command(c, t, """
       INSERT INTO action_attachments (
-        organization_id, action_id, uploaded_by_user_id, file_name, content_type, byte_size, sha256_hex, content, revision
+        organization_id, action_id, planner_block_id, uploaded_by_user_id, file_name, content_type, byte_size, sha256_hex, content, revision
       ) VALUES (
-        @org, @action, @actor, @fileName, @contentType, @byteSize, @sha256, @content, 1
+        @org, @action, @block, @actor, @fileName, @contentType, @byteSize, @sha256, @content, 1
       );
       """,
-      ("@org", orgId), ("@action", actionId), ("@actor", actorId),
+      ("@org", orgId), ("@action", actionId), ("@actor", actorId), ("@block", (object?)blockId ?? DBNull.Value),
       ("@fileName", values.FileName), ("@contentType", values.ContentType),
       ("@byteSize", (uint)values.Content.Length), ("@sha256", values.Sha256Hex),
       ("@content", values.Content));
@@ -629,18 +652,18 @@ public sealed class ActionRepository(
     var attachmentId = checked((ulong)cmd.LastInsertedId);
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.attachment.upload",
       new { attachmentId = IdText(attachmentId), fileName = values.FileName, contentType = values.ContentType, byteSize = values.Content.Length }, ct);
-    return await ReadAttachmentMetaByIdAsync(c, t, orgId, actionId, attachmentId, ct);
+    return await ReadAttachmentMetaByIdAsync(c, t, orgId, actionId, attachmentId, ct, blockId);
   }, ct);
 
   public Task<ActionAttachmentDownloadDto> DownloadAttachmentAsync(
-    ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, CancellationToken ct = default
+    ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, CancellationToken ct = default, ulong? blockId = null
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
-    await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
     await using var cmd = Command(c, t, """
       SELECT file_name, content_type, content FROM action_attachments
-      WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
-      """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId));
+      WHERE organization_id = @org AND action_id = @action AND id = @id AND planner_block_id <=> @block AND archived_at IS NULL;
+      """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId), ("@block", (object?)blockId ?? DBNull.Value));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
       throw new AppException(404, "ACTION_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.");
@@ -651,17 +674,18 @@ public sealed class ActionRepository(
   }, ct);
 
   public Task ArchiveAttachmentAsync(
-    ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, uint revision, CancellationToken ct = default
+    ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, uint revision, CancellationToken ct = default, ulong? blockId = null
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
-    await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await EnsureAttachmentScopeAsync(c, t, orgId, actionId, blockId, ct);
+    await ReadAttachmentMetaByIdAsync(c, t, orgId, actionId, attachmentId, ct, blockId);
     await LockChildRevisionAsync(c, t, "action_attachments", orgId, actionId, attachmentId, revision,
       "ACTION_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.",
       "ACTION_ATTACHMENT_CONFLICT", "Der Anhang wurde zwischenzeitlich geändert.", ct);
     await using var cmd = Command(c, t, """
       UPDATE action_attachments SET archived_at = CURRENT_TIMESTAMP(6), revision = revision + 1
-      WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
-      """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId));
+      WHERE organization_id = @org AND action_id = @action AND id = @id AND planner_block_id <=> @block AND archived_at IS NULL;
+      """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId), ("@block", (object?)blockId ?? DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.attachment.delete", new { attachmentId = IdText(attachmentId) }, ct);
     return true;
@@ -1060,7 +1084,7 @@ public sealed class ActionRepository(
   }
 
   private static async Task<List<ActionAttachmentMetaDto>> ReadAttachmentsMetaAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct, ulong? blockId = null
   )
   {
     var orgText = IdText(orgId);
@@ -1072,9 +1096,9 @@ public sealed class ActionRepository(
         a.file_name, a.content_type, a.byte_size, a.sha256_hex, a.revision, a.created_at
       FROM action_attachments a
       LEFT JOIN users u ON u.id = a.uploaded_by_user_id
-      WHERE a.organization_id = @org AND a.action_id = @action AND a.archived_at IS NULL
+      WHERE a.organization_id = @org AND a.action_id = @action AND a.planner_block_id <=> @block AND a.archived_at IS NULL
       ORDER BY a.id DESC;
-      """, ("@org", orgId), ("@action", actionId));
+      """, ("@org", orgId), ("@action", actionId), ("@block", (object?)blockId ?? DBNull.Value));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     while (await reader.ReadAsync(ct))
     {
@@ -1091,10 +1115,10 @@ public sealed class ActionRepository(
   }
 
   private static async Task<ActionAttachmentMetaDto> ReadAttachmentMetaByIdAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong attachmentId, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong attachmentId, CancellationToken ct, ulong? blockId = null
   )
   {
-    var all = await ReadAttachmentsMetaAsync(c, t, orgId, actionId, ct);
+    var all = await ReadAttachmentsMetaAsync(c, t, orgId, actionId, ct, blockId);
     return all.FirstOrDefault(a => a.Id == IdText(attachmentId))
       ?? throw new AppException(404, "ACTION_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.");
   }
