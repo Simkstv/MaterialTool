@@ -20,7 +20,7 @@ const sections = [
   },
   {
     title: 'Rollenverwaltung',
-    description: 'Vorhandene Rollen ansehen und individuelle Organisationsrollen erstellen.',
+    description: 'Individuelle Rollen erstellen, bearbeiten, löschen und Mitgliedern zuweisen.',
     path: '/admin/Roles',
     icon: Shield,
   },
