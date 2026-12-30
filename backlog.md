@@ -143,7 +143,7 @@ Quelle: Security-Checkliste aus dem bereitgestellten Instagram-Reel, ergänzt um
 - [ ] SEC-001 – Secrets: API-Keys ausschließlich serverseitig halten; Frontend-Bundles und Git-Historie prüfen; kompromittierte Zugangsdaten bei Bedarf koordiniert rotieren.
 - [ ] SEC-002 – HTTPS: HTTP-Weiterleitung, TLS-Konfiguration und verschlüsselte Verbindungen prüfen.
 - [ ] SEC-003 – Eingabevalidierung: Datentypen, Wertebereiche und manipulierte API-Anfragen serverseitig validieren.
-- [ ] SEC-004 – XSS: Benutzereingaben, Notizen, Beschreibungen und HTML-Rendering auf sichere Ausgabe prüfen.
+- [ ] SEC-004 – XSS und Templates injection: Benutzereingaben, Notizen, Beschreibungen und HTML-Rendering auf sichere Ausgabe prüfen.
 - [ ] SEC-005 – Authentifizierung und Autorisierung: administrative und fachliche API-Endpunkte serverseitig absichern; unberechtigte Direktaufrufe testen.
 - [ ] SEC-006 – SQL-Injection: Datenbankabfragen auf Parametrisierung und sichere dynamische SQL-Bestandteile prüfen.
 - [ ] SEC-009 – Sessions und Cookies: HttpOnly, Secure und SameSite sowie Session-Verhalten prüfen.
