@@ -2,6 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
+import { platformSettingsApi } from '@/services/platformSettingsApi'
 import type { LoginRequestDto, LoginResponseDto } from '@/types/dto'
 
 import AuthFooter from '@/components/auth/AuthFooter.vue'
@@ -29,6 +30,15 @@ const programData = useProgramData()
 const props = defineProps<{
   class?: HTMLAttributes['class']
 }>()
+
+// Registrierung nur anbieten, wenn die Tool-Verwaltung sie zulässt. Ist die
+// Einstellung nicht abrufbar, bleibt der Link: Die Anfrageseite prüft selbst.
+const { frontendOnly } = useCurrentUser()
+const { data: registration, error: registrationError } = useAsyncData(
+  'registration-settings',
+  async () => frontendOnly ? { signupEnabled: true } : platformSettingsApi.registration(),
+)
+const showSignup = computed(() => registration.value?.signupEnabled ?? !!registrationError.value)
 
 // Login data
 const email = ref('')
@@ -181,7 +191,7 @@ async function handleLogin() {
             </Field>
 
             <!-- Registration -->
-            <FieldDescription class="text-center">
+            <FieldDescription v-if="showSignup" class="text-center">
               Du hast noch keinen Account?
 
               <NuxtLink
