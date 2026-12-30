@@ -47,7 +47,7 @@ public sealed class ActionPlannerRepository(
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
 
       await ValidateWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId, ct);
-      await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, ct);
+      await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, null, ct);
       await ValidatePeopleAsync(c, t, orgId, values.PeopleUserIds, ct);
       await ValidateMaterialsAndAvailabilityAsync(
         c, t, orgId, actionId, null, values.BlockDate, values.StartMinutes, values.EndMinutes,
@@ -125,7 +125,7 @@ public sealed class ActionPlannerRepository(
       var previousMaterials = await ReadBlockMaterialRowsAsync(c, t, orgId, blockId, ct);
 
       await ValidateWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId, ct);
-      await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, ct);
+      await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, blockId, ct);
       await ValidatePeopleAsync(c, t, orgId, values.PeopleUserIds, ct);
       await ValidateMaterialsAndAvailabilityAsync(
         c, t, orgId, actionId, blockId, values.BlockDate, values.StartMinutes, values.EndMinutes,
@@ -863,11 +863,16 @@ public sealed class ActionPlannerRepository(
       throw new AppException(400, "INVALID_WORKGROUP", "Der ausgewählte Arbeitskreis wurde für diese Aktion nicht gefunden.");
   }
 
+  // Recipes are shared, so any organization's original can be linked, but only the
+  // organization's own planner copies. Links the block
+  // already has stay valid after a recipe is archived: the owning organization may do
+  // that at any time and must not block others from saving their plan.
   private static async Task ValidateRecipesAsync(
     MySqlConnection c,
     MySqlTransaction t,
     ulong orgId,
     IReadOnlyList<ulong> recipeIds,
+    ulong? existingBlockId,
     CancellationToken ct
   )
   {
@@ -875,10 +880,17 @@ public sealed class ActionPlannerRepository(
     if (!await TableExistsAsync(c, t, "recipes", ct)) return;
 
     var cols = await GetTableColumnsAsync(c, t, "recipes", ct);
-    var archiveFilter = cols.Contains("archived_at") ? " AND archived_at IS NULL" : "";
-    var parameters = new List<(string Name, object? Value)>(recipeIds.Count + 1)
+    var archiveFilter = cols.Contains("archived_at")
+      ? """
+         AND (r.archived_at IS NULL OR EXISTS (
+          SELECT 1 FROM action_planner_block_recipes br
+          WHERE br.organization_id = @org AND br.block_id = @block AND br.recipe_id = r.id))
+        """
+      : "";
+    var parameters = new List<(string Name, object? Value)>(recipeIds.Count + 2)
     {
       ("@org", orgId),
+      ("@block", existingBlockId),
     };
     var placeholders = new string[recipeIds.Count];
     for (var i = 0; i < recipeIds.Count; i++)
@@ -889,8 +901,9 @@ public sealed class ActionPlannerRepository(
 
     var found = new HashSet<ulong>();
     await using (var cmd = Command(c, t, $"""
-      SELECT id FROM recipes
-      WHERE organization_id = @org AND id IN ({string.Join(",", placeholders)}){archiveFilter};
+      SELECT r.id FROM recipes r
+      WHERE r.id IN ({string.Join(",", placeholders)})
+        AND (r.planner_source_id IS NULL OR r.organization_id = @org){archiveFilter};
       """, parameters.ToArray()))
     await using (var reader = await cmd.ExecuteReaderAsync(ct))
     {
@@ -898,7 +911,7 @@ public sealed class ActionPlannerRepository(
     }
 
     if (found.Count != recipeIds.Count)
-      throw new AppException(400, "INVALID_RECIPE", "Mindestens ein verknüpftes Rezept wurde in dieser Organisation nicht gefunden.");
+      throw new AppException(400, "INVALID_RECIPE", "Mindestens ein verknüpftes Rezept wurde nicht gefunden.");
   }
 
   private static async Task ValidatePeopleAsync(
@@ -1573,11 +1586,11 @@ public sealed class ActionPlannerRepository(
     {
       var recipeCols = await GetTableColumnsAsync(c, t, "recipes", ct);
       var nameCol = recipeCols.Contains("title") ? "title" : recipeCols.Contains("name") ? "name" : null;
-      if (nameCol is not null && recipeCols.Contains("organization_id") && recipeCols.Contains("id"))
+      if (nameCol is not null && recipeCols.Contains("id"))
       {
         recipeNameCol = nameCol;
         recipeNameExpr = $"r.{nameCol}";
-        recipeJoin = "LEFT JOIN recipes r ON r.organization_id = b.organization_id AND r.id = b.recipe_id";
+        recipeJoin = "LEFT JOIN recipes r ON r.id = b.recipe_id";
       }
     }
 
@@ -1719,7 +1732,7 @@ public sealed class ActionPlannerRepository(
 
     var joinRecipeNameExpr = recipeNameCol is not null ? $"COALESCE(r.{recipeNameCol}, '')" : "''";
     var joinRecipeSql = recipeNameCol is not null
-      ? "LEFT JOIN recipes r ON r.organization_id = br.organization_id AND r.id = br.recipe_id"
+      ? "LEFT JOIN recipes r ON r.id = br.recipe_id"
       : "";
     await using (var cmd = Command(c, t, $"""
       SELECT br.block_id, br.recipe_id, {joinRecipeNameExpr}

@@ -89,6 +89,7 @@
 ## P2 – Kochbuch und Einkaufslisten
 - [x] Rezeptliste aus der Datenbank laden
 - [x] Rezepte erstellen, bearbeiten und löschen
+- [x] Rezepte für alle Organisationen teilen (lesen und einplanen überall; das Original bearbeitet und löscht nur, wer es erstellt hat; im Planer entsteht bei Anpassungen eine Kopie für den Termin)
 - [x] Rezeptbilder speichern
 - [x] Zutaten und Zubereitungsschritte speichern
 - [x] Zutatenkatalog an das Backend anbinden

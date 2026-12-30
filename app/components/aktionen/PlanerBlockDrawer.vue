@@ -25,11 +25,12 @@ import {
   Utensils,
   UtensilsCrossed,
   X,
+  Pencil,
 } from '@lucide/vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
 import RecipeDetailModal from '@/components/cookbook/modals/RecipeDetailModal.vue'
-import { createRecipeFromModalData } from '@/composables/useRecipes'
+import { createRecipeFromModalData, type RecipeModalSavePayload } from '@/composables/useRecipes'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
 import { actionApi } from '@/services/actionApi'
 import { MAX_ACTION_ATTACHMENT_BYTES, validateActionAttachmentFile, type ActionAttachmentMetaApiDto } from '@/lib/actionsApiModel'
@@ -97,6 +98,8 @@ import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   PLANER_BLOCK_TYPES,
   resolvePersonFromOptions,
+  togglePlannedRecipe,
+  toOriginalRecipeIds,
   usePlanerRecipes,
   type PersonOption,
   type PlanerDayOption,
@@ -218,7 +221,7 @@ const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg
 const MAX_FILE_SIZE_BYTES = MAX_PLANNER_ATTACHMENT_BYTES
 const NOTES_DEBOUNCE_MS = 600
 
-const { recipes: availableRecipes, addRecipe } = usePlanerRecipes()
+const { recipes: availableRecipes, recipesBusy, addRecipe, findRecipe, customizeRecipeForPlanner } = usePlanerRecipes()
 const isMobileViewport = useMediaQuery('(max-width: 767px)')
 
 const activeTab = ref<'overview' | 'material' | 'recipe'>('overview')
@@ -245,6 +248,8 @@ const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
 const recipeDetailModalOpen = ref(false)
 const detailRecipe = ref<RecipeOption | null>(null)
+const customizingRecipe = ref<RecipeOption | null>(null)
+const customizeModalOpen = ref(false)
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const expandedRecipeIds = reactive<Record<string, boolean>>({})
@@ -550,6 +555,7 @@ watch(
     recipeOpen.value = false
     recipeQuery.value = ''
     detailRecipe.value = null
+    customizeModalOpen.value = false
     for (const key of Object.keys(expandedRecipeIds)) {
       delete expandedRecipeIds[key]
     }
@@ -1179,7 +1185,7 @@ const draftRecipeIds = computed<string[]>(() => {
 
 const selectedRecipes = computed<RecipeOption[]>(() =>
   draftRecipeIds.value
-    .map(id => availableRecipes.value.find(r => r.id === id))
+    .map(id => findRecipe(id))
     .filter((r): r is RecipeOption => Boolean(r)),
 )
 
@@ -1219,7 +1225,7 @@ function syncDraftRecipes(nextIds: string[]) {
   if (!draft.value) return
   const uniqueIds = Array.from(new Set(nextIds))
   const resolved = uniqueIds
-    .map(id => availableRecipes.value.find(r => r.id === id))
+    .map(id => findRecipe(id))
     .filter((r): r is RecipeOption => Boolean(r))
   draft.value.recipeIds = uniqueIds
   draft.value.recipeId = uniqueIds[0]
@@ -1230,20 +1236,14 @@ function syncDraftRecipes(nextIds: string[]) {
 }
 
 function toggleRecipe(recipe: RecipeOption) {
-  const current = draftRecipeIds.value
-  if (current.includes(recipe.id)) {
-    syncDraftRecipes(current.filter(id => id !== recipe.id))
-  }
-  else {
-    syncDraftRecipes([...current, recipe.id])
-  }
+  syncDraftRecipes(togglePlannedRecipe(draftRecipeIds.value, recipe.id, findRecipe))
 }
 
 function removeRecipe(recipeId: string) {
   const blockId = draft.value?.id
   const current = draftRecipeIds.value
   const removedIndex = current.indexOf(recipeId)
-  const removedRecipe = availableRecipes.value.find(r => r.id === recipeId)
+  const removedRecipe = findRecipe(recipeId)
 
   delete expandedRecipeIds[recipeId]
   syncDraftRecipes(current.filter(id => id !== recipeId))
@@ -1271,6 +1271,25 @@ function openRecipeDetail(recipe: RecipeOption) {
   recipeDetailModalOpen.value = true
 }
 
+function openRecipeCustomize(recipe: RecipeOption) {
+  recipeDetailModalOpen.value = false
+  customizingRecipe.value = recipe
+  customizeModalOpen.value = true
+}
+
+async function handleRecipeCustomized(data: RecipeModalSavePayload) {
+  const base = customizingRecipe.value
+  const blockId = draft.value?.id
+  if (!base) return
+  const result = await customizeRecipeForPlanner(base, data)
+  if (!result.ok || !result.recipe) return
+  customizeModalOpen.value = false
+  if (!draft.value || draft.value.id !== blockId) return
+  const copyId = result.recipe.id
+  expandedRecipeIds[copyId] = Boolean(expandedRecipeIds[base.id])
+  syncDraftRecipes(draftRecipeIds.value.map(id => id === base.id ? copyId : id))
+}
+
 function setRecipeExpanded(recipeId: string, value: boolean) {
   expandedRecipeIds[recipeId] = value
 }
@@ -1283,30 +1302,14 @@ function formatRecipeAmount(amount: number | undefined, unit: string): string {
   return [formatted, unit.trim()].filter(Boolean).join(' ')
 }
 
-function handleRecipeCreated(data: {
-  name: string
-  portions?: number
-  tags: string[]
-  image?: File | null
-  ingredients?: Array<{
-    name: string
-    amount: number
-    unit: string
-    category: string
-  }>
-  steps?: Array<{
-    id: string
-    title: string
-    segments: Array<
-      | { id: string; type: 'text'; text: string }
-      | { id: string; type: 'ingredient'; ingredientIndex: number; amount: number }
-    >
-  }>
-}) {
-  const created = createRecipeFromModalData(data)
-  addRecipe(created)
-  syncDraftRecipes([...draftRecipeIds.value, created.id])
+async function handleRecipeCreated(data: RecipeModalSavePayload) {
+  const blockId = draft.value?.id
+  // Erst speichern: Die endgültige Rezept-ID vergibt das Backend.
+  const result = await addRecipe(createRecipeFromModalData(data))
+  if (!result.ok || !result.recipe) return
   recipeModalOpen.value = false
+  if (!draft.value || draft.value.id !== blockId) return
+  syncDraftRecipes([...draftRecipeIds.value, result.recipe.id])
 }
 
 // ── Actions ─────────────────────────────────────────────
@@ -2066,7 +2069,7 @@ function confirmDelete() {
                   v-model:open="recipeOpen"
                   v-model:query="recipeQuery"
                   :recipes="availableRecipes"
-                  :selected-ids="draftRecipeIds"
+                  :selected-ids="toOriginalRecipeIds(draftRecipeIds, findRecipe)"
                   multiple
                   :placeholder="selectedRecipes.length > 0 ? 'Weiteres Rezept hinzufügen …' : 'Rezept suchen …'"
                   @toggle="toggleRecipe"
@@ -2115,6 +2118,13 @@ function confirmDelete() {
                             {{ recipe.name }}
                           </span>
 
+                          <Badge
+                            v-if="recipe.plannerSourceId"
+                            variant="outline"
+                          >
+                            Angepasst
+                          </Badge>
+
                           <OverflowBadgeList
                             v-if="getRecipeTags(recipe).length"
                             :items="getRecipeTags(recipe)"
@@ -2141,7 +2151,16 @@ function confirmDelete() {
                         </Tooltip>
                       </div>
 
-                      <div class="mt-auto flex items-center justify-end">
+                      <div class="mt-auto flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          @click="openRecipeCustomize(recipe)"
+                        >
+                          <Pencil class="size-4" />
+                          Anpassen
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"
@@ -2237,6 +2256,7 @@ function confirmDelete() {
         <RecipeModal
           v-if="recipeModalOpen"
           v-model:open="recipeModalOpen"
+          :loading="recipesBusy"
           @save="handleRecipeCreated"
         />
 
@@ -2246,7 +2266,18 @@ function confirmDelete() {
           v-model:open="recipeDetailModalOpen"
           :recipe="detailRecipe"
           :initial-portions="targetPortions > 0 ? targetPortions : undefined"
-          :show-edit="false"
+          planner
+          @edit="openRecipeCustomize"
+        />
+
+        <!-- Rezept nur für diesen Termin anpassen -->
+        <RecipeModal
+          v-if="customizeModalOpen"
+          v-model:open="customizeModalOpen"
+          :recipe="customizingRecipe"
+          :loading="recipesBusy"
+          planner
+          @save="handleRecipeCustomized"
         />
       </template>
     </SheetContent>

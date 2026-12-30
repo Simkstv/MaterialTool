@@ -65,6 +65,10 @@ export interface ApiRecipeDto {
   steps: ApiRecipeStepDto[]
   createdAt: string
   updatedAt: string
+  createdByName: string | null
+  /** Gesetzt bei Planer-Kopien: ID des geteilten Originals. */
+  plannerSourceId: string | null
+  canEdit: boolean
 }
 
 export interface ApiRecipeListDto {
@@ -279,6 +283,7 @@ export function cookbookPaths(organizationId: string) {
   return {
     recipes: `${base}/recipes`,
     recipe: (recipeId: string) => `${base}/recipes/${assertBigIntId(recipeId, 'Rezept-ID')}`,
+    recipePlannerCopies: (recipeId: string) => `${base}/recipes/${assertBigIntId(recipeId, 'Rezept-ID')}/planner-copies`,
     recipeUsage: (recipeId: string) => `${base}/recipes/${assertBigIntId(recipeId, 'Rezept-ID')}/usage`,
     customIngredients: `${base}/custom-ingredients`,
     customIngredient: (ingredientId: string) => `${base}/custom-ingredients/${assertBigIntId(ingredientId, 'Zutaten-ID')}`,
@@ -377,10 +382,15 @@ export async function fileToValidatedImageDataUrl(file: File): Promise<string> {
   return check.value
 }
 
-export function mapRecipeDto(raw: unknown, organizationId: string): ApiRecipeDto {
-  assertBigIntId(organizationId, 'Organisations-ID')
+/**
+ * Rezepte sind organisationsübergreifend geteilt; `organizationId` im Ergebnis nennt die Organisation, der das Rezept gehört.
+ * Mit `ownerId` (Antworten auf Schreibzugriffe) muss es genau dieser Organisation gehören.
+ */
+export function mapRecipeDto(raw: unknown, ownerId?: string): ApiRecipeDto {
+  if (ownerId !== undefined) assertBigIntId(ownerId, 'Organisations-ID')
   const obj = asObject(raw)
-  if (obj.organizationId !== organizationId || !isValidBigIntId(obj.id)) invalidResponse()
+  if (!isValidBigIntId(obj.organizationId) || !isValidBigIntId(obj.id)) invalidResponse()
+  if (ownerId !== undefined && obj.organizationId !== ownerId) invalidResponse()
 
   const category = asString(obj.category)
   if (!(API_RECIPE_CATEGORIES as readonly string[]).includes(category)) invalidResponse()
@@ -426,7 +436,7 @@ export function mapRecipeDto(raw: unknown, organizationId: string): ApiRecipeDto
 
   return {
     id: obj.id,
-    organizationId,
+    organizationId: obj.organizationId,
     name: asString(obj.name),
     category: category as ApiRecipeCategory,
     dietForm: dietForm as ApiRecipeDietForm,
@@ -438,6 +448,11 @@ export function mapRecipeDto(raw: unknown, organizationId: string): ApiRecipeDto
     steps,
     createdAt: asString(obj.createdAt),
     updatedAt: asString(obj.updatedAt),
+    createdByName: asOptionalString(obj.createdByName),
+    plannerSourceId: obj.plannerSourceId == null
+      ? null
+      : (isValidBigIntId(obj.plannerSourceId) ? obj.plannerSourceId : invalidResponse()),
+    canEdit: obj.canEdit === true,
   }
 }
 
@@ -447,7 +462,7 @@ export function mapRecipeList(raw: unknown, organizationId: string): ApiRecipeLi
   if (obj.organizationId !== organizationId || !Array.isArray(obj.recipes)) invalidResponse()
   const seenIds = new Set<string>()
   const recipes = obj.recipes.map((item) => {
-    const mapped = mapRecipeDto(item, organizationId)
+    const mapped = mapRecipeDto(item)
     if (seenIds.has(mapped.id)) invalidResponse()
     seenIds.add(mapped.id)
     return mapped
@@ -670,6 +685,9 @@ export function cookbookErrorMessage(error: unknown): string {
     case 403:
       if (errorCode === 'MODULE_DISABLED') {
         return 'Das Kochbuch-Modul ist für diese Organisation nicht aktiviert.'
+      }
+      if (errorCode === 'RECIPE_NOT_CREATOR') {
+        return 'Nur wer das Rezept erstellt hat, darf es bearbeiten oder löschen.'
       }
       return 'Du hast keine Berechtigung für diese Aktion im Kochbuch.'
     case 404:

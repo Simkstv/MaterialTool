@@ -314,3 +314,31 @@ test('shopping quick access compares the action key with an explicit collation',
   const repository = readFileSync(new URL('../backend/Repositories/CookbookRepository.cs', import.meta.url), 'utf8')
   assert.match(repository, /l\.action_key = CAST\(a\.id AS CHAR\) COLLATE utf8mb4_unicode_ci/)
 })
+
+test('recipe list accepts shared recipes of other organizations with creator name', () => {
+  const list = mapRecipeList({
+    organizationId: ORG,
+    recipes: [
+      sampleRecipeDto({ createdByName: 'Mia Muster' }),
+      sampleRecipeDto({ id: '7', organizationId: OTHER_ORG, createdByName: null }),
+    ],
+  }, ORG)
+  assert.equal(list.recipes[0].createdByName, 'Mia Muster')
+  assert.equal(list.recipes[1].organizationId, OTHER_ORG)
+  assert.equal(list.recipes[1].createdByName, null)
+  assert.equal(list.recipes[1].canEdit, false)
+  const copy = mapRecipeDto(sampleRecipeDto({ plannerSourceId: '7', canEdit: true }), ORG)
+  assert.equal(copy.plannerSourceId, '7')
+  assert.equal(copy.canEdit, true)
+  assert.throws(() => mapRecipeDto(sampleRecipeDto({ plannerSourceId: 'x' }), ORG))
+  assert.throws(() => mapRecipeList({ organizationId: ORG, recipes: [sampleRecipeDto({ organizationId: '0' })] }, ORG))
+  assert.throws(() => mapRecipeDto(sampleRecipeDto({ createdByName: 5 }), ORG))
+})
+
+test('recipe writes stay limited to the creator inside the owning organization', () => {
+  const repository = readFileSync(new URL('../backend/Repositories/CookbookRepository.cs', import.meta.url), 'utf8')
+  const lock = repository.slice(repository.indexOf('Task<string?> LockRecipeAsync('), repository.indexOf('Task EnsureRecipeExistsAsync('))
+  assert.match(lock, /WHERE r\.organization_id = @org AND r\.id = @id AND r\.planner_source_id IS NULL/)
+  assert.match(lock, /RECIPE_NOT_CREATOR/)
+  assert.match(cookbookErrorMessage({ statusCode: 403, data: { errorCode: 'RECIPE_NOT_CREATOR' } }), /erstellt hat/)
+})

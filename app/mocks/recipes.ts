@@ -13,6 +13,7 @@ export const INITIAL_RECIPES: RecipeOption[] = [
     tags: ['Laktosefrei'],
     diet: 'Vegan · Laktosefrei',
     imageUrl: linsencurryImg,
+    createdByName: 'Max Mustermann',
     portions: 10,
     usageHistory: [
       { id: 'lc-1', eventName: 'Sommerlager 2026', dateLabel: 'Aug. 2026', portions: 48 },
@@ -114,6 +115,7 @@ export const INITIAL_RECIPES: RecipeOption[] = [
     tags: [],
     diet: 'Vegetarisch',
     imageUrl: lagerdoenerImg,
+    createdByName: 'Max Mustermann',
     portions: 10,
     usageHistory: [
       { id: 'ld-1', eventName: 'Sommerlager 2026', dateLabel: 'Aug. 2026', portions: 50 },
@@ -212,6 +214,7 @@ export const INITIAL_RECIPES: RecipeOption[] = [
     dietForm: 'Vegetarisch',
     tags: ['Glutenfrei'],
     diet: 'Vegetarisch · Glutenfrei',
+    createdByName: 'Max Mustermann',
     portions: 10,
     usageHistory: [
       { id: 'kk-1', eventName: 'Sippenwochenende 2026', dateLabel: 'Jun. 2026', portions: 18 },
@@ -292,6 +295,7 @@ export const INITIAL_RECIPES: RecipeOption[] = [
     tags: [],
     diet: 'Vegetarisch',
     imageUrl: bologneseImg,
+    createdByName: 'Max Mustermann',
     portions: 10,
     usageHistory: [
       { id: 'bo-1', eventName: 'Osterlager 2026', dateLabel: 'Apr. 2026', portions: 30 },

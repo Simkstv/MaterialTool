@@ -13,6 +13,7 @@ import {
   Utensils,
   UtensilsCrossed,
   X,
+  Pencil,
 } from '@lucide/vue'
 
 import PersonTag from '@/components/common/PersonTag.vue'
@@ -37,6 +38,8 @@ import PlanerRecipePicker from './PlanerRecipePicker.vue'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   resolvePersonFromOptions,
+  togglePlannedRecipe,
+  toOriginalRecipeIds,
   usePlanerRecipes,
   type PersonOption,
   type PlanerDayOption,
@@ -83,7 +86,7 @@ const emit = defineEmits<{
   moreOptions: [payload: PlanerModalBlock]
 }>()
 
-const { recipes: availableRecipes, addRecipe, findRecipe } = usePlanerRecipes()
+const { recipes: availableRecipes, recipesBusy, addRecipe, findRecipe, customizeRecipeForPlanner } = usePlanerRecipes()
 const { width: viewportWidth, height: viewportHeight } = useWindowSize()
 
 const MODAL_WIDTH = 480
@@ -137,6 +140,7 @@ const peopleInputRef = ref<HTMLInputElement | null>(null)
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
+const customizingRecipe = ref<RecipeOption | null>(null)
 
 function isPersonSelected(person: PersonOption): boolean {
   return form.peopleUserIds.includes(person.id)
@@ -231,24 +235,34 @@ const selectedRecipes = computed<RecipeOption[]>(() =>
 )
 
 function toggleRecipe(recipe: RecipeOption) {
-  if (form.recipeIds.includes(recipe.id)) {
-    form.recipeIds = form.recipeIds.filter(id => id !== recipe.id)
-  }
-  else {
-    form.recipeIds = [...form.recipeIds, recipe.id]
-  }
+  form.recipeIds = togglePlannedRecipe(form.recipeIds, recipe.id, findRecipe)
 }
 
 function removeRecipe(recipeId: string) {
   form.recipeIds = form.recipeIds.filter(id => id !== recipeId)
 }
 
-function handleRecipeCreated(data: RecipeModalSavePayload) {
-  const newRecipe = createRecipeFromModalData(data)
-  addRecipe(newRecipe)
-  if (!form.recipeIds.includes(newRecipe.id)) {
-    form.recipeIds = [...form.recipeIds, newRecipe.id]
-  }
+function openRecipeCreate() {
+  customizingRecipe.value = null
+  recipeModalOpen.value = true
+}
+
+function openRecipeCustomize(recipe: RecipeOption) {
+  customizingRecipe.value = recipe
+  recipeModalOpen.value = true
+}
+
+async function handleRecipeSave(data: RecipeModalSavePayload) {
+  const base = customizingRecipe.value
+  // Erst speichern: Die endgültige Rezept-ID vergibt das Backend.
+  const result = base
+    ? await customizeRecipeForPlanner(base, data)
+    : await addRecipe(createRecipeFromModalData(data))
+  if (!result.ok || !result.recipe) return
+  const savedId = result.recipe.id
+  form.recipeIds = base
+    ? form.recipeIds.map(id => id === base.id ? savedId : id)
+    : [...form.recipeIds, savedId]
   recipeModalOpen.value = false
 }
 
@@ -457,7 +471,7 @@ function removeBlock() {
                 v-model:open="recipeOpen"
                 v-model:query="recipeQuery"
                 :recipes="availableRecipes"
-                :selected-ids="form.recipeIds"
+                :selected-ids="toOriginalRecipeIds(form.recipeIds, findRecipe)"
                 multiple
                 placeholder="Gerichte suchen …"
                 aria-label="Gerichte suchen"
@@ -468,7 +482,7 @@ function removeBlock() {
                 type="button"
                 variant="outline"
                 class="shrink-0"
-                @click="recipeModalOpen = true"
+                @click="openRecipeCreate"
               >
                 <Plus class="size-4" />
                 Neues Rezept
@@ -500,9 +514,19 @@ function removeBlock() {
                     {{ recipe.name }}
                   </span>
                   <span class="truncate text-xs leading-4 text-muted-foreground">
-                    {{ recipe.diet }}
+                    {{ recipe.plannerSourceId ? `Angepasst · ${recipe.diet}` : recipe.diet }}
                   </span>
                 </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  :aria-label="`${recipe.name} für diesen Termin anpassen`"
+                  @click="openRecipeCustomize(recipe)"
+                >
+                  <Pencil class="size-4" />
+                </Button>
 
                 <Button
                   type="button"
@@ -554,6 +578,9 @@ function removeBlock() {
 
   <RecipeModal
     v-model:open="recipeModalOpen"
-    @save="handleRecipeCreated"
+    :recipe="customizingRecipe"
+    :loading="recipesBusy"
+    planner
+    @save="handleRecipeSave"
   />
 </template>
