@@ -11,6 +11,7 @@ namespace Backend.Controllers;
 
 [ApiController]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[RequirePasswordConfirmation]
 public sealed class AccountRequestController(
   AccountRequestRepository accountRequests,
   RealtimeEventBroker realtimeBroker

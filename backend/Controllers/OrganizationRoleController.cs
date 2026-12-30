@@ -11,6 +11,7 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/roles")]
+[RequirePasswordConfirmation]
 public sealed class OrganizationRoleController(UserRepository users, RealtimeEventBroker realtimeBroker) : ControllerBase
 {
   [HttpGet]

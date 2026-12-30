@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Backend.DTOs.MasterData;
 using Backend.Repositories;
+using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,6 +11,7 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/master-data/locations")]
+[RequirePasswordConfirmation]
 public sealed class MasterLocationController(UserRepository users) : ControllerBase
 {
   [HttpGet]
@@ -21,6 +23,7 @@ public sealed class MasterLocationController(UserRepository users) : ControllerB
   }
 
   [HttpGet("suggestions")]
+  [AllowWithoutPasswordConfirmation]
   public async Task<IActionResult> Suggestions(ulong organizationId, CancellationToken ct)
   {
     if (!Actor(out var actor)) return Unauthorized();

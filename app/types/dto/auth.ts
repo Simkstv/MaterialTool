@@ -32,7 +32,7 @@ export interface AuthUserDto {
 
 export type AuthMeResponseDto =
   | { authenticated: false }
-  | { authenticated: true; user: AuthUserDto }
+  | { authenticated: true; user: AuthUserDto; passwordConfirmedSeconds: number }
 
 /**
  * Entspricht `POST /api/auth/login` (`AuthController.cs` / `LoginRequest.cs`).

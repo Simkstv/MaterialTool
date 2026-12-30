@@ -10,6 +10,7 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 [Route("api/platform/users")]
+[RequirePasswordConfirmation]
 public sealed class UserController(UserService users):ControllerBase
 {
   [HttpGet]
