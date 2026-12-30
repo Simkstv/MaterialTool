@@ -1,28 +1,3 @@
-# MaterialTool
-
-- nuxt
-- vue.js
-- node.js 10.0 
-- shadcn
-- lucide (Icons)
-
-- .NET 10.0.405 (Backend)
-
-## Visual Studio Code Settings
-- Tailwind CSS › Lint: Suggest Canonical Classes -> IGNORE
-- [Better Comments](https://marketplace.visualstudio.com/items?itemName=aaron-bond.better-comments)
-
-### Frontend Starten ! DEV
-`npm run dev`
-``` http://localhost:3000 ```
-
-### Backend Starten ! DEV
-`cd backend`
-`dotnet run --no-launch-profile --urls http://localhost:5000`
-
-
-
-# Developmentumgebung erstellen.
 # VatiPlani – MaterialTool
 
 VatiPlani ist eine Webanwendung zur Organisation von Pfadfinderstämmen und deren Aktivitäten. Das Projekt entsteht für die DPSG Don Bosco und soll Materialverwaltung, Aktionsplanung und organisationsbezogene Benutzer- und Rechteverwaltung zentral zusammenführen.
@@ -86,27 +61,35 @@ Starte zunächst deinen lokalen MariaDB-Dienst. Melde dich anschließend mit ein
 
 ### 3.1 Datenbank erstellen
 
-Führe `backend/sql/init.sql` aus. Das Skript erstellt die Datenbank `materialtool` mit `utf8mb4`.
-
-Alternativ kannst du folgenden SQL-Befehl verwenden:
-
 ```sql
 CREATE DATABASE IF NOT EXISTS materialtool
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 ```
 
-### 3.2 Datenbankschema importieren
+### 3.2 Schema und Migrationen importieren
 
-Wähle die neu erstellte, leere Datenbank `materialtool` aus und importiere:
+Importiere in die leere Datenbank `materialtool` zuerst das Basisschema und danach alle Migrationen in numerischer Reihenfolge:
 
-```text
-backend/sql/RolebasedAcces.sql
+1. `backend/sql/materialtool.sql`
+2. `backend/sql/migrations/001_*.sql` bis zur höchsten vorhandenen Nummer
+
+Linux / macOS (Bash oder Zsh), im Hauptordner des Repositorys:
+
+```bash
+export MYSQL_PWD='DEIN_ADMIN_PASSWORT'
+mariadb -u root materialtool < backend/sql/materialtool.sql
+for file in backend/sql/migrations/*.sql; do
+  mariadb -u root materialtool < "$file" || break
+done
+unset MYSQL_PWD
 ```
 
-Das Skript legt das Schema für Benutzer, Organisationen, Mitgliedschaften, Rollen und Berechtigungen einschließlich der vorgesehenen Rollen- und Berechtigungsdaten an.
+Mit phpMyAdmin importierst du die Dateien einzeln in derselben Reihenfolge. `001_add_password_hash.sql` ist leer und kann dabei übersprungen werden, weil die Spalte bereits im Basisschema enthalten ist.
 
-**Achtung:** Das Skript ist für eine leere Datenbank vorgesehen und keine Migration einer vorhandenen Datenbank. Es sollte mit einem ausreichend berechtigten Administratorkonto ausgeführt werden, da es unter anderem Views und eine Stored Procedure erstellt.
+Das Basisschema legt Benutzer, Organisationen, Mitgliedschaften, Rollen und Berechtigungen einschließlich der Rollen- und Berechtigungsdaten an. Material, Aktionen, Kochbuch und alle weiteren Module kommen über die Migrationen dazu.
+
+**Achtung:** `materialtool.sql` ist nur für eine leere Datenbank vorgesehen. Verwende für den Import ein Administratorkonto, da das Skript Views und eine Stored Procedure mit dem Definer `root@localhost` erstellt. In einer bestehenden Datenbank führst du nur die Migrationen aus, die dort noch fehlen.
 
 ### 3.3 Datenbankbenutzer erstellen
 
@@ -120,9 +103,41 @@ GRANT SELECT, INSERT, UPDATE, DELETE
   ON materialtool.* TO 'materialtool_user'@'localhost';
 ```
 
-Falls der Benutzer bereits existiert, verwende bei Bedarf `ALTER USER` statt `CREATE USER`. Eine Vorlage befindet sich auch in `backend/sql/tool_user.sql` (die Befehle dort sind auskommentiert).
+Falls der Benutzer bereits existiert, verwende bei Bedarf `ALTER USER` statt `CREATE USER`.
 
 Weitere Rechte, etwa `EXECUTE` für eine später vom Backend verwendete Stored Procedure, sollen nur bei tatsächlichem Bedarf gezielt vergeben werden.
+
+### 3.4 Ersten Administrator anlegen
+
+Der SQL-Import enthält bewusst kein Benutzerkonto. Den ersten Plattform-Administrator legst du selbst an.
+
+Speichere dazu außerhalb des Repositorys die folgende Datei als `passwort-hash.cs`:
+
+```csharp
+#:sdk Microsoft.NET.Sdk.Web
+#:property PublishAot=false
+using Microsoft.AspNetCore.Identity;
+
+Console.Write("Passwort (mindestens 15 Zeichen): ");
+var password = Console.ReadLine() ?? "";
+if (password.Length < 15) throw new ArgumentException("Das Passwort ist zu kurz.");
+Console.WriteLine(new PasswordHasher<object>().HashPassword(new object(), password));
+```
+
+Führe sie mit `dotnet run passwort-hash.cs` aus und setze den ausgegebenen Hash hier ein:
+
+```sql
+INSERT INTO users (firstname, lastname, email, password_hash)
+VALUES ('Vorname', 'Nachname', 'admin@example.org', 'DEIN_PASSWORT_HASH');
+
+INSERT INTO user_platform_roles (user_id, role_id)
+SELECT u.id, r.id
+FROM users u
+JOIN platform_roles r ON r.role_key = 'PlatformAdmin'
+WHERE u.email = 'admin@example.org';
+```
+
+Weitere Benutzer und Organisationen lassen sich danach in der App unter „Administration“ anlegen. Committe weder den Hash noch einen Datenbankexport mit Benutzerdaten.
 
 ## 4. Backend einrichten und starten
 
@@ -169,10 +184,10 @@ Das Backend muss für die aktuelle Nuxt-Proxy-Konfiguration auf Port **5000** er
 | URL | Erwartung |
 | --- | --- |
 | [localhost:5000/api/health](http://localhost:5000/api/health) | JSON mit `status: online` |
-| [localhost:5000/api/database/status](http://localhost:5000/api/database/status) | JSON mit `status: connected` und Datenbankname |
+| [localhost:5000/api/database/status](http://localhost:5000/api/database/status) | JSON mit `status: connected` und Datenbankname (nur angemeldet, sonst `401`) |
 | [localhost:5000/openapi/v1.json](http://localhost:5000/openapi/v1.json) | OpenAPI-Dokument (Development) |
 
-Der Health-Endpunkt prüft nur, ob die API läuft. Der Datenbank-Endpunkt prüft zusätzlich die Datenbankverbindung und steht ausschließlich in der Entwicklungsumgebung zur Verfügung.
+Der Health-Endpunkt prüft nur, ob die API läuft. Der Datenbank-Endpunkt prüft zusätzlich die Datenbankverbindung und steht ausschließlich in der Entwicklungsumgebung und nur nach Anmeldung zur Verfügung. Melde dich dafür zuerst in der App an und öffne [localhost:3000/api/database/status](http://localhost:3000/api/database/status).
 
 ## 5. Frontend einrichten und starten
 
@@ -187,13 +202,15 @@ npm run dev
 
 Das Frontend ist anschließend unter [http://localhost:3000](http://localhost:3000) erreichbar. Lasse beide Terminals während der Entwicklung geöffnet.
 
-API-Aufrufe werden von Nuxt über die in `nuxt.config.ts` konfigurierte Route Rule an das Backend weitergeleitet:
+API-Aufrufe leitet Nuxt über `server/api/[...].ts` an das Backend weiter. Das Ziel lässt sich mit `NUXT_API_PROXY_TARGET` ändern (Standard: `http://127.0.0.1:5000`):
 
 ```text
 Browser → Nuxt (localhost:3000) → ASP.NET Core (localhost:5000) → MariaDB (localhost:3306)
 ```
 
 Zum Testen des Proxys kann auch [localhost:3000/api/health](http://localhost:3000/api/health) geöffnet werden.
+
+Für reine UI-Arbeit ohne Backend und Datenbank startet `npm run dev:frontend` das Frontend mit Demo-Daten.
 
 ## 6. Projektstruktur
 
@@ -207,20 +224,28 @@ MaterialTool/
 │   ├── layouts/          # Seitenlayouts
 │   ├── lib/              # Hilfsfunktionen und Konfigurationen
 │   ├── middleware/       # Nuxt Route Middleware
+│   ├── mocks/            # Demo-Daten für den Frontend-Only-Modus
 │   ├── pages/            # Dateibasiertes Routing
+│   ├── services/         # API-Aufrufe
+│   ├── types/            # Gemeinsame TypeScript-Typen
 │   └── app.vue
 ├── backend/
 │   ├── Controllers/      # API-Endpunkte
 │   ├── Data/             # Datenbankverbindungen
+│   ├── DTOs/             # Request- und Response-Typen
 │   ├── Exceptions/       # Anwendungsausnahmen
 │   ├── Middleware/       # Globales Error Handling
 │   ├── Models/           # Datenmodelle
 │   ├── Repositories/     # Datenzugriff
 │   ├── services/         # Backend-Services
-│   ├── sql/              # SQL-Skripte und Datenbankentwurf
+│   ├── sql/              # Basisschema (materialtool.sql) und migrations/
 │   ├── Backend.csproj
 │   └── Program.cs
-├── server/               # Nuxt-Server-Verzeichnis
+├── config/               # Umgebung für den Frontend-Only-Modus
+├── docs/                 # Backlog, Designsprache und Prüfberichte
+├── server/               # Nuxt-Server-Routen und Backend-Proxy
+├── tests/                # Node-Tests
+├── AGENTS.md             # Arbeitsregeln für Coding-Agents
 ├── components.json       # shadcn-Konfiguration
 ├── nuxt.config.ts        # Nuxt-Konfiguration
 ├── package.json
@@ -260,6 +285,8 @@ Bei neuen organisationsbezogenen Funktionen müssen Berechtigungen und Organisat
 | --- | --- | --- |
 | `npm ci` | Hauptordner | Abhängigkeiten installieren |
 | `npm run dev` | Hauptordner | Nuxt-Entwicklungsserver starten |
+| `npm run dev:frontend` | Hauptordner | Frontend ohne Backend mit Demo-Daten starten |
+| `node --test tests/*.test.mjs` | Hauptordner | Tests ausführen |
 | `npm run build` | Hauptordner | Frontend-Build erzeugen |
 | `npm run preview` | Hauptordner | Erstellten Build lokal prüfen |
 | `dotnet restore` | `backend/` | NuGet-Abhängigkeiten installieren |
@@ -309,12 +336,13 @@ Empfohlene Commit-Präfixe: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`.
 | `Datenbankverbindung wurde nicht konfiguriert.` | User Secret `ConnectionStrings:MaterialTool` setzen und Backend im Modus `Development` starten. |
 | `Access denied for user` | MariaDB-Benutzer, Passwort, Host und Rechte kontrollieren. |
 | Datenbank-Endpunkt meldet 404 | Backend in `Development` starten. |
+| Datenbank-Endpunkt meldet 401 | Zuerst in der App anmelden (siehe Abschnitt 4.3). |
 | Nuxt-Aliase oder Typen werden nicht erkannt | Im Hauptordner `npm ci` bzw. `npx nuxt prepare` ausführen und den TypeScript-Server neu starten. |
 | shadcn-vue findet `components.json` nicht | Befehl im Repository-Hauptordner ausführen. |
 | Nuxt startet auf einem anderen Port | Port 3000 freigeben oder Proxy-/CORS-Konfiguration bewusst anpassen. |
 
 ## 10. Aktueller Entwicklungsstand
 
-Das Datenbankschema und die grundlegenden API- und UI-Strukturen sind vorhanden. Ein vollständig automatisiertes Setup für Testbenutzer, Organisationen und die produktive Authentifizierung ist noch nicht dokumentiert bzw. nicht als vollständiger Ablauf im Repository vorhanden. Der SQL-Import allein erzeugt daher keinen fertigen Login.
+Material, Materialgruppen, Aktionen und Planer, Kochbuch, QR-Scanner, Schäden sowie die Administration sind an das Backend angebunden. Dashboard und Inventur sind noch Platzhalter. Den aktuellen Stand und die offenen Prüfungen führt [docs/backlog.md](docs/backlog.md).
 
 Für die Entwicklung ausschließlich lokale Testdaten verwenden. Keine produktiven Datenbankzugänge oder personenbezogenen Daten anderer Personen in die lokale Entwicklungsumgebung übernehmen.
