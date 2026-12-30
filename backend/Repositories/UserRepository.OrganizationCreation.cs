@@ -6,18 +6,31 @@ namespace Backend.Repositories;
 
 public sealed partial class UserRepository
 {
-  public Task<CreatedOrganizationDto[]> ListPlatformOrganizationsAsync(ulong actorId, CancellationToken ct) =>
-    WriteAdmin<CreatedOrganizationDto[]>(actorId, null, async (c, t) =>
-    {
-      await using var cmd = Cmd(c, t, """
-        SELECT id, name, slug, description, status, logo_key
-        FROM organizations ORDER BY name, id;
-        """);
-      await using var reader = await cmd.ExecuteReaderAsync(ct);
-      var rows = new List<CreatedOrganizationDto>();
+  private static async Task RequirePlatformOrganizationRead(MySqlConnection c, MySqlTransaction t, ulong actor, CancellationToken ct)
+  {
+    if (await PlatformAllowed(c, t, actor, true, ct)) return;
+    if (await Number(c, t, """
+      SELECT COUNT(*) FROM users u WHERE u.id = @actor AND u.is_active = 1 AND u.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM effective_platform_permissions p WHERE p.user_id = u.id
+          AND p.permission_key IN ('Organization.view', 'Organization.all'));
+      """, ct, ("@actor", actor)) != 1) throw Denied();
+  }
+
+  public async Task<CreatedOrganizationDto[]> ListPlatformOrganizationsAsync(ulong actorId, CancellationToken ct)
+  {
+    await using var c = await _databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+    await RequirePlatformOrganizationRead(c, t, actorId, ct);
+    var rows = new List<CreatedOrganizationDto>();
+    await using (var cmd = Cmd(c, t, """
+      SELECT id, name, slug, description, status, logo_key
+      FROM organizations ORDER BY name, id;
+      """))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
       while (await reader.ReadAsync(ct)) rows.Add(ReadOrganizationRow(reader));
-      return rows.ToArray();
-    }, ct);
+    await t.CommitAsync(ct);
+    return rows.ToArray();
+  }
 
   private static CreatedOrganizationDto ReadOrganizationRow(MySqlDataReader reader) =>
     new(IdText(reader.GetUInt64(0)), reader.GetString(1), reader.GetString(2),
@@ -62,10 +75,13 @@ public sealed partial class UserRepository
       (c, t) => ReadOrganizationDetailsAsync(c, t, organizationId, ct), ct);
 
   public Task<CreatedOrganizationDto> UpdateOrganizationDetailsAsync(
-    ulong actorId, ulong organizationId, string name, string slug, string? description, CancellationToken ct) =>
+    ulong actorId, ulong organizationId, string name, string slug, string? description,
+    OrganizationDetailsSnapshot expected, CancellationToken ct) =>
     WriteAdmin<CreatedOrganizationDto>(actorId, null, async (c, t) =>
     {
       var previous = await ReadOrganizationDetailsAsync(c, t, organizationId, ct);
+      if (previous.Name != expected.Name || previous.Slug != expected.Slug || previous.Description != expected.Description)
+        throw AdminError(409, "ORGANIZATION_DETAILS_CONFLICT", "Die Organisationsdaten wurden zwischenzeitlich geändert. Öffne den Dialog erneut.");
       if (previous.Name == name && previous.Slug == slug && previous.Description == description)
         return previous;
       try

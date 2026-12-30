@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 
 namespace Backend.Services;
@@ -14,7 +15,8 @@ public sealed record RealtimeEvent(
   string? ActorUserId,
   string? ClientId,
   string Timestamp,
-  object? Payload
+  object? Payload,
+  [property: JsonIgnore] int? RequiredModuleFlag = null
 );
 
 /// <summary>
@@ -41,6 +43,7 @@ public sealed partial class RealtimeEventBroker
   }
 
   private readonly ConcurrentDictionary<ulong, ConcurrentDictionary<Guid, Subscription>> _orgSubscriptions = new();
+  private readonly object _subscriptionGate = new();
 
   public static string? SanitizeClientId(string? raw)
   {
@@ -64,21 +67,22 @@ public sealed partial class RealtimeEventBroker
     });
 
     var id = Guid.NewGuid();
-    var subs = _orgSubscriptions.GetOrAdd(organizationId, _ => new ConcurrentDictionary<Guid, Subscription>());
-    subs[id] = new Subscription(actionIdFilter, disabledModulesMask, channel);
+    lock (_subscriptionGate)
+    {
+      var subs = _orgSubscriptions.GetOrAdd(organizationId, _ => new ConcurrentDictionary<Guid, Subscription>());
+      subs[id] = new Subscription(actionIdFilter, disabledModulesMask, channel);
+    }
     return (id, channel.Reader);
   }
 
   public void Unsubscribe(ulong organizationId, Guid subscriptionId)
   {
-    if (!_orgSubscriptions.TryGetValue(organizationId, out var subs)) return;
-    if (subs.TryRemove(subscriptionId, out var removed))
+    lock (_subscriptionGate)
     {
-      removed.Channel.Writer.TryComplete();
-    }
-    if (subs.IsEmpty)
-    {
-      _orgSubscriptions.TryRemove(new KeyValuePair<ulong, ConcurrentDictionary<Guid, Subscription>>(organizationId, subs));
+      if (!_orgSubscriptions.TryGetValue(organizationId, out var subs)) return;
+      if (subs.TryRemove(subscriptionId, out var removed))
+        removed.Channel.Writer.TryComplete();
+      if (subs.IsEmpty) _orgSubscriptions.TryRemove(organizationId, out _);
     }
   }
 
@@ -123,7 +127,8 @@ public sealed partial class RealtimeEventBroker
       actorUserId?.ToString(CultureInfo.InvariantCulture),
       SanitizeClientId(clientId),
       DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
-      payload
+      payload,
+      requiredModuleFlag
     );
 
     foreach (var (_, sub) in subs)

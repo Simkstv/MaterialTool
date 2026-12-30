@@ -20,10 +20,12 @@ public sealed partial class UserRepository
   }
 
   public Task<Dictionary<string, bool>> UpdateOrganizationModulesAsync(
-    ulong actorId, ulong organizationId, Dictionary<string, bool> settings, CancellationToken ct) =>
+    ulong actorId, ulong organizationId, Dictionary<string, bool> settings,
+    Dictionary<string, bool> expected, CancellationToken ct) =>
     WriteAdmin<Dictionary<string, bool>>(actorId, null, async (c, t) =>
     {
       var mask = OrganizationModulePolicy.Encode(settings);
+      var expectedMask = OrganizationModulePolicy.Encode(expected);
       await using (var cmd = Cmd(c, t,
         "SELECT disabled_modules FROM organizations WHERE id = @org AND status = 'active' FOR UPDATE;",
         ("@org", organizationId)))
@@ -31,8 +33,12 @@ public sealed partial class UserRepository
         var value = await cmd.ExecuteScalarAsync(ct);
         if (value is null || value is DBNull)
           throw AdminError(404, "ORGANIZATION_NOT_FOUND", "Die aktive Organisation wurde nicht gefunden.");
+        var current = Convert.ToInt32(value);
+        if ((current & 63) != expectedMask)
+          throw AdminError(409, "ORGANIZATION_MODULES_CONFLICT", "Die Moduleinstellungen wurden zwischenzeitlich geändert. Lade sie erneut.");
         // Preserve flags introduced by future versions of the module catalog.
-        mask |= Convert.ToInt32(value) & ~63;
+        mask |= current & ~63;
+        if (mask == current) return OrganizationModulePolicy.Decode(current);
       }
       await Exec(c, t, "UPDATE organizations SET disabled_modules = @mask WHERE id = @org;",
         ct, ("@mask", mask), ("@org", organizationId));

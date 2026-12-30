@@ -82,7 +82,12 @@ public sealed class RealtimeEventsController(
         {
           if (evt.Type != "organization.status.changed")
           {
-            try { await EnsureAuthorizedAsync(userId, organizationId, actionId.HasValue, ct); }
+            try
+            {
+              var currentMask = await EnsureAuthorizedAsync(userId, organizationId, actionId.HasValue, ct);
+              // Events queued before a module was disabled must not be forwarded.
+              if (evt.RequiredModuleFlag is int flag && (currentMask & flag) != 0) continue;
+            }
             catch (AppException) { return; }
           }
           var json = JsonSerializer.Serialize(evt, JsonOptions);

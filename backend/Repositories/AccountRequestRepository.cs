@@ -56,11 +56,14 @@ public sealed class AccountRequestRepository(
     if (!settings.SignupEnabled)
       throw new AppException(403, "SIGNUP_DISABLED", "Öffentliche Account-Anfragen sind derzeit deaktiviert.");
 
-    var orgActive = await ScalarLongAsync(c, t,
-      "SELECT COUNT(*) FROM organizations WHERE id = @org AND status = 'active';",
-      ct, ("@org", input.OrganizationId));
-    if (orgActive != 1)
-      throw new AppException(400, "INVALID_ORGANIZATION", "Die ausgewählte Organisation ist nicht verfügbar.");
+    // Serialize registration with suspension/archive; a plain COUNT left a status race.
+    await using (var orgGuard = Command(c, t,
+      "SELECT id FROM organizations WHERE id = @org AND status = 'active' FOR UPDATE;",
+      ("@org", input.OrganizationId)))
+    {
+      if (await orgGuard.ExecuteScalarAsync(ct) is null)
+        throw new AppException(400, "INVALID_ORGANIZATION", "Die ausgewählte Organisation ist nicht verfügbar.");
+    }
 
     var existingUser = await ScalarLongAsync(c, t,
       "SELECT COUNT(*) FROM users WHERE email = @email AND deleted_at IS NULL;",
@@ -144,6 +147,7 @@ public sealed class AccountRequestRepository(
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
+    await LockAccountReviewAdminAsync(c, t, ct);
     await LockActiveOrganizationAsync(c, t, orgId, ct);
     await RequireOrgScopeAsync(c, t, actorId, orgId, ct);
 
@@ -224,6 +228,7 @@ public sealed class AccountRequestRepository(
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
+    await LockAccountReviewAdminAsync(c, t, ct);
     await LockActiveOrganizationAsync(c, t, orgId, ct);
     await RequireOrgScopeAsync(c, t, actorId, orgId, ct);
 
@@ -352,6 +357,14 @@ public sealed class AccountRequestRepository(
     reader.IsDBNull(reader.GetOrdinal(column))
       ? null
       : DateTime.SpecifyKind(reader.GetDateTime(column), DateTimeKind.Utc);
+
+  private static async Task LockAccountReviewAdminAsync(MySqlConnection c, MySqlTransaction t, CancellationToken ct)
+  {
+    await using var guard = Command(c, t,
+      "SELECT id FROM platform_roles WHERE role_key='PlatformAdmin' AND is_system=1 FOR UPDATE;");
+    if (await guard.ExecuteScalarAsync(ct) is null)
+      throw new AppException(503, "ADMIN_ROLE_MISSING", "Die Administratorrolle fehlt.");
+  }
 
   private static async Task LockActiveOrganizationAsync(
     MySqlConnection c,

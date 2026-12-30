@@ -155,3 +155,21 @@ test('global settings route requires platform read permission, not organization 
   assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), true)
   assert.equal(context({ signedIn: false, platformPermissions: ['Platform.all'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), false)
 })
+
+test('master data access requires organization permission, never platform permission alone', () => {
+  assert.equal(context({ organization: member('MasterData.view') }).canAccessRoute('/stammdata'), true)
+  assert.equal(context({ organization: member('MasterData.all') }).canAccessRoute('/stammdata'), true)
+  assert.equal(context({ organization: member('MasterData.create') }).canAccessRoute('/stammdata'), false)
+  assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/stammdata'), false)
+  assert.equal(context({ signedIn: false, organization: admin('MasterData.all') }).canAccessRoute('/stammdata'), false)
+})
+
+
+test('delegated organization readers use platform scope without obtaining admin role', () => {
+  const path = '/toolverwaltung/StammAdministration'
+  assert.equal(context({ platformPermissions: ['Organization.view'] }).canAccessRoute(path), true)
+  assert.equal(context({ platformPermissions: ['Organization.all'] }).canAccessRoute(path), true)
+  assert.equal(context({ platformPermissions: ['Organization.edit'] }).canAccessRoute(path), false)
+  assert.equal(context({ organization: member('Organization.all') }).canAccessRoute(path), false)
+  assert.equal(context({ platformPermissions: ['Organization.view'] }).canAccessRoute('/admin/Roles'), false)
+})

@@ -83,8 +83,8 @@ function reset() {
 }
 
 function message(error: unknown, fallback: string) {
-  const data = (error as { data?: { message?: unknown } })?.data
-  return typeof data?.message === 'string' ? data.message : fallback
+  const data = (error as { data?: { message?: unknown; detail?: unknown } })?.data
+  return typeof data?.detail === 'string' ? data.detail : typeof data?.message === 'string' ? data.message : fallback
 }
 
 async function load() {

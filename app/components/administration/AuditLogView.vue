@@ -58,8 +58,13 @@ const columns = [
   { key: 'details', label: 'Details', colClass: 'w-28' },
 ]
 function message(e: unknown, fallback: string) {
-  const data = (e as { data?: { message?: unknown } })?.data
-  return typeof data?.message === 'string' ? data.message : fallback
+  const data = (e as { data?: { message?: unknown; detail?: unknown } })?.data
+  return typeof data?.detail === 'string' ? data.detail : typeof data?.message === 'string' ? data.message : fallback
+}
+function isAccessDenied(e: unknown) {
+  const failure = e as { statusCode?: number; status?: number }
+  const status = failure?.statusCode ?? failure?.status
+  return status === 401 || status === 403
 }
 function closeDetail() {
   detailGeneration++
@@ -105,7 +110,12 @@ async function loadFilters() {
     actions.value = data.actions
   }
   catch (e) {
-    if (ticket === filterGeneration) filtersError.value = message(e, 'Die Filter konnten nicht geladen werden.')
+    if (ticket === filterGeneration) {
+      organizations.value = []
+      actions.value = []
+      if (isAccessDenied(e)) clearRows()
+      filtersError.value = message(e, 'Die Filter konnten nicht geladen werden.')
+    }
   }
   finally { if (ticket === filterGeneration) filtersLoading.value = false }
 }
@@ -130,6 +140,13 @@ async function load(append = false) {
       rows.value = []
       cursor.value = null
       closeDetail()
+      if (isAccessDenied(e)) {
+        filterGeneration++
+        filterController?.abort()
+        filtersLoading.value = false
+        organizations.value = []
+        actions.value = []
+      }
       error.value = message(e, 'Das Änderungsprotokoll konnte nicht geladen werden.')
     }
   }
@@ -162,8 +179,18 @@ async function showDetail(id: string) {
     if (ticket === detailGeneration && detailOpen.value) detail.value = data
   }
   catch (e) {
-    if (ticket === detailGeneration && detailOpen.value)
-      detailError.value = message(e, 'Die Details konnten nicht geladen werden.')
+    if (ticket === detailGeneration && detailOpen.value) {
+      if (isAccessDenied(e)) {
+        clearRows()
+        filterGeneration++
+        filterController?.abort()
+        filtersLoading.value = false
+        organizations.value = []
+        actions.value = []
+        error.value = message(e, 'Du hast keinen Zugriff mehr auf das Änderungsprotokoll.')
+      }
+      else detailError.value = message(e, 'Die Details konnten nicht geladen werden.')
+    }
   }
   finally { if (ticket === detailGeneration) detailLoading.value = false }
 }
@@ -255,7 +282,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         <dl class="grid gap-3 text-sm sm:grid-cols-2">
           <div><dt class="text-muted-foreground">Eintrag</dt><dd class="break-all">{{ detail.entry.id }}</dd></div>
           <div><dt class="text-muted-foreground">Protokollzeit</dt><dd>{{ formatAuditTime(detail.entry.recordedAt) }}</dd></div>
-          <div><dt class="text-muted-foreground">Organisation</dt><dd class="break-words">{{ detail.entry.organizationName || 'Plattform' }} · {{ detail.entry.organizationId || '—' }}</dd></div>
+          <div><dt class="text-muted-foreground">Organisation</dt><dd class="break-words">{{ detail.entry.organizationName || (detail.entry.organizationId ? 'Organisation ' + detail.entry.organizationId : 'Plattform') }} · {{ detail.entry.organizationId || '—' }}</dd></div>
           <div><dt class="text-muted-foreground">Ausgeführt von</dt><dd class="break-words">{{ detail.entry.actorName || 'Nicht angemeldet / System' }} · {{ detail.entry.actorId || '—' }}</dd></div>
           <div><dt class="text-muted-foreground">Aktion</dt><dd class="break-all">{{ detail.entry.action }}</dd></div>
           <div><dt class="text-muted-foreground">Ziel</dt><dd class="break-all">{{ [detail.entry.targetType, detail.entry.targetId].filter(Boolean).join(' · ') || '—' }}</dd></div>

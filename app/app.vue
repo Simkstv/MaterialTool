@@ -25,10 +25,17 @@ useRealtimeEvents({
   ignoreSelf: false,
   onEvent(event) {
     if (event.type === 'organization.modules.changed' || event.type === 'organization.logo.changed'
+      || event.type === 'organization.details.changed' || event.type === 'organization.status.changed'
       || event.type === 'role.permissions.changed'
       || (event.type === 'user.changed' && event.entityId === user.value.id)) {
       void fetchUser().catch(() => {})
     }
+  },
+  onReconnect() {
+    void fetchUser().catch(() => {})
+  },
+  onDisconnect() {
+    void fetchUser().catch(() => {})
   },
 })
 const router = useRouter()

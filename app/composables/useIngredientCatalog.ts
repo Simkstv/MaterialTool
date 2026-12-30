@@ -139,6 +139,7 @@ const BASE_INGREDIENTS: CatalogIngredient[] = [
 
 export function useIngredientCatalog() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
+  const { hasPermission } = usePermissions()
   const localCustomIngredients = useScopedFeatureStorage<CatalogIngredient[]>('ingredient-catalog', () => [])
   const remoteCustomIngredients = useScopedFeatureState<CatalogIngredient[]>('ingredient-catalog-remote', () => [])
   const catalogStatus = useScopedFeatureState<'idle' | 'loading' | 'ready' | 'error'>(
@@ -296,6 +297,8 @@ export function useIngredientCatalog() {
   function learnIngredients(
     items: Array<{ name: string; unit: string; category: string; type: string }>,
   ) {
+    // Learning is optional and may create only; it must never update managed entries.
+    if (!frontendOnly && !hasPermission('Cookbook.create')) return
     const previousByKey = new Map(
       customIngredients.value.map(item => [item.name.trim().toLowerCase(), { ...item }]),
     )
@@ -316,6 +319,7 @@ export function useIngredientCatalog() {
 
       const existingIdx = next.findIndex(item => item.name.trim().toLowerCase() === key)
       if (existingIdx >= 0) {
+        if (!frontendOnly) continue
         if (next[existingIdx]?.id) {
           entry.id = next[existingIdx]!.id
         }
@@ -343,8 +347,9 @@ export function useIngredientCatalog() {
         for (const payload of toPersist) {
           const key = payload.name.trim().toLowerCase()
           try {
-            const saved = await cookbookApi.upsertCustomIngredient(ctx.organizationId, payload)
-            if (activeOrganization.value?.id !== ctx.organizationId) return
+            if (user.value.id !== ctx.userId || activeOrganization.value?.id !== ctx.organizationId) return
+            const saved = await cookbookApi.upsertCustomIngredient(ctx.organizationId, { ...payload, mode: 'learn' })
+            if (user.value.id !== ctx.userId || activeOrganization.value?.id !== ctx.organizationId) return
             const savedKey = saved.name.trim().toLowerCase()
             remoteCustomIngredients.value = [
               {
@@ -358,7 +363,7 @@ export function useIngredientCatalog() {
             ].slice(0, 200)
           }
           catch (error) {
-            if (activeOrganization.value?.id === ctx.organizationId) {
+            if (user.value.id === ctx.userId && activeOrganization.value?.id === ctx.organizationId) {
               const errorMessage = cookbookErrorMessage(error)
               catalogError.value = errorMessage
               toast.error(errorMessage)
@@ -385,12 +390,12 @@ export function useIngredientCatalog() {
     if (!ctx || !isValidBigIntId(ingredientId)) return false
     try {
       await cookbookApi.deleteCustomIngredient(ctx.organizationId, ingredientId)
-      if (activeOrganization.value?.id !== ctx.organizationId) return false
+      if (user.value.id !== ctx.userId || activeOrganization.value?.id !== ctx.organizationId) return false
       remoteCustomIngredients.value = remoteCustomIngredients.value.filter(item => item.id !== ingredientId)
       return true
     }
     catch (error) {
-      if (activeOrganization.value?.id === ctx.organizationId) {
+      if (user.value.id === ctx.userId && activeOrganization.value?.id === ctx.organizationId) {
         const errorMessage = cookbookErrorMessage(error)
         catalogError.value = errorMessage
         toast.error(errorMessage)

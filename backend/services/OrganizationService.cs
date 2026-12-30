@@ -44,7 +44,8 @@ public sealed class OrganizationService(UserRepository users)
     UpdateOrganizationDetailsRequest request, CancellationToken ct)
   {
     var (name, slug, description) = ValidateDetails(request.Name, request.Slug, request.Description);
-    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, ct);
+    if (request.Expected is null) throw Invalid("Die ursprünglichen Organisationsdaten fehlen.");
+    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, request.Expected, ct);
   }
 
   private static (string Name, string Slug, string? Description) ValidateDetails(
@@ -83,8 +84,11 @@ public sealed class OrganizationService(UserRepository users)
     users.GetOrganizationModulesAsync(actorId, organizationId, ct);
 
   public Task<Dictionary<string, bool>> UpdateModulesAsync(ulong actorId, ulong organizationId,
-    Dictionary<string, bool> settings, CancellationToken ct) =>
-    users.UpdateOrganizationModulesAsync(actorId, organizationId, settings, ct);
+    UpdateOrganizationModulesRequest request, CancellationToken ct)
+  {
+    if (request.Settings is null || request.Expected is null) throw Invalid("Die ursprünglichen Moduleinstellungen fehlen.");
+    return users.UpdateOrganizationModulesAsync(actorId, organizationId, request.Settings, request.Expected, ct);
+  }
 
   private static AppException Invalid(string message) =>
     new(400, "INVALID_ORGANIZATION_INPUT", message);

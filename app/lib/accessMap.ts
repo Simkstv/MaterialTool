@@ -68,7 +68,10 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/scanner': { scope: 'organization', permissions: ['Material.view', 'QRCode.scan'] },
   '/damages': { scope: 'organization', permissions: ['Damage.view'] },
   '/inventur': { scope: 'organization', permissions: ['Inventory.view'] },
-  '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
+  '/stammdata': {
+    scope: 'organization', permissions: ['MasterData.view'],
+    navigation: { title: 'Stammdaten', group: 'Verwaltung', icon: LayoutGrid },
+  },
 
   '/admin': {
     ...organizationAdminRule,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowRight, Archive, Building2, ImagePlus, Lock, Pencil, Plus, RefreshCw, Settings2, Unlock } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -23,7 +23,11 @@ import type { ManagedOrganization } from '@/types/dto/userManagement'
 import type { CreatedOrganization, OrganizationStatus, PlatformOrganization } from '@/types/dto/organizationCreation'
 
 const { user, activeOrganizationId, fetchUser } = useCurrentUser()
+const { hasPermission } = usePermissions()
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
+const canRead = computed(() => !!user.value.id && hasPermission('Organization.view', 'platform'))
+const organizationContext = computed(() => canRead.value ? JSON.stringify([user.value.id, platformAdmin.value]) : null)
+let contextEpoch = 0
 const organizations = ref<PlatformOrganization[]>([])
 const search = ref('')
 const statusFilter = ref<'all' | OrganizationStatus>('all')
@@ -56,6 +60,7 @@ function openStatus(org: PlatformOrganization, status: OrganizationStatus) {
 }
 
 async function saveStatus() {
+  const epoch = contextEpoch
   const org = statusTarget.value
   const status = nextStatus.value
   const actor = user.value.id
@@ -64,7 +69,7 @@ async function saveStatus() {
   statusError.value = ''
   try {
     const result = await organizationApi.updateStatus(org.id, status, org.status)
-    if (actor !== user.value.id || !platformAdmin.value) return
+    if (epoch !== contextEpoch || actor !== user.value.id || !platformAdmin.value) return
     if (result.id !== org.id || result.status !== status) throw new Error('Unerwartete API-Antwort')
     organizations.value = organizations.value.map(item => item.id === org.id ? result : item)
     if (created.value?.id === org.id && status !== 'active') created.value = null
@@ -72,13 +77,14 @@ async function saveStatus() {
     // Refresh server-confirmed memberships; never grant a local membership on reactivation.
     try { await fetchUser() } catch { statusNotice.value += ' Bitte melde dich erneut an, um den Organisationskontext zu aktualisieren.' }
   } catch (e) {
-    if (actor !== user.value.id) return
+    if (epoch !== contextEpoch) return
+    if (epoch !== contextEpoch || actor !== user.value.id) return
     const response = e as { statusCode?: number; data?: { detail?: string } }
     statusError.value = response.data?.detail || (response.statusCode === 409
       ? 'Der Status wurde zwischenzeitlich geändert. Aktualisiere die Liste.'
       : 'Der Organisationsstatus konnte nicht geändert werden.')
   } finally {
-    statusSaving.value = false
+    if (epoch === contextEpoch) statusSaving.value = false
   }
 }
 const loading = ref(false)
@@ -206,6 +212,7 @@ function openLogo(org: ManagedOrganization) {
 }
 
 async function openDetails(org: ManagedOrganization) {
+  const epoch = contextEpoch
   if (!platformAdmin.value || saving.value || loading.value || detailsLoading.value) return
   const actor = user.value.id
   detailsLoading.value = true
@@ -213,7 +220,7 @@ async function openDetails(org: ManagedOrganization) {
   detailsNotice.value = ''
   try {
     const result = await organizationApi.getDetails(org.id)
-    if (actor !== user.value.id || !platformAdmin.value) return
+    if (epoch !== contextEpoch || actor !== user.value.id || !platformAdmin.value) return
     if (result.id !== org.id || result.status !== 'active' || typeof result.name !== 'string'
       || typeof result.slug !== 'string' || (result.description !== null && typeof result.description !== 'string')) {
       throw new Error('Unerwartete API-Antwort')
@@ -228,15 +235,17 @@ async function openDetails(org: ManagedOrganization) {
     createError.value = ''
     createOpen.value = true
   } catch (e) {
-    if (actor !== user.value.id) return
+    if (epoch !== contextEpoch) return
+    if (epoch !== contextEpoch || actor !== user.value.id) return
     const response = e as { data?: { detail?: string } }
     detailsError.value = response.data?.detail || 'Die Organisationsdaten konnten nicht geladen werden.'
   } finally {
-    detailsLoading.value = false
+    if (epoch === contextEpoch) detailsLoading.value = false
   }
 }
 
 async function saveDetails() {
+  const epoch = contextEpoch
   const org = editingDetails.value
   if (!org || !validSave.value || saving.value) return
   const actor = user.value.id
@@ -245,13 +254,14 @@ async function saveDetails() {
   try {
     const result = await organizationApi.updateDetails(org.id, {
       name: name.value.trim(), slug: slug.value.trim(), description: description.value.trim() || null,
+      expected: { name: org.name, slug: org.slug, description: org.description },
     })
-    if (actor !== user.value.id || !platformAdmin.value) return
+    if (epoch !== contextEpoch || actor !== user.value.id || !platformAdmin.value) return
     if (result.id !== org.id || result.status !== 'active' || typeof result.name !== 'string'
       || typeof result.slug !== 'string' || (result.description !== null && typeof result.description !== 'string')) {
       throw new Error('Unerwartete API-Antwort')
     }
-    organizations.value = organizations.value.map(item => item.id === org.id ? { ...item, name: result.name } : item)
+    organizations.value = organizations.value.map(item => item.id === org.id ? result : item)
     if (created.value?.id === org.id) created.value = { ...created.value, name: result.name }
     const membership = user.value.organizations.find(item => item.id === org.id)
     if (membership) {
@@ -261,17 +271,19 @@ async function saveDetails() {
     createOpen.value = false
     detailsNotice.value = 'Die Organisationsdaten wurden gespeichert.'
   } catch (e) {
-    if (actor !== user.value.id) return
+    if (epoch !== contextEpoch) return
+    if (epoch !== contextEpoch || actor !== user.value.id) return
     const response = e as { statusCode?: number; data?: { detail?: string } }
     createError.value = response.data?.detail || (response.statusCode === 409
-      ? 'Diese Organisationskennung ist bereits vergeben.'
+      ? 'Die Organisationsdaten wurden geändert oder die Kennung ist bereits vergeben. Öffne den Dialog erneut.'
       : 'Die Organisationsdaten konnten nicht gespeichert werden.')
   } finally {
-    saving.value = false
+    if (epoch === contextEpoch) saving.value = false
   }
 }
 
 async function saveOrganization() {
+  const epoch = contextEpoch
   if (editingDetails.value) return saveDetails()
   if (!editingLogo.value) return createOrganization()
   if (!validSave.value || saving.value) return
@@ -280,20 +292,23 @@ async function saveOrganization() {
   createError.value = ''
   try {
     const { logoKey } = await organizationApi.updateLogo(org.id, logoPreview.value.split(',')[1]!)
+    if (epoch !== contextEpoch || !platformAdmin.value) return
     organizations.value = organizations.value.map(item => item.id === org.id ? { ...item, logoKey } : item)
     const membership = user.value.organizations.find(item => item.id === org.id)
     if (membership) membership.logoKey = logoKey
     createOpen.value = false
     logoNotice.value = 'Das Organisationsbild wurde gespeichert.'
   } catch (e) {
+    if (epoch !== contextEpoch) return
     const response = e as { statusCode?: number; data?: { detail?: string } }
     createError.value = response.data?.detail || 'Das Organisationsbild konnte nicht gespeichert werden.'
   } finally {
-    saving.value = false
+    if (epoch === contextEpoch) saving.value = false
   }
 }
 
 async function createOrganization() {
+  const epoch = contextEpoch
   if (!validCreate.value || saving.value) return
   saving.value = true
   createError.value = ''
@@ -302,17 +317,19 @@ async function createOrganization() {
       name: name.value.trim(), slug: slug.value, description: description.value.trim() || null,
       logoPngBase64: logoPreview.value ? logoPreview.value.split(',')[1] : null,
     })
+    if (epoch !== contextEpoch || !platformAdmin.value) return
     created.value = { id: result.id, name: result.name, logoKey: result.logoKey }
     createOpen.value = false
     search.value = ''
     await loadOrganizations()
   } catch (e) {
+    if (epoch !== contextEpoch) return
     const response = e as { statusCode?: number; data?: { detail?: string } }
     createError.value = response.data?.detail || (response.statusCode === 403
       ? 'Nur Plattformadministratoren dürfen Organisationen anlegen.'
       : 'Die Organisation konnte nicht angelegt werden. Prüfe vor einem erneuten Versuch die Organisationsliste.')
   } finally {
-    saving.value = false
+    if (epoch === contextEpoch) saving.value = false
   }
 }
 
@@ -323,23 +340,25 @@ const filteredOrganizations = computed(() => {
 })
 
 async function loadOrganizations() {
-  if (loading.value || !platformAdmin.value) return
+  const epoch = contextEpoch
+  if (loading.value || !canRead.value) return
   loading.value = true
   error.value = ''
   try {
     const actor = user.value.id
     const result = await organizationApi.list()
-    if (actor !== user.value.id || !platformAdmin.value) return
+    if (epoch !== contextEpoch || actor !== user.value.id || !canRead.value) return
     if (!Array.isArray(result) || !result.every(org => typeof org.id === 'string' && typeof org.name === 'string'
       && ['active', 'suspended', 'archived'].includes(org.status))) throw new Error('Unerwartete API-Antwort')
     organizations.value = result
     loaded.value = true
   } catch {
+    if (epoch !== contextEpoch) return
     organizations.value = []
     loaded.value = false
     error.value = 'Die Organisationen konnten nicht geladen werden.'
   } finally {
-    loading.value = false
+    if (epoch === contextEpoch) loading.value = false
   }
 }
 
@@ -374,6 +393,7 @@ watch(modulesOpen, open => {
 })
 
 async function loadModules() {
+  const epoch = contextEpoch
   const target = moduleTarget.value
   if (!target || !platformAdmin.value || modulesSaving.value) return
   const actor = user.value.id
@@ -384,12 +404,13 @@ async function loadModules() {
   moduleBaseline.value = null
   try {
     const result = await organizationApi.getModules(target.id)
-    if (request !== moduleRequest || !modulesOpen.value || actor !== user.value.id) return
+    if (epoch !== contextEpoch || request !== moduleRequest || !modulesOpen.value || actor !== user.value.id) return
     if (!isModuleSettings(result)) throw new Error('Unerwartete API-Antwort')
     moduleDraft.value = { ...result }
     moduleBaseline.value = { ...result }
   } catch (e) {
-    if (request !== moduleRequest) return
+    if (epoch !== contextEpoch) return
+    if (epoch !== contextEpoch || request !== moduleRequest) return
     const response = e as { data?: { detail?: string } }
     moduleError.value = response.data?.detail || 'Die Moduleinstellungen konnten nicht geladen werden.'
   } finally {
@@ -411,15 +432,17 @@ function setModuleEnabled(key: OrganizationModuleKey, value: boolean) {
 }
 
 async function saveModules() {
+  const epoch = contextEpoch
   const target = moduleTarget.value
   const draft = moduleDraft.value
-  if (!canSaveModules.value || !target || !draft) return
+  const baseline = moduleBaseline.value
+  if (!canSaveModules.value || !target || !draft || !baseline) return
   const actor = user.value.id
   modulesSaving.value = true
   moduleError.value = ''
   try {
-    const result = await organizationApi.updateModules(target.id, { ...draft })
-    if (actor !== user.value.id || !platformAdmin.value) return
+    const result = await organizationApi.updateModules(target.id, { ...draft }, { ...baseline })
+    if (epoch !== contextEpoch || actor !== user.value.id || !platformAdmin.value) return
     if (!isModuleSettings(result)) throw new Error('Unerwartete API-Antwort')
     // Update only the matching member context after the server confirms the save.
     const membership = user.value.organizations.find(item => item.id === target.id)
@@ -427,12 +450,42 @@ async function saveModules() {
     modulesOpen.value = false
     moduleNotice.value = `Moduleinstellungen für „${target.name}“ gespeichert.`
   } catch (e) {
+    if (epoch !== contextEpoch) return
     const response = e as { data?: { detail?: string } }
     moduleError.value = response.data?.detail || 'Die Moduleinstellungen konnten nicht gespeichert werden. Prüfe sie vor einem erneuten Versuch.'
   } finally {
-    modulesSaving.value = false
+    if (epoch === contextEpoch) modulesSaving.value = false
   }
 }
+function resetOrganizationContext() {
+  contextEpoch++
+  moduleRequest++
+  organizations.value = []
+  loaded.value = false
+  loading.value = false
+  saving.value = false
+  statusSaving.value = false
+  detailsLoading.value = false
+  modulesLoading.value = false
+  modulesSaving.value = false
+  createOpen.value = false
+  statusOpen.value = false
+  modulesOpen.value = false
+  created.value = null
+  editingDetails.value = null
+  editingLogo.value = null
+  statusTarget.value = null
+  moduleTarget.value = null
+  moduleDraft.value = null
+  moduleBaseline.value = null
+  name.value = ''
+  slug.value = ''
+  description.value = ''
+  clearLogo()
+  for (const state of [error, statusError, statusNotice, detailsError, detailsNotice, logoNotice, createError, moduleError, moduleNotice]) state.value = ''
+}
+watch(organizationContext, () => { resetOrganizationContext(); void loadOrganizations() }, { flush: 'sync' })
+onBeforeUnmount(resetOrganizationContext)
 </script>
 
 <template>
@@ -479,8 +532,8 @@ async function saveModules() {
           </div>
         </CardHeader>
         <CardContent class="flex flex-col gap-4">
-          <p v-if="!platformAdmin" class="text-sm text-muted-foreground">
-            Die vorhandene Organisationsliste ist nur für Plattformadministratoren verfügbar.
+          <p v-if="!canRead" class="text-sm text-muted-foreground">
+            Du hast keine Leserechte für die Organisationsliste.
           </p>
           <template v-else>
             <div class="flex flex-wrap items-center gap-2">
@@ -515,7 +568,7 @@ async function saveModules() {
                       <Badge :variant="org.status === 'suspended' ? 'destructive' : 'secondary'">{{ statusLabels[org.status] }}</Badge>
                     </div>
                   </div>
-                  <template v-if="org.status === 'active'">
+                  <template v-if="platformAdmin && org.status === 'active'">
                   <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openDetails(org)">
                      <Pencil class="size-4" aria-hidden="true" /> Bearbeiten
                    </Button>
@@ -534,10 +587,10 @@ async function saveModules() {
                     <Lock class="size-4" aria-hidden="true" /> Sperren
                   </Button>
                   </template>
-                  <Button v-if="org.status !== 'archived'" variant="outline" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'archived')">
+                  <Button v-if="platformAdmin && org.status !== 'archived'" variant="outline" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'archived')">
                     <Archive class="size-4" aria-hidden="true" /> Archivieren
                   </Button>
-                  <Button v-if="org.status !== 'active'" variant="outline" size="sm" :disabled="loading || saving || statusSaving" @click="openStatus(org, 'active')">
+                  <Button v-if="platformAdmin && org.status !== 'active'" variant="outline" size="sm" :disabled="loading || saving || statusSaving" @click="openStatus(org, 'active')">
                     <Unlock class="size-4" aria-hidden="true" /> Reaktivieren
                   </Button>
                 </div>
@@ -566,6 +619,7 @@ async function saveModules() {
       :description="moduleTarget?.name ?? ''"
       save-label="Module speichern"
       :loading="modulesSaving"
+      :prevent-close="modulesSaving"
       :disabled="!canSaveModules"
       @save="saveModules"
     >
@@ -609,6 +663,7 @@ async function saveModules() {
       :description="editingDetails ? 'Ändere die Stammdaten der Organisation.' : editingLogo ? editingLogo.name : 'Erstelle einen neuen Stamm mit den vorhandenen Standardrollen.'"
       :save-label="editingDetails ? 'Speichern' : editingLogo ? 'Bild speichern' : 'Organisation anlegen'"
       :loading="saving"
+      :prevent-close="saving"
       :disabled="!validSave"
       @save="saveOrganization"
     >

@@ -130,7 +130,13 @@ public sealed class CookbookController(
     if (!TryActor(out var userId)) return Unauthorized();
     CookbookValidation.RequireOrganization(organizationId);
     var values = request.Validate();
-    var saved = await cookbookRepository.UpsertCustomIngredientAsync(userId, organizationId, values, ct);
+    var mode = request.Mode ?? "upsert";
+    if (mode is not ("upsert" or "create" or "edit" or "learn")
+        || (mode == "edit" && (string.IsNullOrEmpty(request.ExpectedId) || string.IsNullOrEmpty(request.ExpectedUpdatedAt)))
+        || (mode != "edit" && (request.ExpectedId is not null || request.ExpectedUpdatedAt is not null)))
+      throw new AppException(400, "INVALID_INGREDIENT_MODE", "Ungültige Zutatenaktion oder fehlender Änderungsstand.");
+    var saved = await cookbookRepository.UpsertCustomIngredientAsync(userId, organizationId, values,
+      mode, request.ExpectedId, request.ExpectedUpdatedAt, ct);
     PublishCookbook("cookbook.ingredient.changed", organizationId, null, saved.Id, null, userId);
     return Ok(saved);
   }
@@ -139,13 +145,14 @@ public sealed class CookbookController(
   public async Task<IActionResult> DeleteCustomIngredient(
     ulong organizationId,
     string ingredientId,
+    [FromQuery] string? expectedUpdatedAt,
     CancellationToken ct
   )
   {
     if (!TryActor(out var userId)) return Unauthorized();
     CookbookValidation.RequireOrganization(organizationId);
     var id = CookbookValidation.RequireId(ingredientId, "INVALID_INGREDIENT", "Ungültige Zutaten-ID.");
-    await cookbookRepository.DeleteCustomIngredientAsync(userId, organizationId, id, ct);
+    await cookbookRepository.DeleteCustomIngredientAsync(userId, organizationId, id, expectedUpdatedAt, ct);
     PublishCookbook("cookbook.ingredient.changed", organizationId, null, id.ToString(), null, userId);
     return NoContent();
   }

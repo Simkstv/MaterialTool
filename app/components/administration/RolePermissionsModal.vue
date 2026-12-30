@@ -25,8 +25,8 @@ let generation = 0
 let controller: AbortController | undefined
 
 function message(e: unknown, fallback: string) {
-  const data = (e as { data?: { message?: unknown } })?.data
-  return typeof data?.message === 'string' ? data.message : fallback
+  const data = (e as { data?: { message?: unknown; detail?: unknown } })?.data
+  return typeof data?.detail === 'string' ? data.detail : typeof data?.message === 'string' ? data.message : fallback
 }
 
 async function load() {
@@ -86,7 +86,7 @@ onBeforeUnmount(() => { generation++; controller?.abort() })
 
 <template>
   <AppModal v-model:open="open" :title="'Berechtigungen: ' + role.name" size="xl"
-    :show-footer="!readonlyRole" :loading="saving"
+    :show-footer="!readonlyRole" :loading="saving" :prevent-close="saving"
     :disabled="loading || !loaded || !dirty" @save="save">
     <div class="flex flex-col gap-4">
       <p v-if="readonlyRole" class="text-sm text-muted-foreground">Diese Standard- oder Systemrolle ist geschützt. Ihre Berechtigungen können nur angesehen werden.</p>
