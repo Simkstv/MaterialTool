@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, Settings, Shield, Users } from '@lucide/vue'
+import { Building2, FileText, Settings, Shield, Users } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AdministrationSections from '@/components/common/AdministrationSections.vue'
@@ -22,6 +22,12 @@ const sections = [
     description: 'Globale Registrierungseinstellungen speichern und die Erreichbarkeit der Backend-API überprüfen.',
     path: '/toolverwaltung/ToolAdministration',
     icon: Settings,
+  },
+  {
+    title: 'Inhalte und Rechtstexte',
+    description: 'Programmdaten, Datenschutzerklärung, Nutzungsbedingungen und Impressum bearbeiten.',
+    path: '/toolverwaltung/ContentAdministration',
+    icon: FileText,
   },
   {
     title: 'Änderungsprotokoll',

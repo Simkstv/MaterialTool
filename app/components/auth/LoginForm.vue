@@ -2,7 +2,6 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
-import { programData } from '@/lib/commonVariables'
 import type { LoginRequestDto, LoginResponseDto } from '@/types/dto'
 
 import AuthFooter from '@/components/auth/AuthFooter.vue'
@@ -26,6 +25,7 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 
+const programData = useProgramData()
 const props = defineProps<{
   class?: HTMLAttributes['class']
 }>()
@@ -104,7 +104,7 @@ async function handleLogin() {
 
         <CardDescription>
           Melde dich mit deiner E-Mail-Adresse und
-          deinem Passwort bei {{ programData.programName }} an.
+          deinem Passwort bei {{ programData.name }} an.
         </CardDescription>
       </CardHeader>
 

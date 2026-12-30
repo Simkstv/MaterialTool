@@ -114,6 +114,11 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
     permissions: ['Platform.settings.view'],
   },
 
+  '/toolverwaltung/ContentAdministration': {
+    scope: 'platform',
+    permissions: ['Platform.settings.view'],
+  },
+
   '/toolverwaltung/StammAdministration': {
     scope: 'platform',
     permissions: ['Organization.view'],

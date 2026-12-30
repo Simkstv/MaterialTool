@@ -69,7 +69,7 @@ Dies ist eine technische Bestandsaufnahme mit vorläufiger rechtlicher Klassifik
 - [ ] Erforderlichkeit von Sidebar-, Theme- und Ansichtspräferenzen sowie Favoriten und Besuchshistorie dokumentieren. Optionale Persistenz erforderlichenfalls erst nach Einwilligung aktivieren; Ablehnung und Widerruf respektieren.
 - [ ] `sidebar_state`: explizites `SameSite=Lax` und `Secure` im HTTPS-Betrieb in beiden Schreibpfaden prüfen; bei Bedarf automatisches Default-Schreiben vermeiden. HttpOnly ist wegen clientseitiger Verwendung nicht sinnvoll.
 - [ ] Löschkonzept für Local Storage, insbesondere Besuchshistorie und gemeinsam genutzte Geräte, festlegen. Logout allein ist kein Nachweis der Löschung.
-- [ ] Platzhalter im Abschnitt 6 der Datenschutzerklärung [`app/pages/rechtliches/datenschutz.vue`](../app/pages/rechtliches/datenschutz.vue) nach Abschluss der Prüfung ersetzen.
+- [ ] Platzhalter im Abschnitt 6 der Datenschutzerklärung (Toolverwaltung → Inhalte und Rechtstexte) nach Abschluss der Prüfung ersetzen.
 - [ ] Inventar bei neuen Cookies, SDKs oder Speichermechanismen aktualisieren.
 
 ## 6. Prüfgrenzen

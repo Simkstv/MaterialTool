@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { programData } from '@/lib/commonVariables'
+import { legalDocumentKeys, legalDocuments } from '@/lib/legalDocuments'
 
 const props = withDefaults(defineProps<{
   variant?: 'links' | 'consent'
@@ -8,6 +8,10 @@ const props = withDefaults(defineProps<{
   variant: 'links',
   showVersion: true,
 })
+
+const programData = useProgramData()
+const programLine = computed(() =>
+  [programData.value.name, programData.value.developer, programData.value.version].filter(Boolean).join(' · '))
 </script>
 
 <template>
@@ -30,25 +34,26 @@ const props = withDefaults(defineProps<{
       Datenschutzerklärung
     </NuxtLink>
     zu.
+    <NuxtLink
+      :to="legalDocuments.impressum.path"
+      class="mt-2 block underline underline-offset-4"
+    >
+      {{ legalDocuments.impressum.title }}
+    </NuxtLink>
   </footer>
 
   <footer
     v-else
     class="space-y-2 text-center text-xs text-white"
   >
-    <p>
+    <p class="flex flex-wrap justify-center gap-x-4 gap-y-1">
       <NuxtLink
-        to="/rechtliches/nutzungsbedingungen"
+        v-for="key in legalDocumentKeys"
+        :key="key"
+        :to="legalDocuments[key].path"
         class="underline underline-offset-4"
       >
-        Nutzungsbedingungen
-      </NuxtLink>
-      <span class="mx-2">·</span>
-      <NuxtLink
-        to="/rechtliches/datenschutz"
-        class="underline underline-offset-4"
-      >
-        Datenschutzerklärung
+        {{ legalDocuments[key].title }}
       </NuxtLink>
     </p>
 
@@ -56,7 +61,7 @@ const props = withDefaults(defineProps<{
       v-if="props.showVersion"
       class="opacity-70"
     >
-      {{ programData.programName }} · {{ programData.programDeveloper }} · {{ programData.programVersion }}
+      {{ programLine }}
     </p>
   </footer>
 </template>

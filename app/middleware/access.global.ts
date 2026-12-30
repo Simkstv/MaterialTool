@@ -19,6 +19,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     '/auth/confirm-email',
     '/rechtliches/datenschutz',
     '/rechtliches/nutzungsbedingungen',
+    '/rechtliches/impressum',
   ]
 
   const isPublicRoute = publicRoutes.includes(to.path)
