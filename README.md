@@ -137,7 +137,7 @@ JOIN platform_roles r ON r.role_key = 'PlatformAdmin'
 WHERE u.email = 'admin@example.org';
 ```
 
-Weitere Benutzer und Organisationen lassen sich danach in der App unter „Administration“ anlegen. Committe weder den Hash noch einen Datenbankexport mit Benutzerdaten.
+Weitere Benutzer und Organisationen lassen sich danach in der App über „Tool-Verwaltung“ im Fenster „Profil & Einstellungen“ anlegen. Committe weder den Hash noch einen Datenbankexport mit Benutzerdaten.
 
 ## 4. Backend einrichten und starten
 

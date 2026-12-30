@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Ellipsis, Plus, Users } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -46,20 +45,6 @@ useRealtimeEvents({
 const canManage = computed(() => platform.value ? platformAdmin.value :
   organizations.value.some(org => org.id === selectedOrg.value) &&
   (platformAdmin.value || selectedOrg.value === activeOrganizationId.value))
-const backPath = computed(() =>
-  platform.value
-    ? '/toolverwaltung'
-    : canAccessStammAdmin.value
-      ? '/toolverwaltung/StammAdministration'
-      : '/admin',
-)
-const parentLabel = computed(() =>
-  platform.value
-    ? 'Administration'
-    : canAccessStammAdmin.value
-      ? 'Organisationsverwaltung'
-      : 'Administration',
-)
 const rows = ref<ManagedUser[]>([])
 const cursor = ref<string | null>(null)
 const search = ref('')
@@ -184,64 +169,54 @@ async function confirm() {
 </script>
 
 <template>
-  <PageHeader
-    :title="platform ? 'Globale Benutzerverwaltung' : 'Benutzerverwaltung'"
-    :show-back="platform || canAccessStammAdmin"
-    :parent-label="parentLabel"
-    :parent-to="backPath"
-    @back="navigateTo(backPath)"
-  >
-    <template #actions>
-      <Button v-if="canManage" :disabled="loading || saving" @click="openCreate"><Plus class="size-4" /> Benutzer anlegen</Button>
-    </template>
-    <div class="flex min-w-0 flex-col gap-4 py-4">
-      <div class="flex flex-wrap items-end gap-3">
-        <div v-if="!platform && organizations.length" class="flex min-w-48 flex-col gap-2">
-          <Label for="managed-org">Organisation</Label>
-          <Select v-model="selectedOrg" :disabled="loading || saving || modalOpen || confirmationOpen">
-            <SelectTrigger id="managed-org"><SelectValue placeholder="Organisation auswählen" /></SelectTrigger>
-            <SelectContent><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent>
-          </Select>
-        </div>
-        <div v-if="platform || selectedOrg" class="flex flex-1 items-center gap-2">
-          <SearchInput v-model="search" placeholder="Name oder E-Mail suchen …" :disabled="loading || saving" @keydown.enter="runSearch" />
-          <Button variant="outline" :disabled="loading || saving" @click="runSearch">Suchen</Button>
-        </div>
-        <Button v-if="platform && canAccessStammAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/toolverwaltung/StammAdministration">Organisationen verwalten</NuxtLink></Button>
+  <div class="flex min-w-0 flex-col gap-4 py-4">
+    <div class="flex flex-wrap items-end gap-3">
+      <div v-if="!platform && organizations.length" class="flex min-w-48 flex-col gap-2">
+        <Label for="managed-org">Organisation</Label>
+        <Select v-model="selectedOrg" :disabled="loading || saving || modalOpen || confirmationOpen">
+          <SelectTrigger id="managed-org"><SelectValue placeholder="Organisation auswählen" /></SelectTrigger>
+          <SelectContent><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent>
+        </Select>
       </div>
-      <p v-if="organizationError" role="alert" class="text-sm text-destructive">
-        {{ organizationError }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button>
-      </p>
-      <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button></p>
-      <p v-if="!platform && ready && !organizationError && !organizations.length" class="text-sm text-muted-foreground">Du verwaltest derzeit keine aktive Organisation.</p>
-      <p v-if="loading && !rows.length" role="status" class="text-sm text-muted-foreground">Benutzer werden geladen …</p>
-      <DataTable v-if="platform || selectedOrg" :columns="columns" :empty="!rows.length" table-class="min-w-[640px]">
-        <template #empty>
-          <div class="flex flex-col items-center gap-2 p-8 text-muted-foreground"><Users class="size-6" /><span>{{ loading ? 'Wird geladen …' : error ? 'Daten nicht verfügbar' : 'Keine Benutzer gefunden' }}</span></div>
-        </template>
-        <TableBody>
-          <TableRow v-for="row in rows" :key="row.id">
-            <TableCell><div class="truncate font-medium">{{ row.firstName }} {{ row.lastName }}</div><div class="truncate text-xs text-muted-foreground">{{ row.email }}</div></TableCell>
-            <TableCell><div class="flex flex-col items-start gap-1"><Badge v-if="platform ? row.isPlatformAdmin : row.isOrganizationAdmin" variant="secondary">{{ platform ? 'Plattformadmin' : 'Organisationsadmin' }}</Badge><span class="truncate text-sm">{{ platform ? row.organizations || 'Keine Organisation' : row.isOrganizationAdmin ? '' : 'Mitglied' }}</span></div></TableCell>
-            <TableCell><Badge :variant="row.isActive && (!row.membershipStatus || row.membershipStatus === 'active') ? 'secondary' : 'outline'">{{ !row.isActive ? 'Gesperrt' : row.membershipStatus === 'invited' ? 'Eingeladen' : row.membershipStatus === 'suspended' ? 'Suspendiert' : 'Aktiv' }}</Badge></TableCell>
-            <TableCell>
-              <DropdownMenu v-if="canManage">
-                <DropdownMenuTrigger as-child><Button size="icon" variant="ghost" :disabled="loading || saving" :aria-label="`Aktionen für ${row.firstName} ${row.lastName}`"><Ellipsis class="size-4" /></Button></DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem @select="openEdit(row)">Bearbeiten</DropdownMenuItem>
-                  <DropdownMenuItem v-if="platform && organizations.length && row.isActive" @select="openAdd(row)">Organisation hinzufügen</DropdownMenuItem>
-                  <DropdownMenuItem v-if="row.id !== user.id && (platform ? row.isPlatformAdmin || (row.isActive && row.hasPassword) : row.isOrganizationAdmin || (row.isActive && row.hasPassword && row.membershipStatus === 'active'))" @select="ask(row, 'admin')">{{ (platform ? row.isPlatformAdmin : row.isOrganizationAdmin) ? 'Adminrechte entziehen' : 'Zum Admin ernennen' }}</DropdownMenuItem>
-                  <DropdownMenuItem v-if="platform && row.id !== user.id" @select="ask(row, 'status')">{{ row.isActive ? 'Sperren' : 'Entsperren' }}</DropdownMenuItem>
-                  <DropdownMenuSeparator v-if="row.id !== user.id" />
-                  <DropdownMenuItem v-if="row.id !== user.id" @select="ask(row, 'remove')"><span class="text-destructive">{{ platform ? 'Konto löschen' : 'Mitglied entfernen' }}</span></DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </TableCell>
-          </TableRow>
-        </TableBody>
-      </DataTable>
-      <Button v-if="cursor" variant="outline" :disabled="loading || saving" @click="load(true)">Weitere Benutzer laden</Button>
+      <div v-if="platform || selectedOrg" class="flex flex-1 items-center gap-2">
+        <SearchInput v-model="search" placeholder="Name oder E-Mail suchen …" :disabled="loading || saving" @keydown.enter="runSearch" />
+        <Button variant="outline" :disabled="loading || saving" @click="runSearch">Suchen</Button>
+      </div>
+      <Button v-if="platform && canAccessStammAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/toolverwaltung/StammAdministration">Organisationen verwalten</NuxtLink></Button>
+      <Button v-if="canManage" :disabled="loading || saving" @click="openCreate"><Plus class="size-4" /> Benutzer anlegen</Button>
     </div>
+    <p v-if="organizationError" role="alert" class="text-sm text-destructive">
+      {{ organizationError }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button>
+    </p>
+    <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button></p>
+    <p v-if="!platform && ready && !organizationError && !organizations.length" class="text-sm text-muted-foreground">Du verwaltest derzeit keine aktive Organisation.</p>
+    <p v-if="loading && !rows.length" role="status" class="text-sm text-muted-foreground">Benutzer werden geladen …</p>
+    <DataTable v-if="platform || selectedOrg" :columns="columns" :empty="!rows.length" table-class="min-w-[640px]">
+      <template #empty>
+        <div class="flex flex-col items-center gap-2 p-8 text-muted-foreground"><Users class="size-6" /><span>{{ loading ? 'Wird geladen …' : error ? 'Daten nicht verfügbar' : 'Keine Benutzer gefunden' }}</span></div>
+      </template>
+      <TableBody>
+        <TableRow v-for="row in rows" :key="row.id">
+          <TableCell><div class="truncate font-medium">{{ row.firstName }} {{ row.lastName }}</div><div class="truncate text-xs text-muted-foreground">{{ row.email }}</div></TableCell>
+          <TableCell><div class="flex flex-col items-start gap-1"><Badge v-if="platform ? row.isPlatformAdmin : row.isOrganizationAdmin" variant="secondary">{{ platform ? 'Plattformadmin' : 'Organisationsadmin' }}</Badge><span class="truncate text-sm">{{ platform ? row.organizations || 'Keine Organisation' : row.isOrganizationAdmin ? '' : 'Mitglied' }}</span></div></TableCell>
+          <TableCell><Badge :variant="row.isActive && (!row.membershipStatus || row.membershipStatus === 'active') ? 'secondary' : 'outline'">{{ !row.isActive ? 'Gesperrt' : row.membershipStatus === 'invited' ? 'Eingeladen' : row.membershipStatus === 'suspended' ? 'Suspendiert' : 'Aktiv' }}</Badge></TableCell>
+          <TableCell>
+            <DropdownMenu v-if="canManage">
+              <DropdownMenuTrigger as-child><Button size="icon" variant="ghost" :disabled="loading || saving" :aria-label="`Aktionen für ${row.firstName} ${row.lastName}`"><Ellipsis class="size-4" /></Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem @select="openEdit(row)">Bearbeiten</DropdownMenuItem>
+                <DropdownMenuItem v-if="platform && organizations.length && row.isActive" @select="openAdd(row)">Organisation hinzufügen</DropdownMenuItem>
+                <DropdownMenuItem v-if="row.id !== user.id && (platform ? row.isPlatformAdmin || (row.isActive && row.hasPassword) : row.isOrganizationAdmin || (row.isActive && row.hasPassword && row.membershipStatus === 'active'))" @select="ask(row, 'admin')">{{ (platform ? row.isPlatformAdmin : row.isOrganizationAdmin) ? 'Adminrechte entziehen' : 'Zum Admin ernennen' }}</DropdownMenuItem>
+                <DropdownMenuItem v-if="platform && row.id !== user.id" @select="ask(row, 'status')">{{ row.isActive ? 'Sperren' : 'Entsperren' }}</DropdownMenuItem>
+                <DropdownMenuSeparator v-if="row.id !== user.id" />
+                <DropdownMenuItem v-if="row.id !== user.id" @select="ask(row, 'remove')"><span class="text-destructive">{{ platform ? 'Konto löschen' : 'Mitglied entfernen' }}</span></DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </TableCell>
+        </TableRow>
+      </TableBody>
+    </DataTable>
+    <Button v-if="cursor" variant="outline" :disabled="loading || saving" @click="load(true)">Weitere Benutzer laden</Button>
     <AppModal v-model:open="modalOpen" :title="mode === 'create' ? 'Benutzer anlegen' : mode === 'edit' ? 'Benutzer bearbeiten' : 'Organisation hinzufügen'" :loading="saving" :disabled="!valid" @save="save">
       <div class="flex flex-col gap-4">
         <p v-if="modalError" role="alert" class="text-sm text-destructive">{{ modalError }}</p>
@@ -260,5 +235,5 @@ async function confirm() {
       </div>
     </AppModal>
     <ConfirmDialog v-model:open="confirmationOpen" :title="confirmTitle" :description="confirmDescription" confirm-label="Bestätigen" :destructive="pending?.action !== 'admin'" @confirm="confirm" />
-  </PageHeader>
+  </div>
 </template>

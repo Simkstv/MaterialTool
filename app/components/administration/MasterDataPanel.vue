@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RefreshCw } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import MaterialPresetCatalogPanel from '@/components/administration/MaterialPresetCatalogPanel.vue'
 import IngredientCatalogPanel from '@/components/administration/IngredientCatalogPanel.vue'
@@ -119,55 +118,53 @@ onBeforeUnmount(reset)
 </script>
 
 <template>
-  <PageHeader title="Stammdaten" :meta="activeOrganization?.name">
-    <template #actions>
-      <Button v-if="allowed" variant="outline" :disabled="loading || saving" @click="load">
-        <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
-      </Button>
-    </template>
-    <div class="flex min-h-0 flex-1 flex-col gap-4 py-4">
-      <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">Wähle eine Organisation mit Stammdaten-Leserechten und aktiver Backend-Verbindung.</p>
-      <template v-else>
-        <Card variant="tonal">
-          <CardHeader><CardTitle>Materialkategorien</CardTitle></CardHeader>
-          <CardContent class="flex flex-wrap gap-2">
-            <Badge v-for="category in categories" :key="category.label" variant="secondary">{{ category.label }}</Badge>
-            <p class="w-full text-sm text-muted-foreground">Diese Kategorien sind systemweit fest definiert und nicht veränderbar.</p>
-          </CardContent>
-        </Card>
-        <MaterialPresetCatalogPanel :key="context ?? ''" />
-        <IngredientCatalogPanel :key="'ingredients:' + context" />
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-base font-semibold">Lagerorte</h2>
+  <div class="flex min-h-0 flex-1 flex-col gap-4 py-4">
+    <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">Wähle eine Organisation mit Stammdaten-Leserechten und aktiver Backend-Verbindung.</p>
+    <template v-else>
+      <Card variant="tonal">
+        <CardHeader><CardTitle>Materialkategorien</CardTitle></CardHeader>
+        <CardContent class="flex flex-wrap gap-2">
+          <Badge v-for="category in categories" :key="category.label" variant="secondary">{{ category.label }}</Badge>
+          <p class="w-full text-sm text-muted-foreground">Diese Kategorien sind systemweit fest definiert und nicht veränderbar.</p>
+        </CardContent>
+      </Card>
+      <MaterialPresetCatalogPanel :key="context ?? ''" />
+      <IngredientCatalogPanel :key="'ingredients:' + context" />
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-base font-semibold">Lagerorte</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <Button variant="outline" :disabled="loading || saving" @click="load">
+            <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
+          </Button>
           <Button v-if="canCreate" :disabled="loading || saving" @click="openDialog('create')">Lagerort anlegen</Button>
         </div>
-        <p class="text-sm text-muted-foreground">Lagerorte dienen als Vorschläge beim Anlegen und Bearbeiten von Material. Umbenennen oder Archivieren verändert keine vorhandenen Materialdaten. Freitext bleibt möglich.</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <Input v-model="search" aria-label="Lagerorte suchen" placeholder="Lagerorte suchen …" class="max-w-xs" />
-          <Button :variant="showArchive ? 'outline' : 'default'" @click="showArchive = false">Aktiv</Button>
-          <Button :variant="showArchive ? 'default' : 'outline'" @click="showArchive = true">Archiv</Button>
-        </div>
-        <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-        <p v-if="notice" role="status" class="text-sm text-muted-foreground">{{ notice }}</p>
-        <DataTable :columns="columns" :empty="!filtered.length" table-class="min-w-[36rem]">
-          <template #empty>
-            <p class="p-6 text-sm text-muted-foreground" role="status">{{ loading ? 'Lagerorte werden geladen …' : 'Keine passenden Lagerorte vorhanden.' }}</p>
-          </template>
-          <TableBody>
-            <TableRow v-for="row in filtered" :key="row.id" class="h-14">
-              <TableCell class="break-words whitespace-normal">{{ row.name }}</TableCell>
-              <TableCell><Badge variant="secondary">{{ row.archived ? 'Archiviert' : 'Aktiv' }}</Badge></TableCell>
-              <TableCell>
-                <div class="flex flex-wrap gap-2">
-                  <Button v-if="canEdit && !row.archived" variant="outline" size="sm" :disabled="loading || saving" @click="openDialog('rename', row)">Bearbeiten</Button>
-                  <Button v-if="canArchive" :variant="row.archived ? 'outline' : 'destructive'" size="sm" :disabled="loading || saving" @click="openDialog('state', row)">{{ row.archived ? 'Wiederherstellen' : 'Archivieren' }}</Button>
-                </div>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </DataTable>
-      </template>
-    </div>
+      </div>
+      <p class="text-sm text-muted-foreground">Lagerorte dienen als Vorschläge beim Anlegen und Bearbeiten von Material. Umbenennen oder Archivieren verändert keine vorhandenen Materialdaten. Freitext bleibt möglich.</p>
+      <div class="flex flex-wrap items-center gap-2">
+        <Input v-model="search" aria-label="Lagerorte suchen" placeholder="Lagerorte suchen …" class="max-w-xs" />
+        <Button :variant="showArchive ? 'outline' : 'default'" @click="showArchive = false">Aktiv</Button>
+        <Button :variant="showArchive ? 'default' : 'outline'" @click="showArchive = true">Archiv</Button>
+      </div>
+      <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+      <p v-if="notice" role="status" class="text-sm text-muted-foreground">{{ notice }}</p>
+      <DataTable :columns="columns" :empty="!filtered.length" table-class="min-w-[36rem]">
+        <template #empty>
+          <p class="p-6 text-sm text-muted-foreground" role="status">{{ loading ? 'Lagerorte werden geladen …' : 'Keine passenden Lagerorte vorhanden.' }}</p>
+        </template>
+        <TableBody>
+          <TableRow v-for="row in filtered" :key="row.id" class="h-14">
+            <TableCell class="break-words whitespace-normal">{{ row.name }}</TableCell>
+            <TableCell><Badge variant="secondary">{{ row.archived ? 'Archiviert' : 'Aktiv' }}</Badge></TableCell>
+            <TableCell>
+              <div class="flex flex-wrap gap-2">
+                <Button v-if="canEdit && !row.archived" variant="outline" size="sm" :disabled="loading || saving" @click="openDialog('rename', row)">Bearbeiten</Button>
+                <Button v-if="canArchive" :variant="row.archived ? 'outline' : 'destructive'" size="sm" :disabled="loading || saving" @click="openDialog('state', row)">{{ row.archived ? 'Wiederherstellen' : 'Archivieren' }}</Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </DataTable>
+    </template>
     <AppModal v-model:open="dialogOpen" :title="mode === 'create' ? 'Lagerort anlegen' : mode === 'rename' ? 'Lagerort bearbeiten' : selected?.archived ? 'Lagerort wiederherstellen' : 'Lagerort archivieren'"
       :save-label="mode === 'state' ? (selected?.archived ? 'Wiederherstellen' : 'Archivieren') : 'Speichern'"
       :loading="saving" :prevent-close="saving" :disabled="!canSubmit" @save="save">
@@ -180,5 +177,5 @@ onBeforeUnmount(reset)
         <p v-if="dialogError" role="alert" class="text-sm text-destructive">{{ dialogError }}</p>
       </div>
     </AppModal>
-  </PageHeader>
+  </div>
 </template>

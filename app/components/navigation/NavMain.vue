@@ -26,9 +26,6 @@ defineProps<{
 const route = useRoute()
 
 function isItemActive(url: string): boolean {
-  if (url === '/toolverwaltung') {
-    return route.path === url || route.path.startsWith(`${url}/`)
-  }
   return route.path === url
 }
 </script>

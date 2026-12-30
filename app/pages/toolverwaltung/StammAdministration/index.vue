@@ -515,7 +515,7 @@ onBeforeUnmount(resetOrganizationContext)
         <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
           <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
           <Button as-child variant="outline" size="sm">
-            <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: created.id } }">
+            <NuxtLink :to="{ path: '/admin', query: { tab: 'mitglieder', organizationId: created.id } }">
               Mitglieder verwalten <ArrowRight class="size-4" aria-hidden="true" />
             </NuxtLink>
           </Button>
@@ -579,7 +579,7 @@ onBeforeUnmount(resetOrganizationContext)
                     <Settings2 class="size-4" aria-hidden="true" /> Module
                   </Button>
                   <Button as-child variant="outline" size="sm">
-                    <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: org.id } }">
+                    <NuxtLink :to="{ path: '/admin', query: { tab: 'mitglieder', organizationId: org.id } }">
                       Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
                     </NuxtLink>
                   </Button>

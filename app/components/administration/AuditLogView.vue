@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RefreshCw } from '@lucide/vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -209,72 +208,68 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
 </script>
 
 <template>
-  <PageHeader title="Änderungsprotokoll" :meta="platform ? 'Plattform' : activeOrganization?.name">
-    <template #actions>
-      <Button v-if="allowed" variant="outline" size="sm" :disabled="loading || filtersLoading" @click="loadFilters(); load()">
-        <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
-      </Button>
-    </template>
-    <div class="flex min-h-0 flex-1 flex-col gap-4 py-4">
-      <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">Das Änderungsprotokoll benötigt eine Backend-Verbindung und die entsprechende Berechtigung.</p>
-      <template v-else>
-        <form class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" @submit.prevent="apply">
-          <div class="flex flex-col gap-2">
-            <Label for="audit-search">Suche</Label>
-            <SearchInput id="audit-search" v-model="draft.search" aria-label="Suche nach Aktion, Person oder Ziel" placeholder="Aktion, Person, Ziel …" />
-          </div>
-          <div v-if="platform" class="flex flex-col gap-2">
-            <Label for="audit-org">Organisation</Label>
-            <Select v-model="organization">
-              <SelectTrigger id="audit-org"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Alle inkl. globale Ereignisse</SelectItem>
-                <SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div class="flex flex-col gap-2">
-            <Label for="audit-action">Aktion (exakter Schlüssel)</Label>
-            <Input id="audit-action" v-model="draft.action" list="audit-action-options" maxlength="150" placeholder="Alle Aktionen" />
-            <datalist id="audit-action-options"><option v-for="action in actions" :key="action" :value="action" /></datalist>
-          </div>
-          <div class="flex flex-col gap-2">
-            <Label for="audit-from">Von (inklusive)</Label>
-            <Input id="audit-from" v-model="draft.from" type="date" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <Label for="audit-to">Bis (inklusive)</Label>
-            <Input id="audit-to" v-model="draft.to" type="date" />
-          </div>
-          <div class="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-5">
-            <Button type="submit" :disabled="loading || draft.search.length > 150">Filter anwenden</Button>
-            <Button type="button" variant="outline" @click="resetFilters">Zurücksetzen</Button>
-          </div>
-        </form>
-        <p class="text-xs text-muted-foreground">Datumsfilter und Anzeige beziehen sich auf die gespeicherte Protokollzeit. Bei älteren Einträgen ohne Zeitzonenkennung kann sie von der Berliner Ortszeit abweichen. Neueste Eintrags-ID zuerst.</p>
-        <p v-if="filtersError" role="alert" class="text-sm text-destructive">{{ filtersError }}</p>
-        <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-        <DataTable :columns="columns" :empty="!rows.length" table-class="min-w-[72rem]">
-          <template #empty>
-            <p class="p-6 text-center text-sm text-muted-foreground" role="status">{{ loading ? 'Einträge werden geladen …' : error ? 'Keine Einträge verfügbar.' : 'Keine passenden Einträge gefunden.' }}</p>
-          </template>
-          <TableBody>
-            <TableRow v-for="entry in rows" :key="entry.id" class="h-14">
-              <TableCell class="whitespace-normal">{{ formatAuditTime(entry.recordedAt) }}</TableCell>
-              <TableCell class="break-words whitespace-normal">{{ entry.organizationName || (entry.organizationId ? 'Organisation ' + entry.organizationId : 'Plattform') }}</TableCell>
-              <TableCell class="break-words whitespace-normal">{{ entry.actorName || (entry.actorId ? 'Benutzer ' + entry.actorId : 'Nicht angemeldet / System') }}</TableCell>
-              <TableCell class="break-all whitespace-normal">{{ entry.action }}</TableCell>
-              <TableCell class="break-all whitespace-normal">{{ [entry.targetType, entry.targetId].filter(Boolean).join(' · ') || '—' }}</TableCell>
-              <TableCell><Button size="sm" variant="outline" :aria-label="'Details zu Eintrag ' + entry.id" @click="showDetail(entry.id)">Details</Button></TableCell>
-            </TableRow>
-          </TableBody>
-        </DataTable>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <p role="status" class="text-sm text-muted-foreground">{{ rows.length }} Einträge geladen{{ loading ? ' · Wird geladen …' : '' }}</p>
-          <Button v-if="cursor" variant="outline" :disabled="loading" @click="load(true)">Weitere 50 laden</Button>
+  <div class="flex min-h-0 flex-1 flex-col gap-4 py-4">
+    <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">Das Änderungsprotokoll benötigt eine Backend-Verbindung und die entsprechende Berechtigung.</p>
+    <template v-else>
+      <form class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" @submit.prevent="apply">
+        <div class="flex flex-col gap-2">
+          <Label for="audit-search">Suche</Label>
+          <SearchInput id="audit-search" v-model="draft.search" aria-label="Suche nach Aktion, Person oder Ziel" placeholder="Aktion, Person, Ziel …" />
         </div>
-      </template>
-    </div>
+        <div v-if="platform" class="flex flex-col gap-2">
+          <Label for="audit-org">Organisation</Label>
+          <Select v-model="organization">
+            <SelectTrigger id="audit-org"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Alle inkl. globale Ereignisse</SelectItem>
+              <SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="audit-action">Aktion (exakter Schlüssel)</Label>
+          <Input id="audit-action" v-model="draft.action" list="audit-action-options" maxlength="150" placeholder="Alle Aktionen" />
+          <datalist id="audit-action-options"><option v-for="action in actions" :key="action" :value="action" /></datalist>
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="audit-from">Von (inklusive)</Label>
+          <Input id="audit-from" v-model="draft.from" type="date" />
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="audit-to">Bis (inklusive)</Label>
+          <Input id="audit-to" v-model="draft.to" type="date" />
+        </div>
+        <div class="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-5">
+          <Button type="submit" :disabled="loading || draft.search.length > 150">Filter anwenden</Button>
+          <Button type="button" variant="outline" @click="resetFilters">Zurücksetzen</Button>
+          <Button type="button" variant="outline" class="sm:ml-auto" :disabled="loading || filtersLoading" @click="loadFilters(); load()">
+            <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
+          </Button>
+        </div>
+      </form>
+      <p class="text-xs text-muted-foreground">Datumsfilter und Anzeige beziehen sich auf die gespeicherte Protokollzeit. Bei älteren Einträgen ohne Zeitzonenkennung kann sie von der Berliner Ortszeit abweichen. Neueste Eintrags-ID zuerst.</p>
+      <p v-if="filtersError" role="alert" class="text-sm text-destructive">{{ filtersError }}</p>
+      <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+      <DataTable :columns="columns" :empty="!rows.length" table-class="min-w-[72rem]">
+        <template #empty>
+          <p class="p-6 text-center text-sm text-muted-foreground" role="status">{{ loading ? 'Einträge werden geladen …' : error ? 'Keine Einträge verfügbar.' : 'Keine passenden Einträge gefunden.' }}</p>
+        </template>
+        <TableBody>
+          <TableRow v-for="entry in rows" :key="entry.id" class="h-14">
+            <TableCell class="whitespace-normal">{{ formatAuditTime(entry.recordedAt) }}</TableCell>
+            <TableCell class="break-words whitespace-normal">{{ entry.organizationName || (entry.organizationId ? 'Organisation ' + entry.organizationId : 'Plattform') }}</TableCell>
+            <TableCell class="break-words whitespace-normal">{{ entry.actorName || (entry.actorId ? 'Benutzer ' + entry.actorId : 'Nicht angemeldet / System') }}</TableCell>
+            <TableCell class="break-all whitespace-normal">{{ entry.action }}</TableCell>
+            <TableCell class="break-all whitespace-normal">{{ [entry.targetType, entry.targetId].filter(Boolean).join(' · ') || '—' }}</TableCell>
+            <TableCell><Button size="sm" variant="outline" :aria-label="'Details zu Eintrag ' + entry.id" @click="showDetail(entry.id)">Details</Button></TableCell>
+          </TableRow>
+        </TableBody>
+      </DataTable>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p role="status" class="text-sm text-muted-foreground">{{ rows.length }} Einträge geladen{{ loading ? ' · Wird geladen …' : '' }}</p>
+        <Button v-if="cursor" variant="outline" :disabled="loading" @click="load(true)">Weitere 50 laden</Button>
+      </div>
+    </template>
     <AppModal v-model:open="detailOpen" title="Protokolleintrag" :show-footer="false" size="lg">
       <p v-if="detailLoading" role="status" class="text-sm text-muted-foreground">Details werden geladen …</p>
       <p v-if="detailError" role="alert" class="text-sm text-destructive">{{ detailError }}</p>
@@ -294,5 +289,5 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         <p v-else class="text-sm text-muted-foreground">{{ detail.detailsRestricted ? 'Zusätzliche Rohdaten werden aus Datenschutz- und Sicherheitsgründen nicht angezeigt.' : 'Keine weiteren Details gespeichert.' }}</p>
       </div>
     </AppModal>
-  </PageHeader>
+  </div>
 </template>

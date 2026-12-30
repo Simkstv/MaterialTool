@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { Tent } from '@lucide/vue'
-import { programData } from '@/lib/commonVariables'
 import loginBackground from '~/assets/img/backgrounds/login-background.webp'
 import { cn } from '@/lib/utils'
 
@@ -8,6 +7,13 @@ const props = withDefaults(defineProps<{
   maxWidthClass?: string
 }>(), {
   maxWidthClass: 'max-w-sm',
+})
+
+const programData = useProgramData()
+
+useSeoMeta({
+  title: () => programData.value.name,
+  description: () => programData.value.description || undefined,
 })
 </script>
 
@@ -22,7 +28,7 @@ const props = withDefaults(defineProps<{
           <Tent class="size-4" />
         </div>
         <span class="text-sm font-medium">
-          {{ programData.programName }}
+          {{ programData.name }}
         </span>
       </div>
 
