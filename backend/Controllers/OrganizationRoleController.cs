@@ -79,6 +79,30 @@ public sealed class OrganizationRoleController(UserRepository users, RealtimeEve
     return NoContent();
   }
 
+  [HttpGet("{roleId}/permissions")]
+  public async Task<IActionResult> Permissions(ulong organizationId, ulong roleId, CancellationToken ct)
+  {
+    if (!Actor(out var actorId)) return Unauthorized();
+    if (organizationId == 0 || roleId == 0) return BadRequest();
+    return Ok(await users.GetOrganizationRolePermissionsAsync(actorId, organizationId, roleId, ct));
+  }
+
+  [HttpPut("{roleId}/permissions")]
+  [RequestSizeLimit(192_000)]
+  public async Task<IActionResult> UpdatePermissions(ulong organizationId, ulong roleId,
+    [FromBody] UpdateOrganizationRolePermissionsRequest request, CancellationToken ct)
+  {
+    if (!Actor(out var actorId)) return Unauthorized();
+    if (organizationId == 0 || roleId == 0) return BadRequest();
+    var changed = await users.UpdateOrganizationRolePermissionsAsync(actorId, organizationId, roleId, request, ct);
+    if (changed)
+      realtimeBroker.Publish("role.permissions.changed", organizationId,
+        entityId: roleId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        actorUserId: actorId,
+        clientId: RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString()));
+    return NoContent();
+  }
+
   private bool Actor(out ulong id) =>
     ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
 }

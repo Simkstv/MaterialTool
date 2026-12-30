@@ -115,7 +115,7 @@
 - [x] Organisationsdaten nachträglich bearbeiten (Plattformadministration: Name, Slug, Beschreibung und Logo; Laufzeitprüfung noch offen)
 - [x] Organisationen archivieren bzw. sperren (reversible Statuswechsel mit serverseitiger Autorisierung und Audit-Einträgen; Laufzeitprüfung noch offen)
 - [x] Individuelle Organisationsrollen verwalten (Liste, Neuanlage, Umbenennen, Löschen unzugewiesener Rollen und Mitgliederzuweisung/-entzug; Standard-/Systemrollen geschützt, Audit-Einträge; Laufzeitprüfung noch offen)
-- [ ] Rollenberechtigungen verwalten
+- [x] Rollenberechtigungen verwalten (gruppierter Organisationskatalog, direkte Rechte und .all-Hinweise, geschützte Standard-/Systemrollen, transaktionaler Konfliktschutz, Audit-Differenz und Live-Aktualisierung; Laufzeitprüfung und vollständige Durchsetzung aller Katalogrechte in noch offenen Modulen ausstehend)
 - [ ] Globale Systemeinstellungen speichern
 - [ ] Audit-Log im Frontend anzeigen
 - [x] Organisationsadministrations-Startseite fertigstellen (Stammesverwaltung mit Organisationsübersicht, Modulstatus und Verlinkung der Mitgliederverwaltung; Browserprüfung noch offen)

@@ -7,6 +7,13 @@ export interface OrganizationRole {
   isSystem: boolean
 }
 
+export interface OrganizationRolePermission {
+  key: string
+  root: string
+  description: string
+  assigned: boolean
+}
+
 export interface OrganizationRoleMember {
   id: string
   firstName: string
@@ -39,6 +46,12 @@ export const organizationRoleApi = {
   members: (org: string, role: string, search: string, afterId?: string, signal?: AbortSignal) =>
     $fetch<OrganizationRoleMemberPage>(`${rolePath(org, role)}/members`, {
       query: { search, afterId }, cache: 'no-store', retry: 0, signal,
+    }),
+  permissions: (org: string, role: string, signal?: AbortSignal) =>
+    $fetch<OrganizationRolePermission[]>(`${rolePath(org, role)}/permissions`, { cache: 'no-store', retry: 0, signal }),
+  updatePermissions: (org: string, role: string, permissionKeys: string[], expectedPermissionKeys: string[]) =>
+    $fetch<void>(`${rolePath(org, role)}/permissions`, {
+      method: 'PUT', body: { permissionKeys, expectedPermissionKeys }, headers: realtimeClientHeaders(), retry: 0,
     }),
   setMember: (org: string, role: string, member: string, assigned: boolean) =>
     $fetch<void>(`${rolePath(org, role)}/members/${encodeURIComponent(member)}`, {

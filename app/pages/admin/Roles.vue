@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RefreshCw } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
+import RolePermissionsModal from '@/components/administration/RolePermissionsModal.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
@@ -29,6 +30,8 @@ const saving = ref(false)
 let generation = 0
 let contextEpoch = 0
 let controller: AbortController | undefined
+const permissionOpen = ref(false)
+const permissionRole = ref<OrganizationRole | null>(null)
 const editOpen = ref(false)
 const editRole = ref<OrganizationRole | null>(null)
 const editName = ref('')
@@ -68,6 +71,8 @@ function reset() {
   notice.value = ''
   loading.value = false
   saving.value = false
+  permissionOpen.value = false
+  permissionRole.value = null
   editOpen.value = false
   editRole.value = null
   editName.value = ''
@@ -134,6 +139,16 @@ async function create() {
   finally {
     if (epoch === contextEpoch && key === context.value) saving.value = false
   }
+}
+
+function openPermissions(role: OrganizationRole) {
+  if (!allowed.value || saving.value || loading.value || membersLoading.value) return
+  permissionRole.value = role
+  permissionOpen.value = true
+}
+
+function permissionsSaved() {
+  notice.value = 'Die Rollenberechtigungen wurden gespeichert.'
 }
 
 function openEdit(role: OrganizationRole) {
@@ -313,10 +328,13 @@ onBeforeUnmount(reset)
                   <span class="break-words text-sm font-medium">{{ role.name }}</span>
                   <Badge variant="secondary">{{ role.isSystem ? 'Systemrolle' : isCustomOrganizationRole(role) ? 'Individuelle Rolle' : 'Standardrolle' }}</Badge>
                 </div>
-                <div v-if="isCustomOrganizationRole(role)" class="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openMembers(role)">Mitglieder</Button>
-                  <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openEdit(role)">Bearbeiten</Button>
-                  <Button variant="destructive" size="sm" :disabled="saving || loading || membersLoading" @click="openDelete(role)">Löschen</Button>
+                <div class="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openPermissions(role)">Berechtigungen</Button>
+                  <template v-if="isCustomOrganizationRole(role)">
+                    <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openMembers(role)">Mitglieder</Button>
+                    <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openEdit(role)">Bearbeiten</Button>
+                    <Button variant="destructive" size="sm" :disabled="saving || loading || membersLoading" @click="openDelete(role)">Löschen</Button>
+                  </template>
                 </div>
               </li>
             </ul>
@@ -351,6 +369,9 @@ onBeforeUnmount(reset)
         </Card>
       </template>
     </div>
+    <RolePermissionsModal v-if="permissionOpen && permissionRole && organizationId && context"
+      :key="context + ':' + permissionRole.id" v-model:open="permissionOpen" :organization-id="organizationId"
+      :role="permissionRole" @saved="permissionsSaved" />
     <AppModal v-model:open="editOpen" title="Rolle bearbeiten" :loading="saving" :disabled="!editName.trim() || editName.trim().length > 100" @save="rename">
       <div class="flex flex-col gap-3">
         <Label for="edit-role-name">Rollenname</Label>

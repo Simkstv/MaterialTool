@@ -6,3 +6,5 @@ public sealed record RenameOrganizationRoleRequest(string? Name, string? Expecte
 public sealed record SetOrganizationRoleMemberRequest(bool? Assigned);
 public sealed record OrganizationRoleMemberDto(string Id, string FirstName, string LastName, bool CanAssign, bool Assigned);
 public sealed record OrganizationRoleMemberPageDto(OrganizationRoleMemberDto[] Items, string? NextCursor);
+public sealed record OrganizationRolePermissionDto(string Key, string Root, string Description, bool Assigned);
+public sealed record UpdateOrganizationRolePermissionsRequest(string?[]? PermissionKeys, string?[]? ExpectedPermissionKeys);
