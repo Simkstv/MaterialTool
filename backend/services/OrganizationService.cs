@@ -48,7 +48,7 @@ public sealed class OrganizationService(UserRepository users)
     return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, request.Expected, ct);
   }
 
-  private static (string Name, string Slug, string? Description) ValidateDetails(
+  internal static (string Name, string Slug, string? Description) ValidateDetails(
     string? rawName, string? rawSlug, string? rawDescription)
   {
     var name = rawName?.Trim() ?? string.Empty;

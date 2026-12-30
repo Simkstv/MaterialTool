@@ -57,10 +57,11 @@ public sealed class AccountRequestRepository(
       throw new AppException(403, "SIGNUP_DISABLED", "Öffentliche Account-Anfragen sind derzeit deaktiviert.");
 
     // Serialize registration with suspension/archive; a plain COUNT left a status race.
-    await using (var orgGuard = Command(c, t,
-      "SELECT id FROM organizations WHERE id = @org AND status = 'active' FOR UPDATE;",
-      ("@org", input.OrganizationId)))
+    if (input.OrganizationId is { } organizationId)
     {
+      await using var orgGuard = Command(c, t,
+        "SELECT id FROM organizations WHERE id = @org AND status = 'active' FOR UPDATE;",
+        ("@org", organizationId));
       if (await orgGuard.ExecuteScalarAsync(ct) is null)
         throw new AppException(400, "INVALID_ORGANIZATION", "Die ausgewählte Organisation ist nicht verfügbar.");
     }
@@ -81,11 +82,12 @@ public sealed class AccountRequestRepository(
 
     await using var cmd = Command(c, t, """
       INSERT INTO account_requests
-        (organization_id, firstname, lastname, email, password_hash, status, created_at)
+        (organization_id, requested_organization_name, firstname, lastname, email, password_hash, status, created_at)
       VALUES
-        (@org, @first, @last, @email, @hash, 'pending', UTC_TIMESTAMP(6));
+        (@org, @orgName, @first, @last, @email, @hash, 'pending', UTC_TIMESTAMP(6));
       """,
       ("@org", input.OrganizationId),
+      ("@orgName", input.NewOrganizationName),
       ("@first", input.FirstName),
       ("@last", input.LastName),
       ("@email", input.Email),
@@ -109,7 +111,7 @@ public sealed class AccountRequestRepository(
     return await ReadListAsync(c, orgId, status, ct);
   }
 
-  /// <summary>Requests of all active organizations; platform administrators only.</summary>
+  /// <summary>Requests of all active organizations and for new ones; platform administrators only.</summary>
   public async Task<AccountRequestDto[]> ListForPlatformAsync(
     ulong actorId,
     string? status,
@@ -134,7 +136,8 @@ public sealed class AccountRequestRepository(
       SELECT
         r.id,
         r.organization_id,
-        o.name AS organization_name,
+        COALESCE(o.name, r.requested_organization_name) AS organization_name,
+        r.requested_organization_name IS NOT NULL AS is_new_organization,
         r.firstname,
         r.lastname,
         r.email,
@@ -145,9 +148,9 @@ public sealed class AccountRequestRepository(
         r.rejection_reason,
         r.created_at
       FROM account_requests r
-      JOIN organizations o ON o.id = r.organization_id
+      LEFT JOIN organizations o ON o.id = r.organization_id
       LEFT JOIN users u ON u.id = r.reviewed_by_user_id
-      WHERE o.status = 'active'
+      WHERE (r.organization_id IS NULL OR o.status = 'active')
         AND (@org IS NULL OR r.organization_id = @org)
         AND (@status IS NULL OR r.status = @status)
       ORDER BY r.created_at DESC, r.id DESC;
@@ -177,6 +180,43 @@ public sealed class AccountRequestRepository(
     await LockActiveOrganizationAsync(c, t, orgId, ct);
     await RequireOrgScopeAsync(c, t, actorId, orgId, ct);
 
+    var request = await LockPendingRequestAsync(c, t, orgId, requestId, ct);
+    return await CreateUserAndApproveAsync(c, t, actorId, orgId, request, false, ct);
+  }
+
+  /// <summary>Creates the requested organization; the requester becomes its first administrator.</summary>
+  public async Task<AccountRequestApprovalDto> ApproveNewOrganizationAsync(
+    ulong actorId,
+    ulong requestId,
+    string name,
+    string slug,
+    CancellationToken ct = default
+  )
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+    await LockAccountReviewAdminAsync(c, t, ct);
+    if (!await IsPlatformAdminAsync(c, t, actorId, ct))
+      throw Denied();
+
+    var request = await LockPendingRequestAsync(c, t, null, requestId, ct);
+    var organization = await UserRepository.InsertOrganizationAsync(c, t, actorId, name, slug, null, null, ct);
+    var orgId = ulong.Parse(organization.Id, CultureInfo.InvariantCulture);
+    await ExecAsync(c, t, "UPDATE account_requests SET organization_id = @org WHERE id = @id;",
+      ct, ("@org", orgId), ("@id", requestId));
+    return await CreateUserAndApproveAsync(c, t, actorId, orgId, request, true, ct);
+  }
+
+  // Locks the request and rejects anything that can no longer become an account.
+  private static async Task<LockedAccountRequest> LockPendingRequestAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong? orgId,
+    ulong requestId,
+    CancellationToken ct
+  )
+  {
     var request = await LockRequestAsync(c, t, orgId, requestId, ct);
     if (!string.Equals(request.Status, "pending", StringComparison.Ordinal))
       throw new AppException(409, "ACCOUNT_REQUEST_NOT_PENDING", "Diese Anfrage wurde bereits bearbeitet.");
@@ -190,6 +230,20 @@ public sealed class AccountRequestRepository(
     if (existingUser > 0)
       throw new AppException(409, "EMAIL_ALREADY_EXISTS", "Ein Konto mit dieser E-Mail-Adresse existiert bereits.");
 
+    return request;
+  }
+
+  private static async Task<AccountRequestApprovalDto> CreateUserAndApproveAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong actorId,
+    ulong orgId,
+    LockedAccountRequest request,
+    bool organizationAdmin,
+    CancellationToken ct
+  )
+  {
+    var requestId = request.Id;
     var memberRoleId = await ScalarLongAsync(c, t,
       "SELECT COALESCE(MAX(id), 0) FROM roles WHERE organization_id = @org AND role_key = 'Mitglied';",
       ct, ("@org", orgId));
@@ -223,6 +277,13 @@ public sealed class AccountRequestRepository(
       "INSERT INTO organization_member_roles (organization_id, user_id, role_id) VALUES (@org, @userId, @roleId);",
       ct, ("@org", orgId), ("@userId", userId), ("@roleId", (ulong)memberRoleId));
 
+    if (organizationAdmin)
+      await ExecAsync(c, t, """
+        INSERT INTO organization_member_roles (organization_id, user_id, role_id)
+        SELECT @org, @userId, id FROM roles
+        WHERE organization_id = @org AND role_key = 'OrganizationAdmin' AND is_system = 1;
+        """, ct, ("@org", orgId), ("@userId", userId));
+
     // Clear password_hash after creating the user row (column is NOT NULL).
     await ExecAsync(c, t, """
       UPDATE account_requests
@@ -245,7 +306,7 @@ public sealed class AccountRequestRepository(
 
   public async Task<AccountRequestDto> RejectAsync(
     ulong actorId,
-    ulong orgId,
+    ulong? orgId,
     ulong requestId,
     string? reason,
     CancellationToken ct = default
@@ -255,8 +316,14 @@ public sealed class AccountRequestRepository(
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
     await LockAccountReviewAdminAsync(c, t, ct);
-    await LockActiveOrganizationAsync(c, t, orgId, ct);
-    await RequireOrgScopeAsync(c, t, actorId, orgId, ct);
+    if (orgId is { } organizationId)
+    {
+      await LockActiveOrganizationAsync(c, t, organizationId, ct);
+      await RequireOrgScopeAsync(c, t, actorId, organizationId, ct);
+    }
+    // Without an organization, the request is for a new one.
+    else if (!await IsPlatformAdminAsync(c, t, actorId, ct))
+      throw Denied();
 
     var request = await LockRequestAsync(c, t, orgId, requestId, ct);
     if (!string.Equals(request.Status, "pending", StringComparison.Ordinal))
@@ -270,7 +337,7 @@ public sealed class AccountRequestRepository(
           reviewed_by_user_id = @actor,
           reviewed_at = UTC_TIMESTAMP(6),
           rejection_reason = @reason
-      WHERE id = @id AND organization_id = @org;
+      WHERE id = @id AND organization_id <=> @org;
       """,
       ct,
       ("@actor", actorId),
@@ -297,7 +364,7 @@ public sealed class AccountRequestRepository(
   private static async Task<LockedAccountRequest> LockRequestAsync(
     MySqlConnection c,
     MySqlTransaction t,
-    ulong orgId,
+    ulong? orgId,
     ulong requestId,
     CancellationToken ct
   )
@@ -305,7 +372,7 @@ public sealed class AccountRequestRepository(
     await using var cmd = Command(c, t, """
       SELECT id, firstname, lastname, email, password_hash, status
       FROM account_requests
-      WHERE id = @id AND organization_id = @org
+      WHERE id = @id AND organization_id <=> @org
       FOR UPDATE;
       """, ("@id", requestId), ("@org", orgId));
 
@@ -325,7 +392,7 @@ public sealed class AccountRequestRepository(
   private static async Task<AccountRequestDto> ReadRequestByIdAsync(
     MySqlConnection c,
     MySqlTransaction t,
-    ulong orgId,
+    ulong? orgId,
     ulong requestId,
     CancellationToken ct
   )
@@ -334,7 +401,8 @@ public sealed class AccountRequestRepository(
       SELECT
         r.id,
         r.organization_id,
-        o.name AS organization_name,
+        COALESCE(o.name, r.requested_organization_name) AS organization_name,
+        r.requested_organization_name IS NOT NULL AS is_new_organization,
         r.firstname,
         r.lastname,
         r.email,
@@ -345,9 +413,9 @@ public sealed class AccountRequestRepository(
         r.rejection_reason,
         r.created_at
       FROM account_requests r
-      JOIN organizations o ON o.id = r.organization_id
+      LEFT JOIN organizations o ON o.id = r.organization_id
       LEFT JOIN users u ON u.id = r.reviewed_by_user_id
-      WHERE r.id = @id AND r.organization_id = @org;
+      WHERE r.id = @id AND r.organization_id <=> @org;
       """, ("@id", requestId), ("@org", orgId));
 
     await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -365,8 +433,11 @@ public sealed class AccountRequestRepository(
 
     return new AccountRequestDto(
       Id: IdText(reader.GetUInt64("id")),
-      OrganizationId: IdText(reader.GetUInt64("organization_id")),
+      OrganizationId: reader.IsDBNull(reader.GetOrdinal("organization_id"))
+        ? null
+        : IdText(reader.GetUInt64("organization_id")),
       OrganizationName: reader.GetString("organization_name"),
+      IsNewOrganization: reader.GetInt32("is_new_organization") == 1,
       FirstName: reader.GetString("firstname"),
       LastName: reader.GetString("lastname"),
       Email: reader.GetString("email"),
@@ -468,7 +539,7 @@ public sealed class AccountRequestRepository(
   private static Task WriteAuditAsync(
     MySqlConnection c,
     MySqlTransaction t,
-    ulong orgId,
+    ulong? orgId,
     ulong? actorId,
     string action,
     ulong requestId,

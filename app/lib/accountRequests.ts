@@ -1,3 +1,4 @@
+import { isValidOrganizationName } from '@/lib/organizationSlug'
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, isValidPassword } from '@/lib/passwordPolicy'
 
 export type AccountRequestStatus = 'pending' | 'approved' | 'rejected'
@@ -9,8 +10,10 @@ export interface RegistrationOrganization {
 
 export interface AccountRequestRecord {
   id: string
-  organizationId: string
+  /** null, solange die gewünschte neue Organisation nicht angelegt ist. */
+  organizationId: string | null
   organizationName: string
+  isNewOrganization: boolean
   firstName: string
   lastName: string
   email: string
@@ -28,7 +31,9 @@ export interface AccountRequestApprovalResult {
 }
 
 export interface SignupRequestInput {
-  organizationId: string
+  organizationId?: string
+  /** Statt organizationId: Name einer neuen Organisation. */
+  newOrganizationName?: string
   firstName: string
   lastName: string
   email: string
@@ -37,7 +42,8 @@ export interface SignupRequestInput {
 }
 
 export interface SignupRequestPayload {
-  organizationId: string
+  organizationId?: string
+  newOrganizationName?: string
   firstName: string
   lastName: string
   email: string
@@ -53,7 +59,7 @@ export const ACCOUNT_REQUEST_MAX_EMAIL_LENGTH = 254
 export const ACCOUNT_REQUEST_MAX_REASON_LENGTH = 255
 
 export const ACCOUNT_REQUEST_ACCEPTED_MESSAGE =
-  'Wenn deine Angaben gültig sind, wurde deine Account-Anfrage entgegengenommen und wird von deiner Organisation geprüft.'
+  'Wenn deine Angaben gültig sind, wurde deine Account-Anfrage entgegengenommen und wird geprüft.'
 
 const MAX_UINT64 = 18446744073709551615n
 const BIGINT_PATTERN = /^[1-9][0-9]{0,19}$/
@@ -128,14 +134,24 @@ export function validateSignupRequest(input: SignupRequestInput): SignupValidati
   if (input.confirmPassword !== undefined && input.password !== input.confirmPassword) {
     return { valid: false, error: 'Die Passwörter stimmen nicht überein.' }
   }
-  if (!isOrganizationId(input.organizationId)) {
-    return { valid: false, error: 'Bitte wähle eine gültige Organisation aus.' }
+  let target: Pick<SignupRequestPayload, 'organizationId' | 'newOrganizationName'>
+  if (input.newOrganizationName !== undefined) {
+    if (!isValidOrganizationName(input.newOrganizationName)) {
+      return { valid: false, error: 'Bitte gib einen gültigen Namen für die neue Organisation ein (1 bis 150 Zeichen).' }
+    }
+    target = { newOrganizationName: input.newOrganizationName.trim() }
+  }
+  else {
+    if (!isOrganizationId(input.organizationId)) {
+      return { valid: false, error: 'Bitte wähle eine gültige Organisation aus.' }
+    }
+    target = { organizationId: input.organizationId }
   }
 
   return {
     valid: true,
     payload: {
-      organizationId: input.organizationId,
+      ...target,
       firstName: input.firstName.trim(),
       lastName: input.lastName.trim(),
       email: input.email.trim().toLowerCase(),
@@ -165,7 +181,8 @@ export function mapRegistrationOrganizations(raw: unknown): RegistrationOrganiza
 export function mapAccountRequest(raw: unknown): AccountRequestRecord {
   const item = asObject(raw)
   const id = requireBigIntId(item.id)
-  const organizationId = requireBigIntId(item.organizationId)
+  const isNewOrganization = item.isNewOrganization === true
+  const organizationId = item.organizationId === null && isNewOrganization ? null : requireBigIntId(item.organizationId)
 
   if (typeof item.organizationName !== 'string' || !item.organizationName.trim()) invalidResponse()
   if (!isValidPersonName(item.firstName) || !isValidPersonName(item.lastName)) invalidResponse()
@@ -199,6 +216,7 @@ export function mapAccountRequest(raw: unknown): AccountRequestRecord {
     id,
     organizationId,
     organizationName: item.organizationName.trim(),
+    isNewOrganization,
     firstName: item.firstName.trim(),
     lastName: item.lastName.trim(),
     email: item.email.trim().toLowerCase(),
@@ -228,11 +246,13 @@ export function mapPlatformAccountRequestList(raw: unknown): AccountRequestRecor
   return raw.map(mapAccountRequest)
 }
 
-export function mapAccountRequestApproval(raw: unknown, expectedOrganizationId: string): AccountRequestApprovalResult {
-  const expected = requireBigIntId(expectedOrganizationId)
+/** Ohne expectedOrganizationId wurde gerade eine neue Organisation angelegt. */
+export function mapAccountRequestApproval(raw: unknown, expectedOrganizationId?: string): AccountRequestApprovalResult {
   const item = asObject(raw)
   const request = mapAccountRequest(item.request)
-  if (request.organizationId !== expected) {
+  if (expectedOrganizationId === undefined
+    ? request.organizationId === null
+    : request.organizationId !== requireBigIntId(expectedOrganizationId)) {
     invalidResponse('Die API hat eine Anfrage einer anderen Organisation geliefert.')
   }
   const userId = requireBigIntId(item.userId)
@@ -244,13 +264,15 @@ export function accountRequestsPath(organizationId: string): string {
   return `/api/organizations/${organizationId}/account-requests`
 }
 
+/** Anfragen für neue Organisationen (organizationId null) entscheidet nur die Plattform. */
 export function accountRequestActionPath(
-  organizationId: string,
+  organizationId: string | null,
   requestId: string,
   action: 'approve' | 'reject',
 ): string {
   if (!isBigIntId(requestId)) throw new Error('Ungültige Anfrage-ID.')
-  return `${accountRequestsPath(organizationId)}/${requestId}/${action}`
+  const base = organizationId === null ? '/api/platform/account-requests' : accountRequestsPath(organizationId)
+  return `${base}/${requestId}/${action}`
 }
 
 export function accountRequestErrorMessage(
@@ -272,6 +294,9 @@ export function accountRequestErrorMessage(
     }
     if (errorCode === 'EMAIL_ALREADY_EXISTS') {
       return 'Ein Konto mit dieser E-Mail-Adresse existiert bereits.'
+    }
+    if (errorCode === 'ORGANIZATION_SLUG_EXISTS') {
+      return 'Diese Organisationskennung ist bereits vergeben.'
     }
     return 'Die Anfrage konnte wegen eines Konflikts nicht abgeschlossen werden.'
   }
