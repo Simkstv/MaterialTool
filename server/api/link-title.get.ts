@@ -39,9 +39,6 @@ for (const [address, prefix] of blockedRanges) {
   blockedIPs.addSubnet(address, prefix, 'ipv4')
 }
 
-// Öffentliche IP-Adresse unseres Servers
-blockedIPs.addAddress('193.23.127.35', 'ipv4')
-
 // Eigene Netzwerkschnittstellen zusätzlich blockieren
 for (const interfaces of Object.values(networkInterfaces())) {
   for (const iface of interfaces ?? []) {
@@ -49,6 +46,11 @@ for (const interfaces of Object.values(networkInterfaces())) {
       blockedIPs.addAddress(iface.address, 'ipv4')
     }
   }
+}
+
+// Eigene Adressen des Servers aus der Konfiguration, Domains samt Subdomains.
+function isConfiguredHost(value: string, blockedHosts: string[]): boolean {
+  return blockedHosts.some(host => value === host || value.endsWith(`.${host}`))
 }
 
 function isPublicIPv4(address: string): boolean {
@@ -61,6 +63,7 @@ function isPublicIPv4(address: string): boolean {
 async function resolveSafeAddress(
   url: URL,
   signal: AbortSignal,
+  blockedHosts: string[],
 ): Promise<string> {
   const hostname = url.hostname.toLowerCase()
 
@@ -93,8 +96,7 @@ async function resolveSafeAddress(
     || hostname.endsWith('.internal')
     || hostname.endsWith('.lan')
     || hostname.endsWith('.home.arpa')
-    || hostname === 'sbr-network.com'
-    || hostname.endsWith('.sbr-network.com')
+    || isConfiguredHost(hostname, blockedHosts)
   ) {
     throw new Error('Hostname not allowed')
   }
@@ -122,7 +124,7 @@ async function resolveSafeAddress(
 
     if (
       !address
-      || addresses.some(ip => !isPublicIPv4(ip))
+      || addresses.some(ip => !isPublicIPv4(ip) || blockedHosts.includes(ip))
     ) {
       throw new Error('Unsafe IP address')
     }
@@ -276,6 +278,7 @@ function extractTitleFromHtml(
 
 async function fetchTitle(
   rawUrl: string,
+  blockedHosts: string[],
 ): Promise<string | null> {
   let url = new URL(rawUrl)
 
@@ -286,6 +289,7 @@ async function fetchTitle(
     const address = await resolveSafeAddress(
       url,
       signal,
+      blockedHosts,
     )
 
     const response = await requestPinned(
@@ -393,7 +397,11 @@ export default defineEventHandler(async (event) => {
   activeRequests++
 
   try {
-    const title = await fetchTitle(rawUrl)
+    const blockedHosts = String(useRuntimeConfig(event).linkTitleBlockedHosts ?? '')
+      .split(',')
+      .map(host => host.trim().toLowerCase())
+      .filter(Boolean)
+    const title = await fetchTitle(rawUrl, blockedHosts)
 
     return { title }
   }

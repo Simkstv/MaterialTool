@@ -79,7 +79,8 @@ public sealed class AuthService(
         "Auth.login.throttled",
         user?.Id,
         false,
-        ct
+        ct,
+        client == ClientAddress.Unknown ? null : client
       );
 
       // Gleiche externe Antwort wie bei einem falschen Passwort.
@@ -98,7 +99,8 @@ public sealed class AuthService(
         "Auth.login.failed",
         user?.Id,
         false,
-        ct
+        ct,
+        client == ClientAddress.Unknown ? null : client
       );
 
       return null;

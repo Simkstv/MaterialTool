@@ -132,7 +132,8 @@ public sealed partial class UserRepository
       await using var cmd = Cmd(c, t, AuditSelect + """
         , a.details IS NOT NULL AS has_details,
         CASE WHEN OCTET_LENGTH(a.details) <= 32768
-          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update', 'Platform.settings.update')
+          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update', 'Platform.settings.update',
+            'Auth.login.failed', 'Auth.login.throttled')
           THEN a.details ELSE NULL END AS safe_candidate
         """ + "\n" + AuditFrom + "\nWHERE " + AuditScope + " AND a.id = @id;",
         ("@platform", platform), ("@org", org), ("@id", id));
@@ -177,6 +178,12 @@ public sealed partial class UserRepository
             || !ulong.TryParse(member.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             || id == 0) return null;
         result["memberId"] = IdText(id);
+      }
+      else if (action is "Auth.login.failed" or "Auth.login.throttled")
+      {
+        if (!root.TryGetProperty("clientIp", out var clientIp) || clientIp.ValueKind != JsonValueKind.String
+            || !Regex.IsMatch(clientIp.GetString()!, @"\A[0-9a-f.:]{2,45}(/64)?\z")) return null;
+        result["clientIp"] = clientIp.GetString()!;
       }
       else if (action == "Platform.settings.update")
       {

@@ -113,3 +113,37 @@ test('Migration 030 gibt Lesern das Scanrecht', async () => {
   assert.match(sql, /t\.role_key = 'Leser'/)
   assert.match(sql, /r\.role_key = 'Leser'/)
 })
+
+test('Planer-Anhänge: Obergrenze, Dateianfang und Auslieferung', async () => {
+  const [repository, dto, controller] = await Promise.all([
+    read('backend/Repositories/ActionPlannerRepository.cs'),
+    read('backend/DTOs/Action/ActionDtos.cs'),
+    read('backend/Controllers/ActionPlannerController.cs'),
+  ])
+  assert.equal(repository.match(/await EnsureAttachmentLimitAsync\(/g).length, 2)
+  assert.match(dto, /"application\/vnd\.openxmlformats-"[\s\S]*?IsZipFile\(bytes\) \|\| IsOleFile\(bytes\)/)
+  assert.match(controller, /isInline \? "inline" : "attachment"/)
+})
+
+test('Link-Titel: eigene Adressen stehen in der Konfiguration', async () => {
+  const [route, config] = await Promise.all([read('server/api/link-title.get.ts'), read('nuxt.config.ts')])
+  const source = route.match(/function isConfiguredHost[\s\S]*?\n\}/)[0]
+  const blocked = vm.runInNewContext(`${ts.transpile(source)}; isConfiguredHost`)
+  assert.equal(blocked('example.org', ['example.org']), true)
+  assert.equal(blocked('api.example.org', ['example.org']), true)
+  assert.equal(blocked('notexample.org', ['example.org']), false)
+  assert.equal(blocked('example.org', []), false)
+  assert.match(route, /blockedHosts\.includes\(ip\)/)
+  assert.match(config, /linkTitleBlockedHosts: ''/)
+})
+
+test('IP-Adressen fehlgeschlagener Logins werden nach 30 Tagen gelöscht', async () => {
+  const [service, repository, program] = await Promise.all([
+    read('backend/services/ClientIpRetentionService.cs'),
+    read('backend/Repositories/AuditLogRepository.cs'),
+    read('backend/Program.cs'),
+  ])
+  assert.match(service, /RetentionDays = 30;/)
+  assert.match(repository, /INTERVAL @days DAY/)
+  assert.match(program, /AddHostedService<ClientIpRetentionService>/)
+})
