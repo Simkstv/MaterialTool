@@ -237,6 +237,8 @@ export interface ActionDetailApiDto extends ActionSummaryApiDto {
   materialItems: ActionMaterialItemApiDto[]
   organizationMembers: ActionOrganizationMemberApiDto[]
   canArchive: boolean
+  /** AK-Leitung: darf AKs, Personen und Teilnehmendenliste verwalten; alle anderen erhalten nur einen Ausschnitt */
+  canManagePeople: boolean
 }
 
 export interface ActionWritePayload {
@@ -747,6 +749,7 @@ export function mapActionDetail(
     materialItems: row.materialItems.map(item => mapActionMaterialItem(item, organizationId, summary.id)),
     organizationMembers: row.organizationMembers.map(mapOrganizationMember),
     canArchive: row.canArchive === true,
+    canManagePeople: row.canManagePeople === true,
   }
 }
 
@@ -823,6 +826,32 @@ export function buildActionStickersUpdatePayload(
     participantsLabel: detail.participantsLabel,
     participantMembers: detail.participantMembers,
     revision: detail.revision,
+  }
+}
+
+export function toActionSummary(detail: ActionDetailApiDto): ActionSummaryApiDto {
+  return {
+    id: detail.id,
+    organizationId: detail.organizationId,
+    title: detail.title,
+    startDate: detail.startDate,
+    endDate: detail.endDate,
+    scope: detail.scope,
+    icon: detail.icon,
+    color: detail.color,
+    stickers: detail.stickers,
+    locationName: detail.locationName,
+    locationAddress: detail.locationAddress,
+    locationLat: detail.locationLat,
+    locationLon: detail.locationLon,
+    participantsCount: detail.participantsCount,
+    helpersCount: detail.helpersCount,
+    participantsLabel: detail.participantsLabel,
+    hasContent: detail.hasContent,
+    isAssigned: detail.isAssigned,
+    revision: detail.revision,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
   }
 }
 

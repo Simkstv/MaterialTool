@@ -1139,6 +1139,13 @@ const participantsDraft = reactive({
   participantsLabel: '',
   members: [] as ActionParticipantMemberApiDto[],
 })
+const canManagePeople = computed(() => frontendOnly || detail.value?.canManagePeople === true)
+
+/** Änderungen an der AK-Leitung können die eigenen Rechte ändern: Stand vom Server neu laden */
+function refreshAfterLeadChange(...groups: ActionWorkgroupApiDto[]) {
+  if (groups.some(group => group.kind === 'lead')) void detailSession.load({ silent: true })
+}
+
 const newMemberName = ref('')
 const newMemberRole = ref('Teilnehmende')
 
@@ -1155,6 +1162,14 @@ function addParticipantMemberEntry() {
 
 function removeParticipantMemberEntry(index: number) {
   participantsDraft.members.splice(index, 1)
+}
+
+// Leer = keine Angabe, NaN = ungültige Eingabe. Zahlenfelder können String oder Zahl liefern.
+function parseOptionalCount(raw: string | number): number | null {
+  const value = String(raw).trim()
+  if (!value) return null
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100_000 ? parsed : Number.NaN
 }
 
 async function handleSaveParticipants() {
@@ -1228,6 +1243,7 @@ async function handleToggleWorkgroupMember(workgroup: ActionWorkgroupApiDto, use
       error: '',
     }
     syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
+    refreshAfterLeadChange(updated)
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Mitglieder konnten nicht aktualisiert werden.'))
@@ -1306,6 +1322,7 @@ async function handleRemovePersonFromActionById(personId: string) {
       syncRemoteWorkgroups(nextWorkgroups, detail.value.organizationMembers)
     }
     toast.success(`${memberName} wurde aus der Aktion entfernt`)
+    refreshAfterLeadChange(...matching)
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Person konnte nicht entfernt werden.'))
@@ -1385,6 +1402,7 @@ async function handleMovePersonBetweenWorkgroups(payload: { personId: string, so
     if (firstError) {
       toast.error(formatActionApiError(firstError, 'Zuordnung konnte nicht verschoben werden.'))
     }
+    refreshAfterLeadChange(source, target)
   }
   catch (error) {
     const latest = detail.value ?? current
@@ -1748,6 +1766,7 @@ watch(activeTab, (tab) => {
               :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
               :is-uploading-attachment="isUploadingAttachment"
               :todos="overviewTodos"
+              :can-manage-people="canManagePeople"
               @navigate-tab="activeTab = $event"
               @edit-card="stickerModalOpen = true"
               @create-workgroup="handleCreateWorkgroup"
@@ -1810,7 +1829,7 @@ watch(activeTab, (tab) => {
                 <h2 class="text-sm font-semibold text-foreground">
                   Teilnehmende & Helfende
                 </h2>
-                <Button size="sm" :disabled="isSavingAction" @click="handleSaveParticipants">
+                <Button v-if="canManagePeople" size="sm" :disabled="isSavingAction" @click="handleSaveParticipants">
                   <CheckCircle2 class="size-3.5" />
                   Speichern
                 </Button>
@@ -1818,15 +1837,15 @@ watch(activeTab, (tab) => {
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div class="flex flex-col gap-1.5">
                   <Label for="part-count">Teilnehmende</Label>
-                  <Input id="part-count" v-model="participantsDraft.participantsCount" type="number" min="0" max="100000" />
+                  <Input id="part-count" v-model="participantsDraft.participantsCount" type="number" min="0" max="100000" :disabled="!canManagePeople" />
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <Label for="helper-count">Helfende</Label>
-                  <Input id="helper-count" v-model="participantsDraft.helpersCount" type="number" min="0" max="100000" />
+                  <Input id="helper-count" v-model="participantsDraft.helpersCount" type="number" min="0" max="100000" :disabled="!canManagePeople" />
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <Label for="part-label">Kurzlabel</Label>
-                  <Input id="part-label" v-model="participantsDraft.participantsLabel" placeholder="z. B. ca. 40 TN" maxlength="80" />
+                  <Input id="part-label" v-model="participantsDraft.participantsLabel" placeholder="z. B. ca. 40 TN" maxlength="80" :disabled="!canManagePeople" />
                 </div>
               </div>
               <Separator />
@@ -1834,7 +1853,10 @@ watch(activeTab, (tab) => {
                 <h3 class="text-xs font-medium text-muted-foreground">
                   Optionale Mitgliederliste
                 </h3>
-                <div class="flex flex-col gap-2 sm:flex-row">
+                <p v-if="!canManagePeople" class="text-xs text-muted-foreground">
+                  Du siehst nur die Namen. Die vollständige Liste sieht und bearbeitet die AK-Leitung.
+                </p>
+                <div v-else class="flex flex-col gap-2 sm:flex-row">
                   <Input v-model="newMemberName" placeholder="Name hinzufügen …" aria-label="Name" class="flex-1" />
                   <Input v-model="newMemberRole" placeholder="Rolle" aria-label="Rolle" class="sm:w-36" />
                   <Button type="button" variant="outline" size="sm" :disabled="!newMemberName.trim()" @click="addParticipantMemberEntry">
@@ -1849,7 +1871,7 @@ watch(activeTab, (tab) => {
                     class="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm"
                   >
                     <span class="truncate">{{ member.name }} <span v-if="member.role" class="text-xs text-muted-foreground">· {{ member.role }}</span></span>
-                    <Button variant="ghost" size="icon-xs" aria-label="Eintrag entfernen" @click="removeParticipantMemberEntry(idx)">
+                    <Button v-if="canManagePeople" variant="ghost" size="icon-xs" aria-label="Eintrag entfernen" @click="removeParticipantMemberEntry(idx)">
                       <Trash2 class="size-3.5" />
                     </Button>
                   </li>
@@ -1863,7 +1885,7 @@ watch(activeTab, (tab) => {
                 <h2 class="text-sm font-semibold text-foreground">
                   Arbeitskreise (AKs)
                 </h2>
-                <Button size="sm" variant="outline" @click="workgroupModalOpen = true">
+                <Button v-if="canManagePeople" size="sm" variant="outline" @click="workgroupModalOpen = true">
                   <Plus class="size-3.5" />
                   Neuer AK
                 </Button>
@@ -1886,7 +1908,7 @@ watch(activeTab, (tab) => {
                       </Badge>
                     </div>
                     <Button
-                      v-if="!wg.isProtected"
+                      v-if="canManagePeople && !wg.isProtected"
                       variant="ghost"
                       size="icon-xs"
                       class="text-muted-foreground hover:text-destructive"
@@ -1898,7 +1920,7 @@ watch(activeTab, (tab) => {
                   </div>
                   <div class="flex flex-wrap gap-1.5">
                     <button
-                      v-for="orgMember in detail.organizationMembers"
+                      v-for="orgMember in detail.organizationMembers.filter(m => canManagePeople || wg.memberIds.includes(m.id))"
                       :key="orgMember.id"
                       type="button"
                       :class="cn(
@@ -1907,7 +1929,7 @@ watch(activeTab, (tab) => {
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-border bg-background text-foreground hover:bg-muted',
                       )"
-                      :disabled="isMutatingChild"
+                      :disabled="isMutatingChild || !canManagePeople"
                       @click="handleToggleWorkgroupMember(wg, orgMember.id)"
                     >
                       {{ orgMember.displayName }}

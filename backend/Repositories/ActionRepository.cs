@@ -207,7 +207,7 @@ public sealed class ActionRepository(
           a.participants_count, a.helpers_count, a.participants_label, a.revision,
           a.created_at, a.updated_at,
           (
-            EXISTS (SELECT 1 FROM action_workgroups w WHERE w.organization_id = a.organization_id AND w.action_id = a.id AND w.archived_at IS NULL)
+            EXISTS (SELECT 1 FROM action_workgroups w WHERE w.organization_id = a.organization_id AND w.action_id = a.id AND w.archived_at IS NULL AND w.kind <> 'lead')
             OR EXISTS (SELECT 1 FROM action_tasks tk WHERE tk.organization_id = a.organization_id AND tk.action_id = a.id AND tk.archived_at IS NULL)
             OR EXISTS (SELECT 1 FROM action_notes n WHERE n.organization_id = a.organization_id AND n.action_id = a.id AND n.archived_at IS NULL)
             OR EXISTS (SELECT 1 FROM action_attachments att WHERE att.organization_id = a.organization_id AND att.action_id = a.id AND att.archived_at IS NULL)
@@ -310,6 +310,7 @@ public sealed class ActionRepository(
       await cmd.ExecuteNonQueryAsync(ct);
 
       var actionId = checked((ulong)cmd.LastInsertedId);
+      await CreateLeadWorkgroupAsync(c, t, orgId, actionId, actorId, ct);
       await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.create", new { title = values.Title, startDate = FormatDate(values.StartDate), endDate = FormatDate(values.EndDate), scope = values.Scope }, ct);
       return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
@@ -318,6 +319,8 @@ public sealed class ActionRepository(
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
     {
       await LockActionRevisionAsync(c, t, orgId, actionId, values.Revision!.Value, ct);
+      if (!await CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct))
+        values = await KeepStoredParticipantsAsync(c, t, orgId, actionId, values, ct);
       var participantUserIds = values.ParticipantMembers
         .Where(m => !string.IsNullOrEmpty(m.UserId))
         .Select(m => ulong.Parse(m.UserId!, CultureInfo.InvariantCulture))
@@ -393,6 +396,9 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
+    if (values.Kind == "lead")
+      throw new AppException(400, "ACTION_LEAD_WORKGROUP_FIXED", "Die AK-Leitung ist in jeder Aktion fest vorhanden und kann nicht zusätzlich angelegt werden.");
     var memberIds = values.MemberIds ?? [];
     await ValidateOrgMembersExistAsync(c, t, orgId, memberIds, ct);
 
@@ -417,12 +423,16 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
     await LockChildRevisionAsync(c, t, "action_workgroups", orgId, actionId, workgroupId, values.Revision!.Value,
       "ACTION_WORKGROUP_NOT_FOUND", "Der Arbeitskreis wurde nicht gefunden.",
       "ACTION_WORKGROUP_CONFLICT", "Der Arbeitskreis wurde zwischenzeitlich geändert.", ct);
 
+    var current = await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
+    if (current.IsProtected && (current.Name != values.Name || current.Icon != values.Icon))
+      throw new AppException(400, "ACTION_WORKGROUP_PROTECTED", "Dieser Arbeitskreis ist fest vorgegeben und kann nicht umbenannt werden.");
     if (values.MemberIds is not null)
-      await ValidateOrgMembersExistAsync(c, t, orgId, values.MemberIds, ct);
+      await ValidateMemberChangeAsync(c, t, orgId, current, values.MemberIds, ct);
 
     await using var cmd = Command(c, t, """
       UPDATE action_workgroups
@@ -446,10 +456,12 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
     await LockChildRevisionAsync(c, t, "action_workgroups", orgId, actionId, workgroupId, values.Revision,
       "ACTION_WORKGROUP_NOT_FOUND", "Der Arbeitskreis wurde nicht gefunden.",
       "ACTION_WORKGROUP_CONFLICT", "Der Arbeitskreis wurde zwischenzeitlich geändert.", ct);
-    await ValidateOrgMembersExistAsync(c, t, orgId, values.MemberIds, ct);
+    var current = await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
+    await ValidateMemberChangeAsync(c, t, orgId, current, values.MemberIds, ct);
 
     await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, workgroupId, values.MemberIds, ct);
     await using var cmd = Command(c, t, """
@@ -467,6 +479,7 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await RequirePeopleManagerAsync(c, t, actorId, orgId, actionId, ct);
     await using (var check = Command(c, t, """
       SELECT is_protected, revision FROM action_workgroups
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL FOR UPDATE;
@@ -923,6 +936,126 @@ public sealed class ActionRepository(
     return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) == 1;
   }
 
+  // Personen und Teilnehmendenliste verwaltet nur die AK-Leitung. Hat sie kein aktives
+  // Mitglied (mehr), springen Administratoren ein, damit die Aktion nicht verwaist.
+  internal static async Task<bool> CanManagePeopleAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    var leadIds = new HashSet<ulong>();
+    await using (var cmd = Command(c, t, """
+      SELECT wm.user_id
+      FROM action_workgroup_members wm
+      JOIN action_workgroups w ON w.organization_id = wm.organization_id
+        AND w.action_id = wm.action_id AND w.id = wm.workgroup_id
+        AND w.kind = 'lead' AND w.archived_at IS NULL
+      JOIN organization_members m ON m.organization_id = wm.organization_id
+        AND m.user_id = wm.user_id AND m.status = 'active'
+      JOIN users u ON u.id = wm.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
+      WHERE wm.organization_id = @org AND wm.action_id = @action;
+      """, ("@org", orgId), ("@action", actionId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct)) leadIds.Add(reader.GetUInt64(0));
+    }
+    return leadIds.Count > 0
+      ? leadIds.Contains(actorId)
+      : await IsAdministratorAsync(c, t, actorId, orgId, ct);
+  }
+
+  private static async Task<bool> IsAdministratorAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT
+        EXISTS (
+          SELECT 1 FROM organization_member_roles mr
+          JOIN roles r ON r.id = mr.role_id AND r.organization_id = mr.organization_id
+          WHERE mr.organization_id = @org AND mr.user_id = @actor
+            AND r.role_key = 'OrganizationAdmin' AND r.is_system = 1
+        )
+        OR EXISTS (
+          SELECT 1 FROM user_platform_roles pr
+          JOIN platform_roles r ON r.id = pr.role_id
+          WHERE pr.user_id = @actor AND r.role_key = 'PlatformAdmin' AND r.is_system = 1
+        );
+      """, ("@org", orgId), ("@actor", actorId));
+    return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) == 1;
+  }
+
+  private static async Task RequirePeopleManagerAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    if (!await CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct))
+      throw new AppException(403, "ACTION_LEAD_REQUIRED", "Nur die AK-Leitung darf Arbeitskreise und Personen dieser Aktion verwalten.");
+  }
+
+  private static async Task CreateLeadWorkgroupAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong creatorId, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO action_workgroups (organization_id, action_id, name, icon, kind, is_protected, position, revision)
+      VALUES (@org, @action, 'AK Leitung', 'shield', 'lead', 1, 0, 1);
+      """, ("@org", orgId), ("@action", actionId));
+    await cmd.ExecuteNonQueryAsync(ct);
+    await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, checked((ulong)cmd.LastInsertedId), [creatorId], ct);
+  }
+
+  // Neu hinzugefügte Personen müssen aktiv sein. Inzwischen deaktivierte dürfen stehen bleiben,
+  // sonst ließe sich der Arbeitskreis nicht mehr ändern. Die AK-Leitung braucht immer ein aktives Mitglied.
+  private static async Task ValidateMemberChangeAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ActionWorkgroupDto current,
+    IReadOnlyList<ulong> nextMemberIds, CancellationToken ct
+  )
+  {
+    var added = nextMemberIds.Where(id => !current.MemberIds.Contains(IdText(id), StringComparer.Ordinal)).ToList();
+    await ValidateOrgMembersExistAsync(c, t, orgId, added, ct);
+    if (current.Kind != "lead" || added.Count > 0) return;
+
+    var active = await ReadOrganizationMembersAsync(c, t, orgId, true, ct);
+    if (!active.Any(m => nextMemberIds.Contains(ulong.Parse(m.Id, CultureInfo.InvariantCulture))))
+      throw new AppException(409, "ACTION_LEAD_REQUIRES_MEMBER", "Die AK-Leitung braucht mindestens eine Person. Füge zuerst eine weitere Person zur AK-Leitung hinzu.");
+  }
+
+  // Ohne AK-Leitung bleiben Zahlen, Label und Teilnehmendenliste unverändert. Der Client schickt
+  // seinen gekürzten Stand mit zurück; jede echte Änderung daran wird abgelehnt.
+  private static async Task<ActionWriteValues> KeepStoredParticipantsAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ActionWriteValues values, CancellationToken ct
+  )
+  {
+    uint? participantsCount, helpersCount;
+    string label;
+    List<ActionParticipantMemberDto> members;
+    await using (var cmd = Command(c, t, """
+      SELECT participants_count, helpers_count, participants_label, participants_json
+      FROM actions WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+      """, ("@org", orgId), ("@id", actionId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
+      participantsCount = reader.IsDBNull(0) ? null : reader.GetUInt32(0);
+      helpersCount = reader.IsDBNull(1) ? null : reader.GetUInt32(1);
+      label = reader.GetString(2);
+      members = ReadParticipantMembers(reader.IsDBNull(3) ? null : reader.GetString(3));
+    }
+
+    if (values.ParticipantsCount != participantsCount
+      || values.HelpersCount != helpersCount
+      || values.ParticipantsLabel != label
+      || !values.ParticipantMembers.SequenceEqual(RedactParticipantMembers(members)))
+      throw new AppException(403, "ACTION_LEAD_REQUIRED", "Nur die AK-Leitung darf die Teilnehmendenliste ändern.");
+
+    return values with { ParticipantMembers = members };
+  }
+
+  // Ausschnitt für alle außerhalb der AK-Leitung: nur die Namen.
+  private static List<ActionParticipantMemberDto> RedactParticipantMembers(IEnumerable<ActionParticipantMemberDto> members) =>
+    members.Select(m => new ActionParticipantMemberDto(null, m.Name, "")).ToList();
+
   private static async Task LockActionRevisionAsync(
     MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, uint revision, CancellationToken ct
   )
@@ -1065,21 +1198,24 @@ public sealed class ActionRepository(
     var notes = await ReadNotesAsync(c, t, orgId, actionId, ct);
     var attachments = await ReadAttachmentsMetaAsync(c, t, orgId, actionId, ct);
     var materialItems = await ReadMaterialItemsAsync(c, t, orgId, actionId, ct);
-    var orgMembers = await ReadOrganizationMembersAsync(c, t, orgId, ct);
+    var canManagePeople = await CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct);
+    var orgMembers = await ReadOrganizationMembersAsync(c, t, orgId, canManagePeople, ct);
 
     var canArchive = await CanArchiveAsync(c, t, actorId, orgId, actionId, ct);
     var actorText = IdText(actorId);
     var inWorkgroup = workgroups.Any(w => w.MemberIds.Contains(actorText, StringComparer.Ordinal));
     var isAssigned = IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup);
 
-    var hasContent = workgroups.Count > 0 || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
+    // Die feste AK-Leitung allein gilt nicht als Inhalt.
+    var hasContent = workgroups.Any(w => w.Kind != "lead") || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
 
     return new ActionDetailDto(
       actionText, orgText, title, startDate, endDate, scope, icon, color, stickers,
       locationName, locationAddress, locationLat, locationLon,
-      participantsCount, helpersCount, participantsLabel, participantMembers,
+      participantsCount, helpersCount, participantsLabel,
+      canManagePeople ? participantMembers : RedactParticipantMembers(participantMembers),
       hasContent, revision, createdAt, updatedAt,
-      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, isAssigned
+      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned
     );
   }
 
@@ -1115,7 +1251,7 @@ public sealed class ActionRepository(
       SELECT id, name, icon, kind, is_protected, position, revision, created_at, updated_at
       FROM action_workgroups
       WHERE organization_id = @org AND action_id = @action AND archived_at IS NULL
-      ORDER BY position ASC, id ASC;
+      ORDER BY kind = 'lead' DESC, position ASC, id ASC;
       """, ("@org", orgId), ("@action", actionId)))
     await using (var reader = await cmd.ExecuteReaderAsync(ct))
     {
@@ -1318,7 +1454,7 @@ public sealed class ActionRepository(
   }
 
   private static async Task<List<ActionOrganizationMemberDto>> ReadOrganizationMembersAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong orgId, bool includeEmail, CancellationToken ct
   )
   {
     var result = new List<ActionOrganizationMemberDto>();
@@ -1337,8 +1473,8 @@ public sealed class ActionRepository(
       var display = $"{first} {last}".Trim();
       result.Add(new ActionOrganizationMemberDto(
         IdText(reader.GetUInt64(0)), first, last,
-        display.Length == 0 ? reader.GetString(3) : display,
-        reader.GetString(3),
+        display.Length > 0 ? display : includeEmail ? reader.GetString(3) : "Unbekannt",
+        includeEmail ? reader.GetString(3) : "",
         reader.IsDBNull(4) ? null : reader.GetString(4)
       ));
     }

@@ -94,6 +94,7 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
     name: 'AK Leitung',
     icon: 'shield',
     memberIds: ['jacob'],
+    isProtected: true,
     kind: 'lead',
   },
   {
@@ -235,6 +236,13 @@ export function useActionWorkgroups() {
     return Boolean(group?.memberIds.includes(personId))
   }
 
+  /** Die AK-Leitung braucht immer mindestens eine aktive Person */
+  function isLastLeadMember(personId: string, groupId: string): boolean {
+    const group = workgroups.value.find(item => item.id === groupId)
+    if (group?.kind !== 'lead' || !group.memberIds.includes(personId)) return false
+    return !getMembers(group).some(person => person.id !== personId)
+  }
+
   function togglePersonInWorkgroup(personId: string, groupId: string) {
     const group = workgroups.value.find(item => item.id === groupId)
     if (!group) return
@@ -330,6 +338,7 @@ export function useActionWorkgroups() {
     actionPeople,
     getMembers,
     isPersonInWorkgroup,
+    isLastLeadMember,
     togglePersonInWorkgroup,
     removePersonFromWorkgroup,
     removePersonFromAction,

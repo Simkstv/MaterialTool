@@ -50,15 +50,6 @@ export const cookbookApi = {
     return mapRecipeDto(raw, organizationId)
   },
 
-  async createPlannerCopy(organizationId: string, recipeId: string, payload: RecipeWritePayload): Promise<ApiRecipeDto> {
-    const raw = await $fetch<unknown>(cookbookPaths(organizationId).recipePlannerCopies(recipeId), {
-      ...mutationOptions(),
-      method: 'POST',
-      body: payload,
-    })
-    return mapRecipeDto(raw, organizationId)
-  },
-
   async updateRecipe(organizationId: string, recipeId: string, payload: RecipeWritePayload): Promise<ApiRecipeDto> {
     const raw = await $fetch<unknown>(cookbookPaths(organizationId).recipe(recipeId), {
       ...mutationOptions(),

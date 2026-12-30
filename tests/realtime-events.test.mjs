@@ -21,6 +21,7 @@ const {
   realtimeEventsPath,
   parseRealtimeEvent,
   mergeActionSummaryEvent,
+  affectsOwnActionAssignment,
   resolvePlannerRealtimeEvent,
 } = moduleObj.exports
 
@@ -67,23 +68,53 @@ test('mergeActionSummaryEvent upserts by revision, sorts by startDate, and handl
 
   // Older revision must not overwrite newer local item
   const stale = { type: 'action.updated', organizationId: '10', actionId: '1', revision: 1, payload: { id: '1', startDate: '2027-05-01', title: 'Veraltet', revision: 1 } }
-  assert.deepEqual(mergeActionSummaryEvent(initial, stale, map), initial)
+  assert.deepEqual(mergeActionSummaryEvent(initial, stale, map, '7'), initial)
 
   // Newer revision updates in place
   const updated = { type: 'action.updated', organizationId: '10', actionId: '1', revision: 3, payload: { id: '1', startDate: '2027-08-01', title: 'Neu', revision: 3 } }
-  const afterUpdate = mergeActionSummaryEvent(initial, updated, map)
+  const afterUpdate = mergeActionSummaryEvent(initial, updated, map, '7')
   assert.deepEqual([...afterUpdate.map(i => i.id)], ['2', '1'])
   assert.equal(afterUpdate[1].title, 'Neu')
 
   // Create inserts sorted
   const created = { type: 'action.created', organizationId: '10', actionId: '3', revision: 1, payload: { id: '3', startDate: '2027-01-10', title: 'Winter', revision: 1 } }
-  const afterCreate = mergeActionSummaryEvent(afterUpdate, created, map)
+  const afterCreate = mergeActionSummaryEvent(afterUpdate, created, map, '7')
   assert.deepEqual([...afterCreate.map(i => i.id)], ['3', '2', '1'])
 
   // Archive removes
   const archived = { type: 'action.archived', organizationId: '10', actionId: '2', revision: 2, payload: null }
-  const afterArchive = mergeActionSummaryEvent(afterCreate, archived, map)
+  const afterArchive = mergeActionSummaryEvent(afterCreate, archived, map, '7')
   assert.deepEqual([...afterArchive.map(i => i.id)], ['3', '1'])
+})
+
+test('mergeActionSummaryEvent never takes over the assignment of another user', () => {
+  const map = payload => payload
+  const items = [
+    { id: '1', startDate: '2027-05-01', revision: 1, isAssigned: false },
+    { id: '2', startDate: '2027-06-01', revision: 1, isAssigned: true },
+  ]
+  const event = (type, actorUserId, payload) => ({ type, organizationId: '10', actionId: payload.id, actorUserId, payload })
+  const assigned = (list, id) => list.find(item => item.id === id).isAssigned
+
+  // The payload describes the sender (user 5), not the recipient (user 7)
+  const foreign = mergeActionSummaryEvent(items, event('action.updated', '5', { ...items[0], revision: 2, isAssigned: true }), map, '7')
+  assert.equal(assigned(foreign, '1'), false)
+  const own = mergeActionSummaryEvent(items, event('action.updated', '5', { ...items[1], revision: 2, isAssigned: false }), map, '7')
+  assert.equal(assigned(own, '2'), true)
+  const created = mergeActionSummaryEvent(items, event('action.created', '5', { id: '3', startDate: '2027-07-01', revision: 1, isAssigned: true }), map, '7')
+  assert.equal(assigned(created, '3'), false)
+
+  // Changes from another tab of the same user are authoritative
+  const sameUser = mergeActionSummaryEvent(items, event('action.updated', '7', { ...items[0], revision: 2, isAssigned: true }), map, '7')
+  assert.equal(assigned(sameUser, '1'), true)
+})
+
+test('affectsOwnActionAssignment asks for a reload when others may have changed the assignment', () => {
+  assert.equal(affectsOwnActionAssignment({ type: 'action.updated', actorUserId: '5' }, '7'), true)
+  assert.equal(affectsOwnActionAssignment({ type: 'action.created', actorUserId: '5' }, '7'), true)
+  assert.equal(affectsOwnActionAssignment({ type: 'action.updated', actorUserId: '7' }, '7'), false)
+  assert.equal(affectsOwnActionAssignment({ type: 'action.workgroup.changed', actorUserId: '7' }, '7'), true)
+  assert.equal(affectsOwnActionAssignment({ type: 'action.task.changed', actorUserId: '5' }, '7'), false)
 })
 
 test('resolvePlannerRealtimeEvent updates clean blocks and protects dirty or deleted open blocks', () => {
