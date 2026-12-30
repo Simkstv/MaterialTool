@@ -127,3 +127,7 @@
 - [ ] Dashboard mit tatsächlichen Kennzahlen füllen
 - [ ] Kommende Aktionen auf dem Dashboard anzeigen
 - [ ] Offene Schäden und Materialengpässe anzeigen
+
+
+## P4 - Fixes bestehender Features
+- Im Planer müssen uploads erlaubt werden und funktionieren 
