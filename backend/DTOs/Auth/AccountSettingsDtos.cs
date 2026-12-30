@@ -17,6 +17,11 @@ public sealed class ChangePasswordRequest
   public string? NewPassword { get; init; }
 }
 
+public sealed class ConfirmPasswordRequest
+{
+  public string? Password { get; init; }
+}
+
 public static class AvatarCatalog
 {
   private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)

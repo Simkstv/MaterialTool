@@ -10,5 +10,7 @@
     <PackageReference Include="HtmlSanitizer" Version="11.0.113" />
     <Compile Include="../../backend/services/NotesHtmlSanitizer.cs" Link="NotesHtmlSanitizer.cs" />
     <Compile Include="../../backend/services/LoginAttemptLimiter.cs" Link="LoginAttemptLimiter.cs" />
+    <Compile Include="../../backend/services/PasswordConfirmation.cs" Link="PasswordConfirmation.cs" />
+    <Compile Include="../../backend/Exceptions/AppExceptions.cs" Link="AppExceptions.cs" />
   </ItemGroup>
 </Project>

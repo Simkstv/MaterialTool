@@ -5,6 +5,7 @@ import {
   getProfileAvatar,
 } from '@/lib/profileImages'
 import { formatDateDe } from '@/lib/format'
+import { usePasswordConfirmationState } from '@/composables/usePasswordConfirmation'
 import type { AuthMeResponseDto, AuthUserDto, OrganizationMembershipDto } from '@/types/dto'
 
 // Datenstruktur der API (Re-Export aus zentralen DTOs)
@@ -113,6 +114,7 @@ export function useCurrentUser() {
   )
 
   const authenticated = computed(() => !!user.value.id)
+  const passwordConfirmation = usePasswordConfirmationState()
   const activeOrganizationId = useState<string | null>('active-organization-id', () => null)
   const organizations = computed(() => user.value.organizations)
   const activeOrganization = computed(() =>
@@ -180,6 +182,7 @@ export function useCurrentUser() {
   function clearUser() {
     nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(FEATURE_STATE_PREFIX)))
     activeOrganizationId.value = null
+    passwordConfirmation.value = { seconds: 0 }
     user.value = createEmptyUser()
   }
 
@@ -209,6 +212,7 @@ export function useCurrentUser() {
       }
 
       setUser(response.user)
+      passwordConfirmation.value = { seconds: response.passwordConfirmedSeconds }
 
       return true
     } catch (error) {

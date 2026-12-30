@@ -30,6 +30,14 @@ export const accountApi = {
       method: 'POST',
       body: { currentPassword, newPassword },
     }),
+
+  confirmPassword: (password: string) =>
+    $fetch<{ passwordConfirmedSeconds: number }>('/api/auth/confirm-password', {
+      ...options,
+      method: 'POST',
+      body: { password },
+      retry: 0,
+    }),
 }
 
 export function accountApiError(error: unknown, fallback: string): string {

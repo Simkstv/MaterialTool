@@ -10,6 +10,7 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 [Route("api/organizations/{organizationId}/users")]
+[RequirePasswordConfirmation]
 public sealed class OrganizationUserController(
   UserService users,
   RealtimeEventBroker realtimeBroker

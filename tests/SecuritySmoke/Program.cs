@@ -1,5 +1,6 @@
 // Ausführen: dotnet run --project tests/SecuritySmoke
 using System.Net;
+using System.Security.Claims;
 using Backend.Services;
 
 var failed = 0;
@@ -56,6 +57,16 @@ Equal("unknown", ClientAddress.Key(null), "keine IP");
 Equal("unknown", ClientAddress.Key(IPAddress.Parse("::ffff:127.0.0.1")), "Loopback");
 Equal("192.0.2.1", ClientAddress.Key(IPAddress.Parse("::ffff:192.0.2.1")), "IPv4 in IPv6");
 Equal(ClientAddress.Key(IPAddress.Parse("2001:db8::1")), ClientAddress.Key(IPAddress.Parse("2001:db8::ffff:2")), "gleiches /64");
+
+// Die Passwortbestätigung läuft nach 30 Minuten ab und ersetzt die vorherige.
+var confirmedAt = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "7")], "Cookies"));
+Equal(0, PasswordConfirmation.RemainingSeconds(principal, confirmedAt), "nicht bestätigt");
+principal = PasswordConfirmation.Confirm(PasswordConfirmation.Confirm(principal, confirmedAt.AddHours(-1)), confirmedAt);
+Equal(1800, PasswordConfirmation.RemainingSeconds(principal, confirmedAt), "frisch bestätigt");
+Equal(1, PasswordConfirmation.RemainingSeconds(principal, confirmedAt.AddSeconds(1799)), "kurz vor Ablauf");
+Equal(0, PasswordConfirmation.RemainingSeconds(principal, confirmedAt.AddSeconds(1800)), "abgelaufen");
+Equal(2, principal.Claims.Count(), "Kennung bleibt, alte Bestätigung entfällt");
 
 Console.WriteLine(failed == 0 ? "Alle Prüfungen bestanden." : $"{failed} Prüfungen fehlgeschlagen.");
 return failed == 0 ? 0 : 1;
