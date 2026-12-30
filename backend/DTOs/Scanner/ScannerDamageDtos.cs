@@ -10,7 +10,7 @@ public static class ScannerDamageValidation
   public const int MaxTitleLength = 150;
   public const int MaxReasonLength = 500;
   public const int MaxFileNameLength = 255;
-  public const int MaxPhotoBytes = 2 * 1024 * 1024; // 2 MiB
+  public const int MaxPhotoBytes = 5 * 1024 * 1024; // 5 MiB
   public const int MaxPhotoCount = 5;
   public const int MaxIssueTagCount = 5;
   public const int MaxMissingChildCount = 200;
@@ -244,7 +244,7 @@ public static class ScannerDamageValidation
     // Reject obviously oversized base64 payloads before decoding.
     var maxBase64Chars = ((MaxPhotoBytes + 2) / 3) * 4;
     if (rawBase64.Length > maxBase64Chars)
-      throw new AppException(413, "PHOTO_TOO_LARGE", "Das Foto darf maximal 2 MB groß sein.");
+      throw new AppException(413, "PHOTO_TOO_LARGE", "Das Foto darf maximal 5 MB groß sein.");
 
     byte[] bytes;
     try
@@ -259,7 +259,7 @@ public static class ScannerDamageValidation
     if (bytes.Length == 0)
       throw new AppException(400, "INVALID_PHOTO_DATA", "Das Foto ist leer.");
     if (bytes.Length > MaxPhotoBytes)
-      throw new AppException(413, "PHOTO_TOO_LARGE", "Das Foto darf maximal 2 MB groß sein.");
+      throw new AppException(413, "PHOTO_TOO_LARGE", "Das Foto darf maximal 5 MB groß sein.");
 
     if (!MatchesMagicBytes(bytes, contentType))
       throw new AppException(400, "INVALID_PHOTO_TYPE", "Der Dateiinhalt entspricht nicht dem angegebenen Bildformat.");

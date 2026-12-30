@@ -126,7 +126,7 @@
     ]
   },
   "packageFolders": {
-    "/Users/benni/.nuget/packages/": {}
+    ".nuget/packages/": {}
   },
   "project": {
     "version": "1.0.0",
@@ -134,17 +134,17 @@
       "projectUniqueName": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
       "projectName": "Backend",
       "projectPath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
-      "packagesPath": "/Users/benni/.nuget/packages/",
+      "packagesPath": ".nuget/packages/",
       "outputPath": "/Users/benni/Documents/MaterialTool/backend/obj/",
       "projectStyle": "PackageReference",
       "configFilePaths": [
-        "/Users/benni/.nuget/NuGet/NuGet.Config"
+        "/Users/benni/Documents/MaterialTool/backend/.nuget/NuGet/NuGet.Config"
       ],
       "originalTargetFrameworks": [
         "net10.0"
       ],
       "sources": {
-        "https://api.nuget.org/v3/index.json": {}
+        "/Users/benni/.nuget/packages": {}
       },
       "frameworks": {
         "net10.0": {

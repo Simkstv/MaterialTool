@@ -5,6 +5,7 @@ using Backend.Repositories;
 using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace Backend.Controllers;
 
@@ -17,6 +18,14 @@ public sealed class ActionController(
   RealtimeEventBroker realtimeBroker
 ) : ControllerBase
 {
+  private static readonly HashSet<string> InlineAttachmentContentTypes = new(StringComparer.OrdinalIgnoreCase)
+  {
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+  };
+
   private bool TryActor(out ulong id) =>
     ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
 
@@ -335,7 +344,7 @@ public sealed class ActionController(
   }
 
   // --------------------------------------------------
-  // Attachments (strict 5 MB limit, allowlist, nosniff download)
+  // Attachments (strict 5 MB limit, allowlist, inline PDF/image preview + external links)
   // --------------------------------------------------
 
   [HttpPost("{actionId}/attachments")]
@@ -355,6 +364,23 @@ public sealed class ActionController(
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
+  [HttpPost("{actionId}/attachments/links")]
+  [RequestSizeLimit(16_000)]
+  public async Task<IActionResult> CreateAttachmentLink(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionAttachmentLinkCreateRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate();
+    var created = await actionRepository.CreateLinkAttachmentAsync(userId, organizationId, actionId, values, ct);
+    PublishActionDetailChanged("action.attachment.changed", organizationId, actionId, created.Id, created.Revision, userId);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
   [HttpGet("{actionId}/attachments/{attachmentId}")]
   public async Task<IActionResult> DownloadAttachment(
     ulong organizationId,
@@ -367,9 +393,16 @@ public sealed class ActionController(
     ActionValidation.RequireScopeIds(organizationId, actionId);
     if (attachmentId == 0) return BadRequest();
     var file = await actionRepository.DownloadAttachmentAsync(userId, organizationId, actionId, attachmentId, ct);
+    var isInline = InlineAttachmentContentTypes.Contains(file.ContentType);
     Response.Headers["X-Content-Type-Options"] = "nosniff";
-    Response.Headers["Content-Security-Policy"] = "sandbox";
-    return File(file.Content, file.ContentType, file.FileName);
+    if (!isInline)
+    {
+      Response.Headers["Content-Security-Policy"] = "sandbox";
+    }
+    var disposition = new ContentDispositionHeaderValue(isInline ? "inline" : "attachment");
+    disposition.SetHttpFileName(file.FileName);
+    Response.Headers.ContentDisposition = disposition.ToString();
+    return File(file.Content, file.ContentType);
   }
 
   [HttpDelete("{actionId}/attachments/{attachmentId}")]

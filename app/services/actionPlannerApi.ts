@@ -1,8 +1,11 @@
 import {
   actionPlannerBasePath,
   assertUnsignedBigIntId,
+  plannerAttachmentDownloadUrl,
   validatePlannerBlockMove,
   validatePlannerBlockWrite,
+  type PlannerAttachmentLinkPayload,
+  type PlannerAttachmentUploadPayload,
   type PlannerBlockMovePayload,
   type PlannerBlockWritePayload,
 } from '@/lib/actionPlannerModel'
@@ -73,22 +76,92 @@ export const actionPlannerApi = {
     })
   },
 
-  async archiveBlock(
+  archiveBlock(
     organizationId: string,
     actionId: string,
     blockId: string,
     revision: number,
-  ): Promise<void> {
+  ): Promise<unknown> {
     const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
     if (!Number.isInteger(revision) || revision < 1 || revision > 4294967295) {
       throw new Error('Eine gültige Block-Version (Revision) ist erforderlich.')
     }
-    await $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}`, {
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}`, {
       ...mutationOptions(),
       method: 'DELETE',
       query: { revision },
     })
   },
+
+  restoreBlock(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    revision: number,
+  ): Promise<unknown> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    if (!Number.isInteger(revision) || revision < 1 || revision > 4294967295) {
+      throw new Error('Eine gültige Block-Version (Revision) ist erforderlich.')
+    }
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}/restore`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body: { revision },
+    })
+  },
+
+  uploadAttachment(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    payload: PlannerAttachmentUploadPayload,
+  ): Promise<unknown> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}/attachments`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body: payload,
+      timeout: 60_000,
+    })
+  },
+
+  createLinkAttachment(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    payload: PlannerAttachmentLinkPayload,
+  ): Promise<unknown> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}/attachments/links`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  archiveAttachment(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    attachmentId: string,
+    revision: number,
+  ): Promise<unknown> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    const safeAttachmentId = assertUnsignedBigIntId(attachmentId, 'Anhang-ID')
+    if (!Number.isInteger(revision) || revision < 1 || revision > 4294967295) {
+      throw new Error('Eine gültige Anhang-Version (Revision) ist erforderlich.')
+    }
+    return $fetch(
+      `${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}/attachments/${safeAttachmentId}`,
+      {
+        ...mutationOptions(),
+        method: 'DELETE',
+        query: { revision },
+      },
+    )
+  },
+
+  attachmentDownloadUrl: plannerAttachmentDownloadUrl,
 
   getPeople(organizationId: string, actionId: string, signal?: AbortSignal): Promise<unknown> {
     return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/people`, {

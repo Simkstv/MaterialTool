@@ -47,7 +47,7 @@ public sealed class ActionPlannerRepository(
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
 
       await ValidateWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId, ct);
-      await ValidateRecipeAsync(c, t, orgId, values.RecipeId, ct);
+      await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, ct);
       await ValidatePeopleAsync(c, t, orgId, values.PeopleUserIds, ct);
       await ValidateMaterialsAndAvailabilityAsync(
         c, t, orgId, actionId, null, values.BlockDate, values.StartMinutes, values.EndMinutes,
@@ -81,6 +81,8 @@ public sealed class ActionPlannerRepository(
       var blockId = checked((ulong)cmd.LastInsertedId);
       await ReplaceBlockPeopleAsync(c, t, orgId, blockId, values.PeopleUserIds, ct);
       await ReplaceBlockMaterialsAsync(c, t, orgId, blockId, values.Materials, ct);
+      await ReplaceBlockCustomMaterialsAsync(c, t, orgId, blockId, values.CustomMaterials, ct);
+      await ReplaceBlockRecipesAsync(c, t, orgId, blockId, values.RecipeIds, ct);
 
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.create", new
       {
@@ -91,8 +93,10 @@ public sealed class ActionPlannerRepository(
         blockType = values.BlockType,
         workgroupId = values.WorkgroupId is null ? null : IdText(values.WorkgroupId.Value),
         recipeId = values.RecipeId is null ? null : IdText(values.RecipeId.Value),
+        recipeCount = values.RecipeIds.Count,
         peopleCount = values.PeopleUserIds.Count,
         materialsCount = values.Materials.Count,
+        customMaterialsCount = values.CustomMaterials.Count,
       }, ct);
 
       return await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
@@ -113,7 +117,7 @@ public sealed class ActionPlannerRepository(
       await LockBlockAsync(c, t, orgId, actionId, blockId, values.Revision, ct);
 
       await ValidateWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId, ct);
-      await ValidateRecipeAsync(c, t, orgId, values.RecipeId, ct);
+      await ValidateRecipesAsync(c, t, orgId, values.RecipeIds, ct);
       await ValidatePeopleAsync(c, t, orgId, values.PeopleUserIds, ct);
       await ValidateMaterialsAndAvailabilityAsync(
         c, t, orgId, actionId, blockId, values.BlockDate, values.StartMinutes, values.EndMinutes,
@@ -157,6 +161,8 @@ public sealed class ActionPlannerRepository(
 
       await ReplaceBlockPeopleAsync(c, t, orgId, blockId, values.PeopleUserIds, ct);
       await ReplaceBlockMaterialsAsync(c, t, orgId, blockId, values.Materials, ct);
+      await ReplaceBlockCustomMaterialsAsync(c, t, orgId, blockId, values.CustomMaterials, ct);
+      await ReplaceBlockRecipesAsync(c, t, orgId, blockId, values.RecipeIds, ct);
 
       await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.edit", new
       {
@@ -167,8 +173,10 @@ public sealed class ActionPlannerRepository(
         blockType = values.BlockType,
         workgroupId = values.WorkgroupId is null ? null : IdText(values.WorkgroupId.Value),
         recipeId = values.RecipeId is null ? null : IdText(values.RecipeId.Value),
+        recipeCount = values.RecipeIds.Count,
         peopleCount = values.PeopleUserIds.Count,
         materialsCount = values.Materials.Count,
+        customMaterialsCount = values.CustomMaterials.Count,
       }, ct);
 
       return await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
@@ -188,20 +196,8 @@ public sealed class ActionPlannerRepository(
       EnsureBlockDateWithinAction(values.BlockDate, metadata.DateRange);
       await LockBlockAsync(c, t, orgId, actionId, blockId, values.Revision, ct);
 
-      // Re-validate existing material bookings if the block moved to a date outside
-      // the previous range or into another overlapping slot.
-      var existingMaterials = new List<ActionPlannerMaterialWriteValues>();
-      await using (var matCmd = Command(c, t, """
-        SELECT material_id, quantity
-        FROM action_planner_block_materials
-        WHERE organization_id = @org AND block_id = @block
-        ORDER BY position, material_id;
-        """, ("@org", orgId), ("@block", blockId)))
-      await using (var reader = await matCmd.ExecuteReaderAsync(ct))
-      {
-        while (await reader.ReadAsync(ct))
-          existingMaterials.Add(new ActionPlannerMaterialWriteValues(reader.GetUInt32(0), reader.GetUInt32(1)));
-      }
+      // Re-validate existing catalog material bookings when moved to another slot.
+      var existingMaterials = await ReadBlockMaterialRowsAsync(c, t, orgId, blockId, ct);
       if (existingMaterials.Count > 0)
       {
         await ValidateMaterialsAndAvailabilityAsync(
@@ -247,7 +243,7 @@ public sealed class ActionPlannerRepository(
       return await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
     }, ct);
 
-  public Task ArchiveBlockAsync(
+  public Task<uint> ArchiveBlockAsync(
     ulong actorId,
     ulong orgId,
     ulong actionId,
@@ -283,7 +279,292 @@ public sealed class ActionPlannerRepository(
       {
         actionId = IdText(actionId),
       }, ct);
-      return true;
+      return revision + 1;
+    }, ct);
+
+  public Task<ActionPlannerBlockDto> RestoreBlockAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    uint revision,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    {
+      var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+
+      DateOnly blockDate;
+      ushort startMinutes;
+      ushort endMinutes;
+      uint currentRevision;
+      bool isArchived;
+
+      await using (var lockCmd = Command(c, t, """
+        SELECT block_date, start_minutes, end_minutes, revision, archived_at IS NOT NULL
+        FROM action_planner_blocks
+        WHERE organization_id = @org AND action_id = @action AND id = @block
+        FOR UPDATE;
+        """, ("@org", orgId), ("@action", actionId), ("@block", blockId)))
+      await using (var reader = await lockCmd.ExecuteReaderAsync(ct))
+      {
+        if (!await reader.ReadAsync(ct))
+          throw new AppException(404, "PLANNER_BLOCK_NOT_FOUND", "Der Planerblock wurde nicht gefunden.");
+        blockDate = DateOnly.FromDateTime(reader.GetDateTime(0));
+        startMinutes = reader.GetUInt16(1);
+        endMinutes = reader.GetUInt16(2);
+        currentRevision = reader.GetUInt32(3);
+        isArchived = reader.GetBoolean(4);
+      }
+
+      if (!isArchived)
+        throw new AppException(409, "PLANNER_BLOCK_NOT_ARCHIVED",
+          "Der Planerblock ist bereits aktiv und kann nicht erneut wiederhergestellt werden.");
+      if (currentRevision != revision)
+        throw RevisionConflict();
+
+      EnsureBlockDateWithinAction(blockDate, metadata.DateRange);
+
+      var existingMaterials = await ReadBlockMaterialRowsAsync(c, t, orgId, blockId, ct);
+      if (existingMaterials.Count > 0)
+      {
+        await ValidateMaterialsAndAvailabilityAsync(
+          c, t, orgId, actionId, blockId, blockDate, startMinutes, endMinutes,
+          metadata.DateRange, existingMaterials, ct);
+      }
+
+      await using var cmd = Command(c, t, """
+        UPDATE action_planner_blocks
+        SET archived_at = NULL,
+            updated_by_user_id = @actor,
+            revision = revision + 1
+        WHERE organization_id = @org
+          AND action_id = @action
+          AND id = @block
+          AND revision = @revision
+          AND archived_at IS NOT NULL;
+        """,
+        ("@org", orgId),
+        ("@action", actionId),
+        ("@block", blockId),
+        ("@revision", revision),
+        ("@actor", actorId));
+      if (await cmd.ExecuteNonQueryAsync(ct) != 1)
+        throw RevisionConflict();
+
+      await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.restore", new
+      {
+        actionId = IdText(actionId),
+      }, ct);
+
+      return await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
+    }, ct);
+
+  // --------------------------------------------------
+  // Attachments
+  // --------------------------------------------------
+
+  public Task<(ActionPlannerBlockAttachmentDto Attachment, ActionPlannerBlockDto Block)> CreateFileAttachmentAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    ActionPlannerAttachmentUploadValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    {
+      await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+      await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
+
+      await using var cmd = Command(c, t, """
+        INSERT INTO action_planner_block_attachments (
+          organization_id, block_id, uploaded_by_user_id, kind,
+          file_name, content_type, byte_size, sha256_hex, content,
+          external_url, thumbnail_url, revision
+        ) VALUES (
+          @org, @block, @actor, 'file',
+          @fileName, @contentType, @byteSize, @sha256, @content,
+          NULL, NULL, 1
+        );
+        """,
+        ("@org", orgId),
+        ("@block", blockId),
+        ("@actor", actorId),
+        ("@fileName", values.FileName),
+        ("@contentType", values.ContentType),
+        ("@byteSize", (uint)values.Content.Length),
+        ("@sha256", values.Sha256Hex),
+        ("@content", values.Content));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      var attachmentId = checked((ulong)cmd.LastInsertedId);
+      await BumpBlockRevisionAsync(c, t, orgId, actionId, blockId, actorId, ct);
+
+      await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.attachment.add", new
+      {
+        actionId = IdText(actionId),
+        attachmentId = IdText(attachmentId),
+        kind = "file",
+        fileName = values.FileName,
+        byteSize = values.Content.Length,
+      }, ct);
+
+      var block = await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
+      var attachment = block.Attachments.First(a => a.Id == IdText(attachmentId));
+      return (attachment, block);
+    }, ct);
+
+  public Task<(ActionPlannerBlockAttachmentDto Attachment, ActionPlannerBlockDto Block)> CreateLinkAttachmentAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    ActionPlannerAttachmentLinkValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    {
+      await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+      await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
+
+      await using var cmd = Command(c, t, """
+        INSERT INTO action_planner_block_attachments (
+          organization_id, block_id, uploaded_by_user_id, kind,
+          file_name, content_type, byte_size, sha256_hex, content,
+          external_url, thumbnail_url, revision
+        ) VALUES (
+          @org, @block, @actor, 'link',
+          @title, 'text/uri-list', NULL, NULL, NULL,
+          @url, @thumbnailUrl, 1
+        );
+        """,
+        ("@org", orgId),
+        ("@block", blockId),
+        ("@actor", actorId),
+        ("@title", values.Title),
+        ("@url", values.ExternalUrl),
+        ("@thumbnailUrl", values.ThumbnailUrl));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      var attachmentId = checked((ulong)cmd.LastInsertedId);
+      await BumpBlockRevisionAsync(c, t, orgId, actionId, blockId, actorId, ct);
+
+      await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.attachment.add", new
+      {
+        actionId = IdText(actionId),
+        attachmentId = IdText(attachmentId),
+        kind = "link",
+        fileName = values.Title,
+      }, ct);
+
+      var block = await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
+      var attachment = block.Attachments.First(a => a.Id == IdText(attachmentId));
+      return (attachment, block);
+    }, ct);
+
+  public Task<ActionPlannerBlockAttachmentDownloadDto> DownloadAttachmentAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    ulong attachmentId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    {
+      await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+
+      await using var cmd = Command(c, t, """
+        SELECT a.file_name, a.content_type, a.content
+        FROM action_planner_block_attachments a
+        JOIN action_planner_blocks b
+          ON b.organization_id = a.organization_id AND b.id = a.block_id
+        WHERE a.organization_id = @org
+          AND b.action_id = @action
+          AND a.block_id = @block
+          AND a.id = @attachmentId
+          AND a.kind = 'file'
+          AND a.archived_at IS NULL
+          AND b.archived_at IS NULL;
+        """,
+        ("@org", orgId),
+        ("@action", actionId),
+        ("@block", blockId),
+        ("@attachmentId", attachmentId));
+      await using var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "PLANNER_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.");
+
+      var fileName = reader.GetString(0);
+      var contentType = reader.GetString(1);
+      if (await reader.IsDBNullAsync(2, ct))
+        throw new AppException(404, "PLANNER_ATTACHMENT_NOT_FOUND", "Der Dateiinhalt ist nicht verfügbar.");
+
+      await using var stream = reader.GetStream(2);
+      using var memory = new MemoryStream();
+      await stream.CopyToAsync(memory, ct);
+      return new ActionPlannerBlockAttachmentDownloadDto(fileName, contentType, memory.ToArray());
+    }, ct);
+
+  public Task<ActionPlannerBlockDto> ArchiveAttachmentAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    ulong attachmentId,
+    uint revision,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    {
+      await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+      await LockActiveBlockAnyRevisionAsync(c, t, orgId, actionId, blockId, ct);
+
+      await using (var lockAtt = Command(c, t, """
+        SELECT revision FROM action_planner_block_attachments
+        WHERE organization_id = @org
+          AND block_id = @block
+          AND id = @attachmentId
+          AND archived_at IS NULL
+        FOR UPDATE;
+        """, ("@org", orgId), ("@block", blockId), ("@attachmentId", attachmentId)))
+      {
+        var current = await lockAtt.ExecuteScalarAsync(ct);
+        if (current is null || current is DBNull)
+          throw new AppException(404, "PLANNER_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.");
+        if (Convert.ToUInt32(current, CultureInfo.InvariantCulture) != revision)
+          throw new AppException(409, "PLANNER_ATTACHMENT_REVISION_CONFLICT",
+            "Der Anhang wurde zwischenzeitlich geändert. Bitte lade den Planer erneut.");
+      }
+
+      await using var cmd = Command(c, t, """
+        UPDATE action_planner_block_attachments
+        SET archived_at = CURRENT_TIMESTAMP(6),
+            revision = revision + 1
+        WHERE organization_id = @org
+          AND block_id = @block
+          AND id = @attachmentId
+          AND revision = @revision
+          AND archived_at IS NULL;
+        """,
+        ("@org", orgId),
+        ("@block", blockId),
+        ("@attachmentId", attachmentId),
+        ("@revision", revision));
+      if (await cmd.ExecuteNonQueryAsync(ct) != 1)
+        throw new AppException(409, "PLANNER_ATTACHMENT_REVISION_CONFLICT",
+          "Der Anhang wurde zwischenzeitlich geändert. Bitte lade den Planer erneut.");
+
+      await BumpBlockRevisionAsync(c, t, orgId, actionId, blockId, actorId, ct);
+
+      await AuditBlockAsync(c, t, actorId, orgId, blockId, "ActionPlannerBlock.attachment.delete", new
+      {
+        actionId = IdText(actionId),
+        attachmentId = IdText(attachmentId),
+      }, ct);
+
+      return await LoadSingleBlockAsync(c, t, orgId, actionId, blockId, ct);
     }, ct);
 
   public Task<IReadOnlyList<ActionPlannerPersonOptionDto>> GetPeopleAsync(
@@ -534,25 +815,42 @@ public sealed class ActionPlannerRepository(
       throw new AppException(400, "INVALID_WORKGROUP", "Der ausgewählte Arbeitskreis wurde für diese Aktion nicht gefunden.");
   }
 
-  private static async Task ValidateRecipeAsync(
+  private static async Task ValidateRecipesAsync(
     MySqlConnection c,
     MySqlTransaction t,
     ulong orgId,
-    ulong? recipeId,
+    IReadOnlyList<ulong> recipeIds,
     CancellationToken ct
   )
   {
-    if (!recipeId.HasValue) return;
+    if (recipeIds.Count == 0) return;
     if (!await TableExistsAsync(c, t, "recipes", ct)) return;
 
     var cols = await GetTableColumnsAsync(c, t, "recipes", ct);
     var archiveFilter = cols.Contains("archived_at") ? " AND archived_at IS NULL" : "";
-    await using var cmd = Command(c, t, $"""
-      SELECT 1 FROM recipes
-      WHERE organization_id = @org AND id = @id{archiveFilter};
-      """, ("@org", orgId), ("@id", recipeId.Value));
-    if (await cmd.ExecuteScalarAsync(ct) is null)
-      throw new AppException(400, "INVALID_RECIPE", "Das verknüpfte Rezept wurde in dieser Organisation nicht gefunden.");
+    var parameters = new List<(string Name, object? Value)>(recipeIds.Count + 1)
+    {
+      ("@org", orgId),
+    };
+    var placeholders = new string[recipeIds.Count];
+    for (var i = 0; i < recipeIds.Count; i++)
+    {
+      placeholders[i] = $"@r{i}";
+      parameters.Add((placeholders[i], recipeIds[i]));
+    }
+
+    var found = new HashSet<ulong>();
+    await using (var cmd = Command(c, t, $"""
+      SELECT id FROM recipes
+      WHERE organization_id = @org AND id IN ({string.Join(",", placeholders)}){archiveFilter};
+      """, parameters.ToArray()))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct)) found.Add(reader.GetUInt64(0));
+    }
+
+    if (found.Count != recipeIds.Count)
+      throw new AppException(400, "INVALID_RECIPE", "Mindestens ein verknüpftes Rezept wurde in dieser Organisation nicht gefunden.");
   }
 
   private static async Task ValidatePeopleAsync(
@@ -591,6 +889,27 @@ public sealed class ActionPlannerRepository(
     if (found.Count != userIds.Count)
       throw new AppException(400, "INVALID_PLANNER_PEOPLE",
         "Mindestens eine ausgewählte Person ist kein aktives Mitglied dieser Organisation.");
+  }
+
+  private static async Task<List<ActionPlannerMaterialWriteValues>> ReadBlockMaterialRowsAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong blockId,
+    CancellationToken ct
+  )
+  {
+    var list = new List<ActionPlannerMaterialWriteValues>();
+    await using var matCmd = Command(c, t, """
+      SELECT material_id, quantity
+      FROM action_planner_block_materials
+      WHERE organization_id = @org AND block_id = @block
+      ORDER BY position, material_id;
+      """, ("@org", orgId), ("@block", blockId));
+    await using var reader = await matCmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      list.Add(new ActionPlannerMaterialWriteValues(reader.GetUInt32(0), reader.GetUInt32(1)));
+    return list;
   }
 
   private static async Task ValidateMaterialsAndAvailabilityAsync(
@@ -657,7 +976,6 @@ public sealed class ActionPlannerRepository(
           $"Das Material \"{meta.Name}\" ist archiviert und kann nicht neu gebucht oder verändert werden.");
     }
 
-    // Check overlapping bookings across the action date range (or block date if no action range is available).
     var rangeStart = actionDateRange is not null
       ? DateOnly.ParseExact(actionDateRange.StartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture)
       : blockDate;
@@ -675,16 +993,29 @@ public sealed class ActionPlannerRepository(
       if (materialMeta[item.MaterialId].Archived) continue;
       if (!availById.TryGetValue(item.MaterialId, out var row)) continue;
 
-      // Compute peak simultaneous usage including this candidate block.
+      var candidateDateText = FormatDate(blockDate);
       var bookings = row.Bookings
         .Concat([new ActionPlannerMaterialBookingConflictDto(
-          "candidate", IdText(actionId), "", FormatDate(blockDate), startMinutes, endMinutes, item.Quantity, true)])
+          "candidate", IdText(actionId), "", candidateDateText, startMinutes, endMinutes, item.Quantity, true)])
         .ToList();
       var peakBooked = ComputePeakBookedQuantity(bookings, actionId);
       if (peakBooked > row.TotalStock)
       {
+        var slotBookedWithoutCandidate = ComputeSlotBookedQuantity(
+          row.Bookings, actionId, candidateDateText, startMinutes, endMinutes);
+        var slotAvailable = row.TotalStock > slotBookedWithoutCandidate
+          ? row.TotalStock - (uint)slotBookedWithoutCandidate
+          : 0u;
+
+        if (slotBookedWithoutCandidate + item.Quantity > row.TotalStock)
+        {
+          throw new AppException(409, "MATERIAL_OVERBOOKED",
+            $"Nicht genügend Bestand für \"{row.Name}\" im Zeitraum {candidateDateText} ({startMinutes / 60:00}:{startMinutes % 60:00}–{endMinutes / 60:00}:{endMinutes % 60:00}) " +
+            $"(verfügbar: {slotAvailable}, benötigt: {item.Quantity}, Bestand: {row.TotalStock}).");
+        }
+
         throw new AppException(409, "MATERIAL_OVERBOOKED",
-          $"Nicht genügend Bestand für \"{row.Name}\" im Zeitraum {FormatDate(rangeStart)} bis {FormatDate(rangeEnd)} " +
+          $"Nicht genügend Bestand für \"{row.Name}\" im Aktionszeitraum {FormatDate(rangeStart)} bis {FormatDate(rangeEnd)} " +
           $"(verfügbar: {row.AvailableQuantity}, benötigt: {item.Quantity}, Bestand: {row.TotalStock}).");
       }
     }
@@ -702,24 +1033,45 @@ public sealed class ActionPlannerRepository(
     CancellationToken ct
   )
   {
+    var hasActionsTable = await TableExistsAsync(c, t, "actions", ct);
+    var actionsCols = hasActionsTable
+      ? await GetTableColumnsAsync(c, t, "actions", ct)
+      : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var actionsHasArchived = actionsCols.Contains("archived_at");
+    var actionsHasDateRange = actionsCols.Contains("start_date") && actionsCols.Contains("end_date");
+
+    var actionJoin = hasActionsTable
+      ? "JOIN actions a ON a.organization_id = b.organization_id AND a.id = b.action_id"
+      : "";
+    var actionActiveFilter = hasActionsTable && actionsHasArchived
+      ? " AND a.archived_at IS NULL"
+      : "";
+    // Same-action bookings are bounded to the queried window; other active actions
+    // whose date ranges overlap the queried window reserve their peak equipment demand.
+    var windowOverlapFilter = hasActionsTable && actionsHasDateRange
+      ? "((b.action_id = @action AND b.block_date BETWEEN @start AND @end) OR (b.action_id <> @action AND a.start_date <= @end AND a.end_date >= @start))"
+      : "b.block_date BETWEEN @start AND @end";
+
     var materialMap = new Dictionary<uint, (string Name, string Category, uint Stock, bool Archived)>();
-    var matSql = """
+    var matSql = $"""
       SELECT m.id, m.name, m.category, m.quantity, m.archived_at IS NOT NULL
       FROM materials m
       WHERE m.organization_id = @org
         AND (m.archived_at IS NULL OR EXISTS (
           SELECT 1 FROM action_planner_block_materials bm
           JOIN action_planner_blocks b ON b.organization_id = bm.organization_id AND b.id = bm.block_id
+          {actionJoin}
           WHERE bm.organization_id = m.organization_id
             AND bm.material_id = m.id
-            AND b.archived_at IS NULL
-            AND b.block_date BETWEEN @start AND @end
+            AND b.archived_at IS NULL{actionActiveFilter}
+            AND {windowOverlapFilter}
         ))
       ORDER BY m.name, m.id;
       """;
     var matParams = new List<(string Name, object? Value)>
     {
       ("@org", orgId),
+      ("@action", actionId),
       ("@start", startDate.ToDateTime(TimeOnly.MinValue)),
       ("@end", endDate.ToDateTime(TimeOnly.MinValue)),
     };
@@ -754,6 +1106,7 @@ public sealed class ActionPlannerRepository(
     var bookParams = new List<(string Name, object? Value)>
     {
       ("@org", orgId),
+      ("@action", actionId),
       ("@start", startDate.ToDateTime(TimeOnly.MinValue)),
       ("@end", endDate.ToDateTime(TimeOnly.MinValue)),
       ("@excludeBlock", excludeBlockId),
@@ -776,9 +1129,10 @@ public sealed class ActionPlannerRepository(
       FROM action_planner_block_materials bm
       JOIN action_planner_blocks b
         ON b.organization_id = bm.organization_id AND b.id = bm.block_id
+      {actionJoin}
       WHERE bm.organization_id = @org
-        AND b.archived_at IS NULL
-        AND b.block_date BETWEEN @start AND @end
+        AND b.archived_at IS NULL{actionActiveFilter}
+        AND {windowOverlapFilter}
         AND (@excludeBlock IS NULL OR b.id <> @excludeBlock){extraFilter}
       ORDER BY b.block_date, b.start_minutes, b.id;
       """, bookParams.ToArray()))
@@ -843,6 +1197,29 @@ public sealed class ActionPlannerRepository(
     return otherActionsReserved + sameActionPeak;
   }
 
+  private static ulong ComputeSlotBookedQuantity(
+    IReadOnlyList<ActionPlannerMaterialBookingConflictDto> existingBookings,
+    ulong currentActionId,
+    string blockDate,
+    ushort startMinutes,
+    ushort endMinutes
+  )
+  {
+    if (existingBookings.Count == 0) return 0;
+
+    var currentActionText = IdText(currentActionId);
+    ulong otherActionsReserved = 0;
+    foreach (var group in existingBookings.Where(b => b.ActionId != currentActionText).GroupBy(b => b.ActionId))
+      otherActionsReserved += PeakConcurrentWithinBookings(group);
+
+    var overlappingSameAction = existingBookings.Where(b =>
+      b.ActionId == currentActionText
+      && b.BlockDate == blockDate
+      && b.StartMinutes < endMinutes
+      && b.EndMinutes > startMinutes);
+    return otherActionsReserved + PeakConcurrentWithinBookings(overlappingSameAction);
+  }
+
   private static ulong PeakConcurrentWithinBookings(IEnumerable<ActionPlannerMaterialBookingConflictDto> bookings)
   {
     ulong maxPeak = 0;
@@ -887,6 +1264,47 @@ public sealed class ActionPlannerRepository(
       throw new AppException(404, "PLANNER_BLOCK_NOT_FOUND", "Der Planerblock wurde nicht gefunden.");
     if (Convert.ToUInt32(current, CultureInfo.InvariantCulture) != revision)
       throw RevisionConflict();
+  }
+
+  private static async Task LockActiveBlockAnyRevisionAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT 1 FROM action_planner_blocks
+      WHERE organization_id = @org AND action_id = @action AND id = @block AND archived_at IS NULL
+      FOR UPDATE;
+      """, ("@org", orgId), ("@action", actionId), ("@block", blockId));
+    if (await cmd.ExecuteScalarAsync(ct) is null)
+      throw new AppException(404, "PLANNER_BLOCK_NOT_FOUND", "Der Planerblock wurde nicht gefunden.");
+  }
+
+  private static async Task BumpBlockRevisionAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong actionId,
+    ulong blockId,
+    ulong actorId,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      UPDATE action_planner_blocks
+      SET revision = revision + 1,
+          updated_by_user_id = @actor
+      WHERE organization_id = @org
+        AND action_id = @action
+        AND id = @block
+        AND archived_at IS NULL;
+      """, ("@org", orgId), ("@action", actionId), ("@block", blockId), ("@actor", actorId));
+    if (await cmd.ExecuteNonQueryAsync(ct) != 1)
+      throw new AppException(404, "PLANNER_BLOCK_NOT_FOUND", "Der Planerblock wurde nicht gefunden.");
   }
 
   private static async Task ReplaceBlockPeopleAsync(
@@ -948,6 +1366,69 @@ public sealed class ActionPlannerRepository(
     }
   }
 
+  private static async Task ReplaceBlockCustomMaterialsAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong blockId,
+    IReadOnlyList<ActionPlannerCustomMaterialWriteValues> customMaterials,
+    CancellationToken ct
+  )
+  {
+    await using (var del = Command(c, t, """
+      DELETE FROM action_planner_block_custom_materials
+      WHERE organization_id = @org AND block_id = @block;
+      """, ("@org", orgId), ("@block", blockId)))
+    {
+      await del.ExecuteNonQueryAsync(ct);
+    }
+
+    for (var i = 0; i < customMaterials.Count; i++)
+    {
+      await using var ins = Command(c, t, """
+        INSERT INTO action_planner_block_custom_materials (organization_id, block_id, name, quantity, position)
+        VALUES (@org, @block, @name, @quantity, @position);
+        """,
+        ("@org", orgId),
+        ("@block", blockId),
+        ("@name", customMaterials[i].Name),
+        ("@quantity", customMaterials[i].Quantity),
+        ("@position", (uint)i));
+      await ins.ExecuteNonQueryAsync(ct);
+    }
+  }
+
+  private static async Task ReplaceBlockRecipesAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong blockId,
+    IReadOnlyList<ulong> recipeIds,
+    CancellationToken ct
+  )
+  {
+    await using (var del = Command(c, t, """
+      DELETE FROM action_planner_block_recipes
+      WHERE organization_id = @org AND block_id = @block;
+      """, ("@org", orgId), ("@block", blockId)))
+    {
+      await del.ExecuteNonQueryAsync(ct);
+    }
+
+    for (var i = 0; i < recipeIds.Count; i++)
+    {
+      await using var ins = Command(c, t, """
+        INSERT INTO action_planner_block_recipes (organization_id, block_id, recipe_id, position)
+        VALUES (@org, @block, @recipe, @position);
+        """,
+        ("@org", orgId),
+        ("@block", blockId),
+        ("@recipe", recipeIds[i]),
+        ("@position", (uint)i));
+      await ins.ExecuteNonQueryAsync(ct);
+    }
+  }
+
   private static async Task<ActionPlannerBlockDto> LoadSingleBlockAsync(
     MySqlConnection c,
     MySqlTransaction t,
@@ -973,15 +1454,17 @@ public sealed class ActionPlannerRepository(
   )
   {
     var hasRecipesTable = await TableExistsAsync(c, t, "recipes", ct);
+    var recipeNameCol = (string?)null;
     var recipeNameExpr = "NULL";
     var recipeJoin = "";
     if (hasRecipesTable)
     {
       var recipeCols = await GetTableColumnsAsync(c, t, "recipes", ct);
-      var nameCol = recipeCols.Contains("title") ? "r.title" : recipeCols.Contains("name") ? "r.name" : null;
+      var nameCol = recipeCols.Contains("title") ? "title" : recipeCols.Contains("name") ? "name" : null;
       if (nameCol is not null && recipeCols.Contains("organization_id") && recipeCols.Contains("id"))
       {
-        recipeNameExpr = nameCol;
+        recipeNameCol = nameCol;
+        recipeNameExpr = $"r.{nameCol}";
         recipeJoin = "LEFT JOIN recipes r ON r.organization_id = b.organization_id AND r.id = b.recipe_id";
       }
     }
@@ -1037,6 +1520,9 @@ public sealed class ActionPlannerRepository(
 
     var peopleByBlock = rawBlocks.ToDictionary(b => b.Id, _ => new List<ActionPlannerBlockPersonDto>());
     var materialsByBlock = rawBlocks.ToDictionary(b => b.Id, _ => new List<ActionPlannerBlockMaterialDto>());
+    var customMaterialsByBlock = rawBlocks.ToDictionary(b => b.Id, _ => new List<ActionPlannerBlockCustomMaterialDto>());
+    var recipesByBlock = rawBlocks.ToDictionary(b => b.Id, _ => new List<ActionPlannerBlockRecipeDto>());
+    var attachmentsByBlock = rawBlocks.ToDictionary(b => b.Id, _ => new List<ActionPlannerBlockAttachmentDto>());
 
     await using (var cmd = Command(c, t, $"""
       SELECT bp.block_id, u.id, u.firstname, u.lastname, u.email, u.avatar_key
@@ -1096,27 +1582,143 @@ public sealed class ActionPlannerRepository(
       }
     }
 
+    await using (var cmd = Command(c, t, $"""
+      SELECT cm.block_id, cm.id, cm.name, cm.quantity
+      FROM action_planner_block_custom_materials cm
+      JOIN action_planner_blocks b
+        ON b.organization_id = cm.organization_id AND b.id = cm.block_id
+      WHERE cm.organization_id = @org
+        AND b.action_id = @action
+        AND b.archived_at IS NULL{blockFilter}
+      ORDER BY cm.block_id, cm.position, cm.id;
+      """, ("@org", orgId), ("@action", actionId), ("@blockId", onlyBlockId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        var bid = reader.GetUInt64(0);
+        if (!customMaterialsByBlock.TryGetValue(bid, out var list)) continue;
+        list.Add(new ActionPlannerBlockCustomMaterialDto(
+          IdText(reader.GetUInt64(1)),
+          reader.GetString(2),
+          reader.GetUInt32(3)));
+      }
+    }
+
+    var joinRecipeNameExpr = recipeNameCol is not null ? $"COALESCE(r.{recipeNameCol}, '')" : "''";
+    var joinRecipeSql = recipeNameCol is not null
+      ? "LEFT JOIN recipes r ON r.organization_id = br.organization_id AND r.id = br.recipe_id"
+      : "";
+    await using (var cmd = Command(c, t, $"""
+      SELECT br.block_id, br.recipe_id, {joinRecipeNameExpr}
+      FROM action_planner_block_recipes br
+      JOIN action_planner_blocks b
+        ON b.organization_id = br.organization_id AND b.id = br.block_id
+      {joinRecipeSql}
+      WHERE br.organization_id = @org
+        AND b.action_id = @action
+        AND b.archived_at IS NULL{blockFilter}
+      ORDER BY br.block_id, br.position, br.recipe_id;
+      """, ("@org", orgId), ("@action", actionId), ("@blockId", onlyBlockId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        var bid = reader.GetUInt64(0);
+        if (!recipesByBlock.TryGetValue(bid, out var list)) continue;
+        list.Add(new ActionPlannerBlockRecipeDto(
+          IdText(reader.GetUInt64(1)),
+          reader.IsDBNull(2) ? "" : reader.GetString(2)));
+      }
+    }
+
+    await using (var cmd = Command(c, t, $"""
+      SELECT
+        a.block_id,
+        a.id,
+        a.kind,
+        a.file_name,
+        a.content_type,
+        a.byte_size,
+        a.external_url,
+        a.thumbnail_url,
+        a.uploaded_by_user_id,
+        CONCAT_WS(' ', u.firstname, u.lastname),
+        a.revision,
+        a.created_at
+      FROM action_planner_block_attachments a
+      JOIN action_planner_blocks b
+        ON b.organization_id = a.organization_id AND b.id = a.block_id
+      LEFT JOIN users u ON u.id = a.uploaded_by_user_id
+      WHERE a.organization_id = @org
+        AND b.action_id = @action
+        AND a.archived_at IS NULL
+        AND b.archived_at IS NULL{blockFilter}
+      ORDER BY a.block_id, a.id;
+      """, ("@org", orgId), ("@action", actionId), ("@blockId", onlyBlockId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        var bid = reader.GetUInt64(0);
+        if (!attachmentsByBlock.TryGetValue(bid, out var list)) continue;
+        var uploaderId = reader.IsDBNull(8) ? null : IdText(reader.GetUInt64(8));
+        var uploaderName = reader.IsDBNull(9) ? "" : reader.GetString(9).Trim();
+        list.Add(new ActionPlannerBlockAttachmentDto(
+          IdText(reader.GetUInt64(1)),
+          reader.GetString(2),
+          reader.GetString(3),
+          reader.GetString(4),
+          reader.IsDBNull(5) ? null : reader.GetUInt32(5),
+          reader.IsDBNull(6) ? null : reader.GetString(6),
+          reader.IsDBNull(7) ? null : reader.GetString(7),
+          uploaderId,
+          uploaderName.Length == 0 ? "Unbekannt" : uploaderName,
+          reader.GetUInt32(10),
+          reader.GetDateTime(11).ToString(DateTimeFormat, CultureInfo.InvariantCulture)));
+      }
+    }
+
     var orgText = IdText(orgId);
     var actionText = IdText(actionId);
-    return rawBlocks.Select(row => new ActionPlannerBlockDto(
-      IdText(row.Id),
-      orgText,
-      actionText,
-      FormatDate(row.BlockDate),
-      row.StartMinutes,
-      row.EndMinutes,
-      row.Title,
-      row.BlockType,
-      row.WorkgroupId is null ? null : IdText(row.WorkgroupId.Value),
-      row.RecipeId is null ? null : IdText(row.RecipeId.Value),
-      row.RecipeName,
-      row.NotesHtml,
-      row.PreferredCol,
-      row.Revision,
-      row.CreatedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
-      row.UpdatedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
-      peopleByBlock[row.Id],
-      materialsByBlock[row.Id])).ToList();
+    return rawBlocks.Select(row =>
+    {
+      var blockRecipes = recipesByBlock[row.Id];
+      if (blockRecipes.Count == 0 && row.RecipeId.HasValue)
+      {
+        blockRecipes = [new ActionPlannerBlockRecipeDto(IdText(row.RecipeId.Value), row.RecipeName ?? "")];
+      }
+      var recipeIds = blockRecipes.Select(r => r.Id).ToList();
+      var primaryRecipeId = recipeIds.Count > 0 ? recipeIds[0] : null;
+      var nonEmptyNames = blockRecipes.Select(r => r.Name).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+      var recipeName = nonEmptyNames.Count > 0
+        ? string.Join(", ", nonEmptyNames)
+        : row.RecipeName;
+
+      return new ActionPlannerBlockDto(
+        IdText(row.Id),
+        orgText,
+        actionText,
+        FormatDate(row.BlockDate),
+        row.StartMinutes,
+        row.EndMinutes,
+        row.Title,
+        row.BlockType,
+        row.WorkgroupId is null ? null : IdText(row.WorkgroupId.Value),
+        primaryRecipeId,
+        recipeName,
+        row.NotesHtml,
+        row.PreferredCol,
+        row.Revision,
+        row.CreatedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
+        row.UpdatedAt.ToString(DateTimeFormat, CultureInfo.InvariantCulture),
+        peopleByBlock[row.Id],
+        materialsByBlock[row.Id],
+        customMaterialsByBlock[row.Id],
+        recipeIds,
+        blockRecipes,
+        attachmentsByBlock[row.Id]);
+    }).ToList();
   }
 
   private sealed record BlockRow(

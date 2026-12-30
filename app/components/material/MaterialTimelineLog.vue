@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { toast } from 'vue-sonner'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
+import {
+  MAX_MATERIAL_LOG_PHOTO_BYTES,
+  inferMaterialLogPhotoMimeType,
+} from '@/lib/materialLogEntries'
 import {
   AlertTriangle,
   Calendar,
   Check,
   ChevronDown,
   CircleCheck,
+  History,
   ImagePlus,
   Lock,
   LockOpen,
@@ -54,16 +60,19 @@ export type ComposerLogType = Exclude<MaterialLogType, 'booking'>
 type ComposerOptionKey = 'note' | 'checked' | 'damaged' | 'defect'
 type LogFilterKey = 'all' | 'damage' | 'note' | 'booking'
 
+export type TimelineLogEntry = MaterialLogEntry & { isAudit?: boolean }
+
 export interface AddLogEntryPayload {
   type: ComposerLogType
   title?: string
   text: string
   photoUrl?: string | null
   photoName?: string | null
+  photoFile?: File | null
 }
 
 const props = withDefaults(defineProps<{
-  entries: MaterialLogEntry[]
+  entries: TimelineLogEntry[]
   currentUserName: string
   title?: string
   composerPlaceholder?: string
@@ -72,6 +81,7 @@ const props = withDefaults(defineProps<{
   showComposer?: boolean
   showFilters?: boolean
   showPinned?: boolean
+  showSystemToggle?: boolean
   clickableSources?: boolean
   auditMode?: boolean
 }>(), {
@@ -82,6 +92,7 @@ const props = withDefaults(defineProps<{
   showComposer: true,
   showFilters: true,
   showPinned: true,
+  showSystemToggle: false,
   clickableSources: false,
 })
 
@@ -98,7 +109,9 @@ const newNoteText = ref('')
 const selectedType = ref<ComposerOptionKey>('note')
 const selectedPhotoUrl = ref<string | null>(null)
 const selectedPhotoName = ref<string | null>(null)
+const selectedPhotoFile = ref<File | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const showSystemChanges = ref(true)
 
 const editingEntryId = ref<string | null>(null)
 const editNoteText = ref('')
@@ -198,7 +211,15 @@ const filterOptions = computed<{ key: LogFilterKey; label: string; count: number
   { key: 'booking', label: 'Buchungen', count: props.entries.filter(e => e.type === 'booking').length },
 ])
 
-function sortEntriesChronologically(list: MaterialLogEntry[]): MaterialLogEntry[] {
+function isAuditEntry(entry: TimelineLogEntry): boolean {
+  return Boolean(props.auditMode || entry.isAudit || entry.id.startsWith('audit:'))
+}
+
+const auditEntryCount = computed(() =>
+  props.entries.filter(isAuditEntry).length,
+)
+
+function sortEntriesChronologically(list: TimelineLogEntry[]): TimelineLogEntry[] {
   return [...list].sort((a, b) => {
     const aTime = a.timestamp ? Date.parse(a.timestamp) : NaN
     const bTime = b.timestamp ? Date.parse(b.timestamp) : NaN
@@ -210,11 +231,14 @@ function sortEntriesChronologically(list: MaterialLogEntry[]): MaterialLogEntry[
 }
 
 const pinnedEntries = computed(() =>
-  sortEntriesChronologically(props.entries.filter(isEntryPinned)),
+  sortEntriesChronologically(props.entries.filter(entry => !isAuditEntry(entry) && isEntryPinned(entry))),
 )
 
 const filteredTimelineEntries = computed(() => {
   let list = props.entries
+  if (props.showSystemToggle && !showSystemChanges.value) {
+    list = list.filter(entry => !isAuditEntry(entry))
+  }
   if (activeFilter.value === 'damage') {
     list = list.filter(entry => entry.type === 'damage')
   }
@@ -251,15 +275,15 @@ const timelineRows = computed(() => {
   })
 })
 
-function displayTitle(entry: MaterialLogEntry): string {
-  if (!props.auditMode && entry.type === 'note' && entry.text) {
+function displayTitle(entry: TimelineLogEntry): string {
+  if (!isAuditEntry(entry) && entry.type === 'note' && entry.text) {
     return entry.text
   }
   return entry.title.replace(/^Status:\s*/i, '')
 }
 
-function displayBody(entry: MaterialLogEntry): string | null {
-  if (!props.auditMode && entry.type === 'note' && entry.text) {
+function displayBody(entry: TimelineLogEntry): string | null {
+  if (!isAuditEntry(entry) && entry.type === 'note' && entry.text) {
     return null
   }
   return entry.text || null
@@ -288,8 +312,9 @@ function resolvedSubject(entry: MaterialLogEntry): string {
     .trim()
 }
 
-function canEditEntry(entry: MaterialLogEntry): boolean {
-  return !entry.readonly
+function canEditEntry(entry: TimelineLogEntry): boolean {
+  return !isAuditEntry(entry)
+    && !entry.readonly
     && (entry.type === 'note' || entry.type === 'checked')
     && !isLockEntry(entry)
     && !isUnlockEntry(entry)
@@ -297,8 +322,8 @@ function canEditEntry(entry: MaterialLogEntry): boolean {
     && entry.author === props.currentUserName
 }
 
-function canPinEntry(entry: MaterialLogEntry): boolean {
-  return entry.type !== 'booking' && !entry.resolved && !isResolvedEventEntry(entry)
+function canPinEntry(entry: TimelineLogEntry): boolean {
+  return !isAuditEntry(entry) && entry.type !== 'booking' && !entry.resolved && !isResolvedEventEntry(entry)
 }
 
 function triggerPhotoPick() {
@@ -311,10 +336,29 @@ async function handlePhotoSelected(event: Event) {
   input.value = ''
   if (!rawFile) return
 
+  if (!inferMaterialLogPhotoMimeType(rawFile)) {
+    toast.error('Bitte wähle ein JPEG-, PNG- oder WebP-Foto aus.')
+    return
+  }
+
   const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.damage)
+  if (file.size <= 0) {
+    toast.error('Das ausgewählte Foto ist leer.')
+    return
+  }
+  if (file.size > MAX_MATERIAL_LOG_PHOTO_BYTES) {
+    toast.error('Das Foto darf maximal 5 MB groß sein.')
+    return
+  }
+  if (!inferMaterialLogPhotoMimeType(file)) {
+    toast.error('Bitte wähle ein JPEG-, PNG- oder WebP-Foto aus.')
+    return
+  }
+
   if (selectedPhotoUrl.value?.startsWith('blob:')) {
     URL.revokeObjectURL(selectedPhotoUrl.value)
   }
+  selectedPhotoFile.value = file
   selectedPhotoUrl.value = URL.createObjectURL(file)
   selectedPhotoName.value = file.name
 }
@@ -323,6 +367,7 @@ function clearSelectedPhoto() {
   if (selectedPhotoUrl.value?.startsWith('blob:')) {
     URL.revokeObjectURL(selectedPhotoUrl.value)
   }
+  selectedPhotoFile.value = null
   selectedPhotoUrl.value = null
   selectedPhotoName.value = null
 }
@@ -336,12 +381,18 @@ function submitNewEntry() {
     text,
     photoUrl: selectedPhotoUrl.value,
     photoName: selectedPhotoName.value,
+    photoFile: selectedPhotoFile.value,
   })
   newNoteText.value = ''
   selectedType.value = 'note'
+  selectedPhotoFile.value = null
   selectedPhotoUrl.value = null
   selectedPhotoName.value = null
 }
+
+onBeforeUnmount(() => {
+  clearSelectedPhoto()
+})
 
 function startEditingEntry(entry: MaterialLogEntry) {
   editingEntryId.value = entry.id
@@ -420,6 +471,7 @@ function resetState() {
   editingEntryId.value = null
   editNoteText.value = ''
   activeFilter.value = 'all'
+  showSystemChanges.value = true
   minTimelineHeight.value = null
 }
 
@@ -428,9 +480,9 @@ defineExpose({ resetState })
 
 <template>
   <div class="flex flex-col gap-5">
-    <!-- Kopfzeile: Titel + Filter auf einer ruhigen Linie -->
+    <!-- Kopfzeile: Titel + Filter + Systemänderungen-Toggle auf einer ruhigen Linie -->
     <div
-      v-if="title || (showFilters && entries.length > 0)"
+      v-if="title || (showFilters && entries.length > 0) || (showSystemToggle && auditEntryCount > 0)"
       class="flex flex-wrap items-center justify-between gap-3"
     >
       <h3
@@ -440,27 +492,43 @@ defineExpose({ resetState })
         {{ title }}
       </h3>
 
-      <Tabs
-        v-if="showFilters && entries.length > 0"
-        :model-value="activeFilter"
-        @update:model-value="handleFilterChange($event as LogFilterKey)"
-      >
-        <TabsList
-          variant="nav"
-          class="flex-wrap gap-1 md:gap-0"
-          aria-label="Logbuch filtern"
+      <div class="flex flex-wrap items-center gap-2">
+        <Tabs
+          v-if="showFilters && entries.length > 0"
+          :model-value="activeFilter"
+          @update:model-value="handleFilterChange($event as LogFilterKey)"
         >
-          <TabsTrigger
-            v-for="option in filterOptions"
-            :key="option.key"
-            :value="option.key"
+          <TabsList
             variant="nav"
+            class="flex-wrap gap-1 md:gap-0"
+            aria-label="Logbuch filtern"
           >
-            <span>{{ option.label }}</span>
-            <span class="text-muted-foreground tabular-nums">{{ option.count }}</span>
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+            <TabsTrigger
+              v-for="option in filterOptions"
+              :key="option.key"
+              :value="option.key"
+              variant="nav"
+            >
+              <span>{{ option.label }}</span>
+              <span class="text-muted-foreground tabular-nums">{{ option.count }}</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Button
+          v-if="showSystemToggle && auditEntryCount > 0"
+          type="button"
+          :variant="showSystemChanges ? 'secondary' : 'ghost'"
+          size="sm"
+          class="text-xs text-muted-foreground hover:text-foreground"
+          :aria-pressed="showSystemChanges"
+          @click="showSystemChanges = !showSystemChanges"
+        >
+          <History class="size-3.5" aria-hidden="true" />
+          <span>Systemänderungen</span>
+          <span class="tabular-nums opacity-80">{{ auditEntryCount }}</span>
+        </Button>
+      </div>
     </div>
 
     <!-- Angepinnte Hinweise (getrennt über dem Eingabe-/Verlaufsfluss) -->
@@ -578,7 +646,7 @@ defineExpose({ resetState })
                 <input
                   ref="fileInputRef"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   class="sr-only"
                   aria-label="Foto anhängen"
                   @change="handlePhotoSelected"
@@ -718,7 +786,7 @@ defineExpose({ resetState })
               <span
                 class="w-px shrink-0"
                 :class="[
-                  (entry.type === 'damage' && !entry.resolved) || isLockEntry(entry) || isUnlockEntry(entry) || entry.resolved
+                  (entry.type === 'damage' && !entry.resolved) || isLockEntry(entry) || isUnlockEntry(entry) || entry.resolved || isAuditEntry(entry)
                     ? 'h-1.5'
                     : editingEntryId === entry.id && entry.type === 'note'
                       ? 'h-5.5 md:h-4'
@@ -754,6 +822,12 @@ defineExpose({ resetState })
                 <Check class="size-3.5" />
               </span>
               <span
+                v-else-if="isAuditEntry(entry)"
+                class="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+              >
+                <History class="size-3" />
+              </span>
+              <span
                 v-else
                 class="size-2 shrink-0 rounded-full"
                 :class="logTypeMeta[entry.type].dotClass"
@@ -773,7 +847,7 @@ defineExpose({ resetState })
                 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span
                     class="whitespace-pre-line break-words text-sm font-medium leading-5"
-                    :class="entry.resolved
+                    :class="isAuditEntry(entry) || entry.resolved
                       ? 'text-muted-foreground'
                       : isDefectEntry(entry)
                         ? 'text-status-defect-foreground'
@@ -825,7 +899,7 @@ defineExpose({ resetState })
 
                 <!-- Hover-Aktionen (größere Klickfläche, durch Zeilen-Hover klar zugeordnet) -->
                 <div
-                  v-if="!auditMode && editingEntryId !== entry.id"
+                  v-if="!isAuditEntry(entry) && editingEntryId !== entry.id"
                   class="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
                 >
                   <Button

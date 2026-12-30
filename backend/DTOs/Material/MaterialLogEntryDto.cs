@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Backend.Exceptions;
 
 namespace Backend.DTOs.Material;
@@ -15,7 +16,9 @@ public sealed record MaterialLogEntryDto(
   string? ResolvedAt,
   uint Revision,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  string? PhotoUrl = null,
+  string? PhotoName = null
 );
 
 public sealed record MaterialLogPageDto(
@@ -25,17 +28,42 @@ public sealed record MaterialLogPageDto(
   string? NextBeforeId
 );
 
+public sealed class MaterialLogPhotoUploadRequest
+{
+  public string? FileName { get; init; }
+  public string? ContentType { get; init; }
+  public string? Base64Data { get; init; }
+
+  public ValidatedMaterialLogPhoto Validate() => MaterialLogValidation.ValidatePhoto(this);
+}
+
+public sealed record ValidatedMaterialLogPhoto(
+  string FileName,
+  string ContentType,
+  uint ByteSize,
+  string Sha256Hex,
+  byte[] Content
+);
+
+public sealed record MaterialLogPhotoDownload(
+  string FileName,
+  string ContentType,
+  byte[] Content
+);
+
 public sealed class MaterialLogCreateRequest
 {
   public string? EntryType { get; init; }
   public string? Body { get; init; }
   public bool? IsPinned { get; init; }
+  public MaterialLogPhotoUploadRequest? Photo { get; init; }
 
   public MaterialLogCreateValues Validate()
   {
     var entryType = MaterialLogValidation.ValidateEntryType(EntryType ?? "note");
     var body = MaterialLogValidation.ValidateBody(Body);
-    return new MaterialLogCreateValues(entryType, body, IsPinned ?? false);
+    var photo = Photo is null ? null : MaterialLogValidation.ValidatePhoto(Photo);
+    return new MaterialLogCreateValues(entryType, body, IsPinned ?? false, photo);
   }
 }
 
@@ -66,15 +94,28 @@ public sealed class MaterialLogFlagsRequest
   }
 }
 
-public sealed record MaterialLogCreateValues(string EntryType, string Body, bool IsPinned);
+public sealed record MaterialLogCreateValues(
+  string EntryType,
+  string Body,
+  bool IsPinned,
+  ValidatedMaterialLogPhoto? Photo = null
+);
 public sealed record MaterialLogUpdateValues(string? EntryType, string Body);
 public sealed record MaterialLogFlagsValues(bool? IsPinned, bool? IsResolved);
 
 internal static class MaterialLogValidation
 {
+  internal const int MaxPhotoBytes = 5 * 1024 * 1024; // 5 MiB (5242880)
+  internal const int MaxFileNameLength = 255;
+
   private static readonly HashSet<string> AllowedTypes = new(StringComparer.Ordinal)
   {
     "note", "info", "check", "issue"
+  };
+
+  private static readonly HashSet<string> AllowedPhotoMimeTypes = new(StringComparer.Ordinal)
+  {
+    "image/jpeg", "image/png", "image/webp"
   };
 
   internal static string ValidateEntryType(string? raw)
@@ -96,6 +137,91 @@ internal static class MaterialLogValidation
     return body;
   }
 
+  internal static ValidatedMaterialLogPhoto ValidatePhoto(MaterialLogPhotoUploadRequest? photo)
+  {
+    if (photo is null)
+      throw new AppException(400, "INVALID_PHOTO_DATA", "Die Fotodaten fehlen.");
+
+    var rawFileName = string.IsNullOrWhiteSpace(photo.FileName) ? "logbuchfoto" : Path.GetFileName(photo.FileName.Trim());
+    rawFileName = new string(rawFileName.Where(ch => !char.IsControl(ch)).ToArray()).Trim();
+    if (rawFileName.Length == 0) rawFileName = "logbuchfoto";
+    if (rawFileName.Length > MaxFileNameLength) rawFileName = rawFileName[..MaxFileNameLength];
+
+    var contentType = photo.ContentType?.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(contentType))
+    {
+      contentType = InferMimeTypeFromFileName(rawFileName);
+    }
+
+    if (string.IsNullOrEmpty(contentType) || !AllowedPhotoMimeTypes.Contains(contentType))
+      throw new AppException(400, "INVALID_PHOTO_TYPE", "Nur JPEG-, PNG- und WebP-Fotos sind erlaubt.");
+
+    var rawBase64 = photo.Base64Data?.Trim();
+    if (string.IsNullOrEmpty(rawBase64))
+      throw new AppException(400, "INVALID_PHOTO_DATA", "Die Fotodaten fehlen.");
+
+    if (rawBase64.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+    {
+      var commaIndex = rawBase64.IndexOf(',');
+      if (commaIndex <= 5)
+        throw new AppException(400, "INVALID_PHOTO_DATA", "Ungültiges Fotoformat.");
+      var prefix = rawBase64[..commaIndex];
+      var expectedPrefix = $"data:{contentType};base64";
+      if (!prefix.Equals(expectedPrefix, StringComparison.OrdinalIgnoreCase))
+        throw new AppException(400, "INVALID_PHOTO_TYPE", "Der Dateityp des Fotos stimmt nicht mit dem Inhalt überein.");
+      rawBase64 = rawBase64[(commaIndex + 1)..];
+    }
+
+    var maxBase64Chars = ((MaxPhotoBytes + 2) / 3) * 4;
+    if (rawBase64.Length > maxBase64Chars)
+      throw new AppException(413, "PHOTO_TOO_LARGE", "Das Foto darf maximal 5 MB groß sein.");
+
+    byte[] bytes;
+    try
+    {
+      bytes = Convert.FromBase64String(rawBase64);
+    }
+    catch (FormatException)
+    {
+      throw new AppException(400, "INVALID_PHOTO_DATA", "Die Fotodaten sind kein gültiges Base64.");
+    }
+
+    if (bytes.Length == 0)
+      throw new AppException(400, "INVALID_PHOTO_DATA", "Das Foto ist leer.");
+    if (bytes.Length > MaxPhotoBytes)
+      throw new AppException(413, "PHOTO_TOO_LARGE", "Das Foto darf maximal 5 MB groß sein.");
+
+    if (!MatchesMagicBytes(bytes, contentType))
+      throw new AppException(400, "INVALID_PHOTO_TYPE", "Der Dateiinhalt entspricht nicht dem angegebenen Bildformat.");
+
+    var sha256Hex = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    return new ValidatedMaterialLogPhoto(rawFileName, contentType, checked((uint)bytes.Length), sha256Hex, bytes);
+  }
+
+  private static string? InferMimeTypeFromFileName(string fileName)
+  {
+    var ext = Path.GetExtension(fileName).ToLowerInvariant();
+    return ext switch
+    {
+      ".jpg" or ".jpeg" => "image/jpeg",
+      ".png" => "image/png",
+      ".webp" => "image/webp",
+      _ => null,
+    };
+  }
+
+  private static bool MatchesMagicBytes(byte[] bytes, string contentType) => contentType switch
+  {
+    "image/jpeg" => bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF,
+    "image/png" => bytes.Length >= 8
+      && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+      && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A,
+    "image/webp" => bytes.Length >= 12
+      && bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F'
+      && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P',
+    _ => false,
+  };
+
   internal static void RequireScope(ulong organizationId, uint materialId)
   {
     if (organizationId == 0 || materialId == 0)
@@ -108,5 +234,12 @@ internal static class MaterialLogValidation
     if (entryId == 0 || revision == 0)
       throw new AppException(400, "INVALID_MATERIAL_LOG_REVISION",
         "Eintrags-ID und Version sind erforderlich.");
+  }
+
+  internal static void RequirePhotoScope(ulong organizationId, ulong photoId)
+  {
+    if (organizationId == 0 || photoId == 0)
+      throw new AppException(400, "INVALID_PHOTO_SCOPE",
+        "Organisations-ID und Foto-ID sind erforderlich.");
   }
 }

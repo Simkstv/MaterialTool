@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using Backend.DTOs.Material;
 using Backend.DTOs.Organization;
@@ -38,7 +39,7 @@ public sealed class MaterialGroupLogController(
   }
 
   [HttpPost]
-  [RequestSizeLimit(16_000)]
+  [RequestSizeLimit(8_000_000)]
   public async Task<IActionResult> Create(ulong organizationId, uint groupId,
     [FromBody] MaterialLogCreateRequest request, CancellationToken ct)
   {
@@ -73,6 +74,43 @@ public sealed class MaterialGroupLogController(
     var updated = await logs.UpdateFlagsAsync(userId, organizationId, groupId, entryId, revision, request.Validate(), ct);
     PublishGroupLog(organizationId, groupId, revision + 1, userId);
     return Ok(updated);
+  }
+
+  [HttpPost("{entryId}/photo")]
+  [RequestSizeLimit(8_000_000)]
+  public async Task<IActionResult> UploadPhoto(
+    ulong organizationId,
+    uint groupId,
+    ulong entryId,
+    [FromBody] MaterialLogPhotoUploadRequest request,
+    CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    MaterialLogValidation.RequireScope(organizationId, groupId);
+    if (entryId == 0) MaterialLogValidation.RequireEntryRevision(0, 1);
+    var photo = request.Validate();
+    var updated = await logs.UploadPhotoAsync(userId, organizationId, groupId, entryId, photo, ct);
+    PublishGroupLog(organizationId, groupId, updated.Revision, userId);
+    return Ok(updated);
+  }
+
+  [HttpGet("photos/{photoId}")]
+  public async Task<IActionResult> GetPhoto(
+    ulong organizationId,
+    uint groupId,
+    ulong photoId,
+    CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    MaterialLogValidation.RequireScope(organizationId, groupId);
+    MaterialLogValidation.RequirePhotoScope(organizationId, photoId);
+    var photo = await logs.GetPhotoAsync(userId, organizationId, groupId, photoId, ct);
+    Response.Headers["X-Content-Type-Options"] = "nosniff";
+    Response.Headers["Content-Disposition"] = new ContentDispositionHeaderValue("inline")
+    {
+      FileNameStar = photo.FileName,
+    }.ToString();
+    return File(photo.Content, photo.ContentType);
   }
 
   [HttpDelete("{entryId}")]

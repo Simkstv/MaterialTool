@@ -98,6 +98,33 @@ var frontendOrigin =
     "Auth:AllowedOrigin muss konfiguriert werden."
   );
 
+var allowedOrigins = new HashSet<string>(StringComparer.Ordinal)
+{
+  frontendOrigin
+};
+
+if (
+  builder.Environment.IsDevelopment() &&
+  Uri.TryCreate(frontendOrigin, UriKind.Absolute, out var parsedFrontendOrigin)
+)
+{
+  var loopbackAliasHost = parsedFrontendOrigin.Host switch
+  {
+    "localhost" => "127.0.0.1",
+    "127.0.0.1" => "localhost",
+    _ => null
+  };
+
+  if (loopbackAliasHost is not null)
+  {
+    var aliasBuilder = new UriBuilder(parsedFrontendOrigin)
+    {
+      Host = loopbackAliasHost
+    };
+    allowedOrigins.Add(aliasBuilder.Uri.GetLeftPart(UriPartial.Authority));
+  }
+}
+
 // --------------------------------------------------
 // Cookie Authentication
 // --------------------------------------------------
@@ -240,7 +267,7 @@ builder.Services.AddCors(options =>
   options.AddPolicy("Frontend", policy =>
   {
     policy
-      .WithOrigins(frontendOrigin)
+      .WithOrigins(allowedOrigins.ToArray())
       .AllowAnyHeader()
       .AllowAnyMethod();
   });
@@ -293,11 +320,7 @@ app.Use(async (context, next) =>
     var origin = context.Request.Headers["Origin"]
       .ToString();
 
-    if (!string.Equals(
-      origin,
-      frontendOrigin,
-      StringComparison.Ordinal
-    ))
+    if (!allowedOrigins.Contains(origin))
     {
       context.Response.StatusCode =
         StatusCodes.Status403Forbidden;

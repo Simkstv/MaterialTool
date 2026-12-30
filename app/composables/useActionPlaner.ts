@@ -15,10 +15,15 @@ import {
   emptyPlannerReadState,
   generatePlannerDays,
   isUnsignedBigIntId,
+  mapPlannerAttachmentMutationResult,
   mapPlannerAvailability,
   mapPlannerBlock,
   mapPlannerPeople,
+  mapPlannerRevisionResult,
   plannerErrorMessage,
+  resolvePlannerAttachmentUiMeta,
+  type PlannerAttachmentLinkPayload,
+  type PlannerAttachmentUploadPayload,
   type PlannerAvailabilityResponse,
   type PlannerBlockDto,
   type PlannerBlockMovePayload,
@@ -26,6 +31,7 @@ import {
   type PlannerDateRange,
   type PlannerParticipantSummary,
   type PlannerPersonOptionDto,
+  type PlannerRevisionResult,
   type PlannerScopeContext,
 } from '@/lib/actionPlannerModel'
 import type { PlanerBlockType } from '@/components/aktionen/PlanerBlock.vue'
@@ -44,6 +50,10 @@ export interface PlanerDay {
   iso: CalendarDate
 }
 
+export interface PlanerBlockAttachment extends PlanerAttachment {
+  revision?: number
+}
+
 export interface PlanerEvent {
   id: string
   dayId: string
@@ -58,7 +68,7 @@ export interface PlanerEvent {
   recipeName?: string
   recipeIds?: string[]
   notesHtml?: string
-  attachments?: PlanerAttachment[]
+  attachments?: PlanerBlockAttachment[]
   materials?: PlanerBlockMaterial[]
   preferredCol?: number
   revision?: number
@@ -72,6 +82,27 @@ export function getEventRecipeIds(event: Pick<PlanerEvent, 'recipeId' | 'recipeI
 }
 
 function mapDtoToPlanerEvent(block: PlannerBlockDto): PlanerEvent {
+  const catalogMaterials: PlanerBlockMaterial[] = block.materials.map(item => ({
+    id: String(item.materialId),
+    catalogId: String(item.materialId),
+    name: item.name,
+    category: item.category,
+    amount: item.quantity,
+    maxAvailable: item.totalStock,
+  }))
+  const customMaterials: PlanerBlockMaterial[] = block.customMaterials.map(item => ({
+    id: `custom-${item.id}`,
+    name: item.name,
+    category: '',
+    amount: item.quantity,
+  }))
+  const recipeIds = block.recipeIds.length > 0
+    ? [...block.recipeIds]
+    : (block.recipeId ? [block.recipeId] : [])
+  const attachments: PlanerBlockAttachment[] = block.attachments.map(att =>
+    resolvePlannerAttachmentUiMeta(att, block.organizationId, block.actionId, block.id),
+  )
+
   return {
     id: block.id,
     dayId: block.blockDate,
@@ -82,27 +113,30 @@ function mapDtoToPlanerEvent(block: PlannerBlockDto): PlanerEvent {
     people: block.people.map(person => person.name),
     peopleUserIds: block.people.map(person => person.userId),
     workgroupId: block.workgroupId,
-    recipeId: block.recipeId ?? undefined,
+    recipeId: recipeIds[0] ?? undefined,
     recipeName: block.recipeName ?? undefined,
-    recipeIds: block.recipeId ? [block.recipeId] : undefined,
+    recipeIds: recipeIds.length > 0 ? recipeIds : undefined,
     notesHtml: block.notesHtml ?? undefined,
-    materials: block.materials.map(item => ({
-      id: String(item.materialId),
-      catalogId: String(item.materialId),
-      name: item.name,
-      category: item.category,
-      amount: item.quantity,
-      maxAvailable: item.totalStock,
-    })),
+    attachments,
+    materials: [...catalogMaterials, ...customMaterials],
     preferredCol: block.preferredCol ?? undefined,
     revision: block.revision,
   }
+}
+
+function isAbortError(error: unknown, signal: AbortSignal): boolean {
+  if (signal.aborted) return true
+  if (error && typeof error === 'object' && 'name' in error && (error as { name?: string }).name === 'AbortError') {
+    return true
+  }
+  return false
 }
 
 export interface PlannerWriteOutcome<T = PlanerEvent> {
   status: 'success' | 'error' | 'stale'
   data?: T
   error?: string
+  statusCode?: number
 }
 
 export function useActionPlaner(explicitActionId?: string) {
@@ -115,6 +149,9 @@ export function useActionPlaner(explicitActionId?: string) {
   const plannerState = useScopedFeatureState('planer-read-state', emptyPlannerReadState, { action: true, actionId: explicitActionId })
   const peopleOptions = useScopedFeatureState<PlannerPersonOptionDto[]>('planer-people', () => [], { action: true, actionId: explicitActionId })
   const availability = useScopedFeatureState<PlannerAvailabilityResponse | null>('planer-availability', () => null, { action: true, actionId: explicitActionId })
+  const availabilityExcludeBlockId = ref<string | null>(null)
+  const availabilityError = ref('')
+  const peopleError = ref('')
   const participantSummary = useScopedFeatureState<PlannerParticipantSummary | null>('planer-participants', () => null, { action: true, actionId: explicitActionId })
   const liveDays = useScopedFeatureState<PlanerDay[]>('planer-days', () => [], { action: true, actionId: explicitActionId })
 
@@ -177,10 +214,17 @@ export function useActionPlaner(explicitActionId?: string) {
       if (result.conflict) {
         remoteConflict.value = result.conflict
       }
+      if (
+        result.updatedBlock
+        || event.type === 'planner.block.archived'
+      ) {
+        void refreshAvailability()
+      }
     },
     onReconnect() {
       if (liveContext.value && !activeEdit.value?.isDirty && !remoteConflict.value) {
         void session.load()
+        void refreshAvailability()
       }
     },
   })
@@ -208,6 +252,9 @@ export function useActionPlaner(explicitActionId?: string) {
         && !remoteConflict.value
       ) {
         void session.load()
+        if (event.type === 'material.changed') {
+          void refreshAvailability()
+        }
       }
     },
   })
@@ -288,13 +335,19 @@ export function useActionPlaner(explicitActionId?: string) {
     peopleController?.abort()
     const current = new AbortController()
     peopleController = current
+    const expectedKey = JSON.stringify(ctx)
+    peopleError.value = ''
     try {
       const payload = await actionPlannerApi.getPeople(ctx.organizationId, ctx.actionId, current.signal)
-      if (current.signal.aborted || contextKey.value !== JSON.stringify(ctx)) return []
+      if (current.signal.aborted || contextKey.value !== expectedKey) return []
       const mapped = mapPlannerPeople(payload)
       peopleOptions.value = mapped
       return mapped
-    } catch {
+    } catch (error) {
+      if (isAbortError(error, current.signal) || contextKey.value !== expectedKey) return []
+      const message = plannerErrorMessage(error)
+      peopleError.value = message
+      console.error('[useActionPlaner] Personenliste konnte nicht geladen werden:', error)
       return []
     } finally {
       if (peopleController === current) peopleController = undefined
@@ -309,6 +362,9 @@ export function useActionPlaner(explicitActionId?: string) {
     availabilityController?.abort()
     const current = new AbortController()
     availabilityController = current
+    const expectedKey = JSON.stringify(ctx)
+    const nextExcludeBlockId = query?.excludeBlockId ?? null
+    availabilityError.value = ''
     try {
       const payload = await actionPlannerApi.getAvailability(
         ctx.organizationId,
@@ -316,15 +372,27 @@ export function useActionPlaner(explicitActionId?: string) {
         query,
         current.signal,
       )
-      if (current.signal.aborted || contextKey.value !== JSON.stringify(ctx)) return null
+      if (current.signal.aborted || contextKey.value !== expectedKey) return null
       const mapped = mapPlannerAvailability(payload, ctx.organizationId, ctx.actionId)
       availability.value = mapped
+      availabilityExcludeBlockId.value = nextExcludeBlockId
       return mapped
-    } catch {
+    } catch (error) {
+      if (isAbortError(error, current.signal) || contextKey.value !== expectedKey) return null
+      const message = plannerErrorMessage(error)
+      availabilityError.value = message
+      console.error('[useActionPlaner] Materialverfügbarkeit konnte nicht geladen werden:', error)
       return null
     } finally {
       if (availabilityController === current) availabilityController = undefined
     }
+  }
+
+  function refreshAvailability(): Promise<PlannerAvailabilityResponse | null> {
+    const excludeId = activeEdit.value?.blockId && isUnsignedBigIntId(activeEdit.value.blockId)
+      ? activeEdit.value.blockId
+      : undefined
+    return loadAvailability(excludeId ? { excludeBlockId: excludeId } : undefined)
   }
 
   async function runWrite<T>(
@@ -340,7 +408,12 @@ export function useActionPlaner(explicitActionId?: string) {
       return { status: 'success', data }
     } catch (error) {
       if (contextKey.value !== expectedKey) return { status: 'stale' }
-      return { status: 'error', error: plannerErrorMessage(error) }
+      const failure = error as { statusCode?: number; status?: number } | null
+      return {
+        status: 'error',
+        error: plannerErrorMessage(error),
+        statusCode: failure?.statusCode ?? failure?.status,
+      }
     } finally {
       if (contextKey.value === expectedKey) saving.value = false
     }
@@ -350,6 +423,22 @@ export function useActionPlaner(explicitActionId?: string) {
     const idx = events.value.findIndex(item => item.id === event.id)
     if (idx === -1) events.value = [...events.value, event]
     else events.value = events.value.map((item, i) => (i === idx ? event : item))
+  }
+
+  function patchBlockAttachmentsAndRevision(
+    blockId: string,
+    blockRevision: number,
+    updater: (prev: PlanerBlockAttachment[]) => PlanerBlockAttachment[],
+  ) {
+    events.value = events.value.map(item => (
+      item.id === blockId
+        ? {
+            ...item,
+            revision: Math.max(item.revision ?? 0, blockRevision),
+            attachments: updater(item.attachments ?? []),
+          }
+        : item
+    ))
   }
 
   async function createBlock(payload: PlannerBlockWritePayload): Promise<PlannerWriteOutcome> {
@@ -379,10 +468,78 @@ export function useActionPlaner(explicitActionId?: string) {
     })
   }
 
-  async function archiveBlock(blockId: string, revision: number): Promise<PlannerWriteOutcome<void>> {
+  async function archiveBlock(blockId: string, revision: number): Promise<PlannerWriteOutcome<PlannerRevisionResult>> {
     return runWrite(async ctx => {
-      await actionPlannerApi.archiveBlock(ctx.organizationId, ctx.actionId, blockId, revision)
+      const raw = await actionPlannerApi.archiveBlock(ctx.organizationId, ctx.actionId, blockId, revision)
+      const result = raw != null
+        ? mapPlannerRevisionResult(raw)
+        : { blockId, revision: revision + 1 }
       events.value = events.value.filter(item => item.id !== blockId)
+      return result
+    })
+  }
+
+  async function restoreBlock(blockId: string, revision: number): Promise<PlannerWriteOutcome> {
+    return runWrite(async ctx => {
+      const raw = await actionPlannerApi.restoreBlock(ctx.organizationId, ctx.actionId, blockId, revision)
+      const mapped = mapDtoToPlanerEvent(mapPlannerBlock(raw, ctx.organizationId, ctx.actionId))
+      upsertEvent(mapped)
+      return mapped
+    })
+  }
+
+  async function uploadBlockAttachment(
+    blockId: string,
+    payload: PlannerAttachmentUploadPayload,
+  ): Promise<PlannerWriteOutcome<{ attachment: PlanerBlockAttachment; blockRevision: number }>> {
+    return runWrite(async ctx => {
+      const raw = await actionPlannerApi.uploadAttachment(ctx.organizationId, ctx.actionId, blockId, payload)
+      const result = mapPlannerAttachmentMutationResult(raw)
+      const uiAttachment: PlanerBlockAttachment = resolvePlannerAttachmentUiMeta(
+        result.attachment,
+        ctx.organizationId,
+        ctx.actionId,
+        blockId,
+      )
+      patchBlockAttachmentsAndRevision(blockId, result.blockRevision, prev => [...prev, uiAttachment])
+      return { attachment: uiAttachment, blockRevision: result.blockRevision }
+    })
+  }
+
+  async function createBlockLinkAttachment(
+    blockId: string,
+    payload: PlannerAttachmentLinkPayload,
+  ): Promise<PlannerWriteOutcome<{ attachment: PlanerBlockAttachment; blockRevision: number }>> {
+    return runWrite(async ctx => {
+      const raw = await actionPlannerApi.createLinkAttachment(ctx.organizationId, ctx.actionId, blockId, payload)
+      const result = mapPlannerAttachmentMutationResult(raw)
+      const uiAttachment: PlanerBlockAttachment = resolvePlannerAttachmentUiMeta(
+        result.attachment,
+        ctx.organizationId,
+        ctx.actionId,
+        blockId,
+      )
+      patchBlockAttachmentsAndRevision(blockId, result.blockRevision, prev => [...prev, uiAttachment])
+      return { attachment: uiAttachment, blockRevision: result.blockRevision }
+    })
+  }
+
+  async function archiveBlockAttachment(
+    blockId: string,
+    attachmentId: string,
+    revision: number,
+  ): Promise<PlannerWriteOutcome<PlannerRevisionResult>> {
+    return runWrite(async ctx => {
+      const raw = await actionPlannerApi.archiveAttachment(
+        ctx.organizationId,
+        ctx.actionId,
+        blockId,
+        attachmentId,
+        revision,
+      )
+      const result = mapPlannerRevisionResult(raw)
+      patchBlockAttachmentsAndRevision(blockId, result.revision, prev => prev.filter(a => a.id !== attachmentId))
+      return result
     })
   }
 
@@ -390,6 +547,9 @@ export function useActionPlaner(explicitActionId?: string) {
     cancelAuxiliary()
     peopleOptions.value = []
     availability.value = null
+    availabilityExcludeBlockId.value = null
+    availabilityError.value = ''
+    peopleError.value = ''
     participantSummary.value = null
     activeEdit.value = null
     remoteConflict.value = null
@@ -416,7 +576,10 @@ export function useActionPlaner(explicitActionId?: string) {
     participantSummary,
     peopleOptions,
     mappedPeopleOptions,
+    peopleError,
     availability,
+    availabilityExcludeBlockId,
+    availabilityError,
     saving,
     realtimeStatus,
     remoteConflict,
@@ -426,9 +589,14 @@ export function useActionPlaner(explicitActionId?: string) {
     reloadPlanner: session.load,
     loadPeople,
     loadAvailability,
+    refreshAvailability,
     createBlock,
     updateBlock,
     moveBlock,
     archiveBlock,
+    restoreBlock,
+    uploadBlockAttachment,
+    createBlockLinkAttachment,
+    archiveBlockAttachment,
   }
 }

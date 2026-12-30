@@ -7,6 +7,7 @@ import {
   normalizeMaterialLogUpdatePayload,
   type MaterialLogCreatePayload,
   type MaterialLogFlagsPayload,
+  type MaterialLogPhotoUploadPayload,
   type MaterialLogUpdatePayload,
 } from '@/lib/materialLogEntries'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
@@ -39,8 +40,23 @@ export const materialLogApi = {
   ): Promise<unknown> {
     return await $fetch(materialLogsPath(organizationId, materialId), {
       ...mutationOptions(),
+      timeout: payload.photo ? 30_000 : 15_000,
       method: 'POST',
       body: normalizeMaterialLogCreatePayload(payload),
+    })
+  },
+
+  async uploadPhoto(
+    organizationId: string,
+    materialId: number,
+    entryId: string,
+    photo: MaterialLogPhotoUploadPayload,
+  ): Promise<unknown> {
+    return await $fetch(`${materialLogEntryPath(organizationId, materialId, entryId)}/photo`, {
+      ...mutationOptions(),
+      timeout: 30_000,
+      method: 'POST',
+      body: photo,
     })
   },
 

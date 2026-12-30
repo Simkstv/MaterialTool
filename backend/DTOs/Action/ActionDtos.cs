@@ -109,10 +109,13 @@ public sealed record ActionAttachmentMetaDto(
   string UploadedByName,
   string FileName,
   string ContentType,
-  uint ByteSize,
-  string Sha256Hex,
+  uint? ByteSize,
+  string? Sha256Hex,
   uint Revision,
-  string CreatedAt
+  string CreatedAt,
+  string Kind = "file",
+  string? ExternalUrl = null,
+  string? ThumbnailUrl = null
 );
 
 public sealed record ActionAttachmentDownloadDto(
@@ -377,7 +380,7 @@ public sealed class ActionAttachmentUploadRequest
   {
     var rawName = ActionValidation.RequireSingleLine(FileName, 1, 255, "Der Dateiname muss zwischen 1 und 255 Zeichen lang sein.");
     var safeName = ActionValidation.SanitizeFileName(rawName);
-    var contentType = ActionValidation.ValidateAttachmentContentType(ContentType);
+    var contentType = ActionValidation.ValidateAttachmentContentType(ContentType, safeName);
 
     if (string.IsNullOrWhiteSpace(ContentBase64))
       throw new AppException(400, "INVALID_ATTACHMENT", "Der Dateiinhalt fehlt.");
@@ -413,6 +416,32 @@ public sealed record ActionAttachmentUploadValues(
   string ContentType,
   byte[] Content,
   string Sha256Hex
+);
+
+public sealed class ActionAttachmentLinkCreateRequest
+{
+  public string? Name { get; init; }
+  public string? Url { get; init; }
+  public string? ThumbnailUrl { get; init; }
+
+  public ActionAttachmentLinkCreateValues Validate()
+  {
+    var url = ActionValidation.RequireHttpUrl(Url, 2000, "Bitte gib eine gültige http://- oder https://-URL an.");
+    var thumbnailUrl = string.IsNullOrWhiteSpace(ThumbnailUrl)
+      ? null
+      : ActionValidation.RequireHttpUrl(ThumbnailUrl, 2000, "Ungültige Vorschau-URL.");
+    var rawName = string.IsNullOrWhiteSpace(Name)
+      ? ActionValidation.DefaultLinkName(url)
+      : Name;
+    var name = ActionValidation.RequireSingleLine(rawName, 1, 255, "Der Link-Name muss zwischen 1 und 255 Zeichen lang sein.");
+    return new ActionAttachmentLinkCreateValues(name, url, thumbnailUrl);
+  }
+}
+
+public sealed record ActionAttachmentLinkCreateValues(
+  string Name,
+  string Url,
+  string? ThumbnailUrl
 );
 
 public sealed class ActionMaterialItemWriteRequest
@@ -695,12 +724,56 @@ internal static partial class ActionValidation
     return name;
   }
 
-  internal static string ValidateAttachmentContentType(string? raw)
+  private static readonly Dictionary<string, string> ExtensionToContentType = new(StringComparer.OrdinalIgnoreCase)
+  {
+    [".pdf"] = "application/pdf",
+    [".jpg"] = "image/jpeg",
+    [".jpeg"] = "image/jpeg",
+    [".png"] = "image/png",
+    [".webp"] = "image/webp",
+  };
+
+  internal static string ValidateAttachmentContentType(string? raw, string? fileName = null)
   {
     var value = raw?.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(value) || value == "application/octet-stream")
+    {
+      var ext = string.IsNullOrEmpty(fileName) ? "" : Path.GetExtension(fileName);
+      if (ExtensionToContentType.TryGetValue(ext, out var inferred))
+      {
+        value = inferred;
+      }
+    }
     if (string.IsNullOrEmpty(value) || !AllowedAttachmentContentTypes.Contains(value))
       throw new AppException(400, "UNSUPPORTED_ATTACHMENT_TYPE", "Dieser Dateityp ist aus Sicherheitsgründen nicht erlaubt.");
     return value;
+  }
+
+  internal static string RequireHttpUrl(string? raw, int maxLength, string message)
+  {
+    var value = raw?.Trim();
+    if (string.IsNullOrEmpty(value) || value.Length > maxLength || value.Any(char.IsControl))
+      throw new AppException(400, "INVALID_ATTACHMENT_LINK", message);
+    if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+      || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+      || string.IsNullOrWhiteSpace(uri.Host))
+      throw new AppException(400, "INVALID_ATTACHMENT_LINK", message);
+    var canonical = uri.AbsoluteUri;
+    if (canonical.Length > maxLength)
+      throw new AppException(400, "INVALID_ATTACHMENT_LINK", message);
+    return canonical;
+  }
+
+  internal static string DefaultLinkName(string url)
+  {
+    if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+    {
+      var host = uri.Host;
+      if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) && host.Length > 4)
+        host = host[4..];
+      return host.Length > 255 ? host[..255] : host;
+    }
+    return "Externer Link";
   }
 
   internal static void VerifyMagicBytes(string contentType, byte[] bytes)

@@ -57,7 +57,7 @@ const props = withDefaults(defineProps<{
   isUploading?: boolean
 }>(), {
   acceptedFiles: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
-  maxFileSizeBytes: 15 * 1024 * 1024,
+  maxFileSizeBytes: 5 * 1024 * 1024,
   uploadedBy: '',
   columns: 2,
   showLinkAction: true,
@@ -72,6 +72,7 @@ const emit = defineEmits<{
 }>()
 
 const isDraggingFiles = ref(false)
+let dragDepth = 0
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const linkPopoverOpen = ref(false)
 const linkUrl = ref('')
@@ -94,6 +95,7 @@ function resolveKind(att: PlanerAttachment): PlanerAttachmentKind {
     const parsed = parseExternalUrl(att.url)
     if (parsed.kind !== 'link') return parsed.kind
   }
+  if (ext === 'link') return 'link'
   return 'file'
 }
 
@@ -270,7 +272,7 @@ function previewImageUrl(att: PlanerAttachment): string | null {
 
 function isPdfPreview(att: PlanerAttachment): boolean {
   if (failedThumbnails[att.id]) return false
-  return resolveKind(att) === 'pdf' && Boolean(att.url) && Boolean(att.isObjectUrl)
+  return resolveKind(att) === 'pdf' && Boolean(att.url)
 }
 
 function isDownloadable(att: PlanerAttachment): boolean {
@@ -288,7 +290,37 @@ function handleFileSelect(event: Event) {
   input.value = ''
 }
 
+function hasDraggedFiles(event: DragEvent): boolean {
+  return Array.from(event.dataTransfer?.types ?? []).includes('Files')
+}
+
+function handleDragEnter(event: DragEvent) {
+  if (!hasDraggedFiles(event)) return
+  dragDepth++
+  isDraggingFiles.value = true
+}
+
+function handleDragOver(event: DragEvent) {
+  if (!hasDraggedFiles(event)) return
+  isDraggingFiles.value = true
+}
+
+function handleDragLeave(event: DragEvent) {
+  const currentTarget = event.currentTarget
+  const relatedTarget = event.relatedTarget
+  if (currentTarget instanceof HTMLElement && relatedTarget instanceof Node && !currentTarget.contains(relatedTarget)) {
+    dragDepth = 0
+    isDraggingFiles.value = false
+    return
+  }
+  if (dragDepth > 0) dragDepth--
+  if (dragDepth === 0) {
+    isDraggingFiles.value = false
+  }
+}
+
 function handleFileDrop(event: DragEvent) {
+  dragDepth = 0
   isDraggingFiles.value = false
   if (event.dataTransfer?.files?.length) {
     emitValidFiles(event.dataTransfer.files)
@@ -480,8 +512,9 @@ function maxFileSizeLabel(): string {
       'flex flex-col gap-3 rounded-xl transition-colors',
       isDraggingFiles && 'bg-muted/60 ring-2 ring-dashed ring-ring',
     )"
-    @dragover.prevent="isDraggingFiles = true"
-    @dragleave.prevent="isDraggingFiles = false"
+    @dragenter.prevent="handleDragEnter"
+    @dragover.prevent="handleDragOver"
+    @dragleave.prevent="handleDragLeave"
     @drop.prevent="handleFileDrop"
   >
     <!-- Header -->
@@ -678,7 +711,7 @@ function maxFileSizeLabel(): string {
             @error="markThumbnailFailed(att.id)"
           >
 
-          <!-- Local PDF inline preview (rendered page 1 via pdf.js) -->
+          <!-- PDF inline preview (rendered page 1 via pdf.js) -->
           <PdfThumbnail
             v-else-if="isPdfPreview(att)"
             :src="att.url!"

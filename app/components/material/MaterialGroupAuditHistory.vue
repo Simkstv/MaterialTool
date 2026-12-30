@@ -1,3 +1,4 @@
+<!-- Deprecated: Automatische Änderungen sind jetzt direkt im einheitlichen MaterialGroupLiveLogbook.vue integriert. -->
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { ChevronDown, Info, RefreshCw } from '@lucide/vue'

@@ -598,7 +598,7 @@ public sealed class ActionRepository(
   }, ct);
 
   // --------------------------------------------------
-  // Attachments (validated binary in DB, max 5 MB)
+  // Attachments (validated binary in DB, max 5 MB, or external links)
   // --------------------------------------------------
 
   public Task<ActionAttachmentMetaDto> CreateAttachmentAsync(
@@ -606,18 +606,13 @@ public sealed class ActionRepository(
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
-    await using var countCmd = Command(c, t, """
-      SELECT COUNT(*) FROM action_attachments
-      WHERE organization_id = @org AND action_id = @action AND archived_at IS NULL;
-      """, ("@org", orgId), ("@action", actionId));
-    if (Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) >= 50)
-      throw new AppException(400, "ATTACHMENT_LIMIT_REACHED", "Maximal 50 Anhänge pro Aktion sind erlaubt.");
+    await EnsureAttachmentLimitAsync(c, t, orgId, actionId, ct);
 
     await using var cmd = Command(c, t, """
       INSERT INTO action_attachments (
-        organization_id, action_id, uploaded_by_user_id, file_name, content_type, byte_size, sha256_hex, content, revision
+        organization_id, action_id, uploaded_by_user_id, kind, file_name, content_type, byte_size, sha256_hex, content, revision
       ) VALUES (
-        @org, @action, @actor, @fileName, @contentType, @byteSize, @sha256, @content, 1
+        @org, @action, @actor, 'file', @fileName, @contentType, @byteSize, @sha256, @content, 1
       );
       """,
       ("@org", orgId), ("@action", actionId), ("@actor", actorId),
@@ -632,21 +627,62 @@ public sealed class ActionRepository(
     return await ReadAttachmentMetaByIdAsync(c, t, orgId, actionId, attachmentId, ct);
   }, ct);
 
+  public Task<ActionAttachmentMetaDto> CreateLinkAttachmentAsync(
+    ulong actorId, ulong orgId, ulong actionId, ActionAttachmentLinkCreateValues values, CancellationToken ct = default
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+  {
+    await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    await EnsureAttachmentLimitAsync(c, t, orgId, actionId, ct);
+
+    await using var cmd = Command(c, t, """
+      INSERT INTO action_attachments (
+        organization_id, action_id, uploaded_by_user_id, kind, file_name, content_type, byte_size, sha256_hex, external_url, thumbnail_url, content, revision
+      ) VALUES (
+        @org, @action, @actor, 'link', @fileName, 'text/uri-list', NULL, NULL, @externalUrl, @thumbnailUrl, NULL, 1
+      );
+      """,
+      ("@org", orgId), ("@action", actionId), ("@actor", actorId),
+      ("@fileName", values.Name),
+      ("@externalUrl", values.Url),
+      ("@thumbnailUrl", values.ThumbnailUrl is null ? (object)DBNull.Value : values.ThumbnailUrl));
+    await cmd.ExecuteNonQueryAsync(ct);
+
+    var attachmentId = checked((ulong)cmd.LastInsertedId);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.attachment.link",
+      new { attachmentId = IdText(attachmentId), fileName = values.Name, externalUrl = values.Url }, ct);
+    return await ReadAttachmentMetaByIdAsync(c, t, orgId, actionId, attachmentId, ct);
+  }, ct);
+
+  private static async Task EnsureAttachmentLimitAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    await using var countCmd = Command(c, t, """
+      SELECT COUNT(*) FROM action_attachments
+      WHERE organization_id = @org AND action_id = @action AND archived_at IS NULL;
+      """, ("@org", orgId), ("@action", actionId));
+    if (Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) >= 50)
+      throw new AppException(400, "ATTACHMENT_LIMIT_REACHED", "Maximal 50 Anhänge pro Aktion sind erlaubt.");
+  }
+
   public Task<ActionAttachmentDownloadDto> DownloadAttachmentAsync(
     ulong actorId, ulong orgId, ulong actionId, ulong attachmentId, CancellationToken ct = default
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     await using var cmd = Command(c, t, """
-      SELECT file_name, content_type, content FROM action_attachments
+      SELECT kind, file_name, content_type, content FROM action_attachments
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
       """, ("@org", orgId), ("@action", actionId), ("@id", attachmentId));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
       throw new AppException(404, "ACTION_ATTACHMENT_NOT_FOUND", "Der Anhang wurde nicht gefunden.");
-    var fileName = reader.GetString(0);
-    var contentType = reader.GetString(1);
-    var content = (byte[])reader.GetValue(2);
+    var kind = reader.GetString(0);
+    if (kind != "file" || reader.IsDBNull(3))
+      throw new AppException(404, "ACTION_ATTACHMENT_NOT_DOWNLOADABLE", "Dieser Anhang ist ein externer Link und kann nicht heruntergeladen werden.");
+    var fileName = reader.GetString(1);
+    var contentType = reader.GetString(2);
+    var content = (byte[])reader.GetValue(3);
     return new ActionAttachmentDownloadDto(fileName, contentType, content);
   }, ct);
 
@@ -1069,7 +1105,8 @@ public sealed class ActionRepository(
     await using var cmd = Command(c, t, """
       SELECT
         a.id, a.uploaded_by_user_id, CONCAT_WS(' ', u.firstname, u.lastname),
-        a.file_name, a.content_type, a.byte_size, a.sha256_hex, a.revision, a.created_at
+        a.file_name, a.content_type, a.byte_size, a.sha256_hex, a.revision, a.created_at,
+        a.kind, a.external_url, a.thumbnail_url
       FROM action_attachments a
       LEFT JOIN users u ON u.id = a.uploaded_by_user_id
       WHERE a.organization_id = @org AND a.action_id = @action AND a.archived_at IS NULL
@@ -1083,8 +1120,13 @@ public sealed class ActionRepository(
       result.Add(new ActionAttachmentMetaDto(
         IdText(reader.GetUInt64(0)), orgText, actionText,
         uploaderId, uploaderName.Length == 0 ? "Unbekannt" : uploaderName,
-        reader.GetString(3), reader.GetString(4), reader.GetUInt32(5),
-        reader.GetString(6), reader.GetUInt32(7), FormatWallClock(reader.GetDateTime(8))
+        reader.GetString(3), reader.GetString(4),
+        reader.IsDBNull(5) ? null : reader.GetUInt32(5),
+        reader.IsDBNull(6) ? null : reader.GetString(6),
+        reader.GetUInt32(7), FormatWallClock(reader.GetDateTime(8)),
+        reader.GetString(9),
+        reader.IsDBNull(10) ? null : reader.GetString(10),
+        reader.IsDBNull(11) ? null : reader.GetString(11)
       ));
     }
     return result;

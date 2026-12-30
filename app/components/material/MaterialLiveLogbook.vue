@@ -7,13 +7,16 @@ import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
+import { materialApi } from '@/services/materialApi'
 import { materialLogApi } from '@/services/materialLogApi'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
+import { createMaterialHistorySession, emptyMaterialHistory } from '@/lib/materialHistory'
 import {
   type MaterialLogContext,
   type MaterialLogEntryRecord,
   createMaterialLogSession,
   emptyMaterialLogState,
+  fileToMaterialLogPhotoPayload,
   isMaterialLogRevisionConflict,
   mapComposerTypeToEntryType,
   mapMaterialLogEntry,
@@ -21,8 +24,7 @@ import {
   toTimelineLogEntry,
 } from '@/lib/materialLogEntries'
 import type { MaterialLogEntry } from './materialConfig'
-import MaterialAuditHistory from './MaterialAuditHistory.vue'
-import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
+import MaterialTimelineLog, { type AddLogEntryPayload, type TimelineLogEntry } from './MaterialTimelineLog.vue'
 
 const props = defineProps<{ materialId: number }>()
 
@@ -31,6 +33,7 @@ const { hasPermission } = usePermissions()
 const { isModuleEnabled } = useOrganizationModules()
 
 const state = ref(emptyMaterialLogState())
+const historyState = ref(emptyMaterialHistory())
 const mutationError = ref('')
 const busyEntryIds = ref<Set<string>>(new Set())
 const creating = ref(false)
@@ -54,12 +57,24 @@ const context = computed<MaterialLogContext | null>(() => {
 
 const contextKey = computed(() => (context.value ? JSON.stringify(context.value) : null))
 const isBusy = computed(() => creating.value || busyEntryIds.value.size > 0)
+const isLoading = computed(() => state.value.status === 'loading' || historyState.value.status === 'loading')
 
 const session = createMaterialLogSession(
   () => context.value,
   (scope, beforeId, signal) => materialLogApi.getPage(scope.organizationId, scope.materialId, beforeId, signal),
   (next) => { state.value = next },
 )
+
+const historySession = createMaterialHistorySession(
+  () => context.value,
+  (scope, beforeId, signal) => materialApi.getHistory(scope.organizationId, scope.materialId, beforeId, signal),
+  (next) => { historyState.value = next },
+)
+
+function reloadAll() {
+  void session.reload()
+  void historySession.reload()
+}
 
 const realtimeTarget = computed(() => {
   const ctx = context.value
@@ -72,12 +87,16 @@ useRealtimeEvents({
   onEvent(event) {
     const ctx = context.value
     if (!ctx) return
-    if (event.type === 'material.log.changed' && (!event.entityId || event.entityId === String(ctx.materialId))) {
-      void session.load(false)
+    const matchesMaterial = !event.entityId || event.entityId === String(ctx.materialId)
+    if (event.type === 'material.log.changed' && matchesMaterial) {
+      void session.reload()
+    }
+    else if (event.type === 'material.changed' && matchesMaterial) {
+      void historySession.reload()
     }
   },
   onReconnect() {
-    if (context.value) void session.load(false)
+    if (context.value) reloadAll()
   },
 })
 
@@ -99,11 +118,18 @@ function canDeleteEntry(entry: MaterialLogEntryRecord): boolean {
   return isAuthor || hasPermission('Material.delete')
 }
 
-const timelineEntries = computed<MaterialLogEntry[]>(() =>
-  state.value.entries.map(entry => toTimelineLogEntry(entry, {
+const timelineEntries = computed<TimelineLogEntry[]>(() => {
+  const manual = state.value.entries.map(entry => toTimelineLogEntry(entry, {
     canModifyBody: canEditBody(entry) || canDeleteEntry(entry),
-  })),
-)
+  }))
+  const audit: TimelineLogEntry[] = historyState.value.entries.map(entry => ({
+    ...entry,
+    id: `audit:${entry.id}`,
+    readonly: true,
+    isAudit: true,
+  }))
+  return [...manual, ...audit]
+})
 
 const currentUserDisplayName = computed(() => fullName.value.trim())
 
@@ -117,33 +143,38 @@ function setEntryBusy(entryId: string, busy: boolean) {
 async function handleAddEntry(payload: AddLogEntryPayload) {
   const scope = context.value
   const key = session.getContextKey()
-  if (!scope || !key || creating.value) return
+  if (!scope || !key || creating.value) {
+    if (payload.photoUrl?.startsWith('blob:')) URL.revokeObjectURL(payload.photoUrl)
+    return
+  }
 
   mutationError.value = ''
   creating.value = true
   try {
+    const photo = payload.photoFile
+      ? await fileToMaterialLogPhotoPayload(payload.photoFile)
+      : undefined
     const raw = await materialLogApi.create(scope.organizationId, scope.materialId, {
       entryType: mapComposerTypeToEntryType(payload.type, payload.title),
       body: payload.text,
-      isPinned: false,
+      isPinned: payload.type === 'damage',
+      ...(photo ? { photo } : {}),
     })
     if (!session.isCurrentKey(key)) return
     const created = mapMaterialLogEntry(raw, scope)
     session.upsert(created, key)
-    if (payload.photoUrl) {
-      toast.info('Eintrag gespeichert. Foto-Anhänge werden im Live-Logbuch noch nicht unterstützt.')
-    }
-    else {
-      toast.success('Logbucheintrag gespeichert.')
-    }
+    toast.success('Logbucheintrag gespeichert.')
   }
   catch (error) {
     if (!session.isCurrentKey(key)) return
-    const message = materialLogErrorMessage(error)
+    const message = error instanceof Error && !('statusCode' in error) && !('status' in error)
+      ? error.message
+      : materialLogErrorMessage(error)
     mutationError.value = message
     toast.error(message)
   }
   finally {
+    if (payload.photoUrl?.startsWith('blob:')) URL.revokeObjectURL(payload.photoUrl)
     creating.value = false
   }
 }
@@ -282,125 +313,131 @@ async function handleResolveEntry(entry: MaterialLogEntry) {
   }
 }
 
-async function handleReload() {
+function handleReload() {
   mutationError.value = ''
-  await session.reload()
+  reloadAll()
+}
+
+function handleLoadOlder() {
+  if (state.value.nextBeforeId) void session.loadOlder()
+  if (historyState.value.nextBeforeId) void historySession.loadOlder()
 }
 
 let mounted = false
 watch(contextKey, () => {
   session.invalidate()
+  historySession.invalidate()
   mutationError.value = ''
   busyEntryIds.value = new Set()
   creating.value = false
   timelineLogRef.value?.resetState()
-  if (mounted && context.value) void session.reload()
+  if (mounted && context.value) reloadAll()
 }, { flush: 'sync' })
 
 onMounted(() => {
   mounted = true
-  if (context.value) void session.reload()
+  if (context.value) reloadAll()
 })
 
 onScopeDispose(() => {
   mounted = false
   session.invalidate()
+  historySession.invalidate()
 })
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <!-- Manuelle Logbucheinträge & angeheftete Hinweise -->
-    <div class="flex flex-col gap-3">
-      <div class="flex items-center justify-between gap-2">
-        <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-          Notizen &amp; Logbuch
-        </h3>
-        <Button
-          v-if="context"
-          type="button"
-          variant="outline"
-          size="sm"
-          :disabled="state.status === 'loading' || isBusy"
-          @click="handleReload"
-        >
-          <RefreshCw
-            class="size-3.5"
-            :class="state.status === 'loading' ? 'animate-spin' : undefined"
-          />
-          Aktualisieren
-        </Button>
-      </div>
+  <div class="flex flex-col gap-3">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="text-sm font-medium leading-5 text-muted-foreground">
+        Logbuch
+      </h3>
+      <Button
+        v-if="context"
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        class="text-muted-foreground hover:text-foreground"
+        aria-label="Logbuch aktualisieren"
+        :disabled="isLoading || isBusy"
+        @click="handleReload"
+      >
+        <RefreshCw
+          class="size-3.5"
+          :class="isLoading ? 'animate-spin' : undefined"
+        />
+      </Button>
+    </div>
 
+    <p
+      v-if="!context"
+      class="text-sm text-muted-foreground"
+    >
+      Du hast keine Berechtigung für das Materiallogbuch.
+    </p>
+
+    <template v-else>
       <p
-        v-if="!context"
+        v-if="(state.status === 'idle' || state.status === 'loading') && timelineEntries.length === 0"
+        role="status"
         class="text-sm text-muted-foreground"
       >
-        Du hast keine Berechtigung für das Materiallogbuch.
+        Logbucheinträge werden geladen …
       </p>
 
-      <template v-else>
-        <p
-          v-if="state.status === 'idle' || state.status === 'loading'"
-          role="status"
-          class="text-sm text-muted-foreground"
-        >
-          Logbucheinträge werden geladen …
-        </p>
+      <p
+        v-if="state.status === 'error'"
+        role="alert"
+        class="text-sm text-destructive"
+      >
+        {{ state.error }}
+      </p>
 
-        <p
-          v-if="state.status === 'error'"
-          role="alert"
-          class="text-sm text-destructive"
-        >
-          {{ state.error }}
-        </p>
+      <p
+        v-if="historyState.status === 'error'"
+        role="alert"
+        class="text-xs text-muted-foreground"
+      >
+        Systemänderungen konnten nicht geladen werden: {{ historyState.error }}
+      </p>
 
-        <p
-          v-if="mutationError"
-          role="alert"
-          class="text-sm text-destructive"
-        >
-          {{ mutationError }}
-        </p>
+      <p
+        v-if="mutationError"
+        role="alert"
+        class="text-sm text-destructive"
+      >
+        {{ mutationError }}
+      </p>
 
-        <MaterialTimelineLog
-          v-if="state.status === 'ready' || state.entries.length > 0"
-          ref="timelineLogRef"
-          :entries="timelineEntries"
-          :current-user-name="currentUserDisplayName"
-          :show-composer="true"
-          :show-filters="false"
-          :show-pinned="true"
-          composer-placeholder="Notiz nachtragen (z. B. noch leicht feucht) …"
-          empty-text="Noch keine manuellen Logbucheinträge vorhanden."
-          @add-entry="handleAddEntry"
-          @update-note="handleUpdateNote"
-          @delete-note="handleDeleteNote"
-          @toggle-pin="handleTogglePin"
-          @resolve-entry="handleResolveEntry"
-        />
+      <MaterialTimelineLog
+        v-if="state.status === 'ready' || historyState.status === 'ready' || timelineEntries.length > 0"
+        ref="timelineLogRef"
+        :entries="timelineEntries"
+        :current-user-name="currentUserDisplayName"
+        :show-composer="true"
+        :show-filters="false"
+        :show-pinned="true"
+        :show-system-toggle="true"
+        composer-placeholder="Notiz nachtragen (z. B. noch leicht feucht) …"
+        empty-text="Noch keine Logbucheinträge vorhanden."
+        @add-entry="handleAddEntry"
+        @update-note="handleUpdateNote"
+        @delete-note="handleDeleteNote"
+        @toggle-pin="handleTogglePin"
+        @resolve-entry="handleResolveEntry"
+      />
 
-        <Button
-          v-if="state.nextBeforeId"
-          type="button"
-          variant="outline"
-          size="sm"
-          class="self-start"
-          :disabled="state.status === 'loading' || isBusy"
-          @click="session.loadOlder"
-        >
-          Ältere Notizen laden
-        </Button>
-      </template>
-    </div>
-
-    <!-- Automatischer Änderungsverlauf (audit_logs) -->
-    <div
-      v-if="context"
-      class="border-t border-border pt-5"
-    >
-      <MaterialAuditHistory :material-id="materialId" />
-    </div>
+      <Button
+        v-if="state.nextBeforeId || historyState.nextBeforeId"
+        type="button"
+        variant="outline"
+        size="sm"
+        class="self-start"
+        :disabled="isLoading || isBusy"
+        @click="handleLoadOlder"
+      >
+        Ältere Einträge laden
+      </Button>
+    </template>
   </div>
 </template>

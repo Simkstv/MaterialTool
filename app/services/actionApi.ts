@@ -8,6 +8,7 @@ import {
   mapActionNote,
   mapActionTask,
   mapActionWorkgroup,
+  type ActionAttachmentLinkCreatePayload,
   type ActionAttachmentMetaApiDto,
   type ActionAttachmentUploadPayload,
   type ActionDetailApiDto,
@@ -206,6 +207,19 @@ export const actionApi = {
       method: 'POST',
       body: payload,
       timeout: 60_000,
+    })
+    return mapActionAttachmentMeta(raw, organizationId, actionId)
+  },
+
+  async createLinkAttachment(
+    organizationId: string,
+    actionId: string,
+    payload: ActionAttachmentLinkCreatePayload,
+  ): Promise<ActionAttachmentMetaApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/attachments/links`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body: payload,
     })
     return mapActionAttachmentMeta(raw, organizationId, actionId)
   },

@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
@@ -212,7 +213,7 @@ export function createRecipeFromModalData(
   return result
 }
 
-// TODO(backend): Platzhalter-Rezeptliste später über Kochbuch-API laden und speichern
+// Nur für den frontendOnly-Entwicklungsmodus ohne Backend
 const INITIAL_RECIPES: RecipeOption[] = [
   {
     id: 'linsencurry',
@@ -771,7 +772,9 @@ export function useRecipes() {
       return entries
     }
     catch (error) {
-      recipesError.value = cookbookErrorMessage(error)
+      const errorMessage = cookbookErrorMessage(error)
+      recipesError.value = errorMessage
+      toast.error(errorMessage)
       return []
     }
   }
@@ -810,110 +813,128 @@ export function useRecipes() {
     customRecipeTags.value = [...customRecipeTags.value, trimmed]
   }
 
-  function addRecipe(recipe: RecipeOption) {
+  async function addRecipe(recipe: RecipeOption): Promise<{ ok: boolean; error?: string; recipe?: RecipeOption }> {
     if (frontendOnly) {
       sharedRecipes.value = [recipe, ...sharedRecipes.value]
-      return
+      return { ok: true, recipe }
     }
     const ctx = getContext()
     if (!ctx) {
-      recipesError.value = 'Keine aktive Organisation ausgewählt.'
-      return
+      const errorMessage = 'Keine aktive Organisation ausgewählt.'
+      recipesError.value = errorMessage
+      toast.error(errorMessage)
+      return { ok: false, error: errorMessage }
     }
     recipesBusy.value = true
     recipesError.value = ''
-    void (async () => {
-      try {
-        const payload = await buildRecipeWritePayload(recipe)
-        const created = await cookbookApi.createRecipe(ctx.organizationId, payload)
-        if (activeOrganization.value?.id !== ctx.organizationId) return
-        const mapped = mapApiRecipeToOption(created, [])
-        sharedRecipes.value = [mapped, ...sharedRecipes.value.filter(r => r.id !== mapped.id)]
-        recipesStatus.value = 'ready'
+    try {
+      const payload = await buildRecipeWritePayload(recipe)
+      const created = await cookbookApi.createRecipe(ctx.organizationId, payload)
+      if (activeOrganization.value?.id !== ctx.organizationId) {
+        return { ok: false, error: 'Die aktive Organisation wurde gewechselt.' }
       }
-      catch (error) {
-        if (activeOrganization.value?.id === ctx.organizationId) {
-          recipesError.value = cookbookErrorMessage(error)
-        }
+      const mapped = mapApiRecipeToOption(created, [])
+      sharedRecipes.value = [mapped, ...sharedRecipes.value.filter(r => r.id !== mapped.id)]
+      recipesStatus.value = 'ready'
+      return { ok: true, recipe: mapped }
+    }
+    catch (error) {
+      const errorMessage = cookbookErrorMessage(error)
+      if (activeOrganization.value?.id === ctx.organizationId) {
+        recipesError.value = errorMessage
+        toast.error(errorMessage)
       }
-      finally {
-        recipesBusy.value = false
-      }
-    })()
+      return { ok: false, error: errorMessage }
+    }
+    finally {
+      recipesBusy.value = false
+    }
   }
 
-  function updateRecipe(id: string, updated: RecipeOption) {
+  async function updateRecipe(id: string, updated: RecipeOption): Promise<{ ok: boolean; error?: string; recipe?: RecipeOption }> {
     if (frontendOnly) {
       sharedRecipes.value = sharedRecipes.value.map(recipe =>
         recipe.id === id ? updated : recipe,
       )
-      return
+      return { ok: true, recipe: updated }
     }
     const ctx = getContext()
     const existing = findRecipe(id)
     if (!ctx || !existing || !existing.revision) {
-      recipesError.value = 'Das Rezept konnte nicht aktualisiert werden. Lade die Liste neu.'
-      return
+      const errorMessage = 'Das Rezept konnte nicht aktualisiert werden. Lade die Liste neu.'
+      recipesError.value = errorMessage
+      toast.error(errorMessage)
+      return { ok: false, error: errorMessage }
     }
     recipesBusy.value = true
     recipesError.value = ''
-    void (async () => {
-      try {
-        assertBigIntId(id, 'Rezept-ID')
-        const payload = await buildRecipeWritePayload(updated, existing)
-        const saved = await cookbookApi.updateRecipe(ctx.organizationId, id, payload)
-        if (activeOrganization.value?.id !== ctx.organizationId) return
-        const mapped = mapApiRecipeToOption(saved, existing.usageHistory)
-        sharedRecipes.value = sharedRecipes.value.map(recipe =>
-          recipe.id === id ? mapped : recipe,
-        )
+    try {
+      assertBigIntId(id, 'Rezept-ID')
+      const payload = await buildRecipeWritePayload(updated, existing)
+      const saved = await cookbookApi.updateRecipe(ctx.organizationId, id, payload)
+      if (activeOrganization.value?.id !== ctx.organizationId) {
+        return { ok: false, error: 'Die aktive Organisation wurde gewechselt.' }
       }
-      catch (error) {
-        if (activeOrganization.value?.id === ctx.organizationId) {
-          recipesError.value = cookbookErrorMessage(error)
-          const status = (error as { statusCode?: number; status?: number } | null)?.statusCode
-            ?? (error as { status?: number } | null)?.status
-          if (status === 409) {
-            await loadRecipes(true)
-          }
-        }
-      }
-      finally {
-        recipesBusy.value = false
-      }
-    })()
-  }
-
-  function deleteRecipe(id: string) {
-    if (frontendOnly) {
-      sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
-      return
+      const mapped = mapApiRecipeToOption(saved, existing.usageHistory)
+      sharedRecipes.value = sharedRecipes.value.map(recipe =>
+        recipe.id === id ? mapped : recipe,
+      )
+      return { ok: true, recipe: mapped }
     }
-    const ctx = getContext()
-    const existing = findRecipe(id)
-    if (!ctx || !existing || !existing.revision) {
-      recipesError.value = 'Das Rezept konnte nicht gelöscht werden. Lade die Liste neu.'
-      return
-    }
-    recipesBusy.value = true
-    recipesError.value = ''
-    void (async () => {
-      try {
-        assertBigIntId(id, 'Rezept-ID')
-        await cookbookApi.archiveRecipe(ctx.organizationId, id, existing.revision!)
-        if (activeOrganization.value?.id !== ctx.organizationId) return
-        sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
-      }
-      catch (error) {
-        if (activeOrganization.value?.id === ctx.organizationId) {
-          recipesError.value = cookbookErrorMessage(error)
+    catch (error) {
+      const errorMessage = cookbookErrorMessage(error)
+      if (activeOrganization.value?.id === ctx.organizationId) {
+        recipesError.value = errorMessage
+        toast.error(errorMessage)
+        const status = (error as { statusCode?: number; status?: number } | null)?.statusCode
+          ?? (error as { status?: number } | null)?.status
+        if (status === 409) {
           await loadRecipes(true)
         }
       }
-      finally {
-        recipesBusy.value = false
+      return { ok: false, error: errorMessage }
+    }
+    finally {
+      recipesBusy.value = false
+    }
+  }
+
+  async function deleteRecipe(id: string): Promise<{ ok: boolean; error?: string }> {
+    if (frontendOnly) {
+      sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
+      return { ok: true }
+    }
+    const ctx = getContext()
+    const existing = findRecipe(id)
+    if (!ctx || !existing || !existing.revision) {
+      const errorMessage = 'Das Rezept konnte nicht gelöscht werden. Lade die Liste neu.'
+      recipesError.value = errorMessage
+      toast.error(errorMessage)
+      return { ok: false, error: errorMessage }
+    }
+    recipesBusy.value = true
+    recipesError.value = ''
+    try {
+      assertBigIntId(id, 'Rezept-ID')
+      await cookbookApi.archiveRecipe(ctx.organizationId, id, existing.revision!)
+      if (activeOrganization.value?.id !== ctx.organizationId) {
+        return { ok: false, error: 'Die aktive Organisation wurde gewechselt.' }
       }
-    })()
+      sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
+      return { ok: true }
+    }
+    catch (error) {
+      const errorMessage = cookbookErrorMessage(error)
+      if (activeOrganization.value?.id === ctx.organizationId) {
+        recipesError.value = errorMessage
+        toast.error(errorMessage)
+        await loadRecipes(true)
+      }
+      return { ok: false, error: errorMessage }
+    }
+    finally {
+      recipesBusy.value = false
+    }
   }
 
   function findRecipe(id?: string): RecipeOption | null {

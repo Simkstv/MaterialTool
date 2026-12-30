@@ -2,6 +2,7 @@ import { materialGroupLogsPath } from '@/lib/materialGroupLogEntries'
 import type {
   MaterialLogCreatePayload,
   MaterialLogFlagsPayload,
+  MaterialLogPhotoUploadPayload,
   MaterialLogUpdatePayload,
 } from '@/lib/materialLogEntries'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
@@ -26,6 +27,13 @@ export const materialGroupLogApi = {
       ...mutationOptions(),
       method: 'POST',
       body: payload,
+    }),
+
+  uploadPhoto: (organizationId: string, groupId: number, entryId: string, photo: MaterialLogPhotoUploadPayload) =>
+    $fetch(`${materialGroupLogsPath(organizationId, groupId)}/${encodeURIComponent(entryId)}/photo`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body: photo,
     }),
 
   update: (organizationId: string, groupId: number, entryId: string, revision: number, payload: MaterialLogUpdatePayload) =>

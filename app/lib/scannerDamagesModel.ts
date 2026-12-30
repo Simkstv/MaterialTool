@@ -65,7 +65,7 @@ export const ALLOWED_PHOTO_MIME_TYPES: readonly DamagePhotoMimeType[] = [
 ]
 
 export const MAX_QR_CODE_LENGTH = 100
-export const MAX_PHOTO_BYTES = 2 * 1024 * 1024 // 2 MiB
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024 // 5 MiB
 export const MAX_PHOTO_COUNT = 5
 
 const MAX_UINT64 = 18446744073709551615n
@@ -296,7 +296,7 @@ export function validateDamagePhotoMeta(file: { name: string; type: string; size
     return { valid: false, error: 'Das ausgewählte Foto ist leer.' }
   }
   if (file.size > MAX_PHOTO_BYTES) {
-    return { valid: false, error: 'Das Foto darf maximal 2 MB groß sein.' }
+    return { valid: false, error: 'Das Foto darf maximal 5 MB groß sein.' }
   }
   return { valid: true }
 }
@@ -595,7 +595,7 @@ export function scannerDamageErrorMessage(
     case 409:
       return serverMessage || 'Der Eintrag wurde zwischenzeitlich geändert. Bitte lade ihn erneut.'
     case 413:
-      return serverMessage || 'Das Foto ist zu groß (maximal 2 MB).'
+      return serverMessage || 'Das Foto ist zu groß (maximal 5 MB).'
     case 415:
       return serverMessage || 'Nur JPEG-, PNG- und WebP-Fotos sind erlaubt.'
     default:

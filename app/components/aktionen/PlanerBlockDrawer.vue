@@ -83,6 +83,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { formatFileSize, formatMinutes } from '@/lib/format'
+import { fileToBase64, inferAttachmentMimeType, MAX_PLANNER_ATTACHMENT_BYTES } from '@/lib/actionPlannerModel'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { needsSpaceBeforeSegment, scaleIngredientAmount, splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { cn } from '@/lib/utils'
@@ -112,6 +113,10 @@ export interface PlanerBlockMaterial {
   maxAvailable?: number
 }
 
+export interface PlanerBlockAttachment extends PlanerAttachment {
+  revision?: number
+}
+
 export interface PlanerDrawerBlock {
   id: string
   dayId: string
@@ -126,7 +131,7 @@ export interface PlanerDrawerBlock {
   recipeName?: string
   recipeIds?: string[]
   notesHtml?: string
-  attachments?: PlanerAttachment[]
+  attachments?: PlanerBlockAttachment[]
   materials?: PlanerBlockMaterial[]
   preferredCol?: number
   revision?: number
@@ -161,6 +166,23 @@ const props = withDefaults(defineProps<{
   participantCount?: number
   /** Konflikt-Hinweis bei paralleler Bearbeitung durch andere Nutzende. */
   remoteConflict?: { kind: 'updated' | 'deleted' } | null
+  /** Wird erhöht, um den Entwurf explizit mit dem Remote-Stand zu überschreiben (z. B. nach „Neu laden“). */
+  reloadKey?: number
+  /** Echter Speicherstatus aus dem übergeordneten API-Call (nur im Live-Modus). */
+  saveStatus?: 'idle' | 'saving' | 'saved' | 'error'
+  saveError?: string
+  uploadFileAttachment?: (
+    blockId: string,
+    payload: { fileName: string; contentType: string; contentBase64: string },
+  ) => Promise<PlanerBlockAttachment | null>
+  createLinkAttachment?: (
+    blockId: string,
+    payload: { url: string; title?: string; thumbnailUrl?: string | null },
+  ) => Promise<PlanerBlockAttachment | null>
+  deleteAttachment?: (
+    blockId: string,
+    attachment: PlanerBlockAttachment,
+  ) => Promise<boolean>
 }>(), {
   people: () => [],
   materialCatalog: () => [],
@@ -168,6 +190,9 @@ const props = withDefaults(defineProps<{
   live: false,
   mode: 'edit',
   remoteConflict: null,
+  reloadKey: 0,
+  saveStatus: 'idle',
+  saveError: '',
 })
 
 const open = defineModel<boolean>('open', { default: false })
@@ -185,8 +210,9 @@ const emit = defineEmits<{
 
 const isCreateMode = computed(() => props.mode === 'create')
 
-const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt'
-const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
+const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif'
+const MAX_FILE_SIZE_BYTES = MAX_PLANNER_ATTACHMENT_BYTES
+const NOTES_DEBOUNCE_MS = 600
 
 const materialCategories = [
   { label: 'Zelte', icon: Tent },
@@ -238,8 +264,18 @@ const tabContentMinHeight = ref(0)
 const isTitleHidden = ref(false)
 let titleObserver: IntersectionObserver | null = null
 let layoutObserver: ResizeObserver | null = null
-const saveState = ref<'idle' | 'saving' | 'saved'>('idle')
+const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const isLocalDirty = ref(false)
+const isUploadingAttachment = ref(false)
 let saveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
+
+const effectiveSaveState = computed<'idle' | 'saving' | 'saved' | 'error'>(() => {
+  if (!props.live) return saveState.value
+  if (emitUpdateTimer !== null || props.saveStatus === 'saving') return 'saving'
+  if (props.saveStatus === 'error') return 'error'
+  if (props.saveStatus === 'saved' && !isLocalDirty.value) return 'saved'
+  return 'idle'
+})
 
 // Local editable mirror of active block for instant live editing
 const draft = ref<PlanerDrawerBlock | null>(null)
@@ -304,8 +340,70 @@ function clearSaveFeedbackTimer() {
   }
 }
 
+function serializeBlockForSync(block: PlanerDrawerBlock): string {
+  return JSON.stringify({
+    dayId: block.dayId,
+    title: block.title,
+    startMinutes: block.startMinutes,
+    endMinutes: block.endMinutes,
+    type: block.type,
+    people: block.people,
+    peopleUserIds: block.peopleUserIds ?? [],
+    workgroupId: block.workgroupId ?? null,
+    recipeId: block.recipeId ?? null,
+    recipeIds: block.recipeIds ?? (block.recipeId ? [block.recipeId] : []),
+    notesHtml: block.notesHtml ?? '',
+    attachments: (block.attachments ?? []).map(a => ({
+      id: a.id,
+      name: a.name,
+      url: a.url ?? '',
+      kind: a.kind ?? '',
+      revision: a.revision ?? 0,
+    })),
+    materials: (block.materials ?? [])
+      .filter(m => m.name.trim().length > 0)
+      .map(m => ({
+        id: m.id,
+        catalogId: m.catalogId ?? '',
+        name: m.name,
+        amount: m.amount,
+        category: m.category,
+      })),
+    revision: block.revision ?? 0,
+  })
+}
+
+function hydrateDraftFromBlock(block: PlanerDrawerBlock) {
+  draft.value = {
+    ...block,
+    people: [...block.people],
+    peopleUserIds: block.peopleUserIds ? [...block.peopleUserIds] : [],
+    recipeIds: block.recipeIds?.length
+      ? [...block.recipeIds]
+      : (block.recipeId ? [block.recipeId] : []),
+    attachments: (block.attachments ?? []).map(a => ({ ...a })),
+    materials: (block.materials?.length ?? 0) > 0
+      ? block.materials!.map(m => ({ ...m }))
+      : [createEmptyMaterial()],
+    notesHtml: block.notesHtml ?? '',
+  }
+}
+
+function cloneDraftSnapshot(source: PlanerDrawerBlock, overrideTitle?: string): PlanerDrawerBlock {
+  return {
+    ...source,
+    title: overrideTitle !== undefined ? overrideTitle : source.title,
+    people: [...source.people],
+    peopleUserIds: source.peopleUserIds ? [...source.peopleUserIds] : [],
+    recipeIds: source.recipeIds ? [...source.recipeIds] : (source.recipeId ? [source.recipeId] : []),
+    attachments: (source.attachments ?? []).map(a => ({ ...a })),
+    materials: (source.materials ?? []).map(m => ({ ...m })),
+  }
+}
+
 function scheduleEmitUpdate(delayMs = 150) {
   if (isCreateMode.value) return
+  isLocalDirty.value = true
   emit('dirtyChange', true)
   // Auto-Save pausieren, solange ein paralleler Remote-Konflikt offen ist,
   // damit keine Änderungen stillschweigend überschrieben werden.
@@ -317,7 +415,7 @@ function scheduleEmitUpdate(delayMs = 150) {
   }
   clearEmitUpdateTimer()
   clearSaveFeedbackTimer()
-  saveState.value = 'saving'
+  if (!props.live) saveState.value = 'saving'
   emitUpdateTimer = setTimeout(() => {
     emitUpdateTimer = null
     emitUpdate()
@@ -443,19 +541,8 @@ watch(
     if (prev && blockId !== prev[1]) {
       flushEmitUpdate()
     }
-    draft.value = {
-      ...props.block,
-      people: [...props.block.people],
-      peopleUserIds: props.block.peopleUserIds ? [...props.block.peopleUserIds] : [],
-      recipeIds: props.block.recipeIds?.length
-        ? [...props.block.recipeIds]
-        : (props.block.recipeId ? [props.block.recipeId] : []),
-      attachments: [...(props.block.attachments ?? [])],
-      materials: (props.block.materials?.length ?? 0) > 0
-        ? props.block.materials!.map(m => ({ ...m }))
-        : [createEmptyMaterial()],
-      notesHtml: props.block.notesHtml ?? '',
-    }
+    hydrateDraftFromBlock(props.block)
+    isLocalDirty.value = false
     activeTab.value = draft.value.type === 'Essen' ? 'recipe' : 'overview'
     resetPeoplePicker()
     recipeOpen.value = false
@@ -483,16 +570,67 @@ watch(
   { immediate: true },
 )
 
+// Live-Sync: Remote-Änderungen (SSE) in geöffneten Drawer übernehmen, solange keine lokalen Änderungen anstehen.
+watch(
+  () => props.block,
+  (nextBlock) => {
+    if (!open.value || !nextBlock || isCreateMode.value || !draft.value) return
+    if (nextBlock.id !== draft.value.id) return
+
+    // Wenn nur die Revision oder Anhänge durch eigene Upload/Delete-Aktionen aktualisiert wurden,
+    // synchronisieren wir sie auch bei laufender Bearbeitung stillschweigend mit.
+    const nextAttachments = (nextBlock.attachments ?? []).map(a => ({ ...a }))
+    const currentAttachments = draft.value.attachments ?? []
+    const attachmentsChanged = JSON.stringify(nextAttachments.map(a => [a.id, a.revision ?? 0, a.name]))
+      !== JSON.stringify(currentAttachments.map(a => [a.id, a.revision ?? 0, a.name]))
+    if (isLocalDirty.value || emitUpdateTimer !== null || props.remoteConflict || props.saveStatus === 'saving') {
+      if (attachmentsChanged && !props.remoteConflict) {
+        draft.value.attachments = nextAttachments
+      }
+      if (typeof nextBlock.revision === 'number' && nextBlock.revision > (draft.value.revision ?? 0) && !props.remoteConflict) {
+        draft.value.revision = nextBlock.revision
+      }
+      return
+    }
+
+    if (serializeBlockForSync(nextBlock) === serializeBlockForSync(draft.value)) return
+    hydrateDraftFromBlock(nextBlock)
+  },
+  { deep: true },
+)
+
+// Expliziter Reset nach Klick auf „Neu laden“ im Konflikt-Banner.
+watch(
+  () => props.reloadKey,
+  (nextKey, prevKey) => {
+    if (!open.value || !props.block || isCreateMode.value || nextKey === prevKey) return
+    clearEmitUpdateTimer()
+    clearSaveFeedbackTimer()
+    isLocalDirty.value = false
+    emit('dirtyChange', false)
+    hydrateDraftFromBlock(props.block)
+    saveState.value = 'idle'
+  },
+)
+
+// Sobald der Live-Save erfolgreich abgeschlossen wurde, lokalen Dirty-Status zurücksetzen.
+watch(
+  () => props.saveStatus,
+  (status) => {
+    if (props.live && status === 'saved' && emitUpdateTimer === null) {
+      isLocalDirty.value = false
+    }
+  },
+)
+
 function emitUpdate() {
   clearEmitUpdateTimer()
   if (isCreateMode.value || !draft.value || props.remoteConflict) return
-  emit('update', {
-    ...draft.value,
-    people: [...draft.value.people],
-    peopleUserIds: draft.value.peopleUserIds ? [...draft.value.peopleUserIds] : [],
-    attachments: [...(draft.value.attachments ?? [])],
-    materials: (draft.value.materials ?? []).map(m => ({ ...m })),
-  })
+  isLocalDirty.value = true
+  emit('dirtyChange', true)
+  emit('update', cloneDraftSnapshot(draft.value))
+  if (props.live) return
+  isLocalDirty.value = false
   emit('dirtyChange', false)
   clearSaveFeedbackTimer()
   saveState.value = 'saved'
@@ -506,27 +644,14 @@ function handleRecreateFromDeleted() {
   if (!draft.value) return
   clearEmitUpdateTimer()
   clearSaveFeedbackTimer()
-  emit('recreateFromDeleted', {
-    ...draft.value,
-    people: [...draft.value.people],
-    peopleUserIds: draft.value.peopleUserIds ? [...draft.value.peopleUserIds] : [],
-    attachments: [...(draft.value.attachments ?? [])],
-    materials: (draft.value.materials ?? []).map(m => ({ ...m })),
-  })
+  emit('recreateFromDeleted', cloneDraftSnapshot(draft.value))
 }
 
 function handleCreate() {
   if (!draft.value) return
   clearEmitUpdateTimer()
   clearSaveFeedbackTimer()
-  emit('create', {
-    ...draft.value,
-    title: draft.value.title.trim() || 'Neuer Block',
-    people: [...draft.value.people],
-    peopleUserIds: draft.value.peopleUserIds ? [...draft.value.peopleUserIds] : [],
-    attachments: [...(draft.value.attachments ?? [])],
-    materials: (draft.value.materials ?? []).map(m => ({ ...m })),
-  })
+  emit('create', cloneDraftSnapshot(draft.value, draft.value.title.trim() || 'Neuer Block'))
   open.value = false
 }
 
@@ -613,15 +738,67 @@ const {
 })
 
 // ── Attachments helpers ─────────────────────────────────
+function handleFilesRejected(files: File[]) {
+  const names = files.map(f => f.name).join(', ')
+  toast.error(
+    files.length === 1
+      ? `„${names}“ ist größer als 5 MB und wurde nicht hochgeladen.`
+      : `Diese Dateien überschreiten das Limit von 5 MB: ${names}`,
+  )
+}
+
 async function addFiles(files: File[]) {
   if (!draft.value) return
   if (props.live) {
-    toast.info('Block-Anhänge werden im Backend noch nicht gespeichert.')
+    if (isCreateMode.value) {
+      toast.info('Bitte lege den Block zuerst an, um Anhänge hinzuzufügen.')
+      return
+    }
+    if (!props.uploadFileAttachment) {
+      toast.error('Anhang-Upload ist derzeit nicht verfügbar.')
+      return
+    }
+    const blockId = draft.value.id
+    isUploadingAttachment.value = true
+    try {
+      for (const rawFile of files) {
+        const file = rawFile.type.startsWith('image/')
+          ? await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
+          : rawFile
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+          toast.error(`„${rawFile.name}“ ist größer als 5 MB und wurde nicht hochgeladen.`)
+          continue
+        }
+        const contentBase64 = await fileToBase64(file)
+        const contentType = inferAttachmentMimeType(file)
+        const uploaded = await props.uploadFileAttachment(blockId, {
+          fileName: file.name,
+          contentType,
+          contentBase64,
+        })
+        if (uploaded && draft.value?.id === blockId) {
+          const existing = draft.value.attachments ?? []
+          if (!existing.some(a => a.id === uploaded.id)) {
+            draft.value.attachments = [...existing, uploaded]
+          }
+        }
+      }
+    }
+    catch (error) {
+      console.error('[PlanerBlockDrawer] Datei-Upload fehlgeschlagen:', error)
+      toast.error('Die Datei konnte nicht hochgeladen werden.')
+    }
+    finally {
+      isUploadingAttachment.value = false
+    }
     return
   }
+
   const next = [...(draft.value.attachments ?? [])]
   for (const rawFile of files) {
-    const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
+    const file = rawFile.type.startsWith('image/')
+      ? await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
+      : rawFile
     if (file.size > MAX_FILE_SIZE_BYTES) continue
     const ext = file.name.split('.').pop() ?? 'dat'
     const url = URL.createObjectURL(file)
@@ -640,20 +817,56 @@ async function addFiles(files: File[]) {
   emitUpdate()
 }
 
-function addLinkAttachment(attachment: PlanerAttachment) {
+async function addLinkAttachment(attachment: PlanerAttachment) {
   if (!draft.value) return
   if (props.live) {
-    toast.info('Block-Anhänge werden im Backend noch nicht gespeichert.')
+    if (isCreateMode.value) {
+      toast.info('Bitte lege den Block zuerst an, um Links hinzuzufügen.')
+      return
+    }
+    if (!props.createLinkAttachment) {
+      toast.error('Links können derzeit nicht gespeichert werden.')
+      return
+    }
+    const blockId = draft.value.id
+    isUploadingAttachment.value = true
+    try {
+      const created = await props.createLinkAttachment(blockId, {
+        url: attachment.url ?? '',
+        title: attachment.name,
+        thumbnailUrl: attachment.thumbnailUrl ?? null,
+      })
+      if (created && draft.value?.id === blockId) {
+        const existing = draft.value.attachments ?? []
+        if (!existing.some(a => a.id === created.id)) {
+          draft.value.attachments = [...existing, created]
+        }
+      }
+    }
+    finally {
+      isUploadingAttachment.value = false
+    }
     return
   }
+
   draft.value.attachments = [...(draft.value.attachments ?? []), attachment]
   emitUpdate()
 }
 
-function removeAttachment(id: string) {
+async function removeAttachment(id: string) {
   if (!draft.value) return
   const target = (draft.value.attachments ?? []).find(a => a.id === id)
-  if (target?.isObjectUrl && target.url) {
+  if (!target) return
+
+  if (props.live && !isCreateMode.value) {
+    if (!props.deleteAttachment) return
+    const ok = await props.deleteAttachment(draft.value.id, target)
+    if (!ok) return
+    draft.value.attachments = (draft.value.attachments ?? []).filter(a => a.id !== id)
+    return
+  }
+
+  if (target.isObjectUrl && target.url) {
     URL.revokeObjectURL(target.url)
     createdObjectUrls.delete(target.url)
   }
@@ -698,8 +911,23 @@ function focusMaterialName(rowId: string) {
   })
 }
 
+function isCatalogMaterialTaken(catalogId: string, currentRowId: string): boolean {
+  return (draft.value?.materials ?? []).some(m => m.id !== currentRowId && m.catalogId === catalogId)
+}
+
+function getEffectiveMaxAvailable(item: PlanerBlockMaterial): number | undefined {
+  if (!item.catalogId) return undefined
+  const catalogMatch = props.materialCatalog.find(c => c.id === item.catalogId)
+  if (catalogMatch) return catalogMatch.available
+  return item.maxAvailable
+}
+
+function isCatalogItemDisabled(catItem: PlanerMaterialCatalogItem, rowId: string): boolean {
+  return Boolean(catItem.blocked) || isCatalogMaterialTaken(catItem.id, rowId)
+}
+
 function selectCatalogMaterialForRow(row: PlanerBlockMaterial, item: PlanerMaterialCatalogItem) {
-  if (item.blocked) return
+  if (isCatalogItemDisabled(item, row.id)) return
   row.name = item.name
   row.category = item.category
   row.catalogId = item.id
@@ -727,7 +955,7 @@ function getMaterialCompletionSuffix(row: PlanerBlockMaterial): string {
   const typed = row.name
   if (!typed.trim()) return ''
   const top = filteredCatalog.value.find(
-    item => !item.blocked && item.name.toLowerCase().startsWith(typed.toLowerCase()),
+    item => !isCatalogItemDisabled(item, row.id) && item.name.toLowerCase().startsWith(typed.toLowerCase()),
   )
   if (!top) return ''
   return top.name.slice(typed.length)
@@ -743,7 +971,7 @@ function handleMaterialNameKeydown(row: PlanerBlockMaterial, event: KeyboardEven
     let idx = highlightedMaterialIndex.value
     for (let step = 0; step < list.length; step++) {
       idx = (idx + 1) % list.length
-      if (!list[idx]?.blocked) {
+      if (!isCatalogItemDisabled(list[idx]!, row.id)) {
         highlightedMaterialIndex.value = idx
         break
       }
@@ -757,7 +985,7 @@ function handleMaterialNameKeydown(row: PlanerBlockMaterial, event: KeyboardEven
     let idx = highlightedMaterialIndex.value <= 0 ? list.length : highlightedMaterialIndex.value
     for (let step = 0; step < list.length; step++) {
       idx = (idx - 1 + list.length) % list.length
-      if (!list[idx]?.blocked) {
+      if (!isCatalogItemDisabled(list[idx]!, row.id)) {
         highlightedMaterialIndex.value = idx
         break
       }
@@ -774,7 +1002,7 @@ function handleMaterialNameKeydown(row: PlanerBlockMaterial, event: KeyboardEven
 
   if (event.key === 'Tab' && getMaterialCompletionSuffix(row)) {
     const top = list.find(
-      item => !item.blocked && item.name.toLowerCase().startsWith(row.name.toLowerCase()),
+      item => !isCatalogItemDisabled(item, row.id) && item.name.toLowerCase().startsWith(row.name.toLowerCase()),
     )
     if (top) {
       event.preventDefault()
@@ -786,12 +1014,12 @@ function handleMaterialNameKeydown(row: PlanerBlockMaterial, event: KeyboardEven
   if (event.key === 'Enter') {
     event.preventDefault()
     const highlighted = highlightedMaterialIndex.value >= 0 ? list[highlightedMaterialIndex.value] : undefined
-    if (highlighted && !highlighted.blocked) {
+    if (highlighted && !isCatalogItemDisabled(highlighted, row.id)) {
       selectCatalogMaterialForRow(row, highlighted)
       return
     }
     const inlineMatch = row.name.trim()
-      ? list.find(item => !item.blocked && item.name.toLowerCase().startsWith(row.name.toLowerCase()))
+      ? list.find(item => !isCatalogItemDisabled(item, row.id) && item.name.toLowerCase().startsWith(row.name.toLowerCase()))
       : undefined
     if (inlineMatch) {
       selectCatalogMaterialForRow(row, inlineMatch)
@@ -829,7 +1057,8 @@ function removeMaterial(id: string) {
 
 function updateMaterialAmount(item: PlanerBlockMaterial, raw: string | number) {
   const num = Math.max(1, Number.parseInt(String(raw), 10) || 1)
-  item.amount = item.maxAvailable !== undefined ? Math.min(num, item.maxAvailable) : num
+  const maxAvail = getEffectiveMaxAvailable(item)
+  item.amount = maxAvail !== undefined && maxAvail > 0 ? Math.min(num, maxAvail) : num
   emitUpdate()
 }
 
@@ -1100,7 +1329,7 @@ function confirmDelete() {
             :aria-hidden="!isTitleHidden"
             :class="cn(
               'pointer-events-none absolute left-1/2 hidden -translate-x-1/2 truncate text-center text-sm font-semibold transition-all duration-200 md:block',
-              saveState !== 'idle'
+              effectiveSaveState !== 'idle'
                 ? 'max-w-[calc(100%-22rem)]'
                 : 'max-w-[calc(100%-17rem)]',
               isTitleHidden
@@ -1124,15 +1353,27 @@ function confirmDelete() {
             </template>
             <template v-else>
               <span
-                v-if="saveState !== 'idle'"
+                v-if="effectiveSaveState !== 'idle'"
                 role="status"
                 aria-live="polite"
-                :title="saveState === 'saving' ? 'Speichert …' : 'Gespeichert'"
-                class="mr-0.5 inline-flex items-center gap-1.5 text-xs font-medium opacity-75 sm:mr-1"
+                :title="effectiveSaveState === 'saving'
+                  ? 'Speichert …'
+                  : effectiveSaveState === 'error'
+                    ? (props.saveError || 'Fehler beim Speichern')
+                    : 'Gespeichert'"
+                :class="cn(
+                  'mr-0.5 inline-flex items-center gap-1.5 text-xs font-medium sm:mr-1',
+                  effectiveSaveState === 'error' ? 'text-destructive opacity-100' : 'opacity-75',
+                )"
               >
                 <LoaderCircle
-                  v-if="saveState === 'saving'"
+                  v-if="effectiveSaveState === 'saving'"
                   class="size-4 animate-spin sm:size-3.5"
+                  aria-hidden="true"
+                />
+                <AlertTriangle
+                  v-else-if="effectiveSaveState === 'error'"
+                  class="size-4 sm:size-3.5"
                   aria-hidden="true"
                 />
                 <Check
@@ -1140,7 +1381,9 @@ function confirmDelete() {
                   class="size-4 sm:size-3.5"
                   aria-hidden="true"
                 />
-                <span class="sr-only sm:not-sr-only">{{ saveState === 'saving' ? 'Speichert …' : 'Gespeichert' }}</span>
+                <span class="sr-only sm:not-sr-only">
+                  {{ effectiveSaveState === 'saving' ? 'Speichert …' : effectiveSaveState === 'error' ? 'Nicht gespeichert' : 'Gespeichert' }}
+                </span>
               </span>
 
               <DropdownMenu v-model:open="moreMenuOpen">
@@ -1465,7 +1708,10 @@ function confirmDelete() {
               class="m-0 flex flex-col gap-7"
             >
               <!-- Notizen (shared RichTextEditor component) -->
-              <section class="flex flex-col gap-3">
+              <section
+                class="flex flex-col gap-3"
+                @focusout="flushEmitUpdate"
+              >
                 <h3 class="text-sm font-medium leading-5 text-muted-foreground">
                   Notizen
                 </h3>
@@ -1474,7 +1720,7 @@ function confirmDelete() {
                   placeholder="Notizen oder Ablauf hinzufügen …"
                   aria-label="Notizen"
                   min-height-class="min-h-40"
-                  @update:model-value="scheduleEmitUpdate()"
+                  @update:model-value="scheduleEmitUpdate(NOTES_DEBOUNCE_MS)"
                 />
               </section>
 
@@ -1484,7 +1730,9 @@ function confirmDelete() {
                 :accepted-files="ACCEPTED_FILES"
                 :max-file-size-bytes="MAX_FILE_SIZE_BYTES"
                 :uploaded-by="props.currentUserName"
+                :is-uploading="isUploadingAttachment"
                 @add-files="addFiles"
+                @files-rejected="handleFilesRejected"
                 @add-link="addLinkAttachment"
                 @remove="removeAttachment"
               />
@@ -1555,16 +1803,16 @@ function confirmDelete() {
                           v-for="(catItem, cIdx) in filteredCatalog"
                           :key="catItem.id"
                           type="button"
-                          :disabled="catItem.blocked"
+                          :disabled="isCatalogItemDisabled(catItem, item.id)"
                           :class="cn(
                             'flex w-full items-center gap-2.5 rounded-sm px-2 py-2 text-left transition-colors',
-                            catItem.blocked
+                            isCatalogItemDisabled(catItem, item.id)
                               ? 'cursor-not-allowed opacity-65'
                               : highlightedMaterialIndex === cIdx
                                 ? 'bg-accent text-accent-foreground'
                                 : 'hover:bg-accent hover:text-accent-foreground',
                           )"
-                          @mouseenter="() => { if (!catItem.blocked) highlightedMaterialIndex = cIdx }"
+                          @mouseenter="() => { if (!isCatalogItemDisabled(catItem, item.id)) highlightedMaterialIndex = cIdx }"
                           @click="selectCatalogMaterialForRow(item, catItem)"
                         >
                           <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
@@ -1576,13 +1824,20 @@ function confirmDelete() {
                           <span
                             :class="cn(
                               'min-w-0 flex-1 truncate text-sm font-medium',
-                              catItem.blocked ? 'text-muted-foreground' : 'text-foreground',
+                              isCatalogItemDisabled(catItem, item.id) ? 'text-muted-foreground' : 'text-foreground',
                             )"
                           >
                             {{ catItem.name }}
                           </span>
                           <Badge
-                            v-if="catItem.blocked"
+                            v-if="isCatalogMaterialTaken(catItem.id, item.id)"
+                            variant="secondary"
+                            class="shrink-0"
+                          >
+                            Bereits gewählt
+                          </Badge>
+                          <Badge
+                            v-else-if="catItem.blocked"
                             class="shrink-0 border-transparent bg-status-defect text-status-defect-foreground"
                           >
                             Belegt
@@ -1610,7 +1865,7 @@ function confirmDelete() {
                     :model-value="!item.name.trim() && item.amount === 1 ? '' : item.amount"
                     type="number"
                     min="1"
-                    :max="item.maxAvailable"
+                    :max="getEffectiveMaxAvailable(item)"
                     placeholder="1"
                     aria-label="Menge"
                     class="text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"

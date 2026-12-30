@@ -8,7 +8,6 @@ import {
   MapPin,
   MoreHorizontal,
   Pencil,
-  Pin,
   Plus,
   Search,
   Trash2,
@@ -64,7 +63,6 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
-import { Textarea } from '@/components/ui/textarea'
 import { formatFileSize } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -76,14 +74,6 @@ export interface ActionOverviewTodo {
   targetTab?: string
   targetLabel?: string
   dueDate?: string | null
-}
-
-export interface ActionOverviewNote {
-  id: string
-  title: string
-  body: string
-  authorName: string
-  isPinned: boolean
 }
 
 const props = withDefaults(defineProps<{
@@ -101,8 +91,6 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes?: number
   isUploadingAttachment?: boolean
   todos?: ActionOverviewTodo[]
-  notes?: ActionOverviewNote[]
-  isMutating?: boolean
 }>(), {
   initialLocation: 'Westerwald',
   live: false,
@@ -114,11 +102,9 @@ const props = withDefaults(defineProps<{
   locationLon: null,
   attachments: undefined,
   acceptedAttachments: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
-  maxAttachmentBytes: 15 * 1024 * 1024,
+  maxAttachmentBytes: 5 * 1024 * 1024,
   isUploadingAttachment: false,
   todos: undefined,
-  notes: undefined,
-  isMutating: false,
 })
 
 const emit = defineEmits<{
@@ -133,13 +119,11 @@ const emit = defineEmits<{
   movePersonBetweenWorkgroups: [payload: { personId: string, sourceGroupId: string, targetGroupId: string }]
   uploadFiles: [files: File[]]
   filesRejected: [files: File[]]
+  addLink: [attachment: PlanerAttachment]
   removeAttachment: [attachmentId: string]
   createTodo: [title: string]
   toggleTodo: [payload: { id: string, done: boolean }]
   removeTodo: [id: string]
-  createNote: [payload: { title: string, body: string }]
-  togglePinNote: [noteId: string]
-  removeNote: [noteId: string]
 }>()
 
 // ---------------------------------------------------------------------------
@@ -794,7 +778,10 @@ function handleFilesRejected(files: File[]) {
 }
 
 function handleAddLink(attachment: PlanerAttachment) {
-  if (props.live) return
+  if (props.live) {
+    emit('addLink', attachment)
+    return
+  }
   mockAttachments.value.push(attachment)
 }
 
@@ -808,69 +795,6 @@ function handleRemoveAttachment(id: string) {
     URL.revokeObjectURL(target.url)
   }
   mockAttachments.value = mockAttachments.value.filter(item => item.id !== id)
-}
-
-// ---------------------------------------------------------------------------
-// Notizen
-// ---------------------------------------------------------------------------
-const mockNotes = ref<ActionOverviewNote[]>([])
-const displayedNotes = computed<ActionOverviewNote[]>(() =>
-  props.live ? (props.notes ?? []) : mockNotes.value,
-)
-
-const isAddingNote = ref(false)
-const newNoteTitleDraft = ref('')
-const newNoteBodyDraft = ref('')
-
-function startAddNote() {
-  newNoteTitleDraft.value = ''
-  newNoteBodyDraft.value = ''
-  isAddingNote.value = true
-}
-
-function cancelAddNote() {
-  newNoteTitleDraft.value = ''
-  newNoteBodyDraft.value = ''
-  isAddingNote.value = false
-}
-
-function submitNewNote() {
-  const body = newNoteBodyDraft.value.trim()
-  if (!body) return
-  const title = newNoteTitleDraft.value.trim()
-  if (props.live) {
-    emit('createNote', { title, body })
-  }
-  else {
-    mockNotes.value.unshift({
-      id: `note-${Date.now()}`,
-      title,
-      body,
-      authorName: 'Du',
-      isPinned: false,
-    })
-    toast.success('Notiz gespeichert')
-  }
-  cancelAddNote()
-}
-
-function handleTogglePinNote(noteId: string) {
-  if (props.live) {
-    emit('togglePinNote', noteId)
-    return
-  }
-  const target = mockNotes.value.find(item => item.id === noteId)
-  if (!target) return
-  target.isPinned = !target.isPinned
-  mockNotes.value.sort((a, b) => Number(b.isPinned) - Number(a.isPinned))
-}
-
-function handleRemoveNote(noteId: string) {
-  if (props.live) {
-    emit('removeNote', noteId)
-    return
-  }
-  mockNotes.value = mockNotes.value.filter(item => item.id !== noteId)
 }
 
 // ---------------------------------------------------------------------------
@@ -1347,7 +1271,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               :attachments="displayedAttachments"
               :accepted-files="props.acceptedAttachments"
               :max-file-size-bytes="props.maxAttachmentBytes"
-              :show-link-action="!props.live"
+              :show-link-action="true"
               :is-uploading="props.isUploadingAttachment"
               :columns="3"
               @add-files="handleAddFiles"
@@ -1356,144 +1280,6 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               @remove="handleRemoveAttachment"
             />
           </div>
-
-          <!-- 4. Notizen -->
-          <section :class="cn('flex flex-col gap-3', dragState && 'pointer-events-none select-none')">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-                  Notizen
-                </h2>
-                <Badge
-                  v-if="displayedNotes.length > 0"
-                  variant="secondary"
-                  size="sm"
-                  class="text-muted-foreground tabular-nums"
-                >
-                  {{ displayedNotes.length }}
-                </Badge>
-              </div>
-
-              <Button
-                v-if="!isAddingNote"
-                type="button"
-                variant="ghost"
-                size="sm"
-                @click="startAddNote"
-              >
-                <Plus class="size-3.5" />
-                Notiz
-              </Button>
-            </div>
-
-            <Card
-              v-if="isAddingNote"
-              variant="tonal"
-              class="gap-2.5 p-3.5"
-            >
-              <form
-                class="flex flex-col gap-2.5"
-                @submit.prevent="submitNewNote"
-              >
-                <Input
-                  v-model="newNoteTitleDraft"
-                  placeholder="Titel (optional)"
-                  aria-label="Notiztitel"
-                  maxlength="150"
-                />
-                <Textarea
-                  v-model="newNoteBodyDraft"
-                  placeholder="Wichtige Infos, Absprachen oder Hinweise …"
-                  aria-label="Notiztext"
-                  rows="3"
-                />
-                <div class="flex items-center justify-end gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    @click="cancelAddNote"
-                  >
-                    Abbrechen
-                  </Button>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    :disabled="!newNoteBodyDraft.trim() || props.isMutating"
-                  >
-                    Speichern
-                  </Button>
-                </div>
-              </form>
-            </Card>
-
-            <div
-              v-if="displayedNotes.length > 0"
-              class="flex flex-col gap-2.5"
-            >
-              <Card
-                v-for="note in displayedNotes"
-                :key="note.id"
-                variant="tonal"
-                class="group/note gap-1.5 p-3.5"
-              >
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0 flex-1">
-                    <p
-                      v-if="note.title"
-                      class="truncate text-sm font-semibold leading-5 text-foreground"
-                    >
-                      {{ note.title }}
-                    </p>
-                    <p class="text-xs leading-4 text-muted-foreground">
-                      {{ note.authorName }}
-                    </p>
-                  </div>
-
-                  <div class="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      :aria-label="note.isPinned ? 'Notiz lösen' : 'Notiz anheften'"
-                      :class="cn(
-                        note.isPinned
-                          ? 'text-primary opacity-100'
-                          : 'text-muted-foreground opacity-100 transition-opacity sm:opacity-0 sm:group-hover/note:opacity-100 sm:group-focus-within/note:opacity-100',
-                      )"
-                      @click="handleTogglePinNote(note.id)"
-                    >
-                      <Pin :class="cn('size-3.5', note.isPinned && 'fill-current')" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      class="text-muted-foreground opacity-100 transition-opacity hover:text-destructive sm:opacity-0 sm:group-hover/note:opacity-100 sm:group-focus-within/note:opacity-100"
-                      aria-label="Notiz löschen"
-                      @click="handleRemoveNote(note.id)"
-                    >
-                      <Trash2 class="size-3.5" />
-                    </Button>
-                  </div>
-                </div>
-
-                <p class="whitespace-pre-wrap text-sm leading-5 text-foreground">
-                  {{ note.body }}
-                </p>
-              </Card>
-            </div>
-
-            <button
-              v-else-if="!isAddingNote"
-              type="button"
-              class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-4 text-center text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-              @click="startAddNote"
-            >
-              <Plus class="size-4 shrink-0" />
-              Notiz hinzufügen
-            </button>
-          </section>
           </div>
       </div>
 

@@ -1,3 +1,11 @@
+import type { PlanerAttachmentKind } from '@/components/aktionen/PlanerAttachments.vue'
+
+function formatAttachmentBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
+}
+
 export type PlannerBlockType = 'Programm' | 'Essen' | 'Neutral'
 
 export interface PlannerScopeContext {
@@ -46,6 +54,41 @@ export interface PlannerBlockMaterial {
   isArchived: boolean
 }
 
+export interface PlannerBlockCustomMaterial {
+  id: string
+  name: string
+  quantity: number
+}
+
+export interface PlannerBlockRecipe {
+  id: string
+  name: string
+}
+
+export interface PlannerBlockAttachmentDto {
+  id: string
+  kind: 'file' | 'link'
+  fileName: string
+  contentType: string
+  byteSize: number | null
+  externalUrl: string | null
+  thumbnailUrl: string | null
+  uploadedByUserId: string | null
+  uploadedByName: string
+  revision: number
+  createdAt: string
+}
+
+export interface PlannerBlockAttachmentMutationResult {
+  attachment: PlannerBlockAttachmentDto
+  blockRevision: number
+}
+
+export interface PlannerRevisionResult {
+  blockId: string
+  revision: number
+}
+
 export interface PlannerBlockDto {
   id: string
   organizationId: string
@@ -58,6 +101,8 @@ export interface PlannerBlockDto {
   workgroupId: string | null
   recipeId: string | null
   recipeName: string | null
+  recipeIds: string[]
+  recipes: PlannerBlockRecipe[]
   notesHtml: string | null
   preferredCol: number | null
   revision: number
@@ -65,6 +110,8 @@ export interface PlannerBlockDto {
   updatedAt: string
   people: PlannerBlockPerson[]
   materials: PlannerBlockMaterial[]
+  customMaterials: PlannerBlockCustomMaterial[]
+  attachments: PlannerBlockAttachmentDto[]
 }
 
 export interface PlannerResponseDto {
@@ -121,6 +168,23 @@ export interface PlannerMaterialWriteItem {
   quantity: number
 }
 
+export interface PlannerCustomMaterialWriteItem {
+  name: string
+  quantity: number
+}
+
+export interface PlannerAttachmentUploadPayload {
+  fileName: string
+  contentType: string
+  contentBase64: string
+}
+
+export interface PlannerAttachmentLinkPayload {
+  url: string
+  title?: string
+  thumbnailUrl?: string | null
+}
+
 export interface PlannerBlockWritePayload {
   blockDate: string
   startMinutes: number
@@ -129,11 +193,13 @@ export interface PlannerBlockWritePayload {
   blockType: PlannerBlockType
   workgroupId?: string | null
   recipeId?: string | null
+  recipeIds?: string[]
   notesHtml?: string | null
   preferredCol?: number | null
   revision?: number
   peopleUserIds: string[]
   materials: PlannerMaterialWriteItem[]
+  customMaterials?: PlannerCustomMaterialWriteItem[]
 }
 
 export interface PlannerBlockMovePayload {
@@ -156,6 +222,8 @@ export const emptyPlannerReadState = (): PlannerReadState => ({
   error: '',
 })
 
+export const MAX_PLANNER_ATTACHMENT_BYTES = 5 * 1024 * 1024 // 5 MB
+
 const MAX_UINT64 = 18446744073709551615n
 const MAX_UINT32 = 4294967295
 const MAX_PLANNER_DAYS = 366
@@ -163,6 +231,9 @@ const MAX_TITLE_LENGTH = 160
 const MAX_NOTES_LENGTH = 20_000
 const MAX_PEOPLE_PER_BLOCK = 100
 const MAX_MATERIALS_PER_BLOCK = 200
+const MAX_CUSTOM_MATERIALS_PER_BLOCK = 100
+const MAX_CUSTOM_MATERIAL_NAME_LENGTH = 160
+const MAX_RECIPES_PER_BLOCK = 50
 const MAX_MATERIAL_QUANTITY = 1_000_000
 const MAX_PREFERRED_COL = 20
 
@@ -200,6 +271,132 @@ export function actionPlannerBasePath(organizationId: string, actionId: string):
   const org = assertUnsignedBigIntId(organizationId, 'Organisations-ID')
   const action = assertUnsignedBigIntId(actionId, 'Aktions-ID')
   return `/api/organizations/${org}/actions/${action}/planner`
+}
+
+export function plannerAttachmentDownloadUrl(
+  organizationId: string,
+  actionId: string,
+  blockId: string,
+  attachmentId: string,
+): string {
+  const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+  const safeAttachmentId = assertUnsignedBigIntId(attachmentId, 'Anhang-ID')
+  return `${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}/attachments/${safeAttachmentId}`
+}
+
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : ''
+      const commaIdx = result.indexOf(',')
+      if (commaIdx === -1) {
+        reject(new Error('Die Datei konnte nicht kodiert werden.'))
+        return
+      }
+      resolve(result.slice(commaIdx + 1))
+    }
+    reader.onerror = () => reject(new Error('Die Datei konnte nicht gelesen werden.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+export function inferAttachmentMimeType(file: File): string {
+  if (file.type && file.type.trim().length > 0) return file.type.trim().toLowerCase()
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  switch (ext) {
+    case 'pdf': return 'application/pdf'
+    case 'jpg':
+    case 'jpeg': return 'image/jpeg'
+    case 'png': return 'image/png'
+    case 'webp': return 'image/webp'
+    case 'gif': return 'image/gif'
+    case 'txt': return 'text/plain'
+    case 'csv': return 'text/csv'
+    case 'md': return 'text/markdown'
+    case 'doc': return 'application/msword'
+    case 'docx': return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    case 'xls': return 'application/vnd.ms-excel'
+    case 'xlsx': return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    case 'ppt': return 'application/vnd.ms-powerpoint'
+    case 'pptx': return 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    case 'odt': return 'application/vnd.oasis.opendocument.text'
+    case 'ods': return 'application/vnd.oasis.opendocument.spreadsheet'
+    case 'odp': return 'application/vnd.oasis.opendocument.presentation'
+    default: return ''
+  }
+}
+
+export function resolvePlannerAttachmentUiMeta(
+  att: PlannerBlockAttachmentDto,
+  organizationId: string,
+  actionId: string,
+  blockId: string,
+): {
+  id: string
+  name: string
+  ext: string
+  sizeLabel: string
+  uploadedBy: string
+  url: string
+  kind: PlanerAttachmentKind
+  thumbnailUrl?: string
+  revision: number
+} {
+  if (att.kind === 'link') {
+    const rawUrl = att.externalUrl ?? ''
+    const linkKind = classifyLinkUrl(rawUrl)
+    return {
+      id: att.id,
+      name: att.fileName,
+      ext: linkKind.ext,
+      sizeLabel: linkKind.kind.startsWith('google-') ? 'Google Drive' : 'Link',
+      uploadedBy: att.uploadedByName,
+      url: rawUrl,
+      kind: linkKind.kind,
+      thumbnailUrl: att.thumbnailUrl ?? undefined,
+      revision: att.revision,
+    }
+  }
+
+  const parts = att.fileName.split('.')
+  const ext = parts.length > 1 ? (parts.pop()?.toLowerCase() ?? 'dat') : 'dat'
+  const lowerType = att.contentType.toLowerCase()
+  const kind: PlanerAttachmentKind = lowerType.startsWith('image/')
+    ? 'image'
+    : lowerType === 'application/pdf' || ext === 'pdf'
+      ? 'pdf'
+      : 'file'
+
+  return {
+    id: att.id,
+    name: att.fileName,
+    ext,
+    sizeLabel: att.byteSize != null ? formatAttachmentBytes(att.byteSize) : '',
+    uploadedBy: att.uploadedByName,
+    url: plannerAttachmentDownloadUrl(organizationId, actionId, blockId, att.id),
+    kind,
+    revision: att.revision,
+  }
+}
+
+function classifyLinkUrl(rawUrl: string): { kind: PlanerAttachmentKind; ext: string } {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.toLowerCase()
+    const path = parsed.pathname
+    if (host.includes('docs.google.com') && /\/spreadsheets\/d\//.test(path)) return { kind: 'google-sheet', ext: 'sheet' }
+    if (host.includes('docs.google.com') && /\/document\/d\//.test(path)) return { kind: 'google-doc', ext: 'doc' }
+    if (host.includes('docs.google.com') && /\/presentation\/d\//.test(path)) return { kind: 'google-slide', ext: 'slide' }
+    if (host.includes('drive.google.com') && path.includes('/folders/')) return { kind: 'google-folder', ext: 'folder' }
+    if (host.includes('drive.google.com') && (/\/file\/d\//.test(path) || parsed.searchParams.has('id'))) {
+      return { kind: 'google-drive', ext: 'drive' }
+    }
+  }
+  catch {
+    // Fall through to generic link
+  }
+  return { kind: 'link', ext: 'link' }
 }
 
 function parseIsoDateUtc(value: string): { year: number; month: number; day: number; ms: number } | null {
@@ -328,6 +525,66 @@ function mapBlockMaterial(value: unknown): PlannerBlockMaterial {
   }
 }
 
+function mapBlockCustomMaterial(value: unknown): PlannerBlockCustomMaterial {
+  const raw = asObject(value)
+  const quantity = asUInt32(raw.quantity)
+  if (!quantity) invalidResponse()
+  return {
+    id: asBigIntString(raw.id),
+    name: asString(raw.name),
+    quantity,
+  }
+}
+
+function mapBlockRecipe(value: unknown): PlannerBlockRecipe {
+  const raw = asObject(value)
+  return {
+    id: asBigIntString(raw.id),
+    name: asString(raw.name),
+  }
+}
+
+export function mapPlannerAttachment(value: unknown): PlannerBlockAttachmentDto {
+  const raw = asObject(value)
+  const kind = asString(raw.kind)
+  if (kind !== 'file' && kind !== 'link') invalidResponse()
+  const revision = asUInt32(raw.revision)
+  if (!revision) invalidResponse()
+  return {
+    id: asBigIntString(raw.id),
+    kind,
+    fileName: asString(raw.fileName),
+    contentType: asString(raw.contentType),
+    byteSize: raw.byteSize == null ? null : asUInt32(raw.byteSize),
+    externalUrl: asOptionalString(raw.externalUrl),
+    thumbnailUrl: asOptionalString(raw.thumbnailUrl),
+    uploadedByUserId: asOptionalBigIntString(raw.uploadedByUserId),
+    uploadedByName: asString(raw.uploadedByName),
+    revision,
+    createdAt: asString(raw.createdAt),
+  }
+}
+
+export function mapPlannerAttachmentMutationResult(value: unknown): PlannerBlockAttachmentMutationResult {
+  const raw = asObject(value)
+  const blockRevision = asUInt32(raw.blockRevision)
+  if (!blockRevision) invalidResponse()
+  return {
+    attachment: mapPlannerAttachment(raw.attachment),
+    blockRevision,
+  }
+}
+
+export function mapPlannerRevisionResult(value: unknown): PlannerRevisionResult {
+  const raw = asObject(value)
+  const revision = asUInt32(raw.revision)
+  if (!revision) invalidResponse()
+  return {
+    blockId: asBigIntString(raw.blockId),
+    revision,
+  }
+}
+
 export function mapPlannerBlock(
   payload: unknown,
   organizationId: string,
@@ -354,6 +611,20 @@ export function mapPlannerBlock(
   const preferredCol = raw.preferredCol == null ? null : asUInt32(raw.preferredCol)
   if (!Array.isArray(raw.people) || !Array.isArray(raw.materials)) invalidResponse()
 
+  const recipeId = asOptionalBigIntString(raw.recipeId)
+  const recipeIds = Array.isArray(raw.recipeIds)
+    ? Array.from(new Set(raw.recipeIds.map(asBigIntString)))
+    : (recipeId ? [recipeId] : [])
+  const recipes = Array.isArray(raw.recipes)
+    ? raw.recipes.map(mapBlockRecipe)
+    : []
+  const customMaterials = Array.isArray(raw.customMaterials)
+    ? raw.customMaterials.map(mapBlockCustomMaterial)
+    : []
+  const attachments = Array.isArray(raw.attachments)
+    ? raw.attachments.map(mapPlannerAttachment)
+    : []
+
   return {
     id: asBigIntString(raw.id),
     organizationId,
@@ -364,8 +635,10 @@ export function mapPlannerBlock(
     title: asString(raw.title),
     blockType: asBlockType(raw.blockType),
     workgroupId: asOptionalBigIntString(raw.workgroupId),
-    recipeId: asOptionalBigIntString(raw.recipeId),
+    recipeId: recipeIds[0] ?? recipeId,
     recipeName: asOptionalString(raw.recipeName),
+    recipeIds,
+    recipes,
     notesHtml: asOptionalString(raw.notesHtml),
     preferredCol,
     revision,
@@ -373,6 +646,8 @@ export function mapPlannerBlock(
     updatedAt: asString(raw.updatedAt),
     people: raw.people.map(mapBlockPerson),
     materials: raw.materials.map(mapBlockMaterial),
+    customMaterials,
+    attachments,
   }
 }
 
@@ -524,7 +799,23 @@ export function validatePlannerBlockWrite(
   }
 
   const workgroupId = payload.workgroupId ? assertUnsignedBigIntId(payload.workgroupId, 'Arbeitskreis-ID') : null
-  const recipeId = payload.recipeId ? assertUnsignedBigIntId(payload.recipeId, 'Rezept-ID') : null
+
+  const rawRecipeIds = payload.recipeIds !== undefined
+    ? payload.recipeIds
+    : (payload.recipeId ? [payload.recipeId] : [])
+  if (rawRecipeIds.length > MAX_RECIPES_PER_BLOCK) {
+    invalidInput(`Pro Planerblock können höchstens ${MAX_RECIPES_PER_BLOCK} Rezepte verknüpft werden.`)
+  }
+  const seenRecipes = new Set<string>()
+  const recipeIds: string[] = []
+  for (const id of rawRecipeIds) {
+    const valid = assertUnsignedBigIntId(id, 'Rezept-ID')
+    if (!seenRecipes.has(valid)) {
+      seenRecipes.add(valid)
+      recipeIds.push(valid)
+    }
+  }
+  const recipeId = recipeIds[0] ?? null
 
   const notesHtml = payload.notesHtml == null ? null : payload.notesHtml
   if (notesHtml !== null && notesHtml.length > MAX_NOTES_LENGTH) {
@@ -565,6 +856,21 @@ export function validatePlannerBlockWrite(
     return { materialId: item.materialId, quantity: item.quantity }
   })
 
+  const rawCustom = payload.customMaterials ?? []
+  if (rawCustom.length > MAX_CUSTOM_MATERIALS_PER_BLOCK) {
+    invalidInput(`Pro Planerblock können höchstens ${MAX_CUSTOM_MATERIALS_PER_BLOCK} freie Materialien hinterlegt werden.`)
+  }
+  const customMaterials = rawCustom.map(item => {
+    const name = (item.name ?? '').trim()
+    if (!name || name.length > MAX_CUSTOM_MATERIAL_NAME_LENGTH) {
+      invalidInput(`Der Name eines freien Materials muss zwischen 1 und ${MAX_CUSTOM_MATERIAL_NAME_LENGTH} Zeichen lang sein.`)
+    }
+    if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > MAX_MATERIAL_QUANTITY) {
+      invalidInput('Die Menge eines freien Materials muss größer als 0 sein.')
+    }
+    return { name, quantity: item.quantity }
+  })
+
   return {
     blockDate: payload.blockDate,
     startMinutes: payload.startMinutes,
@@ -573,11 +879,13 @@ export function validatePlannerBlockWrite(
     blockType: payload.blockType,
     workgroupId,
     recipeId,
+    recipeIds,
     notesHtml: notesHtml?.trim() ? notesHtml : null,
     preferredCol,
     revision: payload.revision,
     peopleUserIds,
     materials,
+    customMaterials,
   }
 }
 

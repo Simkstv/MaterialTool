@@ -22,9 +22,11 @@ import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/use
 
 const props = defineProps<{ scope: 'platform' | 'organization' }>()
 const { user, activeOrganizationId } = useCurrentUser()
+const { canAccessRoute } = usePermissions()
 const route = useRoute()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
+const canAccessStammAdmin = computed(() => canAccessRoute('/toolverwaltung/StammAdministration'))
 const organizations = ref<ManagedOrganization[]>([])
 const selectedOrg = ref('')
 const organizationId = computed(() => platform.value ? undefined : selectedOrg.value || undefined)
@@ -44,7 +46,20 @@ useRealtimeEvents({
 const canManage = computed(() => platform.value ? platformAdmin.value :
   organizations.value.some(org => org.id === selectedOrg.value) &&
   (platformAdmin.value || selectedOrg.value === activeOrganizationId.value))
-const backPath = computed(() => platform.value ? '/toolverwaltung' : '/toolverwaltung/StammAdministration')
+const backPath = computed(() =>
+  platform.value
+    ? '/toolverwaltung'
+    : canAccessStammAdmin.value
+      ? '/toolverwaltung/StammAdministration'
+      : '/admin',
+)
+const parentLabel = computed(() =>
+  platform.value
+    ? 'Administration'
+    : canAccessStammAdmin.value
+      ? 'Organisationsverwaltung'
+      : 'Administration',
+)
 const rows = ref<ManagedUser[]>([])
 const cursor = ref<string | null>(null)
 const search = ref('')
@@ -171,8 +186,8 @@ async function confirm() {
 <template>
   <PageHeader
     :title="platform ? 'Globale Benutzerverwaltung' : 'Benutzerverwaltung'"
-    :show-back="platform || platformAdmin"
-    :parent-label="platform ? 'Administration' : 'Organisationsverwaltung'"
+    :show-back="platform || canAccessStammAdmin"
+    :parent-label="parentLabel"
     :parent-to="backPath"
     @back="navigateTo(backPath)"
   >
@@ -192,7 +207,7 @@ async function confirm() {
           <SearchInput v-model="search" placeholder="Name oder E-Mail suchen …" :disabled="loading || saving" @keydown.enter="runSearch" />
           <Button variant="outline" :disabled="loading || saving" @click="runSearch">Suchen</Button>
         </div>
-        <Button v-if="platform && platformAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/toolverwaltung/StammAdministration">Organisationen verwalten</NuxtLink></Button>
+        <Button v-if="platform && canAccessStammAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/toolverwaltung/StammAdministration">Organisationen verwalten</NuxtLink></Button>
       </div>
       <p v-if="organizationError" role="alert" class="text-sm text-destructive">
         {{ organizationError }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button>

@@ -1,21 +1,5 @@
-<script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
-import { Skeleton } from '@/components/ui/skeleton'
-
+<script lang="ts">
 type PdfJsModule = typeof import('pdfjs-dist')
-
-const props = withDefaults(defineProps<{
-  src: string
-  alt?: string
-  maxWidth?: number
-}>(), {
-  alt: 'PDF-Vorschau',
-  maxWidth: 640,
-})
-
-const emit = defineEmits<{
-  error: []
-}>()
 
 let pdfJsPromise: Promise<PdfJsModule> | null = null
 const thumbnailCache = new Map<string, string>()
@@ -32,6 +16,24 @@ function loadPdfJs(): Promise<PdfJsModule> {
   }
   return pdfJsPromise
 }
+</script>
+
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { Skeleton } from '@/components/ui/skeleton'
+
+const props = withDefaults(defineProps<{
+  src: string
+  alt?: string
+  maxWidth?: number
+}>(), {
+  alt: 'PDF-Vorschau',
+  maxWidth: 640,
+})
+
+const emit = defineEmits<{
+  error: []
+}>()
 
 const dataUrl = ref<string | null>(null)
 const isLoading = ref(true)
@@ -75,7 +77,8 @@ async function renderThumbnail(src: string) {
     const pdfjs = await loadPdfJs()
     if (runId !== activeRunId) return
 
-    const loadingTask = pdfjs.getDocument({ url: src })
+    const needsCredentials = !src.startsWith('blob:') && !src.startsWith('data:')
+    const loadingTask = pdfjs.getDocument({ url: src, withCredentials: needsCredentials })
     activeLoadingTask = loadingTask
     const pdf = await loadingTask.promise
     if (runId !== activeRunId) {

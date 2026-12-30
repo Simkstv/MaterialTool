@@ -88,41 +88,41 @@ const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
 const { state: inventory, reload, frontendOnly, saving, create, update, remove, createFromPreset } = useMaterialInventory()
-const { state: groupState, reload: reloadGroups } = useMaterialGroups()
+const { state: groupState } = useMaterialGroups()
 const { state: presetState, reload: reloadPresets } = useMaterialPresets({ enabled: () => props.mode === 'items' })
 
-const groupNameByMaterialId = computed(() => {
-  const map = new Map<number, string>()
+const groupNamesByMaterialId = computed(() => {
+  const map = new Map<number, string[]>()
   const groups = groupState.value.snapshot?.groups
   if (!groups) return map
   for (const group of groups) {
     const name = group.name.trim()
     if (!name) continue
     for (const entry of group.items) {
-      if (!map.has(entry.materialId)) map.set(entry.materialId, name)
+      const existing = map.get(entry.materialId)
+      if (!existing) map.set(entry.materialId, [name])
+      else if (!existing.includes(name)) existing.push(name)
     }
   }
   return map
 })
 
 function attachGroupNames(items: Material[]): Material[] {
-  const lookup = groupNameByMaterialId.value
+  const lookup = groupNamesByMaterialId.value
   if (lookup.size === 0) return items
-  return items.map(item => ({
-    ...item,
-    belongsTo: item.belongsTo ?? lookup.get(item.id),
-    children: item.children?.length ? attachGroupNames(item.children) : item.children,
-  }))
+  return items.map((item) => {
+    const groupNames = lookup.get(item.id)
+    return {
+      ...item,
+      belongsTo: item.belongsTo ?? (groupNames?.length ? groupNames.join(', ') : undefined),
+      children: item.children?.length ? attachGroupNames(item.children) : item.children,
+    }
+  })
 }
 
 const tableItems = computed(() =>
   frontendOnly ? undefined : attachGroupNames(inventory.value.items),
 )
-
-function handleReload() {
-  void reload()
-  void reloadGroups()
-}
 const { hasPermission } = usePermissions()
 const canCreate = computed(() => frontendOnly || hasPermission('Material.create'))
 const canEdit = computed(() => frontendOnly || hasPermission('Material.edit'))
@@ -428,9 +428,6 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     <!-- Header Actions -->
     <template #actions>
       <div v-if="!frontendOnly" class="flex items-center gap-2">
-        <Button variant="outline" size="sm" :disabled="saving || inventory.status === 'loading'" @click="handleReload">
-          Aktualisieren
-        </Button>
         <Button v-if="mode === 'items' && canCreate" variant="outline" size="sm" :disabled="saving || inventory.status !== 'ready'" @click="presetModalOpen = true">
           <Layers class="size-4" />
           Aus Vorlage

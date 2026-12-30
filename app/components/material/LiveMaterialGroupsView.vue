@@ -11,7 +11,6 @@ import {
   LockOpen,
   Package,
   Plus,
-  RefreshCw,
   Trash2,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -593,27 +592,6 @@ async function confirmArchive() {
     :show-tab-nav="false"
   >
     <template #actions>
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            class="text-muted-foreground hover:text-foreground"
-            aria-label="Materialgruppen aktualisieren"
-            :disabled="saving || state.status === 'loading'"
-            @click="reload"
-          >
-            <RefreshCw
-              class="size-4"
-              :class="state.status === 'loading' ? 'animate-spin' : undefined"
-            />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          Aktualisieren
-        </TooltipContent>
-      </Tooltip>
-
       <Button
         v-if="canCreate"
         size="sm"
@@ -663,9 +641,9 @@ async function confirmArchive() {
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:flex-row md:gap-0 md:pt-4"
     >
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
-      <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col overflow-hidden border-b border-border bg-background pb-3 md:w-[300px] md:border-r md:border-b-0 md:pb-0">
+      <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col border-b border-border bg-background pt-2 pb-3 md:w-[300px] md:border-r md:border-b-0 md:pb-0">
         <!-- Suche & Filter -->
-        <div class="flex shrink-0 items-center gap-2 pb-4 md:pr-4">
+        <div class="flex shrink-0 items-center gap-2 pr-2 pb-4 md:pr-4">
           <SearchInput
             v-model="search"
             placeholder="Suche nach Gruppe"

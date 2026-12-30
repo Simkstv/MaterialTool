@@ -109,7 +109,7 @@ export function useLocationAutocomplete() {
       activeController = controller
 
       try {
-        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&lang=de&limit=5`
+        const url = `/api/location-search?q=${encodeURIComponent(trimmed)}`
         const response = await fetch(url, { signal: controller.signal })
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}`)

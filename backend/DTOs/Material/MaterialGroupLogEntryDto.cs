@@ -19,7 +19,9 @@ public sealed record MaterialGroupLogEntryDto(
   string? ResolvedAt,
   uint Revision,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  string? PhotoUrl = null,
+  string? PhotoName = null
 );
 
 public sealed record MaterialGroupLogFeedDto(

@@ -25,7 +25,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
-const { recipes, availableTags, addRecipe, updateRecipe, deleteRecipe, findRecipe } = useRecipes()
+const { recipes, recipesBusy, availableTags, addRecipe, updateRecipe, deleteRecipe, findRecipe } = useRecipes()
 
 const tabs = [
   { label: 'Alle', value: 'alle', icon: LayoutGrid },
@@ -113,16 +113,11 @@ function resetAllQueries() {
   selectedTags.value = []
 }
 
-// TODO(backend): Rezeptliste laden und gespeicherte Rezepte an die API senden
-function handleSave(data: RecipeModalSavePayload) {
-  if (editingRecipe.value) {
-    const updated = createRecipeFromModalData(data, editingRecipe.value)
-    updateRecipe(editingRecipe.value.id, updated)
-  }
-  else {
-    const newRecipe = createRecipeFromModalData(data)
-    addRecipe(newRecipe)
-  }
+async function handleSave(data: RecipeModalSavePayload) {
+  const result = editingRecipe.value
+    ? await updateRecipe(editingRecipe.value.id, createRecipeFromModalData(data, editingRecipe.value))
+    : await addRecipe(createRecipeFromModalData(data))
+  if (!result.ok) return
   recipeModalOpen.value = false
   editingRecipe.value = null
 }
@@ -137,8 +132,9 @@ function handleEditRecipe(recipe: RecipeOption) {
   recipeModalOpen.value = true
 }
 
-function handleDeleteRecipe(recipe: RecipeOption) {
-  deleteRecipe(recipe.id)
+async function handleDeleteRecipe(recipe: RecipeOption) {
+  const result = await deleteRecipe(recipe.id)
+  if (!result.ok) return
   recipeModalOpen.value = false
   editingRecipe.value = null
   if (activeRecipeId.value === recipe.id) {
@@ -331,6 +327,7 @@ function handleRecipeClick(recipe: RecipeOption) {
   <RecipeModal
     v-model:open="recipeModalOpen"
     :recipe="editingRecipe"
+    :loading="recipesBusy"
     :show-overlay="false"
     @save="handleSave"
     @delete="handleDeleteRecipe"

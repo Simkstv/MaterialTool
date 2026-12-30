@@ -2,6 +2,22 @@ import type { MaterialLogEntry } from '@/components/material/materialConfig'
 
 export type MaterialLogEntryType = 'note' | 'info' | 'check' | 'issue'
 
+export const MAX_MATERIAL_LOG_PHOTO_BYTES = 5 * 1024 * 1024 // 5 MiB
+
+export const ALLOWED_MATERIAL_LOG_PHOTO_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const
+
+export type MaterialLogPhotoMimeType = typeof ALLOWED_MATERIAL_LOG_PHOTO_MIME_TYPES[number]
+
+export interface MaterialLogPhotoUploadPayload {
+  fileName: string
+  contentType: MaterialLogPhotoMimeType
+  base64Data: string
+}
+
 export interface MaterialLogContext {
   userId: string
   organizationId: string
@@ -22,12 +38,15 @@ export interface MaterialLogEntryRecord {
   revision: number
   createdAt: string
   updatedAt: string
+  photoUrl?: string | null
+  photoName?: string | null
 }
 
 export interface MaterialLogCreatePayload {
   entryType: MaterialLogEntryType
   body: string
   isPinned?: boolean
+  photo?: MaterialLogPhotoUploadPayload | null
 }
 
 export interface MaterialLogUpdatePayload {
@@ -56,6 +75,8 @@ const WALL_CLOCK_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/
 const CONTROL_CHAR_PATTERN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
 
 const ENTRY_TYPE_SET = new Set<string>(MATERIAL_LOG_ENTRY_TYPES)
+const PHOTO_MIME_SET = new Set<string>(ALLOWED_MATERIAL_LOG_PHOTO_MIME_TYPES)
+const SAFE_PHOTO_URL_PATTERN = /^\/api\/organizations\/[1-9][0-9]{0,19}\/(?:materials|material-groups)\/[1-9][0-9]{0,9}\/logs\/photos\/[1-9][0-9]{0,19}$/
 
 const ENTRY_TYPE_UI_MAP: Record<MaterialLogEntryType, { type: MaterialLogEntry['type']; title: string }> = {
   note: { type: 'note', title: 'Notiz' },
@@ -126,6 +147,56 @@ export function isMaterialLogEntryType(value: unknown): value is MaterialLogEntr
   return typeof value === 'string' && ENTRY_TYPE_SET.has(value)
 }
 
+export function isValidMaterialLogPhotoUrl(value: unknown): value is string {
+  return typeof value === 'string' && SAFE_PHOTO_URL_PATTERN.test(value)
+}
+
+export function inferMaterialLogPhotoMimeType(file: Pick<File, 'type' | 'name'>): MaterialLogPhotoMimeType | null {
+  const mime = file.type?.trim().toLowerCase() ?? ''
+  if (PHOTO_MIME_SET.has(mime)) return mime as MaterialLogPhotoMimeType
+  const lowerName = file.name?.trim().toLowerCase() ?? ''
+  if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) return 'image/jpeg'
+  if (lowerName.endsWith('.png')) return 'image/png'
+  if (lowerName.endsWith('.webp')) return 'image/webp'
+  return null
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : ''
+      const commaIndex = result.indexOf(',')
+      if (commaIndex < 0) {
+        reject(new Error('Das Foto konnte nicht gelesen werden.'))
+        return
+      }
+      resolve(result.slice(commaIndex + 1))
+    }
+    reader.onerror = () => reject(new Error('Das Foto konnte nicht gelesen werden.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+export async function fileToMaterialLogPhotoPayload(file: File): Promise<MaterialLogPhotoUploadPayload> {
+  const contentType = inferMaterialLogPhotoMimeType(file)
+  if (!contentType) {
+    throw new Error('Nur JPEG-, PNG- und WebP-Fotos sind erlaubt.')
+  }
+  if (file.size <= 0) {
+    throw new Error('Das ausgewählte Foto ist leer.')
+  }
+  if (file.size > MAX_MATERIAL_LOG_PHOTO_BYTES) {
+    throw new Error('Das Foto darf maximal 5 MB groß sein.')
+  }
+  const base64Data = await readFileAsBase64(file)
+  return {
+    fileName: (file.name || 'logbuchfoto').slice(0, 255),
+    contentType,
+    base64Data,
+  }
+}
+
 export function normalizeMaterialLogCreatePayload(payload: MaterialLogCreatePayload): MaterialLogCreatePayload {
   if (!isMaterialLogEntryType(payload.entryType)) {
     throw new Error('Ungültiger Eintragstyp.')
@@ -133,11 +204,25 @@ export function normalizeMaterialLogCreatePayload(payload: MaterialLogCreatePayl
   if (!validMaterialLogBody(payload.body)) {
     throw new Error('Der Logbuchtext muss zwischen 1 und 2000 Zeichen lang sein.')
   }
-  return {
+  const normalized: MaterialLogCreatePayload = {
     entryType: payload.entryType,
     body: payload.body.trim(),
     isPinned: Boolean(payload.isPinned),
   }
+  if (payload.photo) {
+    if (!PHOTO_MIME_SET.has(payload.photo.contentType)) {
+      throw new Error('Nur JPEG-, PNG- und WebP-Fotos sind erlaubt.')
+    }
+    if (!payload.photo.base64Data || !payload.photo.fileName) {
+      throw new Error('Die Fotodaten sind unvollständig.')
+    }
+    normalized.photo = {
+      fileName: payload.photo.fileName.trim().slice(0, 255),
+      contentType: payload.photo.contentType,
+      base64Data: payload.photo.base64Data.trim(),
+    }
+  }
+  return normalized
 }
 
 export function normalizeMaterialLogUpdatePayload(payload: MaterialLogUpdatePayload): MaterialLogUpdatePayload {
@@ -198,6 +283,17 @@ export function mapMaterialLogEntry(raw: unknown, context: MaterialLogContext): 
     invalidResponse()
   }
 
+  const photoUrl = item.photoUrl === undefined || item.photoUrl === null
+    ? null
+    : isValidMaterialLogPhotoUrl(item.photoUrl)
+      ? item.photoUrl
+      : invalidResponse()
+  const photoName = item.photoName === undefined || item.photoName === null
+    ? null
+    : typeof item.photoName === 'string' && item.photoName.length <= 255
+      ? item.photoName
+      : invalidResponse()
+
   return {
     id,
     organizationId,
@@ -212,6 +308,8 @@ export function mapMaterialLogEntry(raw: unknown, context: MaterialLogContext): 
     revision: item.revision,
     createdAt: requireWallClockTimestamp(item.createdAt),
     updatedAt: requireWallClockTimestamp(item.updatedAt),
+    photoUrl,
+    photoName,
   }
 }
 
@@ -260,6 +358,8 @@ export function toTimelineLogEntry(
     resolved: entry.isResolved,
     resolvedAt: entry.resolvedAt ?? undefined,
     readonly: !options.canModifyBody,
+    photoUrl: entry.photoUrl ?? null,
+    photoName: entry.photoName ?? null,
   }
 }
 
@@ -290,6 +390,7 @@ export function materialLogErrorMessage(
         return 'Der Logbucheintrag wurde zwischenzeitlich geändert. Das Logbuch wurde aktualisiert.'
       }
       return 'Konflikt beim Speichern des Logbucheintrags. Bitte lade das Logbuch neu.'
+    case 413: return 'Das Foto darf maximal 5 MB groß sein.'
     default: return fallback
   }
 }

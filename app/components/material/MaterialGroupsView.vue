@@ -778,7 +778,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
     <!-- Master-Detail Container (links 16px Padding vom Layout, rechts & unten bis an den Bildschirmrand) -->
     <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:pt-4">
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
-      <aside class="flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-r border-border bg-background">
+      <aside class="flex min-h-0 w-[300px] shrink-0 flex-col border-r border-border bg-background pt-2">
         <!-- Suche & Filter (32px, bündig mit vertikalem Trenner & rechtem Header) -->
         <div class="flex shrink-0 items-center gap-2 pr-4 pb-4">
           <SearchInput

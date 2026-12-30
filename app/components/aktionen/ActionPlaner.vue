@@ -10,7 +10,11 @@ import { ScrollBar } from '@/components/ui/scroll-area'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
 import { useDragWiggle } from '@/composables/useDragWiggle'
-import { isUnsignedBigIntId, type PlannerBlockWritePayload } from '@/lib/actionPlannerModel'
+import {
+  isUnsignedBigIntId,
+  type PlannerBlockWritePayload,
+  type PlannerCustomMaterialWriteItem,
+} from '@/lib/actionPlannerModel'
 import { formatMinutes } from '@/lib/format'
 import {
   Popover,
@@ -44,7 +48,7 @@ import PlanerBlockModal, {
   type PlanerModalBlock,
 } from './PlanerBlockModal.vue'
 import PlanerBlockDrawer, {
-  type PlanerAttachment,
+  type PlanerBlockAttachment,
   type PlanerBlockMaterial,
   type PlanerDrawerBlock,
   type PlanerMaterialCatalogItem,
@@ -103,6 +107,7 @@ const {
   actionDateRange,
   mappedPeopleOptions,
   availability,
+  availabilityExcludeBlockId,
   remoteConflict,
   setActiveEdit,
   dismissRemoteConflict,
@@ -110,10 +115,15 @@ const {
   reloadPlanner,
   loadPeople,
   loadAvailability,
+  refreshAvailability,
   createBlock,
   updateBlock,
   moveBlock,
   archiveBlock,
+  restoreBlock,
+  uploadBlockAttachment,
+  createBlockLinkAttachment,
+  archiveBlockAttachment,
 } = useActionPlaner()
 
 const currentUserName = computed(() =>
@@ -162,60 +172,71 @@ function buildWritePayload(
     materials?: PlanerBlockMaterial[]
   },
   options: { includeRevision?: boolean } = {},
-): { payload: PlannerBlockWritePayload; skippedUnlinkedMaterials: number } {
+): PlannerBlockWritePayload {
   const candidateRecipeIds = source.recipeIds?.length
     ? source.recipeIds
     : (source.recipeId ? [source.recipeId] : [])
-  const recipeId = candidateRecipeIds.find(id => isUnsignedBigIntId(id)) ?? null
+  const recipeIds = Array.from(new Set(candidateRecipeIds.filter(id => isUnsignedBigIntId(id))))
+  const recipeId = recipeIds[0] ?? null
   const peopleUserIds = resolvePeopleUserIds(source.people, mappedPeopleOptions.value, source.peopleUserIds)
 
   const seenMaterialIds = new Set<number>()
   const materials: Array<{ materialId: number; quantity: number }> = []
-  let skippedUnlinkedMaterials = 0
+  const customMaterials: PlannerCustomMaterialWriteItem[] = []
 
   for (const row of source.materials ?? []) {
     const trimmedName = row.name.trim()
     if (!trimmedName) continue
+    const quantity = Math.max(1, Math.round(row.amount || 1))
     const catalogId = row.catalogId?.trim() ?? ''
     const materialId = /^\d+$/.test(catalogId) ? Number(catalogId) : 0
     if (!Number.isInteger(materialId) || materialId <= 0 || materialId > 4294967295) {
-      skippedUnlinkedMaterials++
+      customMaterials.push({ name: trimmedName.slice(0, 160), quantity })
       continue
     }
     if (seenMaterialIds.has(materialId)) continue
     seenMaterialIds.add(materialId)
-    materials.push({
-      materialId,
-      quantity: Math.max(1, Math.round(row.amount || 1)),
-    })
+    materials.push({ materialId, quantity })
   }
 
   return {
-    payload: {
-      blockDate: source.dayId,
-      startMinutes: source.startMinutes,
-      endMinutes: source.endMinutes,
-      title: source.title.trim() || 'Neuer Block',
-      blockType: source.type,
-      workgroupId: source.workgroupId && isUnsignedBigIntId(source.workgroupId) ? source.workgroupId : null,
-      recipeId,
-      notesHtml: source.notesHtml ?? null,
-      preferredCol: source.preferredCol ?? null,
-      revision: options.includeRevision ? source.revision : undefined,
-      peopleUserIds,
-      materials,
-    },
-    skippedUnlinkedMaterials,
+    blockDate: source.dayId,
+    startMinutes: source.startMinutes,
+    endMinutes: source.endMinutes,
+    title: source.title.trim() || 'Neuer Block',
+    blockType: source.type,
+    workgroupId: source.workgroupId && isUnsignedBigIntId(source.workgroupId) ? source.workgroupId : null,
+    recipeId,
+    recipeIds,
+    notesHtml: source.notesHtml ?? null,
+    preferredCol: source.preferredCol ?? null,
+    revision: options.includeRevision ? source.revision : undefined,
+    peopleUserIds,
+    materials,
+    customMaterials,
   }
 }
 
 const pendingDrawerUpdates = new Map<string, PlanerDrawerBlock>()
 const activeDrawerUpdateIds = new Set<string>()
-let unlinkedMaterialWarned = false
+const drawerReloadKey = ref(0)
+const drawerSaveStatus = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const drawerSaveError = ref('')
+let drawerSaveFeedbackTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearDrawerSaveFeedbackTimer() {
+  if (drawerSaveFeedbackTimer) {
+    clearTimeout(drawerSaveFeedbackTimer)
+    drawerSaveFeedbackTimer = null
+  }
+}
 
 async function flushDrawerUpdateQueue(blockId: string) {
   if (activeDrawerUpdateIds.has(blockId)) return
   activeDrawerUpdateIds.add(blockId)
+  clearDrawerSaveFeedbackTimer()
+  drawerSaveStatus.value = 'saving'
+  drawerSaveError.value = ''
   try {
     while (pendingDrawerUpdates.has(blockId)) {
       const nextPayload = pendingDrawerUpdates.get(blockId)!
@@ -223,7 +244,10 @@ async function flushDrawerUpdateQueue(blockId: string) {
       const current = events.value.find(ev => ev.id === blockId)
       if (!current?.revision) continue
 
-      const { payload, skippedUnlinkedMaterials } = buildWritePayload(
+      const beforeSnapshot = buildWritePayload(current, { includeRevision: false })
+      const beforeRevision = current.revision
+
+      const payload = buildWritePayload(
         {
           ...nextPayload,
           workgroupId: nextPayload.workgroupId ?? current.workgroupId,
@@ -233,20 +257,31 @@ async function flushDrawerUpdateQueue(blockId: string) {
         { includeRevision: true },
       )
 
-      if (skippedUnlinkedMaterials > 0 && !unlinkedMaterialWarned) {
-        unlinkedMaterialWarned = true
-        toast.info('Nur Materialien aus dem Bestand werden im Backend gespeichert.')
-      }
-      else if (skippedUnlinkedMaterials === 0) {
-        unlinkedMaterialWarned = false
-      }
-
       const outcome = await updateBlock(blockId, payload)
       if (outcome.status === 'error') {
-        toast.error(outcome.error ?? 'Block konnte nicht gespeichert werden.')
-        await reloadPlanner()
+        drawerSaveStatus.value = 'error'
+        drawerSaveError.value = outcome.error ?? 'Block konnte nicht gespeichert werden.'
+        toast.error(drawerSaveError.value)
+        pendingDrawerUpdates.delete(blockId)
         break
       }
+      if (outcome.status === 'success' && outcome.data) {
+        const afterSnapshot = buildWritePayload(outcome.data, { includeRevision: false })
+        recordDrawerEditUndo(blockId, beforeSnapshot, afterSnapshot, beforeRevision, outcome.data.revision ?? (beforeRevision + 1))
+        void refreshAvailability()
+      }
+    }
+
+    if (drawerSaveStatus.value !== 'error' && !pendingDrawerUpdates.has(blockId)) {
+      drawerSaveStatus.value = 'saved'
+      drawerBlockDirty.value = false
+      clearDrawerSaveFeedbackTimer()
+      drawerSaveFeedbackTimer = setTimeout(() => {
+        drawerSaveFeedbackTimer = null
+        if (drawerSaveStatus.value === 'saved') {
+          drawerSaveStatus.value = 'idle'
+        }
+      }, 1800)
     }
   }
   finally {
@@ -613,10 +648,95 @@ const MAX_HISTORY = 50
 const undoStack = ref<PlanerEvent[][]>([])
 const redoStack = ref<PlanerEvent[][]>([])
 
+interface PlannerMoveSnapshot {
+  blockDate: string
+  startMinutes: number
+  endMinutes: number
+  preferredCol: number | null
+}
+
+type LiveUndoCommand =
+  | { kind: 'create'; blockId: string; revision: number }
+  | { kind: 'archive'; blockId: string; revision: number }
+  | { kind: 'update'; blockId: string; before: PlannerBlockWritePayload; after: PlannerBlockWritePayload; revision: number }
+  | { kind: 'move'; blockId: string; before: PlannerMoveSnapshot; after: PlannerMoveSnapshot; revision: number }
+  | { kind: 'batch'; items: LiveUndoCommand[] }
+
+const liveUndoStack = ref<LiveUndoCommand[]>([])
+const liveRedoStack = ref<LiveUndoCommand[]>([])
+const isApplyingHistory = ref(false)
+let activeDrawerEditBurst: { blockId: string; command: Extract<LiveUndoCommand, { kind: 'update' }> } | null = null
+
+const canUndo = computed(() =>
+  isLiveMode.value ? liveUndoStack.value.length > 0 && !isApplyingHistory.value : undoStack.value.length > 0,
+)
+const canRedo = computed(() =>
+  isLiveMode.value ? liveRedoStack.value.length > 0 && !isApplyingHistory.value : redoStack.value.length > 0,
+)
+
+function cloneWritePayload(p: PlannerBlockWritePayload): PlannerBlockWritePayload {
+  return {
+    ...p,
+    recipeIds: p.recipeIds ? [...p.recipeIds] : undefined,
+    peopleUserIds: [...p.peopleUserIds],
+    materials: p.materials.map(m => ({ ...m })),
+    customMaterials: p.customMaterials ? p.customMaterials.map(cm => ({ ...cm })) : undefined,
+  }
+}
+
+function pushLiveUndo(command: LiveUndoCommand) {
+  liveUndoStack.value = [...liveUndoStack.value.slice(-(MAX_HISTORY - 1)), command]
+  liveRedoStack.value = []
+}
+
+function clearLiveHistory() {
+  liveUndoStack.value = []
+  liveRedoStack.value = []
+  activeDrawerEditBurst = null
+}
+
+function recordDrawerEditUndo(
+  blockId: string,
+  before: PlannerBlockWritePayload,
+  after: PlannerBlockWritePayload,
+  _beforeRevision: number,
+  afterRevision: number,
+) {
+  const top = liveUndoStack.value[liveUndoStack.value.length - 1]
+  if (
+    activeDrawerEditBurst
+    && activeDrawerEditBurst.blockId === blockId
+    && top === activeDrawerEditBurst.command
+  ) {
+    activeDrawerEditBurst.command.after = cloneWritePayload(after)
+    activeDrawerEditBurst.command.revision = afterRevision
+    liveRedoStack.value = []
+    return
+  }
+
+  const command: Extract<LiveUndoCommand, { kind: 'update' }> = {
+    kind: 'update',
+    blockId,
+    before: cloneWritePayload(before),
+    after: cloneWritePayload(after),
+    revision: afterRevision,
+  }
+  activeDrawerEditBurst = { blockId, command }
+  pushLiveUndo(command)
+}
+
+watch(contextKey, () => {
+  clearLiveHistory()
+  undoStack.value = []
+  redoStack.value = []
+})
+
 function cloneEvents(list: PlanerEvent[]): PlanerEvent[] {
   return list.map(ev => ({
     ...ev,
     people: [...ev.people],
+    peopleUserIds: ev.peopleUserIds ? [...ev.peopleUserIds] : undefined,
+    recipeIds: ev.recipeIds ? [...ev.recipeIds] : undefined,
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : undefined,
     materials: ev.materials ? ev.materials.map(m => ({ ...m })) : undefined,
   }))
@@ -628,7 +748,120 @@ function commitEvents(nextEvents: PlanerEvent[]) {
   events.value = nextEvents
 }
 
-function undo() {
+function validateCommandRevision(cmd: LiveUndoCommand, direction: 'undo' | 'redo'): string | null {
+  if (cmd.kind === 'batch') {
+    for (const item of cmd.items) {
+      const err = validateCommandRevision(item, direction)
+      if (err) return err
+    }
+    return null
+  }
+  // archive-on-undo / restore-on-redo:
+  const needsExistingActive =
+    (direction === 'undo' && (cmd.kind === 'create' || cmd.kind === 'update' || cmd.kind === 'move'))
+    || (direction === 'redo' && (cmd.kind === 'archive' || cmd.kind === 'update' || cmd.kind === 'move'))
+  if (!needsExistingActive) return null
+
+  const current = events.value.find(ev => ev.id === cmd.blockId)
+  if (!current || current.revision !== cmd.revision) {
+    return direction === 'undo'
+      ? 'Rückgängig nicht möglich: Der Block wurde zwischenzeitlich von jemand anderem geändert oder gelöscht.'
+      : 'Wiederholen nicht möglich: Der Block wurde zwischenzeitlich von jemand anderem geändert oder gelöscht.'
+  }
+  return null
+}
+
+async function applyLiveCommand(cmd: LiveUndoCommand, direction: 'undo' | 'redo'): Promise<{ ok: boolean; error?: string }> {
+  if (cmd.kind === 'batch') {
+    const list = direction === 'undo' ? [...cmd.items].reverse() : cmd.items
+    for (const item of list) {
+      const res = await applyLiveCommand(item, direction)
+      if (!res.ok) return res
+    }
+    return { ok: true }
+  }
+
+  if (cmd.kind === 'create' || cmd.kind === 'archive') {
+    const shouldArchive = (direction === 'undo' && cmd.kind === 'create') || (direction === 'redo' && cmd.kind === 'archive')
+    if (shouldArchive) {
+      const outcome = await archiveBlock(cmd.blockId, cmd.revision)
+      if (outcome.status === 'error') {
+        return { ok: false, error: outcome.error }
+      }
+      if (outcome.status === 'success' && outcome.data) {
+        cmd.revision = outcome.data.revision
+      }
+      return { ok: true }
+    }
+    const outcome = await restoreBlock(cmd.blockId, cmd.revision)
+    if (outcome.status === 'error') {
+      return { ok: false, error: outcome.error }
+    }
+    if (outcome.status === 'success' && outcome.data?.revision) {
+      cmd.revision = outcome.data.revision
+    }
+    return { ok: true }
+  }
+
+  if (cmd.kind === 'update') {
+    const targetPayload = direction === 'undo' ? cmd.before : cmd.after
+    const outcome = await updateBlock(cmd.blockId, { ...cloneWritePayload(targetPayload), revision: cmd.revision })
+    if (outcome.status === 'error') {
+      return { ok: false, error: outcome.error }
+    }
+    if (outcome.status === 'success' && outcome.data?.revision) {
+      cmd.revision = outcome.data.revision
+    }
+    return { ok: true }
+  }
+
+  if (cmd.kind === 'move') {
+    const target = direction === 'undo' ? cmd.before : cmd.after
+    const outcome = await moveBlock(cmd.blockId, { ...target, revision: cmd.revision })
+    if (outcome.status === 'error') {
+      return { ok: false, error: outcome.error }
+    }
+    if (outcome.status === 'success' && outcome.data?.revision) {
+      cmd.revision = outcome.data.revision
+    }
+    return { ok: true }
+  }
+
+  return { ok: false }
+}
+
+async function undo() {
+  if (isLiveMode.value) {
+    if (isApplyingHistory.value) return
+    const cmd = liveUndoStack.value[liveUndoStack.value.length - 1]
+    if (!cmd) return
+
+    const revisionError = validateCommandRevision(cmd, 'undo')
+    if (revisionError) {
+      toast.error(revisionError)
+      return
+    }
+
+    isApplyingHistory.value = true
+    activeDrawerEditBurst = null
+    try {
+      const result = await applyLiveCommand(cmd, 'undo')
+      if (!result.ok) {
+        toast.error(result.error ?? 'Rückgängig konnte nicht ausgeführt werden.')
+        return
+      }
+      liveUndoStack.value = liveUndoStack.value.slice(0, -1)
+      liveRedoStack.value = [...liveRedoStack.value.slice(-(MAX_HISTORY - 1)), cmd]
+      const validIds = new Set(events.value.map(ev => ev.id))
+      selectedIds.value = selectedIds.value.filter(id => validIds.has(id))
+      void refreshAvailability()
+    }
+    finally {
+      isApplyingHistory.value = false
+    }
+    return
+  }
+
   const prev = undoStack.value[undoStack.value.length - 1]
   if (!prev) return
   undoStack.value = undoStack.value.slice(0, -1)
@@ -638,7 +871,38 @@ function undo() {
   selectedIds.value = selectedIds.value.filter(id => validIds.has(id))
 }
 
-function redo() {
+async function redo() {
+  if (isLiveMode.value) {
+    if (isApplyingHistory.value) return
+    const cmd = liveRedoStack.value[liveRedoStack.value.length - 1]
+    if (!cmd) return
+
+    const revisionError = validateCommandRevision(cmd, 'redo')
+    if (revisionError) {
+      toast.error(revisionError)
+      return
+    }
+
+    isApplyingHistory.value = true
+    activeDrawerEditBurst = null
+    try {
+      const result = await applyLiveCommand(cmd, 'redo')
+      if (!result.ok) {
+        toast.error(result.error ?? 'Wiederholen konnte nicht ausgeführt werden.')
+        return
+      }
+      liveRedoStack.value = liveRedoStack.value.slice(0, -1)
+      liveUndoStack.value = [...liveUndoStack.value.slice(-(MAX_HISTORY - 1)), cmd]
+      const validIds = new Set(events.value.map(ev => ev.id))
+      selectedIds.value = selectedIds.value.filter(id => validIds.has(id))
+      void refreshAvailability()
+    }
+    finally {
+      isApplyingHistory.value = false
+    }
+    return
+  }
+
   const next = redoStack.value[redoStack.value.length - 1]
   if (!next) return
   redoStack.value = redoStack.value.slice(0, -1)
@@ -677,6 +941,7 @@ function cloneDrawerBlock(block: PlanerDrawerBlock): PlanerDrawerBlock {
   return {
     ...block,
     people: [...block.people],
+    peopleUserIds: block.peopleUserIds ? [...block.peopleUserIds] : [],
     recipeIds: block.recipeIds ? [...block.recipeIds] : undefined,
     attachments: block.attachments ? block.attachments.map(a => ({ ...a })) : [],
     materials: block.materials ? block.materials.map(m => ({ ...m })) : [],
@@ -688,6 +953,14 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
   if (!editDrawerBlockId.value) return null
   const ev = events.value.find(item => item.id === editDrawerBlockId.value)
   if (!ev) return deletedDrawerFallback.value
+
+  const availForBlock = availabilityExcludeBlockId.value === ev.id
+    ? availability.value?.materials
+    : undefined
+  const availById = availForBlock
+    ? new Map(availForBlock.map(item => [String(item.materialId), item.availableQuantity]))
+    : null
+
   return {
     id: ev.id,
     dayId: ev.dayId,
@@ -703,7 +976,14 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
     recipeIds: ev.recipeIds ? [...ev.recipeIds] : (ev.recipeId ? [ev.recipeId] : undefined),
     notesHtml: ev.notesHtml ?? '',
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : [],
-    materials: ev.materials ? ev.materials.map(m => ({ ...m })) : [],
+    materials: ev.materials
+      ? ev.materials.map(m => ({
+          ...m,
+          maxAvailable: m.catalogId && availById?.has(m.catalogId)
+            ? availById.get(m.catalogId)
+            : m.maxAvailable,
+        }))
+      : [],
     preferredCol: ev.preferredCol,
     revision: ev.revision,
   }
@@ -742,6 +1022,10 @@ watch(editDrawerOpen, (isOpen) => {
     deletedDrawerFallback.value = null
     lastDrawerSnapshot.value = null
     drawerBlockDirty.value = false
+    drawerSaveStatus.value = 'idle'
+    drawerSaveError.value = ''
+    clearDrawerSaveFeedbackTimer()
+    activeDrawerEditBurst = null
     setActiveEdit(null, false)
     selectedIds.value = []
   }
@@ -752,8 +1036,76 @@ function handleDrawerDirtyChange(isDirty: boolean) {
 }
 
 function handleReloadRemoteBlock() {
+  const blockId = editDrawerBlockId.value
+  if (blockId) {
+    pendingDrawerUpdates.delete(blockId)
+  }
+  activeDrawerEditBurst = null
   acceptRemoteConflictUpdate()
   drawerBlockDirty.value = false
+  drawerSaveStatus.value = 'idle'
+  drawerSaveError.value = ''
+  clearDrawerSaveFeedbackTimer()
+  drawerReloadKey.value++
+}
+
+function syncDrawerBurstRevision(blockId: string, nextRevision: number) {
+  if (
+    activeDrawerEditBurst
+    && activeDrawerEditBurst.blockId === blockId
+    && nextRevision > activeDrawerEditBurst.command.revision
+  ) {
+    activeDrawerEditBurst.command.revision = nextRevision
+  }
+}
+
+async function handleUploadBlockFileAttachment(
+  blockId: string,
+  payload: { fileName: string; contentType: string; contentBase64: string },
+): Promise<PlanerBlockAttachment | null> {
+  const outcome = await uploadBlockAttachment(blockId, payload)
+  if (outcome.status === 'error') {
+    toast.error(outcome.error ?? 'Die Datei konnte nicht hochgeladen werden.')
+    return null
+  }
+  if (outcome.status === 'success' && outcome.data) {
+    syncDrawerBurstRevision(blockId, outcome.data.blockRevision)
+    return outcome.data.attachment
+  }
+  return null
+}
+
+async function handleCreateBlockLinkAttachment(
+  blockId: string,
+  payload: { url: string; title?: string; thumbnailUrl?: string | null },
+): Promise<PlanerBlockAttachment | null> {
+  const outcome = await createBlockLinkAttachment(blockId, payload)
+  if (outcome.status === 'error') {
+    toast.error(outcome.error ?? 'Der Link konnte nicht gespeichert werden.')
+    return null
+  }
+  if (outcome.status === 'success' && outcome.data) {
+    syncDrawerBurstRevision(blockId, outcome.data.blockRevision)
+    return outcome.data.attachment
+  }
+  return null
+}
+
+async function handleDeleteBlockAttachment(
+  blockId: string,
+  attachment: PlanerBlockAttachment,
+): Promise<boolean> {
+  const revision = attachment.revision ?? 1
+  const outcome = await archiveBlockAttachment(blockId, attachment.id, revision)
+  if (outcome.status === 'error') {
+    toast.error(outcome.error ?? 'Der Anhang konnte nicht gelöscht werden.')
+    return false
+  }
+  if (outcome.status === 'success' && outcome.data) {
+    syncDrawerBurstRevision(blockId, outcome.data.revision)
+    return true
+  }
+  return false
 }
 
 function handleKeepLocalBlock() {
@@ -831,13 +1183,15 @@ function openCreateDrawer(dayId: string, startMinutes: number, endMinutes: numbe
 
 async function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
   if (isLiveMode.value) {
-    const { payload: writePayload, skippedUnlinkedMaterials } = buildWritePayload(payload)
-    if (skippedUnlinkedMaterials > 0) {
-      toast.info('Nur Materialien aus dem Bestand werden im Backend gespeichert.')
-    }
+    const writePayload = buildWritePayload(payload)
     const outcome = await createBlock(writePayload)
     if (outcome.status === 'error') {
       toast.error(outcome.error ?? 'Block konnte nicht erstellt werden.')
+      return
+    }
+    if (outcome.status === 'success' && outcome.data) {
+      pushLiveUndo({ kind: 'create', blockId: outcome.data.id, revision: outcome.data.revision ?? 1 })
+      void refreshAvailability()
     }
     return
   }
@@ -971,11 +1325,16 @@ async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
 }
 
 async function handleSaveModalBlock(payload: PlanerModalBlock) {
+  const modalRecipeIds = payload.recipeIds?.length
+    ? payload.recipeIds
+    : (payload.recipeId ? [payload.recipeId] : [])
+
   if (isLiveMode.value) {
     if (payload.id) {
       const current = events.value.find(ev => ev.id === payload.id)
       if (!current?.revision) return
-      const { payload: writePayload } = buildWritePayload(
+      const beforeSnapshot = buildWritePayload(current, { includeRevision: false })
+      const writePayload = buildWritePayload(
         {
           ...current,
           dayId: payload.dayId,
@@ -985,19 +1344,31 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
           type: payload.type,
           people: payload.people,
           peopleUserIds: payload.peopleUserIds,
-          recipeId: payload.recipeId,
-          recipeIds: payload.recipeId ? [payload.recipeId] : [],
+          recipeId: modalRecipeIds[0],
+          recipeIds: modalRecipeIds,
         },
         { includeRevision: true },
       )
       const outcome = await updateBlock(payload.id, writePayload)
       if (outcome.status === 'error') {
         toast.error(outcome.error ?? 'Block konnte nicht gespeichert werden.')
+        return
+      }
+      if (outcome.status === 'success' && outcome.data) {
+        const afterSnapshot = buildWritePayload(outcome.data, { includeRevision: false })
+        pushLiveUndo({
+          kind: 'update',
+          blockId: outcome.data.id,
+          before: beforeSnapshot,
+          after: afterSnapshot,
+          revision: outcome.data.revision ?? (current.revision + 1),
+        })
+        void refreshAvailability()
       }
       return
     }
 
-    const { payload: writePayload } = buildWritePayload({
+    const writePayload = buildWritePayload({
       dayId: payload.dayId,
       title: payload.title,
       startMinutes: payload.startMinutes,
@@ -1005,12 +1376,17 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       type: payload.type,
       people: payload.people,
       peopleUserIds: payload.peopleUserIds,
-      recipeId: payload.recipeId,
-      recipeIds: payload.recipeId ? [payload.recipeId] : [],
+      recipeId: modalRecipeIds[0],
+      recipeIds: modalRecipeIds,
     })
     const outcome = await createBlock(writePayload)
     if (outcome.status === 'error') {
       toast.error(outcome.error ?? 'Block konnte nicht erstellt werden.')
+      return
+    }
+    if (outcome.status === 'success' && outcome.data) {
+      pushLiveUndo({ kind: 'create', blockId: outcome.data.id, revision: outcome.data.revision ?? 1 })
+      void refreshAvailability()
     }
     return
   }
@@ -1025,10 +1401,11 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
             startMinutes: payload.startMinutes,
             endMinutes: payload.endMinutes,
             type: payload.type,
-            people: payload.people,
-            peopleUserIds: payload.peopleUserIds,
-            recipeId: payload.recipeId,
+            people: [...payload.people],
+            peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : undefined,
+            recipeId: modalRecipeIds[0],
             recipeName: payload.recipeName,
+            recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
           }
         : ev
     )))
@@ -1044,15 +1421,20 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       startMinutes: payload.startMinutes,
       endMinutes: payload.endMinutes,
       type: payload.type,
-      people: payload.people,
-      peopleUserIds: payload.peopleUserIds,
-      recipeId: payload.recipeId,
+      people: [...payload.people],
+      peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : undefined,
+      recipeId: modalRecipeIds[0],
       recipeName: payload.recipeName,
+      recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
     },
   ])
 }
 
 async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
+  const modalRecipeIds = payload.recipeIds?.length
+    ? payload.recipeIds
+    : (payload.recipeId ? [payload.recipeId] : [])
+
   if (isLiveMode.value) {
     draftCreateBlock.value = null
     if (payload.id) {
@@ -1074,9 +1456,9 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
       type: payload.type,
       people: [...payload.people],
       peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : [],
-      recipeId: payload.recipeId,
+      recipeId: modalRecipeIds[0],
       recipeName: payload.recipeName,
-      recipeIds: payload.recipeId ? [payload.recipeId] : [],
+      recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : [],
       notesHtml: '',
       attachments: [],
       materials: [],
@@ -1097,10 +1479,11 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
             startMinutes: payload.startMinutes,
             endMinutes: payload.endMinutes,
             type: payload.type,
-            people: payload.people,
-            peopleUserIds: payload.peopleUserIds,
-            recipeId: payload.recipeId,
+            people: [...payload.people],
+            peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : undefined,
+            recipeId: modalRecipeIds[0],
             recipeName: payload.recipeName,
+            recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
           }
         : ev
     )))
@@ -1116,10 +1499,11 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
         startMinutes: payload.startMinutes,
         endMinutes: payload.endMinutes,
         type: payload.type,
-        people: payload.people,
-        peopleUserIds: payload.peopleUserIds,
-        recipeId: payload.recipeId,
+        people: [...payload.people],
+        peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : undefined,
+        recipeId: modalRecipeIds[0],
         recipeName: payload.recipeName,
+        recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
       },
     ])
   }
@@ -1135,6 +1519,7 @@ async function deleteEventsByIds(ids: string[]) {
 
   if (isLiveMode.value) {
     const targets = events.value.filter(ev => idSet.has(ev.id))
+    const archivedCommands: LiveUndoCommand[] = []
     let failed = false
     for (const target of targets) {
       if (!target.revision) continue
@@ -1143,10 +1528,24 @@ async function deleteEventsByIds(ids: string[]) {
         failed = true
         toast.error(outcome.error ?? 'Block konnte nicht gelöscht werden.')
       }
+      else if (outcome.status === 'success' && outcome.data) {
+        archivedCommands.push({
+          kind: 'archive',
+          blockId: target.id,
+          revision: outcome.data.revision,
+        })
+      }
+    }
+    if (archivedCommands.length === 1) {
+      pushLiveUndo(archivedCommands[0]!)
+    }
+    else if (archivedCommands.length > 1) {
+      pushLiveUndo({ kind: 'batch', items: archivedCommands })
     }
     if (failed) {
       await reloadPlanner()
     }
+    void refreshAvailability()
     selectedIds.value = selectedIds.value.filter(id => !idSet.has(id))
     return
   }
@@ -1166,18 +1565,31 @@ async function duplicateEventsByIds(ids: string[]) {
 
   if (isLiveMode.value) {
     const createdIds: string[] = []
+    const createdCommands: LiveUndoCommand[] = []
     for (const ev of sources) {
-      const { payload } = buildWritePayload({ ...ev, preferredCol: undefined })
+      const payload = buildWritePayload({ ...ev, preferredCol: undefined })
       const outcome = await createBlock(payload)
       if (outcome.status === 'success' && outcome.data) {
         createdIds.push(outcome.data.id)
+        createdCommands.push({
+          kind: 'create',
+          blockId: outcome.data.id,
+          revision: outcome.data.revision ?? 1,
+        })
       }
       else if (outcome.status === 'error') {
         toast.error(outcome.error ?? 'Block konnte nicht dupliziert werden.')
       }
     }
+    if (createdCommands.length === 1) {
+      pushLiveUndo(createdCommands[0]!)
+    }
+    else if (createdCommands.length > 1) {
+      pushLiveUndo({ kind: 'batch', items: createdCommands })
+    }
     if (createdIds.length > 0) {
       selectedIds.value = createdIds
+      void refreshAvailability()
     }
     return
   }
@@ -1187,6 +1599,10 @@ async function duplicateEventsByIds(ids: string[]) {
     ...ev,
     id: `block-${baseTs}-${index}`,
     people: [...ev.people],
+    peopleUserIds: ev.peopleUserIds ? [...ev.peopleUserIds] : undefined,
+    recipeIds: ev.recipeIds ? [...ev.recipeIds] : undefined,
+    attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : undefined,
+    materials: ev.materials ? ev.materials.map(m => ({ ...m })) : undefined,
     preferredCol: undefined,
   }))
 
@@ -2232,11 +2648,12 @@ async function handlePointerUp(pointerEvent: PointerEvent) {
     if (drag.mode === 'move' && drag.duplicateOnDrop) {
       if (isLiveMode.value) {
         const createdIds: string[] = []
+        const createdCommands: LiveUndoCommand[] = []
         for (const origin of drag.multiOrigins) {
           const source = events.value.find(ev => ev.id === origin.id)
           if (!source) continue
           const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
-          const { payload } = buildWritePayload({
+          const payload = buildWritePayload({
             ...source,
             dayId: nextDay?.id ?? source.dayId,
             startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
@@ -2246,13 +2663,25 @@ async function handlePointerUp(pointerEvent: PointerEvent) {
           const outcome = await createBlock(payload)
           if (outcome.status === 'success' && outcome.data) {
             createdIds.push(outcome.data.id)
+            createdCommands.push({
+              kind: 'create',
+              blockId: outcome.data.id,
+              revision: outcome.data.revision ?? 1,
+            })
           }
           else if (outcome.status === 'error') {
             toast.error(outcome.error ?? 'Block konnte nicht dupliziert werden.')
           }
         }
+        if (createdCommands.length === 1) {
+          pushLiveUndo(createdCommands[0]!)
+        }
+        else if (createdCommands.length > 1) {
+          pushLiveUndo({ kind: 'batch', items: createdCommands })
+        }
         if (createdIds.length > 0) {
           selectedIds.value = createdIds
+          void refreshAvailability()
         }
         activeDrag.value = null
         return
@@ -2271,6 +2700,10 @@ async function handlePointerUp(pointerEvent: PointerEvent) {
           startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
           endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
           people: [...source.people],
+          peopleUserIds: source.peopleUserIds ? [...source.peopleUserIds] : undefined,
+          recipeIds: source.recipeIds ? [...source.recipeIds] : undefined,
+          attachments: source.attachments ? source.attachments.map(a => ({ ...a })) : undefined,
+          materials: source.materials ? source.materials.map(m => ({ ...m })) : undefined,
           preferredCol: undefined,
         })
       })
@@ -2344,24 +2777,50 @@ async function handlePointerUp(pointerEvent: PointerEvent) {
         events.value = nextEvents
         activeDrag.value = null
 
+        const moveCommands: LiveUndoCommand[] = []
         let failed = false
         for (const ev of changedEvents) {
           if (!ev.revision) continue
-          const outcome = await moveBlock(ev.id, {
+          const prev = previousById.get(ev.id)!
+          const afterSnap: PlannerMoveSnapshot = {
             blockDate: ev.dayId,
             startMinutes: ev.startMinutes,
             endMinutes: ev.endMinutes,
             preferredCol: ev.preferredCol ?? null,
+          }
+          const outcome = await moveBlock(ev.id, {
+            ...afterSnap,
             revision: ev.revision,
           })
           if (outcome.status === 'error') {
             failed = true
             toast.error(outcome.error ?? 'Block konnte nicht verschoben werden.')
           }
+          else if (outcome.status === 'success' && outcome.data) {
+            moveCommands.push({
+              kind: 'move',
+              blockId: ev.id,
+              before: {
+                blockDate: prev.dayId,
+                startMinutes: prev.startMinutes,
+                endMinutes: prev.endMinutes,
+                preferredCol: prev.preferredCol ?? null,
+              },
+              after: afterSnap,
+              revision: outcome.data.revision ?? (ev.revision + 1),
+            })
+          }
+        }
+        if (moveCommands.length === 1) {
+          pushLiveUndo(moveCommands[0]!)
+        }
+        else if (moveCommands.length > 1) {
+          pushLiveUndo({ kind: 'batch', items: moveCommands })
         }
         if (failed) {
           await reloadPlanner()
         }
+        void refreshAvailability()
         return
       }
 
@@ -2482,6 +2941,7 @@ function cleanupDragListeners() {
 }
 
 onBeforeUnmount(() => {
+  clearDrawerSaveFeedbackTimer()
   cleanupDragListeners()
   cleanupMarqueeListeners()
   resizeObserver?.disconnect()
@@ -2562,7 +3022,7 @@ onBeforeUnmount(() => {
                   variant="outline"
                   size="icon-sm"
                   aria-label="Rückgängig"
-                  :disabled="undoStack.length === 0"
+                  :disabled="!canUndo"
                   @click="undo"
                 >
                   <Undo2 class="size-4" />
@@ -2577,7 +3037,7 @@ onBeforeUnmount(() => {
                   variant="outline"
                   size="icon-sm"
                   aria-label="Wiederholen"
-                  :disabled="redoStack.length === 0"
+                  :disabled="!canRedo"
                   @click="redo"
                 >
                   <Redo2 class="size-4" />
@@ -3133,6 +3593,12 @@ onBeforeUnmount(() => {
       :participant-count="defaultPortions"
       :mode="isDrawerCreateMode ? 'create' : 'edit'"
       :remote-conflict="!isDrawerCreateMode && remoteConflict?.blockId === editDrawerBlockId ? { kind: remoteConflict.kind } : null"
+      :reload-key="drawerReloadKey"
+      :save-status="drawerSaveStatus"
+      :save-error="drawerSaveError"
+      :upload-file-attachment="handleUploadBlockFileAttachment"
+      :create-link-attachment="handleCreateBlockLinkAttachment"
+      :delete-attachment="handleDeleteBlockAttachment"
       @create="handleCreateDrawerBlock"
       @update="handleUpdateDrawerBlock"
       @delete="handleDeleteModalBlock"

@@ -180,6 +180,8 @@ export interface ActionNoteApiDto {
   updatedAt: string
 }
 
+export type ActionAttachmentKind = 'file' | 'link'
+
 export interface ActionAttachmentMetaApiDto {
   id: string
   organizationId: string
@@ -188,10 +190,19 @@ export interface ActionAttachmentMetaApiDto {
   uploadedByName: string
   fileName: string
   contentType: string
-  byteSize: number
-  sha256Hex: string
+  byteSize: number | null
+  sha256Hex: string | null
+  kind: ActionAttachmentKind
+  externalUrl: string | null
+  thumbnailUrl: string | null
   revision: number
   createdAt: string
+}
+
+export interface ActionAttachmentLinkCreatePayload {
+  name: string
+  url: string
+  thumbnailUrl?: string | null
 }
 
 export interface ActionMaterialItemApiDto {
@@ -622,6 +633,18 @@ export function mapActionAttachmentMeta(
   if (asBigIntString(row.organizationId) !== organizationId || asBigIntString(row.actionId) !== actionId) {
     invalidResponse('Anhang gehört zu einer anderen Organisation oder Aktion.')
   }
+  const rawKind = row.kind == null ? 'file' : asString(row.kind)
+  if (rawKind !== 'file' && rawKind !== 'link') {
+    invalidResponse()
+  }
+  const kind: ActionAttachmentKind = rawKind
+  const byteSize = kind === 'file' ? asUint(row.byteSize, false) : asOptionalUint(row.byteSize)
+  const sha256Hex = asOptionalString(row.sha256Hex)
+  const externalUrl = asOptionalString(row.externalUrl)
+  const thumbnailUrl = asOptionalString(row.thumbnailUrl)
+  if (kind === 'link' && !externalUrl) {
+    invalidResponse()
+  }
   return {
     id: asBigIntString(row.id),
     organizationId,
@@ -630,8 +653,11 @@ export function mapActionAttachmentMeta(
     uploadedByName: asString(row.uploadedByName),
     fileName: asString(row.fileName),
     contentType: asString(row.contentType),
-    byteSize: asUint(row.byteSize, false),
-    sha256Hex: asString(row.sha256Hex),
+    byteSize,
+    sha256Hex,
+    kind,
+    externalUrl,
+    thumbnailUrl,
     revision: asUint(row.revision, false),
     createdAt: asString(row.createdAt),
   }
@@ -838,11 +864,29 @@ export function validateActionWritePayload(payload: ActionWritePayload, updating
   return null
 }
 
+const EXTENSION_TO_CONTENT_TYPE: Record<string, string> = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+}
+
+export function inferAttachmentContentType(file: { name: string, type: string }): string {
+  const normalizedType = file.type.trim().toLowerCase()
+  if (normalizedType && normalizedType !== 'application/octet-stream') {
+    return normalizedType
+  }
+  const dotIndex = file.name.lastIndexOf('.')
+  const ext = dotIndex >= 0 ? file.name.slice(dotIndex + 1).toLowerCase() : ''
+  return EXTENSION_TO_CONTENT_TYPE[ext] ?? normalizedType
+}
+
 export function validateActionAttachmentFile(file: { name: string, type: string, size: number }): string | null {
   if (!file.name.trim()) return 'Der Dateiname fehlt.'
   if (file.size <= 0) return 'Leere Dateien können nicht hochgeladen werden.'
   if (file.size > MAX_ACTION_ATTACHMENT_BYTES) return 'Der Anhang darf maximal 5 MB groß sein.'
-  const normalizedType = file.type.trim().toLowerCase()
+  const normalizedType = inferAttachmentContentType(file)
   if (!attachmentTypeSet.has(normalizedType)) {
     return 'Dieser Dateityp ist aus Sicherheitsgründen nicht erlaubt.'
   }

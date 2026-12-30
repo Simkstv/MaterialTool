@@ -461,7 +461,28 @@ function scrollToYear(year: number, behavior: ScrollBehavior = 'instant') {
   }
 }
 
-defineExpose({ scrollToYear })
+function scrollToMonth(year: number, monthIndex: number, behavior: ScrollBehavior = 'instant') {
+  if (monthIndex === 0) {
+    scrollToYear(year, behavior)
+    return
+  }
+  const target = monthRefs.get(`${year}-${monthIndex}`) ?? yearGroupRefs.get(year)
+  if (target) {
+    target.scrollIntoView({ behavior, block: 'start' })
+  }
+}
+
+function scrollToInitialPosition(year: number, behavior: ScrollBehavior = 'instant') {
+  const now = new Date()
+  if (year === now.getFullYear()) {
+    scrollToMonth(year, now.getMonth(), behavior)
+  }
+  else {
+    scrollToYear(year, behavior)
+  }
+}
+
+defineExpose({ scrollToYear, scrollToMonth, scrollToInitialPosition })
 
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && openMonthKey.value !== null) {
@@ -479,12 +500,12 @@ onMounted(() => {
         if (!cell || cell.actions.length <= 1) {
           finalizeClose()
           if (!props.skipInitialScroll) {
-            scrollToYear(activeYear.value, 'instant')
+            scrollToInitialPosition(activeYear.value, 'instant')
           }
         }
         else {
           if (!props.skipInitialScroll) {
-            scrollToYear(cell.year, 'instant')
+            scrollToMonth(cell.year, cell.monthIndex, 'instant')
           }
           if (!openCardWidth.value || Object.keys(panelAnchorStyle.value).length === 0) {
             applyRestoredOverlayLayout(openMonthKey.value)
@@ -492,7 +513,7 @@ onMounted(() => {
         }
       }
       else if (!props.skipInitialScroll) {
-        scrollToYear(activeYear.value, 'instant')
+        scrollToInitialPosition(activeYear.value, 'instant')
       }
     })
   })
@@ -533,7 +554,7 @@ function getStackLayerClass(index: number, total: number): string {
           :key="cell.key"
           :ref="(el) => setMonthRef(cell.key, el)"
           :class="cn(
-            'group/month flex min-h-[212px] flex-col gap-3 rounded-2xl border border-border p-3.5',
+            'group/month flex min-h-[212px] scroll-mt-[calc(var(--page-header-sticky-offset,3.0625rem)+4rem)] flex-col gap-3 rounded-2xl border border-border p-3.5 md:scroll-mt-[4.5rem]',
             openMonthKey === cell.key && 'invisible',
           )"
         >

@@ -96,13 +96,14 @@ const availableYears = computed<number[]>(() => {
 })
 
 const defaultYear = computed(() => {
+  const currentYear = new Date().getFullYear()
+  if (availableYears.value.includes(currentYear)) return currentYear
   const planningAction = sourceActions.value.find(action => isActionInPlanning(action))
   if (planningAction) {
     const year = getActionYear(planningAction)
     if (availableYears.value.includes(year)) return year
   }
-  const currentYear = new Date().getFullYear()
-  return availableYears.value.includes(currentYear) ? currentYear : availableYears.value[0]!
+  return availableYears.value[0]!
 })
 const selectedYear = ref(defaultYear.value)
 
@@ -126,20 +127,27 @@ const savedScrollPositions = useState<Record<ViewMode, number | null>>(
   () => ({ cards: null, agenda: null }),
 )
 const scrollAreaRef = ref<HTMLElement | null>(null)
-const restoredCardsScroll = ref(
-  viewMode.value === 'cards' && savedScrollPositions.value.cards !== null,
+const pendingScrollRestoreMode = ref<ViewMode | null>(
+  savedScrollPositions.value[viewMode.value] !== null ? viewMode.value : null,
 )
-const restoredAgendaScroll = ref(
-  viewMode.value === 'agenda' && savedScrollPositions.value.agenda !== null,
-)
+let skipNextPrevModeSave = false
+let restoreRafId: number | null = null
+
+const shouldSkipCardsInitialScroll = computed(() => savedScrollPositions.value.cards !== null)
+const shouldSkipAgendaInitialScroll = computed(() => savedScrollPositions.value.agenda !== null)
+
+function cancelPendingRestoreRaf() {
+  if (restoreRafId !== null && import.meta.client) {
+    cancelAnimationFrame(restoreRafId)
+    restoreRafId = null
+  }
+}
 
 function getActiveScrollContainer(): HTMLElement | null {
   const el = scrollAreaRef.value
   if (!el) return null
-  if (el.scrollHeight > el.clientHeight + 1) {
-    const oy = getComputedStyle(el).overflowY
-    if (oy === 'auto' || oy === 'scroll') return el
-  }
+  const ownOverflowY = getComputedStyle(el).overflowY
+  if (ownOverflowY === 'auto' || ownOverflowY === 'scroll') return el
   let parent = el.parentElement
   while (parent) {
     const oy = getComputedStyle(parent).overflowY
@@ -151,25 +159,69 @@ function getActiveScrollContainer(): HTMLElement | null {
 
 function saveCurrentScrollPosition(mode: ViewMode = viewMode.value) {
   if (!import.meta.client) return
+  // Never overwrite a valid saved position while skeletons/errors/empty placeholders are shown
+  if (!hasRenderableActions.value) return
   const scroller = getActiveScrollContainer()
   if (scroller) {
     savedScrollPositions.value[mode] = scroller.scrollTop
   }
 }
 
-function restoreScrollPosition(mode: ViewMode = viewMode.value) {
-  if (!import.meta.client) return
+function applyScrollRestore(mode: ViewMode): boolean {
+  if (!import.meta.client) return false
   const saved = savedScrollPositions.value[mode]
-  if (saved === null) return
+  if (saved === null) return true
+  if (!hasRenderableActions.value) return false
   const scroller = getActiveScrollContainer()
-  if (scroller) {
-    scroller.scrollTop = saved
+  if (!scroller) return false
+  scroller.scrollTop = saved
+  return Math.abs(scroller.scrollTop - saved) <= 1
+}
+
+function scheduleScrollRestore(mode: ViewMode, attemptSync = false) {
+  if (!import.meta.client) return
+  cancelPendingRestoreRaf()
+  if (savedScrollPositions.value[mode] === null) {
+    if (pendingScrollRestoreMode.value === mode) {
+      pendingScrollRestoreMode.value = null
+    }
+    return
   }
+
+  pendingScrollRestoreMode.value = mode
+
+  if (!hasRenderableActions.value) {
+    return
+  }
+
+  // Synchron in onMounted (vor dem View-Transition-Snapshot) wiederherstellen
+  if (attemptSync) {
+    applyScrollRestore(mode)
+  }
+
+  nextTick(() => {
+    if (pendingScrollRestoreMode.value !== mode || viewMode.value !== mode) return
+    const exactMatch = applyScrollRestore(mode)
+    if (exactMatch) {
+      pendingScrollRestoreMode.value = null
+      return
+    }
+    restoreRafId = requestAnimationFrame(() => {
+      restoreRafId = null
+      if (pendingScrollRestoreMode.value !== mode || viewMode.value !== mode) return
+      if (!hasRenderableActions.value) return
+      applyScrollRestore(mode)
+      pendingScrollRestoreMode.value = null
+    })
+  })
 }
 
 watch(viewMode, (mode, prevMode) => {
   if (!import.meta.client) return
-  if (prevMode) {
+  if (skipNextPrevModeSave) {
+    skipNextPrevModeSave = false
+  }
+  else if (prevMode) {
     saveCurrentScrollPosition(prevMode)
   }
   try {
@@ -178,26 +230,17 @@ watch(viewMode, (mode, prevMode) => {
   catch {
     // ignore storage errors
   }
-  if (mode === 'agenda') {
-    const saved = savedScrollPositions.value.agenda
-    if (saved !== null) {
-      restoredAgendaScroll.value = true
-      nextTick(() => {
-        restoreScrollPosition('agenda')
-      })
-    }
-    else {
-      restoredAgendaScroll.value = false
-      nextTick(() => {
-        requestAnimationFrame(() => {
-          agendaRef.value?.scrollToYear(selectedYear.value, 'instant')
-        })
-      })
-    }
+  if (savedScrollPositions.value[mode] !== null) {
+    scheduleScrollRestore(mode)
+  }
+  else {
+    cancelPendingRestoreRaf()
+    pendingScrollRestoreMode.value = null
   }
 })
 
 onBeforeRouteLeave(() => {
+  cancelPendingRestoreRaf()
   saveCurrentScrollPosition()
 })
 
@@ -205,21 +248,12 @@ onMounted(() => {
   if (nuxtApp.isHydrating) {
     const stored = readStoredViewMode()
     if (stored && stored !== viewMode.value) {
+      skipNextPrevModeSave = true
       viewMode.value = stored
     }
   }
   if (savedScrollPositions.value[viewMode.value] !== null) {
-    if (viewMode.value === 'cards') {
-      restoredCardsScroll.value = true
-    }
-    else if (viewMode.value === 'agenda') {
-      restoredAgendaScroll.value = true
-    }
-    // Synchron in onMounted (vor dem View-Transition-Snapshot) wiederherstellen
-    restoreScrollPosition()
-    nextTick(() => {
-      restoreScrollPosition()
-    })
+    scheduleScrollRestore(viewMode.value, true)
   }
 })
 const viewTabs = [
@@ -311,6 +345,20 @@ const filteredAllActions = computed(() => {
     .sort((a, b) => a.startDate.localeCompare(b.startDate))
 })
 
+const hasRenderableActions = computed(() =>
+  !isLiveLoading.value
+  && !isLiveError.value
+  && !isLiveEmpty.value
+  && filteredAllActions.value.length > 0,
+)
+
+watch(hasRenderableActions, (ready) => {
+  if (!import.meta.client || !ready) return
+  if (pendingScrollRestoreMode.value === viewMode.value) {
+    scheduleScrollRestore(viewMode.value)
+  }
+})
+
 function handleActiveYearChange(year: number) {
   if (viewMode.value === 'agenda' && availableYears.value.includes(year)) {
     selectedYear.value = year
@@ -368,6 +416,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  cancelPendingRestoreRaf()
   if (searchScrollTimer) {
     clearTimeout(searchScrollTimer)
     searchScrollTimer = null
@@ -619,7 +668,7 @@ async function handleCreateSubmit() {
             v-model:year="selectedYear"
             :actions="filteredAllActions"
             :years="availableYears"
-            :skip-initial-scroll="restoredCardsScroll"
+            :skip-initial-scroll="shouldSkipCardsInitialScroll"
             :save-stickers="saveActionStickers"
             @add-in-month="handleAddInMonth"
           />
@@ -640,7 +689,7 @@ async function handleCreateSubmit() {
             :actions="filteredAllActions"
             :years="availableYears"
             :initial-year="selectedYear"
-            :skip-initial-scroll="restoredAgendaScroll"
+            :skip-initial-scroll="shouldSkipAgendaInitialScroll"
             @active-year-change="handleActiveYearChange"
             @add-in-month="handleAddInMonth"
           />

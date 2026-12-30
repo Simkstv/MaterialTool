@@ -83,7 +83,7 @@ public sealed class ScannerDamageController(
   }
 
   [HttpPost("scanner/returns")]
-  [RequestSizeLimit(3_500_000)]
+  [RequestSizeLimit(8_000_000)]
   public async Task<IActionResult> CreateReturn(
     ulong organizationId,
     [FromBody] CreateMaterialReturnRequest request,
@@ -143,7 +143,7 @@ public sealed class ScannerDamageController(
   }
 
   [HttpPost("damages")]
-  [RequestSizeLimit(16_000_000)]
+  [RequestSizeLimit(36_000_000)]
   public async Task<IActionResult> CreateDamage(
     ulong organizationId,
     [FromBody] CreateDamageReportRequest request,
@@ -160,7 +160,7 @@ public sealed class ScannerDamageController(
   }
 
   [HttpPut("damages/{damageId}")]
-  [RequestSizeLimit(16_000_000)]
+  [RequestSizeLimit(36_000_000)]
   public async Task<IActionResult> UpdateDamage(
     ulong organizationId,
     string damageId,

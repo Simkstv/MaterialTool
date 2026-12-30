@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import RecipeModal from '@/components/cookbook/modals/RecipeModal.vue'
+import { createRecipeFromModalData, type RecipeModalSavePayload } from '@/composables/useRecipes'
 import {
   Check,
   CornerDownLeft,
@@ -54,6 +55,7 @@ export interface PlanerModalBlock {
   peopleUserIds?: string[]
   recipeId?: string
   recipeName?: string
+  recipeIds?: string[]
 }
 
 export interface PlanerAnchorRect {
@@ -91,7 +93,7 @@ const form = reactive({
   endMinutes: 11 * 60 + 30,
   people: [] as string[],
   peopleUserIds: [] as string[],
-  recipeId: undefined as string | undefined,
+  recipeIds: [] as string[],
 })
 
 const dayPickerOpen = ref(false)
@@ -169,7 +171,9 @@ watch(
     form.endMinutes = block.endMinutes
     form.people = [...block.people]
     form.peopleUserIds = block.peopleUserIds ? [...block.peopleUserIds] : []
-    form.recipeId = block.recipeId
+    form.recipeIds = block.recipeIds?.length
+      ? Array.from(new Set(block.recipeIds.filter(Boolean)))
+      : (block.recipeId ? [block.recipeId] : [])
     resetPeoplePicker()
     recipeQuery.value = ''
     dayPickerOpen.value = false
@@ -186,22 +190,40 @@ function focusPeopleInput() {
   })
 }
 
-const selectedRecipe = computed(() => findRecipe(form.recipeId))
+const selectedRecipes = computed<RecipeOption[]>(() =>
+  form.recipeIds
+    .map(id => findRecipe(id))
+    .filter((r): r is RecipeOption => Boolean(r)),
+)
 
-function selectRecipe(recipe: RecipeOption) {
-  form.recipeId = recipe.id
+function toggleRecipe(recipe: RecipeOption) {
+  if (form.recipeIds.includes(recipe.id)) {
+    form.recipeIds = form.recipeIds.filter(id => id !== recipe.id)
+  }
+  else {
+    form.recipeIds = [...form.recipeIds, recipe.id]
+  }
 }
 
-import { createRecipeFromModalData, type RecipeModalSavePayload } from '@/composables/useRecipes'
+function removeRecipe(recipeId: string) {
+  form.recipeIds = form.recipeIds.filter(id => id !== recipeId)
+}
 
 function handleRecipeCreated(data: RecipeModalSavePayload) {
   const newRecipe = createRecipeFromModalData(data)
   addRecipe(newRecipe)
-  form.recipeId = newRecipe.id
+  if (!form.recipeIds.includes(newRecipe.id)) {
+    form.recipeIds = [...form.recipeIds, newRecipe.id]
+  }
   recipeModalOpen.value = false
 }
 
 function buildPayload(useFallbackTitle = true): PlanerModalBlock {
+  const isFood = form.type === 'Essen'
+  const recipeIds = isFood ? [...form.recipeIds] : []
+  const recipeNames = isFood
+    ? selectedRecipes.value.map(r => r.name).filter(Boolean)
+    : []
   return {
     id: form.id,
     dayId: form.dayId,
@@ -211,8 +233,9 @@ function buildPayload(useFallbackTitle = true): PlanerModalBlock {
     type: form.type,
     people: [...form.people],
     peopleUserIds: [...form.peopleUserIds],
-    recipeId: form.type === 'Essen' ? form.recipeId : undefined,
-    recipeName: form.type === 'Essen' ? selectedRecipe.value?.name : undefined,
+    recipeId: recipeIds[0],
+    recipeName: recipeNames.length > 0 ? recipeNames.join(', ') : undefined,
+    recipeIds,
   }
 }
 
@@ -400,10 +423,11 @@ function removeBlock() {
                 v-model:open="recipeOpen"
                 v-model:query="recipeQuery"
                 :recipes="availableRecipes"
-                :selected-id="form.recipeId"
+                :selected-ids="form.recipeIds"
+                multiple
                 placeholder="Gerichte suchen …"
                 aria-label="Gerichte suchen"
-                @select="selectRecipe"
+                @toggle="toggleRecipe"
               />
 
               <Button
@@ -417,39 +441,45 @@ function removeBlock() {
               </Button>
             </div>
 
-            <!-- Selected recipe card -->
+            <!-- Selected recipe cards -->
             <div
-              v-if="selectedRecipe"
-              class="flex items-center gap-3 rounded-lg border border-border bg-card p-2"
+              v-if="selectedRecipes.length > 0"
+              class="flex flex-col gap-2"
             >
-              <div class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
-                <img
-                  v-if="selectedRecipe.imageUrl"
-                  :src="selectedRecipe.imageUrl"
-                  :alt="selectedRecipe.name"
-                  class="size-full object-cover"
-                >
-                <UtensilsCrossed v-else class="size-5" />
-              </div>
-
-              <div class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-sm font-medium leading-5 text-foreground">
-                  {{ selectedRecipe.name }}
-                </span>
-                <span class="truncate text-xs leading-4 text-muted-foreground">
-                  {{ selectedRecipe.diet }}
-                </span>
-              </div>
-
-              <Button
-                type="button"
-                variant="ghost-destructive"
-                size="icon-sm"
-                aria-label="Gericht entfernen"
-                @click="form.recipeId = undefined"
+              <div
+                v-for="recipe in selectedRecipes"
+                :key="recipe.id"
+                class="flex items-center gap-3 rounded-lg border border-border bg-card p-2"
               >
-                <Trash2 class="size-4" />
-              </Button>
+                <div class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-secondary text-muted-foreground">
+                  <img
+                    v-if="recipe.imageUrl"
+                    :src="recipe.imageUrl"
+                    :alt="recipe.name"
+                    class="size-full object-cover"
+                  >
+                  <UtensilsCrossed v-else class="size-5" />
+                </div>
+
+                <div class="flex min-w-0 flex-1 flex-col">
+                  <span class="truncate text-sm font-medium leading-5 text-foreground">
+                    {{ recipe.name }}
+                  </span>
+                  <span class="truncate text-xs leading-4 text-muted-foreground">
+                    {{ recipe.diet }}
+                  </span>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost-destructive"
+                  size="icon-sm"
+                  :aria-label="`${recipe.name} entfernen`"
+                  @click="removeRecipe(recipe.id)"
+                >
+                  <Trash2 class="size-4" />
+                </Button>
+              </div>
             </div>
           </div>
         </template>

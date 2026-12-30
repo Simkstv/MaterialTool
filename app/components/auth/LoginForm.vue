@@ -63,9 +63,29 @@ async function handleLogin() {
     }
 
     await navigateTo('/dashboard')
-  } catch {
-    errorMessage.value =
-      'Die Anmeldung ist fehlgeschlagen. Bitte überprüfe deine Zugangsdaten.'
+  } catch (error: unknown) {
+    const failure = error as {
+      statusCode?: number
+      status?: number
+      response?: { status?: number }
+      data?: { message?: string; detail?: string }
+    } | null
+    const status = failure?.statusCode ?? failure?.status ?? failure?.response?.status
+    const detail = failure?.data?.message?.trim() || failure?.data?.detail?.trim()
+
+    if (status === 429) {
+      errorMessage.value =
+        'Zu viele Anmeldeversuche. Bitte warte einen Moment und versuche es dann erneut.'
+    } else if (status === 502 || status === 503 || status === 504 || !status) {
+      errorMessage.value =
+        'Der Server ist derzeit nicht erreichbar. Bitte versuche es später erneut.'
+    } else if (status === 401) {
+      errorMessage.value =
+        detail || 'E-Mail-Adresse oder Passwort ist ungültig.'
+    } else {
+      errorMessage.value =
+        detail || 'Die Anmeldung ist fehlgeschlagen. Bitte überprüfe deine Zugangsdaten.'
+    }
   } finally {
     loading.value = false
   }

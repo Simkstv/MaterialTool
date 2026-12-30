@@ -32,13 +32,13 @@ import {
   createActionDetailReadSession,
   emptyActionDetailState,
   formatActionApiError,
+  inferAttachmentContentType,
   isPositiveBigIntId,
   MAX_ACTION_ATTACHMENT_BYTES,
   validateActionAttachmentFile,
   validateActionWritePayload,
   type ActionDetailApiDto,
   type ActionMaterialItemApiDto,
-  type ActionNoteApiDto,
   type ActionParticipantMemberApiDto,
   type ActionTaskApiDto,
   type ActionWorkgroupApiDto,
@@ -74,7 +74,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TabsContent } from '@/components/ui/tabs'
-import type { ActionOverviewNote, ActionOverviewTodo } from '@/components/aktionen/ActionOverview.vue'
+import type { ActionOverviewTodo } from '@/components/aktionen/ActionOverview.vue'
 import type { PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
 
 // Lazy-load heavy tab bodies so opening /actions/[id] starts the hero card expand instantly
@@ -477,12 +477,19 @@ function parseOptionalCount(raw: string): number | null {
 
 async function handleSaveSettings() {
   settingsError.value = ''
+  const current = detail.value
   const participantsCount = parseOptionalCount(settingsForm.participantsCount)
   const helpersCount = parseOptionalCount(settingsForm.helpersCount)
   if (Number.isNaN(participantsCount) || Number.isNaN(helpersCount)) {
     settingsError.value = 'Bitte gib gültige ganze Zahlen für Teilnehmende und Helfende ein.'
     return
   }
+  const nextLocationName = settingsForm.locationName.trim()
+  const nextLocationAddress = settingsForm.locationAddress.trim()
+  const locationChanged = current !== null && (
+    nextLocationName !== current.locationName.trim()
+    || nextLocationAddress !== current.locationAddress.trim()
+  )
   const ok = await persistActionPatch({
     title: settingsForm.title.trim(),
     startDate: settingsForm.startDate,
@@ -490,8 +497,9 @@ async function handleSaveSettings() {
     scope: settingsForm.scope,
     icon: settingsForm.icon,
     color: settingsForm.color,
-    locationName: settingsForm.locationName.trim(),
-    locationAddress: settingsForm.locationAddress.trim(),
+    locationName: nextLocationName,
+    locationAddress: nextLocationAddress,
+    ...(locationChanged ? { locationLat: null, locationLon: null } : {}),
     participantsCount,
     helpersCount,
     participantsLabel: settingsForm.participantsLabel.trim(),
@@ -527,12 +535,24 @@ const overviewAttachments = computed<PlanerAttachment[]>(() => {
   const current = detail.value
   if (!current) return []
   return current.attachments.map((att) => {
+    if (att.kind === 'link' && att.externalUrl) {
+      const isGoogle = att.externalUrl.includes('docs.google.com') || att.externalUrl.includes('drive.google.com')
+      return {
+        id: att.id,
+        name: att.fileName,
+        ext: 'link',
+        sizeLabel: isGoogle ? 'Google Drive' : 'Link',
+        uploadedBy: att.uploadedByName,
+        url: att.externalUrl,
+        thumbnailUrl: att.thumbnailUrl ?? undefined,
+      }
+    }
     const ext = att.fileName.split('.').pop()?.toLowerCase() || 'file'
     return {
       id: att.id,
       name: att.fileName,
       ext,
-      sizeLabel: formatFileSize(att.byteSize),
+      sizeLabel: att.byteSize != null ? formatFileSize(att.byteSize) : '',
       uploadedBy: att.uploadedByName,
       url: getAttachmentDownloadUrl(att.id),
     }
@@ -548,18 +568,6 @@ const overviewTodos = computed<ActionOverviewTodo[]>(() => {
     done: task.isDone,
     isModule: false,
     dueDate: task.dueDate,
-  }))
-})
-
-const overviewNotes = computed<ActionOverviewNote[]>(() => {
-  const current = detail.value
-  if (!current) return []
-  return current.notes.map(note => ({
-    id: note.id,
-    title: note.title,
-    body: note.body,
-    authorName: note.authorName,
-    isPinned: note.isPinned,
   }))
 })
 
@@ -660,99 +668,7 @@ async function handleRemoveTodoById(id: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Notes CRUD (live mode)
-// ---------------------------------------------------------------------------
-async function handleCreateNote(payload: { title: string, body: string }) {
-  const ctx = detailContext.value
-  const current = detail.value
-  const body = payload.body.trim()
-  if (!ctx || !current || !body) return
-  isMutatingChild.value = true
-  try {
-    const created = await actionApi.createNote(ctx.organizationId, ctx.actionId, {
-      title: payload.title.trim(),
-      body,
-      isPinned: false,
-    })
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, hasContent: true, notes: [created, ...current.notes] },
-      error: '',
-    }
-    toast.success('Notiz gespeichert')
-  }
-  catch (error) {
-    toast.error(formatActionApiError(error, 'Notiz konnte nicht gespeichert werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
-async function handleTogglePinNote(note: ActionNoteApiDto) {
-  const ctx = detailContext.value
-  const current = detail.value
-  if (!ctx || !current) return
-  isMutatingChild.value = true
-  try {
-    const updated = await actionApi.updateNote(ctx.organizationId, ctx.actionId, note.id, {
-      title: note.title,
-      body: note.body,
-      isPinned: !note.isPinned,
-      revision: note.revision,
-    })
-    const nextNotes = current.notes
-      .map(n => (n.id === note.id ? updated : n))
-      .sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || (BigInt(b.id) > BigInt(a.id) ? 1 : -1))
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, notes: nextNotes },
-      error: '',
-    }
-  }
-  catch (error) {
-    toast.error(formatActionApiError(error, 'Notiz konnte nicht aktualisiert werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
-async function handleTogglePinNoteById(noteId: string) {
-  const note = detail.value?.notes.find(n => n.id === noteId)
-  if (!note) return
-  await handleTogglePinNote(note)
-}
-
-async function handleDeleteNote(note: ActionNoteApiDto) {
-  const ctx = detailContext.value
-  const current = detail.value
-  if (!ctx || !current) return
-  isMutatingChild.value = true
-  try {
-    await actionApi.archiveNote(ctx.organizationId, ctx.actionId, note.id, note.revision)
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, notes: current.notes.filter(n => n.id !== note.id) },
-      error: '',
-    }
-  }
-  catch (error) {
-    toast.error(formatActionApiError(error, 'Notiz konnte nicht gelöscht werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
-async function handleRemoveNoteById(noteId: string) {
-  const note = detail.value?.notes.find(n => n.id === noteId)
-  if (!note) return
-  await handleDeleteNote(note)
-}
-
-// ---------------------------------------------------------------------------
-// Attachments upload / download / delete (strict 5 MB limit + allowlist)
+// Attachments upload / link / download / delete (strict 5 MB limit + allowlist)
 // ---------------------------------------------------------------------------
 const isUploadingAttachment = ref(false)
 
@@ -783,10 +699,11 @@ async function handleUploadAttachments(files: File[]) {
         toast.error(validationError)
         continue
       }
+      const contentType = inferAttachmentContentType({ name: file.name, type: file.type })
       const contentBase64 = await readFileAsBase64(file)
       const created = await actionApi.uploadAttachment(ctx.organizationId, ctx.actionId, {
         fileName: file.name,
-        contentType: file.type,
+        contentType,
         contentBase64,
       })
       liveDetailState.value = {
@@ -802,6 +719,33 @@ async function handleUploadAttachments(files: File[]) {
   }
   finally {
     isUploadingAttachment.value = false
+  }
+}
+
+async function handleAddLinkAttachment(attachment: PlanerAttachment) {
+  const ctx = detailContext.value
+  const current = detail.value
+  const url = attachment.url?.trim()
+  if (!ctx || !current || !url) return
+  isMutatingChild.value = true
+  try {
+    const created = await actionApi.createLinkAttachment(ctx.organizationId, ctx.actionId, {
+      name: attachment.name.trim(),
+      url,
+      thumbnailUrl: attachment.thumbnailUrl ?? null,
+    })
+    liveDetailState.value = {
+      status: 'ready',
+      item: { ...current, hasContent: true, attachments: [created, ...current.attachments] },
+      error: '',
+    }
+    toast.success(`Link „${created.fileName}“ hinzugefügt`)
+  }
+  catch (error) {
+    toast.error(formatActionApiError(error, 'Der Link konnte nicht gespeichert werden.'))
+  }
+  finally {
+    isMutatingChild.value = false
   }
 }
 
@@ -1428,8 +1372,6 @@ watch(activeTab, (tab) => {
               :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
               :is-uploading-attachment="isUploadingAttachment"
               :todos="overviewTodos"
-              :notes="overviewNotes"
-              :is-mutating="isMutatingChild"
               @navigate-tab="activeTab = $event"
               @update-location="handleOverviewUpdateLocation"
               @create-workgroup="handleCreateWorkgroup"
@@ -1441,13 +1383,11 @@ watch(activeTab, (tab) => {
               @move-person-between-workgroups="handleMovePersonBetweenWorkgroups"
               @upload-files="handleUploadAttachments"
               @files-rejected="handleOverviewFilesRejected"
+              @add-link="handleAddLinkAttachment"
               @remove-attachment="handleRemoveAttachmentById"
               @create-todo="handleCreateTask"
               @toggle-todo="handleToggleTodoById"
               @remove-todo="handleRemoveTodoById"
-              @create-note="handleCreateNote"
-              @toggle-pin-note="handleTogglePinNoteById"
-              @remove-note="handleRemoveNoteById"
             />
           </div>
         </TabsContent>

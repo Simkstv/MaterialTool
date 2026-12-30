@@ -109,8 +109,13 @@ const yearGroups = computed<YearGroup[]>(() => {
 const yearRefs = new Map<number, HTMLElement>()
 const monthRefs = new Map<string, HTMLElement>()
 const actionRefs = new Map<string, HTMLElement>()
+let todayMarkerEl: HTMLElement | null = null
 let observer: IntersectionObserver | null = null
 let lastEmittedYear: number | null = null
+
+function setTodayRef(el: unknown) {
+  todayMarkerEl = el instanceof HTMLElement ? el : null
+}
 
 function setYearRef(year: number, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -190,6 +195,27 @@ function scrollToYear(year: number, behavior: ScrollBehavior = 'smooth') {
   }
 }
 
+function scrollToCurrentMonth(behavior: ScrollBehavior = 'instant') {
+  if (todayMonthIndex === 0 && today.getDate() <= 3) {
+    scrollToYear(todayYear, behavior)
+    return
+  }
+  const target = todayMarkerEl ?? monthRefs.get(`${todayYear}-${todayMonthIndex}`) ?? yearRefs.get(todayYear)
+  if (target) {
+    lastEmittedYear = todayYear
+    target.scrollIntoView({ behavior, block: 'start' })
+  }
+}
+
+function scrollToInitialPosition(year: number, behavior: ScrollBehavior = 'instant') {
+  if (year === todayYear) {
+    scrollToCurrentMonth(behavior)
+  }
+  else {
+    scrollToYear(year, behavior)
+  }
+}
+
 function scrollToAction(actionId: string, behavior: ScrollBehavior = 'smooth') {
   const target = actionRefs.get(actionId)
   if (target) {
@@ -197,13 +223,13 @@ function scrollToAction(actionId: string, behavior: ScrollBehavior = 'smooth') {
   }
 }
 
-defineExpose({ scrollToYear, scrollToAction })
+defineExpose({ scrollToYear, scrollToCurrentMonth, scrollToInitialPosition, scrollToAction })
 
 onMounted(() => {
   nextTick(() => {
     requestAnimationFrame(() => {
       if (props.initialYear !== undefined && !props.skipInitialScroll) {
-        scrollToYear(props.initialYear, 'instant')
+        scrollToInitialPosition(props.initialYear, 'instant')
       }
       setupObserver()
     })
@@ -268,7 +294,8 @@ onBeforeUnmount(() => {
         >
           <div
             v-if="entry.kind === 'today'"
-            class="flex items-center gap-3 py-1 md:gap-4"
+            :ref="setTodayRef"
+            class="flex scroll-mt-44 items-center gap-3 py-1 md:scroll-mt-24 md:gap-4"
             role="separator"
             :aria-label="todayAriaLabel"
           >

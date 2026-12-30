@@ -4,6 +4,7 @@ import {
   InvalidMaterialLogResponse,
   formatWallClockDateDe,
   isMaterialLogRevisionConflict,
+  isValidMaterialLogPhotoUrl,
   mapComposerTypeToEntryType,
   materialLogErrorMessage,
   type MaterialLogEntryType,
@@ -37,6 +38,8 @@ export interface MaterialGroupLogEntryRecord {
   revision: number
   createdAt: string
   updatedAt: string
+  photoUrl?: string | null
+  photoName?: string | null
 }
 
 export interface MaterialGroupLogState {
@@ -120,6 +123,17 @@ export function mapMaterialGroupLogEntry(
     invalidResponse()
   }
 
+  const photoUrl = row.photoUrl === undefined || row.photoUrl === null
+    ? null
+    : isValidMaterialLogPhotoUrl(row.photoUrl)
+      ? row.photoUrl
+      : invalidResponse()
+  const photoName = row.photoName === undefined || row.photoName === null
+    ? null
+    : typeof row.photoName === 'string' && row.photoName.length <= 255
+      ? row.photoName
+      : invalidResponse()
+
   return {
     sourceType,
     timelineId: `${sourceType}:${id}`,
@@ -138,6 +152,8 @@ export function mapMaterialGroupLogEntry(
     revision: uint32(row.revision),
     createdAt: wallClock(row.createdAt),
     updatedAt: wallClock(row.updatedAt),
+    photoUrl,
+    photoName,
   }
 }
 
@@ -184,6 +200,8 @@ export function toGroupTimelineEntry(record: MaterialGroupLogEntryRecord): Mater
     pinned: record.isPinned,
     resolved: record.isResolved,
     resolvedAt: record.resolvedAt ? formatWallClockDateDe(record.resolvedAt) : undefined,
+    photoUrl: record.photoUrl ?? null,
+    photoName: record.photoName ?? null,
   }
 }
 

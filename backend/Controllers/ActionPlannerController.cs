@@ -5,6 +5,7 @@ using Backend.Repositories;
 using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace Backend.Controllers;
 
@@ -37,7 +38,7 @@ public sealed class ActionPlannerController(
   }
 
   [HttpPost("blocks")]
-  [RequestSizeLimit(64_000)]
+  [RequestSizeLimit(128_000)]
   public async Task<IActionResult> CreateBlock(
     ulong organizationId,
     ulong actionId,
@@ -63,7 +64,7 @@ public sealed class ActionPlannerController(
   }
 
   [HttpPut("blocks/{blockId}")]
-  [RequestSizeLimit(64_000)]
+  [RequestSizeLimit(128_000)]
   public async Task<IActionResult> UpdateBlock(
     ulong organizationId,
     ulong actionId,
@@ -88,11 +89,13 @@ public sealed class ActionPlannerController(
         BlockType = request.BlockType,
         WorkgroupId = request.WorkgroupId,
         RecipeId = request.RecipeId,
+        RecipeIds = request.RecipeIds,
         NotesHtml = request.NotesHtml,
         PreferredCol = request.PreferredCol,
         Revision = revision,
         PeopleUserIds = request.PeopleUserIds,
         Materials = request.Materials,
+        CustomMaterials = request.CustomMaterials,
       };
     var values = effectiveRequest.Validate(requireRevision: true);
     var updated = await plannerRepository.UpdateBlockAsync(userId, organizationId, actionId, blockId, values, ct);
@@ -150,17 +153,164 @@ public sealed class ActionPlannerController(
     ActionPlannerValidation.RequireScope(organizationId, actionId);
     ActionPlannerValidation.RequireBlockId(blockId);
     ActionPlannerValidation.RequireRevision(revision);
-    await plannerRepository.ArchiveBlockAsync(userId, organizationId, actionId, blockId, revision, ct);
+    var nextRevision = await plannerRepository.ArchiveBlockAsync(userId, organizationId, actionId, blockId, revision, ct);
     realtimeBroker.Publish(
       "planner.block.archived",
       organizationId,
       actionId,
       entityId: blockId.ToString(),
-      revision: revision + 1,
+      revision: nextRevision,
       actorUserId: userId,
       clientId: ReadClientId(),
       requiredModuleFlag: OrganizationModulePolicy.Actions);
-    return NoContent();
+    return Ok(new ActionPlannerRevisionResultDto(blockId.ToString(), nextRevision));
+  }
+
+  [HttpPost("blocks/{blockId}/restore")]
+  [RequestSizeLimit(4_000)]
+  public async Task<IActionResult> RestoreBlock(
+    ulong organizationId,
+    ulong actionId,
+    ulong blockId,
+    [FromBody] ActionPlannerBlockRestoreRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionPlannerValidation.RequireScope(organizationId, actionId);
+    ActionPlannerValidation.RequireBlockId(blockId);
+    var revision = request.Validate();
+    var restored = await plannerRepository.RestoreBlockAsync(userId, organizationId, actionId, blockId, revision, ct);
+    realtimeBroker.Publish(
+      "planner.block.created",
+      organizationId,
+      actionId,
+      entityId: restored.Id,
+      revision: restored.Revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      payload: restored,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
+    return Ok(restored);
+  }
+
+  // --------------------------------------------------
+  // Block attachments (files <= 5 MB and external links)
+  // --------------------------------------------------
+
+  [HttpPost("blocks/{blockId}/attachments")]
+  [RequestSizeLimit(8_000_000)]
+  public async Task<IActionResult> UploadAttachment(
+    ulong organizationId,
+    ulong actionId,
+    ulong blockId,
+    [FromBody] ActionPlannerAttachmentUploadRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionPlannerValidation.RequireScope(organizationId, actionId);
+    ActionPlannerValidation.RequireBlockId(blockId);
+    var values = request.Validate();
+    var (attachment, block) = await plannerRepository.CreateFileAttachmentAsync(
+      userId, organizationId, actionId, blockId, values, ct);
+    realtimeBroker.Publish(
+      "planner.block.updated",
+      organizationId,
+      actionId,
+      entityId: block.Id,
+      revision: block.Revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      payload: block,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
+    return StatusCode(
+      StatusCodes.Status201Created,
+      new ActionPlannerBlockAttachmentMutationResultDto(attachment, block.Revision));
+  }
+
+  [HttpPost("blocks/{blockId}/attachments/links")]
+  [RequestSizeLimit(16_000)]
+  public async Task<IActionResult> CreateLinkAttachment(
+    ulong organizationId,
+    ulong actionId,
+    ulong blockId,
+    [FromBody] ActionPlannerAttachmentLinkRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionPlannerValidation.RequireScope(organizationId, actionId);
+    ActionPlannerValidation.RequireBlockId(blockId);
+    var values = request.Validate();
+    var (attachment, block) = await plannerRepository.CreateLinkAttachmentAsync(
+      userId, organizationId, actionId, blockId, values, ct);
+    realtimeBroker.Publish(
+      "planner.block.updated",
+      organizationId,
+      actionId,
+      entityId: block.Id,
+      revision: block.Revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      payload: block,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
+    return StatusCode(
+      StatusCodes.Status201Created,
+      new ActionPlannerBlockAttachmentMutationResultDto(attachment, block.Revision));
+  }
+
+  [HttpGet("blocks/{blockId}/attachments/{attachmentId}")]
+  public async Task<IActionResult> DownloadAttachment(
+    ulong organizationId,
+    ulong actionId,
+    ulong blockId,
+    ulong attachmentId,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionPlannerValidation.RequireScope(organizationId, actionId);
+    ActionPlannerValidation.RequireBlockId(blockId);
+    ActionPlannerValidation.RequireAttachmentId(attachmentId);
+    var file = await plannerRepository.DownloadAttachmentAsync(
+      userId, organizationId, actionId, blockId, attachmentId, ct);
+    var contentDisposition = new ContentDispositionHeaderValue("inline");
+    contentDisposition.SetHttpFileName(file.FileName);
+    Response.Headers[HeaderNames.ContentDisposition] = contentDisposition.ToString();
+    Response.Headers["X-Content-Type-Options"] = "nosniff";
+    // Intentionally omit Content-Security-Policy: sandbox so inline PDF iframe previews work.
+    return File(file.Content, file.ContentType);
+  }
+
+  [HttpDelete("blocks/{blockId}/attachments/{attachmentId}")]
+  public async Task<IActionResult> ArchiveAttachment(
+    ulong organizationId,
+    ulong actionId,
+    ulong blockId,
+    ulong attachmentId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionPlannerValidation.RequireScope(organizationId, actionId);
+    ActionPlannerValidation.RequireBlockId(blockId);
+    ActionPlannerValidation.RequireAttachmentId(attachmentId);
+    ActionPlannerValidation.RequireRevision(revision);
+    var block = await plannerRepository.ArchiveAttachmentAsync(
+      userId, organizationId, actionId, blockId, attachmentId, revision, ct);
+    realtimeBroker.Publish(
+      "planner.block.updated",
+      organizationId,
+      actionId,
+      entityId: block.Id,
+      revision: block.Revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      payload: block,
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
+    return Ok(new ActionPlannerRevisionResultDto(block.Id, block.Revision));
   }
 
   [HttpGet("people")]

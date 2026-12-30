@@ -172,10 +172,132 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
       LEFT JOIN users u ON u.id = e.author_user_id
       WHERE e.organization_id = @org AND e.group_id = @group AND e.id = @id;
       """, ("@org", orgId), ("@group", groupId), ("@id", entryId));
+    MaterialGroupLogEntryDto entry;
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "MATERIAL_GROUP_LOG_NOT_FOUND", "Der Gruppen-Logbucheintrag wurde nicht gefunden.");
+      entry = MapRow(reader, "group", orgId, groupId);
+    }
+    var populated = await PopulateGroupPhotosAsync(c, t, orgId, groupId, [entry], ct);
+    return populated[0];
+  }
+
+  private static async Task InsertGroupPhotoAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong entryId,
+    ulong uploaderId,
+    ValidatedMaterialLogPhoto photo,
+    CancellationToken ct)
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO material_group_log_photos
+        (organization_id, log_entry_id, uploaded_by_user_id, file_name, content_type, byte_size, sha256_hex, content)
+      VALUES
+        (@org, @entryId, @uploader, @fileName, @contentType, @byteSize, @sha256, @content);
+      """,
+      ("@org", orgId),
+      ("@entryId", entryId),
+      ("@uploader", uploaderId),
+      ("@fileName", photo.FileName),
+      ("@contentType", photo.ContentType),
+      ("@byteSize", photo.ByteSize),
+      ("@sha256", photo.Sha256Hex),
+      ("@content", photo.Content));
+    await cmd.ExecuteNonQueryAsync(ct);
+  }
+
+  private static async Task<List<MaterialGroupLogEntryDto>> PopulateGroupPhotosAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    uint groupId,
+    List<MaterialGroupLogEntryDto> entries,
+    CancellationToken ct)
+  {
+    var groupEntries = entries.Where(e => e.SourceType == "group").ToList();
+    if (groupEntries.Count == 0) return entries;
+
+    var parameters = new List<(string Name, object? Value)> { ("@org", orgId) };
+    var placeholders = new List<string>(groupEntries.Count);
+    for (var i = 0; i < groupEntries.Count; i++)
+    {
+      var name = $"@gid{i}";
+      placeholders.Add(name);
+      parameters.Add((name, ulong.Parse(groupEntries[i].Id, CultureInfo.InvariantCulture)));
+    }
+
+    var sql = $"""
+      SELECT p.log_entry_id, p.id, p.file_name
+      FROM material_group_log_photos p
+      WHERE p.organization_id = @org
+        AND p.log_entry_id IN ({string.Join(", ", placeholders)})
+      ORDER BY p.id ASC;
+      """;
+
+    var map = new Dictionary<string, (string Url, string Name)>(StringComparer.Ordinal);
+    await using var cmd = Command(c, t, sql, parameters.ToArray());
     await using var reader = await cmd.ExecuteReaderAsync(ct);
-    if (!await reader.ReadAsync(ct))
-      throw new AppException(404, "MATERIAL_GROUP_LOG_NOT_FOUND", "Der Gruppen-Logbucheintrag wurde nicht gefunden.");
-    return MapRow(reader, "group", orgId, groupId);
+    while (await reader.ReadAsync(ct))
+    {
+      var entryIdText = IdText(reader.GetUInt64(0));
+      var photoIdText = IdText(reader.GetUInt64(1));
+      var url = $"/api/organizations/{IdText(orgId)}/material-groups/{groupId.ToString(CultureInfo.InvariantCulture)}/logs/photos/{photoIdText}";
+      map[entryIdText] = (url, reader.GetString(2));
+    }
+
+    if (map.Count == 0) return entries;
+    return entries.Select(e =>
+      e.SourceType == "group" && map.TryGetValue(e.Id, out var photo)
+        ? e with { PhotoUrl = photo.Url, PhotoName = photo.Name }
+        : e).ToList();
+  }
+
+  private static async Task<List<MaterialGroupLogEntryDto>> PopulateMemberMaterialPhotosAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    List<MaterialGroupLogEntryDto> entries,
+    CancellationToken ct)
+  {
+    var materialEntries = entries.Where(e => e.SourceType == "material" && e.MaterialId.HasValue).ToList();
+    if (materialEntries.Count == 0) return entries;
+
+    var parameters = new List<(string Name, object? Value)> { ("@org", orgId) };
+    var placeholders = new List<string>(materialEntries.Count);
+    for (var i = 0; i < materialEntries.Count; i++)
+    {
+      var name = $"@mid{i}";
+      placeholders.Add(name);
+      parameters.Add((name, ulong.Parse(materialEntries[i].Id, CultureInfo.InvariantCulture)));
+    }
+
+    var sql = $"""
+      SELECT p.log_entry_id, p.id, p.file_name
+      FROM material_log_photos p
+      WHERE p.organization_id = @org
+        AND p.log_entry_id IN ({string.Join(", ", placeholders)})
+      ORDER BY p.id ASC;
+      """;
+
+    var map = new Dictionary<string, (string PhotoId, string Name)>(StringComparer.Ordinal);
+    await using var cmd = Command(c, t, sql, parameters.ToArray());
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+    {
+      map[IdText(reader.GetUInt64(0))] = (IdText(reader.GetUInt64(1)), reader.GetString(2));
+    }
+
+    if (map.Count == 0) return entries;
+    return entries.Select(e =>
+    {
+      if (e.SourceType != "material" || !e.MaterialId.HasValue || !map.TryGetValue(e.Id, out var photo))
+        return e;
+      var url = $"/api/organizations/{IdText(orgId)}/materials/{e.MaterialId.Value.ToString(CultureInfo.InvariantCulture)}/logs/photos/{photo.PhotoId}";
+      return e with { PhotoUrl = url, PhotoName = photo.Name };
+    }).ToList();
   }
 
   // Loads both:
@@ -227,6 +349,9 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
         .Take(MaxFeedEntries)
         .ToList();
 
+      merged = await PopulateGroupPhotosAsync(c, t, orgId, groupId, merged, ct);
+      merged = await PopulateMemberMaterialPhotosAsync(c, t, orgId, merged, ct);
+
       return new MaterialGroupLogFeedDto(IdText(orgId), groupId, merged);
     }, ct);
 
@@ -245,8 +370,12 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
         ("@type", values.EntryType), ("@body", values.Body), ("@pinned", values.IsPinned));
       await cmd.ExecuteNonQueryAsync(ct);
       var entryId = checked((ulong)cmd.LastInsertedId);
+      if (values.Photo is not null)
+      {
+        await InsertGroupPhotoAsync(c, t, orgId, entryId, actorId, values.Photo, ct);
+      }
       await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.create",
-        new { groupId, entryType = values.EntryType, isPinned = values.IsPinned }, ct);
+        new { groupId, entryType = values.EntryType, isPinned = values.IsPinned, hasPhoto = values.Photo is not null }, ct);
       return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
     }, ct);
 
@@ -312,6 +441,80 @@ public sealed class MaterialGroupLogRepository(DatabaseService databaseService)
       await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.flags",
         new { groupId, isPinned = nextPinned, isResolved = nextResolved }, ct);
       return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
+    }, ct);
+
+  public Task<MaterialGroupLogEntryDto> UploadPhotoAsync(
+    ulong actorId,
+    ulong orgId,
+    uint groupId,
+    ulong entryId,
+    ValidatedMaterialLogPhoto photo,
+    CancellationToken ct = default) =>
+    ExecuteScopedAsync(actorId, orgId, groupId, requireActiveGroup: true, async (c, t, granted) =>
+    {
+      ulong? authorUserId;
+      await using (var lockCmd = Command(c, t, """
+        SELECT author_user_id
+        FROM material_group_log_entries
+        WHERE organization_id = @org AND group_id = @group AND id = @id AND archived_at IS NULL
+        FOR UPDATE;
+        """, ("@org", orgId), ("@group", groupId), ("@id", entryId)))
+      await using (var reader = await lockCmd.ExecuteReaderAsync(ct))
+      {
+        if (!await reader.ReadAsync(ct))
+          throw new AppException(404, "MATERIAL_GROUP_LOG_NOT_FOUND", "Der Gruppen-Logbucheintrag wurde nicht gefunden.");
+        authorUserId = reader.IsDBNull(0) ? null : reader.GetUInt64(0);
+      }
+
+      var isAuthor = authorUserId.HasValue && authorUserId.Value == actorId;
+      if (!isAuthor && !HasPermission(granted, "Material.edit"))
+        throw new AppException(403, "ACCESS_DENIED", "Du darfst nur eigene Gruppen-Logbucheinträge bearbeiten.");
+
+      await InsertGroupPhotoAsync(c, t, orgId, entryId, actorId, photo, ct);
+
+      await using (var bump = Command(c, t, """
+        UPDATE material_group_log_entries
+        SET revision = revision + 1
+        WHERE organization_id = @org AND group_id = @group AND id = @id AND archived_at IS NULL;
+        """, ("@org", orgId), ("@group", groupId), ("@id", entryId)))
+      {
+        await bump.ExecuteNonQueryAsync(ct);
+      }
+
+      await AuditAsync(c, t, actorId, orgId, entryId, "MaterialGroupLog.photo",
+        new { groupId, byteSize = photo.ByteSize, contentType = photo.ContentType }, ct);
+      return await ReadGroupEntryByIdAsync(c, t, orgId, groupId, entryId, ct);
+    }, ct);
+
+  public Task<MaterialLogPhotoDownload> GetPhotoAsync(
+    ulong actorId,
+    ulong orgId,
+    uint groupId,
+    ulong photoId,
+    CancellationToken ct = default) =>
+    ExecuteScopedAsync(actorId, orgId, groupId, requireActiveGroup: false, async (c, t, _) =>
+    {
+      await using var cmd = Command(c, t, """
+        SELECT p.file_name, p.content_type, p.content
+        FROM material_group_log_photos p
+        JOIN material_group_log_entries e
+          ON e.id = p.log_entry_id
+         AND e.organization_id = p.organization_id
+        WHERE p.organization_id = @org
+          AND e.group_id = @group
+          AND p.id = @photoId
+          AND e.archived_at IS NULL
+        LIMIT 1;
+        """, ("@org", orgId), ("@group", groupId), ("@photoId", photoId));
+
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "MATERIAL_GROUP_LOG_PHOTO_NOT_FOUND", "Das Foto wurde nicht gefunden.");
+
+      return new MaterialLogPhotoDownload(
+        reader.GetString(0),
+        reader.GetString(1),
+        (byte[])reader["content"]);
     }, ct);
 
   public Task ArchiveAsync(

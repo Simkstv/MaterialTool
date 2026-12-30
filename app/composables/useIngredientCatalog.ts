@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { useScopedFeatureState, useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
@@ -21,7 +22,7 @@ export interface CatalogIngredient {
   aliases?: string[]
 }
 
-// TODO(backend): Zutatenkatalog (BASE_INGREDIENTS + customIngredients in localStorage) später über Backend-API laden/speichern
+// Basis-Katalog; benutzerdefinierte Zutaten werden im Live-Modus über die Kochbuch-API geladen/gespeichert
 const BASE_INGREDIENTS: CatalogIngredient[] = [
   // Obst, Gemüse & Kräuter
   { name: 'Zwiebeln', defaultUnit: 'kg', category: 'Obst, Gemüse & Kräuter', defaultType: 'Normal' },
@@ -295,6 +296,9 @@ export function useIngredientCatalog() {
   function learnIngredients(
     items: Array<{ name: string; unit: string; category: string; type: string }>,
   ) {
+    const previousByKey = new Map(
+      customIngredients.value.map(item => [item.name.trim().toLowerCase(), { ...item }]),
+    )
     const next = [...customIngredients.value]
     const toPersist: Array<{ name: string; defaultUnit: string; category: string; defaultType: string }> = []
 
@@ -337,10 +341,11 @@ export function useIngredientCatalog() {
       if (!ctx) return
       void (async () => {
         for (const payload of toPersist) {
+          const key = payload.name.trim().toLowerCase()
           try {
             const saved = await cookbookApi.upsertCustomIngredient(ctx.organizationId, payload)
             if (activeOrganization.value?.id !== ctx.organizationId) return
-            const key = saved.name.trim().toLowerCase()
+            const savedKey = saved.name.trim().toLowerCase()
             remoteCustomIngredients.value = [
               {
                 id: saved.id,
@@ -349,12 +354,21 @@ export function useIngredientCatalog() {
                 category: saved.category,
                 defaultType: saved.defaultType,
               },
-              ...remoteCustomIngredients.value.filter(item => item.name.trim().toLowerCase() !== key),
+              ...remoteCustomIngredients.value.filter(item => item.name.trim().toLowerCase() !== savedKey),
             ].slice(0, 200)
           }
           catch (error) {
             if (activeOrganization.value?.id === ctx.organizationId) {
-              catalogError.value = cookbookErrorMessage(error)
+              const errorMessage = cookbookErrorMessage(error)
+              catalogError.value = errorMessage
+              toast.error(errorMessage)
+              const previous = previousByKey.get(key)
+              const withoutFailed = remoteCustomIngredients.value.filter(
+                item => item.name.trim().toLowerCase() !== key,
+              )
+              remoteCustomIngredients.value = previous
+                ? [previous, ...withoutFailed].slice(0, 200)
+                : withoutFailed
             }
           }
         }
@@ -377,7 +391,9 @@ export function useIngredientCatalog() {
     }
     catch (error) {
       if (activeOrganization.value?.id === ctx.organizationId) {
-        catalogError.value = cookbookErrorMessage(error)
+        const errorMessage = cookbookErrorMessage(error)
+        catalogError.value = errorMessage
+        toast.error(errorMessage)
       }
       return false
     }

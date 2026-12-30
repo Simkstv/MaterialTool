@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
@@ -53,7 +54,7 @@ export interface ShoppingListRecord {
   createdAt: string
 }
 
-// TODO(backend): Platzhalter-Einkaufslisten später durch API ersetzen
+// Nur für den frontendOnly-Entwicklungsmodus ohne Backend
 const INITIAL_SHOPPING_LISTS: ShoppingListRecord[] = [
   {
     id: 'shop-1',
@@ -301,6 +302,45 @@ export function useShoppingLists(actionId?: string) {
     })
   }
 
+  function cloneListRecord(list: ShoppingListRecord): ShoppingListRecord {
+    return {
+      ...list,
+      ...(list.itemIdsByKey ? { itemIdsByKey: { ...list.itemIdsByKey } } : {}),
+      recipeEntryKeys: [...list.recipeEntryKeys],
+      recipePortionOverrides: { ...list.recipePortionOverrides },
+      customItems: list.customItems.map(item => ({ ...item })),
+      hiddenIngredientKeys: [...list.hiddenIngredientKeys],
+      checkedIngredientKeys: [...list.checkedIngredientKeys],
+    }
+  }
+
+  function snapshotList(listId: string): ShoppingListRecord | undefined {
+    const found = sharedShoppingLists.value.find(l => l.id === listId)
+    return found ? cloneListRecord(found) : undefined
+  }
+
+  function restoreListSnapshot(snapshot: ShoppingListRecord) {
+    const exists = sharedShoppingLists.value.some(list => list.id === snapshot.id)
+    if (!exists) return
+    sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
+      list.id === snapshot.id ? snapshot : list
+    ))
+  }
+
+  function restoreCheckedKey(listId: string, ingredientKey: string, wasChecked: boolean) {
+    sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
+      if (list.id !== listId) return list
+      const hasKey = list.checkedIngredientKeys.includes(ingredientKey)
+      if (wasChecked && !hasKey) {
+        return { ...list, checkedIngredientKeys: [...list.checkedIngredientKeys, ingredientKey] }
+      }
+      if (!wasChecked && hasKey) {
+        return { ...list, checkedIngredientKeys: list.checkedIngredientKeys.filter(k => k !== ingredientKey) }
+      }
+      return list
+    })
+  }
+
   function replaceListRecord(targetId: string, saved: ApiShoppingListDto) {
     const mapped = mapApiShoppingListToRecord(saved)
     sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
@@ -308,7 +348,7 @@ export function useShoppingLists(actionId?: string) {
     ))
   }
 
-  function persistFullList(listId: string) {
+  function persistFullList(listId: string, snapshot?: ShoppingListRecord) {
     if (frontendOnly) return
     const ctx = getContext()
     const actionKey = resolveActionKey()
@@ -326,7 +366,12 @@ export function useShoppingLists(actionId?: string) {
       }
       catch (error) {
         if (activeOrganization.value?.id !== ctx.organizationId) return
-        shoppingListsError.value = cookbookErrorMessage(error)
+        const errorMessage = cookbookErrorMessage(error)
+        shoppingListsError.value = errorMessage
+        toast.error(errorMessage)
+        if (snapshot) {
+          restoreListSnapshot(snapshot)
+        }
         if (isConflictError(error)) {
           await loadShoppingLists(true)
         }
@@ -349,14 +394,16 @@ export function useShoppingLists(actionId?: string) {
       checkedIngredientKeys: [],
       createdAt: new Date().toISOString().slice(0, 10),
     }
-    sharedShoppingLists.value = [...sharedShoppingLists.value, record]
 
     if (!frontendOnly) {
       const ctx = getContext()
       if (!ctx || !actionKey) {
-        shoppingListsError.value = 'Einkaufsliste konnte ohne aktive Aktion oder Organisation nicht gespeichert werden.'
+        const errorMessage = 'Einkaufsliste konnte ohne aktive Aktion oder Organisation nicht gespeichert werden.'
+        shoppingListsError.value = errorMessage
+        toast.error(errorMessage)
         return record
       }
+      sharedShoppingLists.value = [...sharedShoppingLists.value, record]
       const tempId = record.id
       enqueueWrite(tempId, async () => {
         shoppingListsError.value = ''
@@ -369,11 +416,15 @@ export function useShoppingLists(actionId?: string) {
         catch (error) {
           if (activeOrganization.value?.id !== ctx.organizationId) return
           sharedShoppingLists.value = sharedShoppingLists.value.filter(list => list.id !== tempId)
-          shoppingListsError.value = cookbookErrorMessage(error)
+          const errorMessage = cookbookErrorMessage(error)
+          shoppingListsError.value = errorMessage
+          toast.error(errorMessage)
         }
       })
+      return record
     }
 
+    sharedShoppingLists.value = [...sharedShoppingLists.value, record]
     return record
   }
 
@@ -384,6 +435,7 @@ export function useShoppingLists(actionId?: string) {
       recipePortionOverrides: Record<string, number>
     },
   ) {
+    const snapshot = snapshotList(id)
     sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
       list.id === id
         ? {
@@ -393,11 +445,12 @@ export function useShoppingLists(actionId?: string) {
           }
         : list
     ))
-    persistFullList(id)
+    persistFullList(id, snapshot)
   }
 
   function deleteShoppingList(id: string) {
-    const existing = sharedShoppingLists.value.find(list => list.id === id)
+    const existingIndex = sharedShoppingLists.value.findIndex(list => list.id === id)
+    const existing = existingIndex >= 0 ? cloneListRecord(sharedShoppingLists.value[existingIndex]!) : undefined
     sharedShoppingLists.value = sharedShoppingLists.value.filter(list => list.id !== id)
 
     if (frontendOnly || !existing || !isValidBigIntId(existing.id) || !existing.revision) return
@@ -411,7 +464,14 @@ export function useShoppingLists(actionId?: string) {
       }
       catch (error) {
         if (activeOrganization.value?.id !== ctx.organizationId) return
-        shoppingListsError.value = cookbookErrorMessage(error)
+        const errorMessage = cookbookErrorMessage(error)
+        shoppingListsError.value = errorMessage
+        toast.error(errorMessage)
+        if (!sharedShoppingLists.value.some(list => list.id === existing.id)) {
+          const next = [...sharedShoppingLists.value]
+          next.splice(Math.min(Math.max(existingIndex, 0), next.length), 0, existing)
+          sharedShoppingLists.value = next
+        }
         await loadShoppingLists(true)
       }
     })
@@ -446,6 +506,7 @@ export function useShoppingLists(actionId?: string) {
     if (frontendOnly || !changed) return
     const ctx = getContext()
     if (!ctx) return
+    const previousChecked = !targetChecked
 
     enqueueWrite(listId, async () => {
       const current = sharedShoppingLists.value.find(l => l.id === listId)
@@ -468,7 +529,10 @@ export function useShoppingLists(actionId?: string) {
       }
       catch (error) {
         if (activeOrganization.value?.id !== ctx.organizationId) return
-        shoppingListsError.value = cookbookErrorMessage(error)
+        const errorMessage = cookbookErrorMessage(error)
+        shoppingListsError.value = errorMessage
+        toast.error(errorMessage)
+        restoreCheckedKey(listId, ingredientKey, previousChecked)
         if (isConflictError(error)) {
           await loadShoppingLists(true)
         }
@@ -477,10 +541,11 @@ export function useShoppingLists(actionId?: string) {
   }
 
   function resetChecked(listId: string) {
+    const snapshot = snapshotList(listId)
     sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
       list.id === listId ? { ...list, checkedIngredientKeys: [] } : list
     ))
-    persistFullList(listId)
+    persistFullList(listId, snapshot)
   }
 
   function addCustomItem(
@@ -489,6 +554,7 @@ export function useShoppingLists(actionId?: string) {
   ) {
     const name = payload.name.trim()
     if (!name) return
+    const snapshot = snapshotList(listId)
     const item: CustomShoppingItem = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name,
@@ -500,10 +566,11 @@ export function useShoppingLists(actionId?: string) {
         ? { ...list, customItems: [...list.customItems, item] }
         : list
     ))
-    persistFullList(listId)
+    persistFullList(listId, snapshot)
   }
 
   function removeCustomItem(listId: string, itemId: string) {
+    const snapshot = snapshotList(listId)
     const key = `custom:${itemId}`
     sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
       list.id === listId
@@ -514,10 +581,11 @@ export function useShoppingLists(actionId?: string) {
           }
         : list
     ))
-    persistFullList(listId)
+    persistFullList(listId, snapshot)
   }
 
   function restoreCustomItem(listId: string, item: CustomShoppingItem, wasChecked = false) {
+    const snapshot = snapshotList(listId)
     const key = `custom:${item.id}`
     sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
       if (list.id !== listId) return list
@@ -531,10 +599,11 @@ export function useShoppingLists(actionId?: string) {
         checkedIngredientKeys: nextChecked,
       }
     })
-    persistFullList(listId)
+    persistFullList(listId, snapshot)
   }
 
   function hideIngredient(listId: string, ingredientKey: string) {
+    const snapshot = snapshotList(listId)
     sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
       if (list.id !== listId) return list
       if (list.hiddenIngredientKeys.includes(ingredientKey)) return list
@@ -544,10 +613,11 @@ export function useShoppingLists(actionId?: string) {
         checkedIngredientKeys: list.checkedIngredientKeys.filter(k => k !== ingredientKey),
       }
     })
-    persistFullList(listId)
+    persistFullList(listId, snapshot)
   }
 
   function unhideIngredient(listId: string, ingredientKey: string, wasChecked = false) {
+    const snapshot = snapshotList(listId)
     sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
       if (list.id !== listId) return list
       const nextChecked = wasChecked && !list.checkedIngredientKeys.includes(ingredientKey)
@@ -559,7 +629,7 @@ export function useShoppingLists(actionId?: string) {
         checkedIngredientKeys: nextChecked,
       }
     })
-    persistFullList(listId)
+    persistFullList(listId, snapshot)
   }
 
   return {

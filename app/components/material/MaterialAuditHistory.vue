@@ -1,3 +1,4 @@
+<!-- Deprecated: Automatische Änderungen sind jetzt direkt im einheitlichen MaterialLiveLogbook.vue integriert. -->
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'

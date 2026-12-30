@@ -75,29 +75,53 @@ let didDrag = false
 
 const shouldMountPdf = ref(false)
 const pdfLoaded = ref(false)
+const pdfLoadSlow = ref(false)
 let pdfMountTimer: ReturnType<typeof setTimeout> | null = null
+let pdfSlowTimer: ReturnType<typeof setTimeout> | null = null
 
-function clearPdfMountTimer() {
+function clearPdfTimers() {
   if (pdfMountTimer) {
     clearTimeout(pdfMountTimer)
     pdfMountTimer = null
   }
+  if (pdfSlowTimer) {
+    clearTimeout(pdfSlowTimer)
+    pdfSlowTimer = null
+  }
+}
+
+function handlePdfIframeLoad() {
+  pdfLoaded.value = true
+  pdfLoadSlow.value = false
+  if (pdfSlowTimer) {
+    clearTimeout(pdfSlowTimer)
+    pdfSlowTimer = null
+  }
 }
 
 function schedulePdfMount(delayMs = 180) {
-  clearPdfMountTimer()
+  clearPdfTimers()
   shouldMountPdf.value = false
   pdfLoaded.value = false
+  pdfLoadSlow.value = false
   if (!open.value || !isPdf.value || !pdfViewerSrc.value) return
-  if (delayMs <= 0) {
+  const mount = () => {
+    if (!open.value || !isPdf.value || !pdfViewerSrc.value) return
     shouldMountPdf.value = true
+    pdfSlowTimer = setTimeout(() => {
+      pdfSlowTimer = null
+      if (!pdfLoaded.value && open.value && isPdf.value) {
+        pdfLoadSlow.value = true
+      }
+    }, 5000)
+  }
+  if (delayMs <= 0) {
+    mount()
     return
   }
   pdfMountTimer = setTimeout(() => {
     pdfMountTimer = null
-    if (open.value && isPdf.value && pdfViewerSrc.value) {
-      shouldMountPdf.value = true
-    }
+    mount()
   }, delayMs)
 }
 
@@ -197,9 +221,10 @@ watch(open, (isOpen) => {
     if (isPdf.value) schedulePdfMount(180)
   } else {
     window.removeEventListener('keydown', handleKeydown)
-    clearPdfMountTimer()
+    clearPdfTimers()
     shouldMountPdf.value = false
     pdfLoaded.value = false
+    pdfLoadSlow.value = false
     resetZoom()
   }
 })
@@ -216,15 +241,16 @@ watch(isPdf, (nowPdf) => {
   if (nowPdf) {
     schedulePdfMount(0)
   } else {
-    clearPdfMountTimer()
+    clearPdfTimers()
     shouldMountPdf.value = false
     pdfLoaded.value = false
+    pdfLoadSlow.value = false
   }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
-  clearPdfMountTimer()
+  clearPdfTimers()
 })
 </script>
 
@@ -329,10 +355,27 @@ onBeforeUnmount(() => {
       <div class="relative min-h-0 flex-1 bg-muted/40">
         <div
           v-if="!pdfLoaded"
-          class="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground"
+          class="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground"
         >
-          <Loader2 class="size-4 animate-spin" />
-          <span>Dokument wird geladen …</span>
+          <div class="flex items-center gap-2">
+            <Loader2 class="size-4 animate-spin" />
+            <span>Dokument wird geladen …</span>
+          </div>
+          <Button
+            v-if="pdfLoadSlow && props.externalUrl"
+            as-child
+            variant="outline"
+            size="sm"
+          >
+            <a
+              :href="props.externalUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink class="size-3.5" />
+              In neuem Tab öffnen
+            </a>
+          </Button>
         </div>
         <iframe
           v-if="shouldMountPdf && pdfViewerSrc"
@@ -341,7 +384,7 @@ onBeforeUnmount(() => {
           :title="props.title"
           class="relative size-full border-0 bg-background transition-opacity duration-150"
           :class="pdfLoaded ? 'opacity-100' : 'opacity-0'"
-          @load="pdfLoaded = true"
+          @load="handlePdfIframeLoad"
         />
       </div>
     </DialogContent>

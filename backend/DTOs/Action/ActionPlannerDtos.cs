@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Backend.Exceptions;
 
@@ -32,6 +33,47 @@ public sealed record ActionPlannerBlockMaterialDto(
   bool IsArchived
 );
 
+public sealed record ActionPlannerBlockCustomMaterialDto(
+  string Id,
+  string Name,
+  uint Quantity
+);
+
+public sealed record ActionPlannerBlockRecipeDto(
+  string Id,
+  string Name
+);
+
+public sealed record ActionPlannerBlockAttachmentDto(
+  string Id,
+  string Kind,
+  string FileName,
+  string ContentType,
+  uint? ByteSize,
+  string? ExternalUrl,
+  string? ThumbnailUrl,
+  string? UploadedByUserId,
+  string UploadedByName,
+  uint Revision,
+  string CreatedAt
+);
+
+public sealed record ActionPlannerBlockAttachmentDownloadDto(
+  string FileName,
+  string ContentType,
+  byte[] Content
+);
+
+public sealed record ActionPlannerBlockAttachmentMutationResultDto(
+  ActionPlannerBlockAttachmentDto Attachment,
+  uint BlockRevision
+);
+
+public sealed record ActionPlannerRevisionResultDto(
+  string BlockId,
+  uint Revision
+);
+
 public sealed record ActionPlannerBlockDto(
   string Id,
   string OrganizationId,
@@ -50,7 +92,11 @@ public sealed record ActionPlannerBlockDto(
   string CreatedAt,
   string UpdatedAt,
   IReadOnlyList<ActionPlannerBlockPersonDto> People,
-  IReadOnlyList<ActionPlannerBlockMaterialDto> Materials
+  IReadOnlyList<ActionPlannerBlockMaterialDto> Materials,
+  IReadOnlyList<ActionPlannerBlockCustomMaterialDto> CustomMaterials,
+  IReadOnlyList<string> RecipeIds,
+  IReadOnlyList<ActionPlannerBlockRecipeDto> Recipes,
+  IReadOnlyList<ActionPlannerBlockAttachmentDto> Attachments
 );
 
 public sealed record ActionPlannerResponseDto(
@@ -108,6 +154,12 @@ public sealed class ActionPlannerMaterialWriteItem
   public uint Quantity { get; init; }
 }
 
+public sealed class ActionPlannerCustomMaterialWriteItem
+{
+  public string? Name { get; init; }
+  public uint Quantity { get; init; }
+}
+
 public sealed class ActionPlannerBlockWriteRequest
 {
   public string? BlockDate { get; init; }
@@ -117,11 +169,13 @@ public sealed class ActionPlannerBlockWriteRequest
   public string? BlockType { get; init; }
   public string? WorkgroupId { get; init; }
   public string? RecipeId { get; init; }
+  public List<string>? RecipeIds { get; init; }
   public string? NotesHtml { get; init; }
   public int? PreferredCol { get; init; }
   public uint? Revision { get; init; }
   public List<string>? PeopleUserIds { get; init; }
   public List<ActionPlannerMaterialWriteItem>? Materials { get; init; }
+  public List<ActionPlannerCustomMaterialWriteItem>? CustomMaterials { get; init; }
 
   public ActionPlannerBlockWriteValues Validate(bool requireRevision)
   {
@@ -134,11 +188,13 @@ public sealed class ActionPlannerBlockWriteRequest
     var title = ActionPlannerValidation.ValidateTitle(Title);
     var blockType = ActionPlannerValidation.ValidateBlockType(BlockType);
     var workgroupId = ActionPlannerValidation.ParseOptionalUInt64Id(WorkgroupId, "Arbeitskreis-ID");
-    var recipeId = ActionPlannerValidation.ParseOptionalUInt64Id(RecipeId, "Rezept-ID");
+    var recipeIds = ActionPlannerValidation.ValidateRecipeIds(RecipeIds, RecipeId);
+    var primaryRecipeId = recipeIds.Count > 0 ? recipeIds[0] : (ulong?)null;
     var notesHtml = ActionPlannerValidation.ValidateNotesHtml(NotesHtml);
     var preferredCol = ActionPlannerValidation.ValidatePreferredCol(PreferredCol);
     var peopleUserIds = ActionPlannerValidation.ValidatePeopleUserIds(PeopleUserIds);
     var materials = ActionPlannerValidation.ValidateMaterials(Materials);
+    var customMaterials = ActionPlannerValidation.ValidateCustomMaterials(CustomMaterials);
 
     return new ActionPlannerBlockWriteValues(
       blockDate,
@@ -147,12 +203,14 @@ public sealed class ActionPlannerBlockWriteRequest
       title,
       blockType,
       workgroupId,
-      recipeId,
+      primaryRecipeId,
+      recipeIds,
       notesHtml,
       preferredCol,
       revision,
       peopleUserIds,
-      materials);
+      materials,
+      customMaterials);
   }
 }
 
@@ -182,7 +240,99 @@ public sealed class ActionPlannerBlockMoveRequest
   }
 }
 
+public sealed class ActionPlannerBlockRestoreRequest
+{
+  public uint? Revision { get; init; }
+
+  public uint Validate()
+  {
+    if (Revision is null || Revision == 0)
+      throw new AppException(400, "INVALID_PLANNER_REVISION", "Die Block-Version (Revision) ist erforderlich.");
+    return Revision.Value;
+  }
+}
+
+public sealed class ActionPlannerAttachmentUploadRequest
+{
+  public string? FileName { get; init; }
+  public string? ContentType { get; init; }
+  public string? ContentBase64 { get; init; }
+
+  public ActionPlannerAttachmentUploadValues Validate()
+  {
+    var rawName = ActionValidation.RequireSingleLine(FileName, 1, 255, "Der Dateiname muss zwischen 1 und 255 Zeichen lang sein.");
+    var safeName = ActionValidation.SanitizeFileName(rawName);
+    var contentType = ActionPlannerValidation.ResolveAttachmentContentType(ContentType, safeName);
+
+    if (string.IsNullOrWhiteSpace(ContentBase64))
+      throw new AppException(400, "INVALID_ATTACHMENT", "Der Dateiinhalt fehlt.");
+
+    // Guard against oversized payloads before Base64 decoding (5 MB * 4/3 + slack).
+    var trimmed = ContentBase64.Trim();
+    if (trimmed.Length > 7_000_000)
+      throw new AppException(413, "ATTACHMENT_TOO_LARGE", "Der Anhang darf maximal 5 MB groß sein.");
+
+    byte[] bytes;
+    try
+    {
+      bytes = Convert.FromBase64String(trimmed);
+    }
+    catch (FormatException)
+    {
+      throw new AppException(400, "INVALID_ATTACHMENT", "Der Dateiinhalt ist kein gültiges Base64.");
+    }
+
+    if (bytes.Length == 0)
+      throw new AppException(400, "INVALID_ATTACHMENT", "Leere Dateien können nicht hochgeladen werden.");
+    if (bytes.Length > ActionValidation.MaxAttachmentBytes)
+      throw new AppException(413, "ATTACHMENT_TOO_LARGE", "Der Anhang darf maximal 5 MB groß sein.");
+
+    ActionValidation.VerifyMagicBytes(contentType, bytes);
+    var sha256Hex = Convert.ToHexStringLower(SHA256.HashData(bytes));
+    return new ActionPlannerAttachmentUploadValues(safeName, contentType, bytes, sha256Hex);
+  }
+}
+
+public sealed class ActionPlannerAttachmentLinkRequest
+{
+  public string? Url { get; init; }
+  public string? Title { get; init; }
+  public string? ThumbnailUrl { get; init; }
+
+  public ActionPlannerAttachmentLinkValues Validate()
+  {
+    var url = ActionPlannerValidation.ValidateExternalHttpUrl(Url, "Link-URL");
+    var parsed = new Uri(url);
+    var rawTitle = Title?.Trim();
+    var title = string.IsNullOrEmpty(rawTitle)
+      ? parsed.Host.TrimStart('w', '.').Length > 0 ? parsed.Host.Replace("www.", "", StringComparison.OrdinalIgnoreCase) : "Externer Link"
+      : rawTitle;
+    if (title.Length > 255 || title.Any(char.IsControl))
+      throw new AppException(400, "INVALID_ATTACHMENT_TITLE", "Der Link-Titel darf maximal 255 Zeichen lang sein.");
+
+    string? thumbnailUrl = null;
+    if (!string.IsNullOrWhiteSpace(ThumbnailUrl))
+      thumbnailUrl = ActionPlannerValidation.ValidateExternalHttpUrl(ThumbnailUrl, "Vorschaubild-URL");
+
+    return new ActionPlannerAttachmentLinkValues(url, title, thumbnailUrl);
+  }
+}
+
 public sealed record ActionPlannerMaterialWriteValues(uint MaterialId, uint Quantity);
+public sealed record ActionPlannerCustomMaterialWriteValues(string Name, uint Quantity);
+
+public sealed record ActionPlannerAttachmentUploadValues(
+  string FileName,
+  string ContentType,
+  byte[] Content,
+  string Sha256Hex
+);
+
+public sealed record ActionPlannerAttachmentLinkValues(
+  string ExternalUrl,
+  string Title,
+  string? ThumbnailUrl
+);
 
 public sealed record ActionPlannerBlockWriteValues(
   DateOnly BlockDate,
@@ -192,11 +342,13 @@ public sealed record ActionPlannerBlockWriteValues(
   string BlockType,
   ulong? WorkgroupId,
   ulong? RecipeId,
+  IReadOnlyList<ulong> RecipeIds,
   string? NotesHtml,
   int? PreferredCol,
   uint Revision,
   IReadOnlyList<ulong> PeopleUserIds,
-  IReadOnlyList<ActionPlannerMaterialWriteValues> Materials
+  IReadOnlyList<ActionPlannerMaterialWriteValues> Materials,
+  IReadOnlyList<ActionPlannerCustomMaterialWriteValues> CustomMaterials
 );
 
 public sealed record ActionPlannerBlockMoveValues(
@@ -213,14 +365,40 @@ internal static partial class ActionPlannerValidation
   private const int MaxNotesLength = 20_000;
   private const int MaxPeoplePerBlock = 100;
   private const int MaxMaterialsPerBlock = 200;
+  private const int MaxCustomMaterialsPerBlock = 100;
+  private const int MaxCustomMaterialNameLength = 160;
+  private const int MaxRecipesPerBlock = 50;
   private const uint MaxMaterialQuantity = 1_000_000;
   private const int MaxPreferredCol = 20;
+  private const int MaxUrlLength = 2000;
 
   private static readonly HashSet<string> AllowedBlockTypes = new(StringComparer.Ordinal)
   {
     "Programm",
     "Essen",
     "Neutral",
+  };
+
+  private static readonly Dictionary<string, string> ExtensionMimeMap = new(StringComparer.OrdinalIgnoreCase)
+  {
+    [".pdf"] = "application/pdf",
+    [".jpg"] = "image/jpeg",
+    [".jpeg"] = "image/jpeg",
+    [".png"] = "image/png",
+    [".webp"] = "image/webp",
+    [".gif"] = "image/gif",
+    [".txt"] = "text/plain",
+    [".csv"] = "text/csv",
+    [".md"] = "text/markdown",
+    [".doc"] = "application/msword",
+    [".docx"] = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    [".xls"] = "application/vnd.ms-excel",
+    [".xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    [".ppt"] = "application/vnd.ms-powerpoint",
+    [".pptx"] = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    [".odt"] = "application/vnd.oasis.opendocument.text",
+    [".ods"] = "application/vnd.oasis.opendocument.spreadsheet",
+    [".odp"] = "application/vnd.oasis.opendocument.presentation",
   };
 
   [GeneratedRegex("^[1-9][0-9]{0,19}$", RegexOptions.CultureInvariant)]
@@ -240,6 +418,13 @@ internal static partial class ActionPlannerValidation
         "Ungültige Planerblock-ID.");
   }
 
+  internal static void RequireAttachmentId(ulong attachmentId)
+  {
+    if (attachmentId == 0)
+      throw new AppException(400, "INVALID_ATTACHMENT_ID",
+        "Ungültige Anhang-ID.");
+  }
+
   internal static void RequireRevision(uint revision)
   {
     if (revision == 0)
@@ -257,6 +442,30 @@ internal static partial class ActionPlannerValidation
       throw new AppException(400, "INVALID_PLANNER_ID",
         $"Ungültige {fieldLabel}.");
     return parsed;
+  }
+
+  internal static IReadOnlyList<ulong> ValidateRecipeIds(IReadOnlyList<string>? rawList, string? rawSingle)
+  {
+    if (rawList is not null)
+    {
+      if (rawList.Count > MaxRecipesPerBlock)
+        throw new AppException(400, "INVALID_PLANNER_RECIPES",
+          $"Pro Planerblock können höchstens {MaxRecipesPerBlock} Rezepte verknüpft werden.");
+
+      var result = new List<ulong>(rawList.Count);
+      var seen = new HashSet<ulong>();
+      foreach (var entry in rawList)
+      {
+        var parsed = ParseOptionalUInt64Id(entry, "Rezept-ID");
+        if (parsed is null) continue;
+        if (seen.Add(parsed.Value))
+          result.Add(parsed.Value);
+      }
+      return result;
+    }
+
+    var single = ParseOptionalUInt64Id(rawSingle, "Rezept-ID");
+    return single.HasValue ? [single.Value] : [];
   }
 
   internal static DateOnly ParseRequiredDate(string? raw, string fieldLabel)
@@ -377,5 +586,56 @@ internal static partial class ActionPlannerValidation
       result.Add(new ActionPlannerMaterialWriteValues(item.MaterialId, item.Quantity));
     }
     return result;
+  }
+
+  internal static IReadOnlyList<ActionPlannerCustomMaterialWriteValues> ValidateCustomMaterials(
+    IReadOnlyList<ActionPlannerCustomMaterialWriteItem>? raw)
+  {
+    if (raw is null || raw.Count == 0) return [];
+    if (raw.Count > MaxCustomMaterialsPerBlock)
+      throw new AppException(400, "INVALID_PLANNER_CUSTOM_MATERIALS",
+        $"Pro Planerblock können höchstens {MaxCustomMaterialsPerBlock} freie Materialien hinterlegt werden.");
+
+    var result = new List<ActionPlannerCustomMaterialWriteValues>(raw.Count);
+    foreach (var item in raw)
+    {
+      if (item is null)
+        throw new AppException(400, "INVALID_PLANNER_CUSTOM_MATERIALS", "Ungültiger Eintrag in den freien Materialien.");
+      var name = item.Name?.Trim();
+      if (string.IsNullOrEmpty(name) || name.Length > MaxCustomMaterialNameLength || name.Any(char.IsControl))
+        throw new AppException(400, "INVALID_PLANNER_CUSTOM_MATERIALS",
+          $"Der Name eines freien Materials muss zwischen 1 und {MaxCustomMaterialNameLength} Zeichen lang sein.");
+      if (item.Quantity == 0 || item.Quantity > MaxMaterialQuantity)
+        throw new AppException(400, "INVALID_PLANNER_CUSTOM_MATERIALS",
+          "Die Menge eines freien Materials muss größer als 0 sein.");
+      result.Add(new ActionPlannerCustomMaterialWriteValues(name, item.Quantity));
+    }
+    return result;
+  }
+
+  internal static string ResolveAttachmentContentType(string? rawContentType, string fileName)
+  {
+    var candidate = rawContentType?.Trim().ToLowerInvariant();
+    if (string.IsNullOrEmpty(candidate) || candidate == "application/octet-stream")
+    {
+      var ext = Path.GetExtension(fileName);
+      if (!string.IsNullOrEmpty(ext) && ExtensionMimeMap.TryGetValue(ext, out var inferred))
+        return inferred;
+    }
+    return ActionValidation.ValidateAttachmentContentType(candidate);
+  }
+
+  internal static string ValidateExternalHttpUrl(string? raw, string label)
+  {
+    var trimmed = raw?.Trim();
+    if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxUrlLength || trimmed.Any(char.IsControl))
+      throw new AppException(400, "INVALID_ATTACHMENT_URL",
+        $"Bitte eine gültige {label} angeben (max. {MaxUrlLength} Zeichen).");
+    if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+      || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+      || string.IsNullOrWhiteSpace(uri.Host))
+      throw new AppException(400, "INVALID_ATTACHMENT_URL",
+        $"Die {label} muss mit http:// oder https:// beginnen.");
+    return uri.ToString();
   }
 }

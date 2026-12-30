@@ -56,12 +56,16 @@ public sealed class MaterialLogRepository(
         ("@before", (object?)beforeId ?? DBNull.Value));
 
       var entries = new List<MaterialLogEntryDto>();
-      await using var reader = await cmd.ExecuteReaderAsync(ct);
-      while (await reader.ReadAsync(ct))
-        entries.Add(MapEntry(reader));
+      await using (var reader = await cmd.ExecuteReaderAsync(ct))
+      {
+        while (await reader.ReadAsync(ct))
+          entries.Add(MapEntry(reader));
+      }
 
       var hasMore = entries.Count > PageSize;
       if (hasMore) entries.RemoveAt(PageSize);
+
+      entries = await PopulatePhotosAsync(c, t, orgId, materialId, entries, ct);
 
       return new MaterialLogPageDto(
         orgId.ToString(CultureInfo.InvariantCulture),
@@ -96,8 +100,13 @@ public sealed class MaterialLogRepository(
       await cmd.ExecuteNonQueryAsync(ct);
 
       var entryId = checked((ulong)cmd.LastInsertedId);
+      if (values.Photo is not null)
+      {
+        await InsertPhotoAsync(c, t, orgId, entryId, actorId, values.Photo, ct);
+      }
+
       await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.create",
-        new { materialId, entryType = values.EntryType, isPinned = values.IsPinned, isResolved = false }, ct);
+        new { materialId, entryType = values.EntryType, isPinned = values.IsPinned, isResolved = false, hasPhoto = values.Photo is not null }, ct);
 
       return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
     }, ct);
@@ -190,6 +199,99 @@ public sealed class MaterialLogRepository(
         new { materialId, entryType = current.EntryType, isPinned = nextPinned, isResolved = nextResolved }, ct);
 
       return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+    }, ct);
+
+  public Task<MaterialLogEntryDto> UploadPhotoAsync(
+    ulong actorId,
+    ulong orgId,
+    uint materialId,
+    ulong entryId,
+    ValidatedMaterialLogPhoto photo,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t, granted) =>
+    {
+      await EnsureMaterialExistsAsync(c, t, orgId, materialId, requireActive: true, ct);
+
+      ulong? authorUserId;
+      await using (var lockCmd = Command(c, t, """
+        SELECT author_user_id
+        FROM material_log_entries
+        WHERE organization_id = @org
+          AND material_id = @material
+          AND id = @id
+          AND archived_at IS NULL
+        FOR UPDATE;
+        """,
+        ("@org", orgId),
+        ("@material", materialId),
+        ("@id", entryId)))
+      await using (var reader = await lockCmd.ExecuteReaderAsync(ct))
+      {
+        if (!await reader.ReadAsync(ct))
+          throw new AppException(404, "MATERIAL_LOG_NOT_FOUND", "Der Logbucheintrag wurde nicht gefunden.");
+        authorUserId = reader.IsDBNull(0) ? null : reader.GetUInt64(0);
+      }
+
+      var isAuthor = authorUserId.HasValue && authorUserId.Value == actorId;
+      if (!isAuthor && !HasPermission(granted, "Material.edit"))
+        throw new AppException(403, "ACCESS_DENIED", "Du darfst nur eigene Logbucheinträge bearbeiten.");
+
+      await InsertPhotoAsync(c, t, orgId, entryId, actorId, photo, ct);
+
+      await using (var bump = Command(c, t, """
+        UPDATE material_log_entries
+        SET revision = revision + 1
+        WHERE organization_id = @org AND material_id = @material AND id = @id AND archived_at IS NULL;
+        """,
+        ("@org", orgId),
+        ("@material", materialId),
+        ("@id", entryId)))
+      {
+        await bump.ExecuteNonQueryAsync(ct);
+      }
+
+      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.photo",
+        new { materialId, byteSize = photo.ByteSize, contentType = photo.ContentType }, ct);
+
+      return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+    }, ct);
+
+  public Task<MaterialLogPhotoDownload> GetPhotoAsync(
+    ulong actorId,
+    ulong orgId,
+    uint materialId,
+    ulong photoId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteAuthorizedAsync(actorId, orgId, async (c, t, _) =>
+    {
+      await EnsureMaterialExistsAsync(c, t, orgId, materialId, requireActive: false, ct);
+
+      await using var cmd = Command(c, t, """
+        SELECT p.file_name, p.content_type, p.content
+        FROM material_log_photos p
+        JOIN material_log_entries l
+          ON l.id = p.log_entry_id
+         AND l.organization_id = p.organization_id
+        WHERE p.organization_id = @org
+          AND l.material_id = @material
+          AND p.id = @photoId
+          AND l.archived_at IS NULL
+        LIMIT 1;
+        """,
+        ("@org", orgId),
+        ("@material", materialId),
+        ("@photoId", photoId));
+
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "MATERIAL_LOG_PHOTO_NOT_FOUND", "Das Foto wurde nicht gefunden.");
+
+      return new MaterialLogPhotoDownload(
+        reader.GetString(0),
+        reader.GetString(1),
+        (byte[])reader["content"]);
     }, ct);
 
   public Task ArchiveAsync(
@@ -381,10 +483,90 @@ public sealed class MaterialLogRepository(
       ("@material", materialId),
       ("@id", entryId));
 
+    MaterialLogEntryDto entry;
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "MATERIAL_LOG_NOT_FOUND", "Der Logbucheintrag wurde nicht gefunden.");
+      entry = MapEntry(reader);
+    }
+    var populated = await PopulatePhotosAsync(c, t, orgId, materialId, [entry], ct);
+    return populated[0];
+  }
+
+  private static async Task InsertPhotoAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong entryId,
+    ulong uploaderId,
+    ValidatedMaterialLogPhoto photo,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO material_log_photos
+        (organization_id, log_entry_id, uploaded_by_user_id, file_name, content_type, byte_size, sha256_hex, content)
+      VALUES
+        (@org, @entryId, @uploader, @fileName, @contentType, @byteSize, @sha256, @content);
+      """,
+      ("@org", orgId),
+      ("@entryId", entryId),
+      ("@uploader", uploaderId),
+      ("@fileName", photo.FileName),
+      ("@contentType", photo.ContentType),
+      ("@byteSize", photo.ByteSize),
+      ("@sha256", photo.Sha256Hex),
+      ("@content", photo.Content));
+    await cmd.ExecuteNonQueryAsync(ct);
+  }
+
+  private static async Task<List<MaterialLogEntryDto>> PopulatePhotosAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    uint materialId,
+    List<MaterialLogEntryDto> entries,
+    CancellationToken ct
+  )
+  {
+    if (entries.Count == 0) return entries;
+
+    var ids = entries.Select(e => ulong.Parse(e.Id, CultureInfo.InvariantCulture)).ToList();
+    var parameters = new List<(string Name, object Value)> { ("@org", orgId) };
+    var placeholders = new List<string>(ids.Count);
+    for (var i = 0; i < ids.Count; i++)
+    {
+      var name = $"@eid{i}";
+      placeholders.Add(name);
+      parameters.Add((name, ids[i]));
+    }
+
+    var sql = $"""
+      SELECT p.log_entry_id, p.id, p.file_name
+      FROM material_log_photos p
+      WHERE p.organization_id = @org
+        AND p.log_entry_id IN ({string.Join(", ", placeholders)})
+      ORDER BY p.id ASC;
+      """;
+
+    var photoByEntryId = new Dictionary<string, (string Url, string Name)>(StringComparer.Ordinal);
+    await using var cmd = Command(c, t, sql, parameters.ToArray());
     await using var reader = await cmd.ExecuteReaderAsync(ct);
-    if (!await reader.ReadAsync(ct))
-      throw new AppException(404, "MATERIAL_LOG_NOT_FOUND", "Der Logbucheintrag wurde nicht gefunden.");
-    return MapEntry(reader);
+    while (await reader.ReadAsync(ct))
+    {
+      var entryIdText = reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture);
+      var photoIdText = reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture);
+      var fileName = reader.GetString(2);
+      var url = $"/api/organizations/{orgId.ToString(CultureInfo.InvariantCulture)}/materials/{materialId.ToString(CultureInfo.InvariantCulture)}/logs/photos/{photoIdText}";
+      photoByEntryId[entryIdText] = (url, fileName);
+    }
+
+    if (photoByEntryId.Count == 0) return entries;
+    return entries.Select(entry =>
+      photoByEntryId.TryGetValue(entry.Id, out var photo)
+        ? entry with { PhotoUrl = photo.Url, PhotoName = photo.Name }
+        : entry).ToList();
   }
 
   private static MaterialLogEntryDto MapEntry(MySqlDataReader reader)

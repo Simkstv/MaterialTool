@@ -59,7 +59,8 @@ function getOrCreateOrgStream(organizationId: string): OrgStreamEntry {
     subscribers: new Set(),
     visibilityListener: () => {
       if (document.visibilityState !== 'visible') return
-      if (entry.status === 'idle') return
+      if (entry.status === 'idle' || !entry.hasConnectedOnce) return
+      if (!entry.needsReloadOnOpen && entry.source.readyState === EventSource.OPEN) return
       for (const sub of entry.subscribers) {
         sub.onReconnect?.()
       }
