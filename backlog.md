@@ -117,7 +117,7 @@
 - [x] Individuelle Organisationsrollen verwalten (Liste, Neuanlage, Umbenennen, Löschen unzugewiesener Rollen und Mitgliederzuweisung/-entzug; Standard-/Systemrollen geschützt, Audit-Einträge; Laufzeitprüfung noch offen)
 - [x] Rollenberechtigungen verwalten (gruppierter Organisationskatalog, direkte Rechte und .all-Hinweise, geschützte Standard-/Systemrollen, transaktionaler Konfliktschutz, Audit-Differenz und Live-Aktualisierung; Laufzeitprüfung und vollständige Durchsetzung aller Katalogrechte in noch offenen Modulen ausstehend)
 - [ ] Globale Systemeinstellungen speichern
-- [ ] Audit-Log im Frontend anzeigen
+- [x] Audit-Log im Frontend anzeigen (Plattform-/Organisationsansicht, dedizierte Leserechte, Organisations-/Aktions-/Datumsfilter, Suche, Cursor-Pagination, datensparsame Details; Laufzeitprüfung und historische Zeitzonenbereinigung offen)
 - [x] Organisationsadministrations-Startseite fertigstellen (Stammesverwaltung mit Organisationsübersicht, Modulstatus und Verlinkung der Mitgliederverwaltung; Browserprüfung noch offen)
 - [ ] Stammdatenverwaltung fertigstellen
 

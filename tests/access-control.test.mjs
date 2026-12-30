@@ -133,3 +133,17 @@ test('role administration requires an organization system admin or platform admi
   access.currentUser.activeOrganization.value = member('Role.all')
   assert.equal(access.canAccessRoute('/admin/Roles'), false)
 })
+
+test('audit read rights are independent of administration and tenant scoped', () => {
+  assert.equal(context({ organization: member('AuditLog.view') }).canAccessRoute('/admin/AuditLog'), true)
+  assert.equal(context({ organization: member('AuditLog.all') }).canAccessRoute('/admin/AuditLog'), true)
+  assert.equal(context({ organization: admin('User.all') }).canAccessRoute('/admin/AuditLog'), false)
+  assert.equal(context({ organization: member('AuditLog.view') }).canAccessRoute('/toolverwaltung/AuditLog'), false)
+  assert.equal(context({ platformPermissions: ['Platform.auditLog.view'] }).canAccessRoute('/toolverwaltung/AuditLog'), true)
+  assert.equal(context({ platformPermissions: ['Platform.auditLog.view'] }).canAccessRoute('/toolverwaltung'), true)
+  assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/admin/AuditLog'), false)
+  assert.equal(context({ signedIn: false, organization: member('AuditLog.all') }).canAccessRoute('/admin/AuditLog'), false)
+  const access = context({ organization: member('AuditLog.view') })
+  access.currentUser.activeOrganization.value = member('Material.all')
+  assert.equal(access.canAccessRoute('/admin/AuditLog'), false)
+})
