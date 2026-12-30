@@ -34,9 +34,13 @@ test('module updates send desired and expected state', async () => {
   const settings = { material: false }
   const expected = { material: true }
   await api.updateModules('42', settings, expected)
-  assert.equal(calls[0].options.body.settings, settings)
-  assert.equal(calls[0].options.body.expected, expected)
-  assert.equal(calls[0].options.retry, 0)
+  await api.updateReleasedModules('42', settings, expected)
+  assert.deepEqual(calls.map(call => call.url), ['/api/organizations/42/modules', '/api/platform/organizations/42/modules'])
+  for (const { options } of calls) {
+    assert.equal(options.body.settings, settings)
+    assert.equal(options.body.expected, expected)
+    assert.equal(options.retry, 0)
+  }
 })
 test('organization status mutations preserve expected status and all write calls disable retry', async () => {
   const { api, calls } = setup()
@@ -51,5 +55,6 @@ test('organization reads disable cache and retries', async () => {
   await api.list()
   await api.getDetails('42')
   await api.getModules('42')
+  await api.getReleasedModules('42')
   assert.ok(calls.every(call => call.options.cache === 'no-store' && call.options.retry === 0))
 })

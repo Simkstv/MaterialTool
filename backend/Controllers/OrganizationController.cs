@@ -97,7 +97,29 @@ public sealed class OrganizationController(
     return Ok(new { logoKey });
   }
 
+  // Platform admins release or lock modules for an organization.
   [HttpGet("{organizationId}/modules")]
+  public async Task<IActionResult> GetReleasedModules(ulong organizationId, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+    return Ok(await organizations.GetReleasedModulesAsync(actorId, organizationId, ct));
+  }
+
+  [HttpPut("{organizationId}/modules")]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> UpdateReleasedModules(ulong organizationId,
+    [FromBody] UpdateOrganizationModulesRequest request, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+    var updated = await organizations.UpdateReleasedModulesAsync(actorId, organizationId, request, ct);
+    PublishModulesChanged(organizationId, actorId, updated.DisabledMask);
+    return Ok(updated.Result);
+  }
+
+  // Organization admins switch released modules on or off for their own organization.
+  [HttpGet("~/api/organizations/{organizationId}/modules")]
   public async Task<IActionResult> GetModules(ulong organizationId, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
@@ -105,7 +127,7 @@ public sealed class OrganizationController(
     return Ok(await organizations.GetModulesAsync(actorId, organizationId, ct));
   }
 
-  [HttpPut("{organizationId}/modules")]
+  [HttpPut("~/api/organizations/{organizationId}/modules")]
   [RequestSizeLimit(4096)]
   public async Task<IActionResult> UpdateModules(ulong organizationId,
     [FromBody] UpdateOrganizationModulesRequest request, CancellationToken ct)
@@ -113,13 +135,15 @@ public sealed class OrganizationController(
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
       return Unauthorized();
     var updated = await organizations.UpdateModulesAsync(actorId, organizationId, request, ct);
-    realtimeBroker.UpdateDisabledModules(organizationId, OrganizationModulePolicy.Encode(updated));
-    realtimeBroker.Publish(
-      "organization.modules.changed",
-      organizationId,
-      actorUserId: actorId,
-      clientId: ReadClientId());
-    return Ok(updated);
+    PublishModulesChanged(organizationId, actorId, updated.DisabledMask);
+    return Ok(updated.Result);
+  }
+
+  private void PublishModulesChanged(ulong organizationId, ulong actorId, int disabledMask)
+  {
+    realtimeBroker.UpdateDisabledModules(organizationId, disabledMask);
+    realtimeBroker.Publish("organization.modules.changed", organizationId,
+      actorUserId: actorId, clientId: ReadClientId());
   }
 
   [HttpGet("~/api/organizations/{organizationId}/logo")]

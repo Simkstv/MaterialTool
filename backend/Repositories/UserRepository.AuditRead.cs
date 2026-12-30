@@ -132,7 +132,7 @@ public sealed partial class UserRepository
       await using var cmd = Cmd(c, t, AuditSelect + """
         , a.details IS NOT NULL AS has_details,
         CASE WHEN OCTET_LENGTH(a.details) <= 32768
-          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update', 'Platform.settings.update',
+          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update', 'Organization.modules.release', 'Platform.settings.update',
             'Auth.login.failed', 'Auth.login.throttled')
           THEN a.details ELSE NULL END AS safe_candidate
         """ + "\n" + AuditFrom + "\nWHERE " + AuditScope + " AND a.id = @id;",
@@ -191,7 +191,7 @@ public sealed partial class UserRepository
           if (root.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
             result[key] = value.GetBoolean();
       }
-      else if (action == "Organization.modules.update")
+      else if (action is "Organization.modules.update" or "Organization.modules.release")
       {
         foreach (var key in new[] { "actions", "cookbook", "material", "materialGroups", "scanner", "damages" })
           if (root.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)

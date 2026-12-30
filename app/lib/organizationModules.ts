@@ -68,6 +68,13 @@ export type OrganizationModuleKey =
 export type OrganizationModuleSettings =
   Record<OrganizationModuleKey, boolean>
 
+export interface OrganizationModules {
+  /** Eigene Auswahl der Organisation. */
+  settings: OrganizationModuleSettings
+  /** true = von der Tool-Verwaltung gesperrt. */
+  locked: OrganizationModuleSettings
+}
+
 // Resolve the most specific module so material groups remain independently configurable.
 export function getModuleForPath(path: string): OrganizationModuleKey | undefined {
   const normalized = path.toLowerCase().replace(/\/+$/, '')
