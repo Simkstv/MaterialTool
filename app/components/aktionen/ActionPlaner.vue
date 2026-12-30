@@ -87,7 +87,14 @@ const timeTicks = [
   '24:00',
 ]
 
-const { days, events } = useActionPlaner()
+const {
+  days,
+  events,
+  remoteConflict,
+  setActiveEdit,
+  dismissRemoteConflict,
+  acceptRemoteConflictUpdate,
+} = useActionPlaner()
 
 const effectiveDayStartMinutes = computed(() => DAY_START_MINUTES)
 const totalMinutes = computed(() => DAY_END_MINUTES - effectiveDayStartMinutes.value)
@@ -478,11 +485,25 @@ const editDrawerOpen = ref(false)
 const editDrawerBlockId = ref<string | null>(null)
 const editDrawerCreateBlock = ref<PlanerDrawerBlock | null>(null)
 const isDrawerCreateMode = computed(() => editDrawerCreateBlock.value !== null)
+const drawerBlockDirty = ref(false)
+const deletedDrawerFallback = ref<PlanerDrawerBlock | null>(null)
+const lastDrawerSnapshot = ref<PlanerDrawerBlock | null>(null)
+
+function cloneDrawerBlock(block: PlanerDrawerBlock): PlanerDrawerBlock {
+  return {
+    ...block,
+    people: [...block.people],
+    recipeIds: block.recipeIds ? [...block.recipeIds] : undefined,
+    attachments: block.attachments ? block.attachments.map(a => ({ ...a })) : [],
+    materials: block.materials ? block.materials.map(m => ({ ...m })) : [],
+  }
+}
+
 const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
   if (editDrawerCreateBlock.value) return editDrawerCreateBlock.value
   if (!editDrawerBlockId.value) return null
   const ev = events.value.find(item => item.id === editDrawerBlockId.value)
-  if (!ev) return null
+  if (!ev) return deletedDrawerFallback.value
   return {
     id: ev.id,
     dayId: ev.dayId,
@@ -500,14 +521,62 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
   }
 })
 
+watch(editDrawerBlock, (block) => {
+  if (block && !isDrawerCreateMode.value) {
+    lastDrawerSnapshot.value = cloneDrawerBlock(block)
+  }
+}, { immediate: true })
+
+watch(
+  [editDrawerOpen, editDrawerBlockId, drawerBlockDirty, isDrawerCreateMode],
+  ([isOpen, blockId, isDirty, isCreate]) => {
+    if (!isOpen || isCreate || !blockId) {
+      setActiveEdit(null, false)
+      return
+    }
+    setActiveEdit(blockId, isDirty)
+  },
+)
+
+watch(remoteConflict, (conflict) => {
+  if (conflict?.kind === 'deleted' && editDrawerBlockId.value === conflict.blockId) {
+    if (lastDrawerSnapshot.value && lastDrawerSnapshot.value.id === conflict.blockId) {
+      deletedDrawerFallback.value = cloneDrawerBlock(lastDrawerSnapshot.value)
+    }
+  }
+})
+
 watch(editDrawerOpen, (isOpen) => {
   if (!isOpen) {
     editDrawerBlockId.value = null
     editDrawerCreateBlock.value = null
     draftCreateBlock.value = null
+    deletedDrawerFallback.value = null
+    lastDrawerSnapshot.value = null
+    drawerBlockDirty.value = false
+    setActiveEdit(null, false)
     selectedIds.value = []
   }
 })
+
+function handleDrawerDirtyChange(isDirty: boolean) {
+  drawerBlockDirty.value = isDirty
+}
+
+function handleReloadRemoteBlock() {
+  acceptRemoteConflictUpdate()
+  drawerBlockDirty.value = false
+}
+
+function handleKeepLocalBlock() {
+  dismissRemoteConflict()
+}
+
+function handleRecreateFromDeletedBlock(payload: PlanerDrawerBlock) {
+  deletedDrawerFallback.value = null
+  dismissRemoteConflict()
+  handleCreateDrawerBlock(payload)
+}
 
 function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null) {
   editDrawerBlockId.value = ev.id
@@ -2610,10 +2679,15 @@ onBeforeUnmount(() => {
       :block="editDrawerBlock"
       :days="days"
       :mode="isDrawerCreateMode ? 'create' : 'edit'"
+      :remote-conflict="!isDrawerCreateMode && remoteConflict?.blockId === editDrawerBlockId ? { kind: remoteConflict.kind } : null"
       @create="handleCreateDrawerBlock"
       @update="handleUpdateDrawerBlock"
       @delete="handleDeleteModalBlock"
       @duplicate="(id) => duplicateEventsByIds([id])"
+      @dirty-change="handleDrawerDirtyChange"
+      @reload-remote="handleReloadRemoteBlock"
+      @keep-local="handleKeepLocalBlock"
+      @recreate-from-deleted="handleRecreateFromDeletedBlock"
     />
   </div>
 </template>

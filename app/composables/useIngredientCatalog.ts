@@ -1,8 +1,17 @@
-import { computed } from 'vue'
-import { useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
+import { computed, onScopeDispose, watch } from 'vue'
+import { useScopedFeatureState, useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import { cookbookApi } from '@/services/cookbookApi'
+import {
+  cookbookErrorMessage,
+  createCookbookReadSession,
+  isValidBigIntId,
+  validateCustomIngredientPayload,
+} from '@/lib/cookbookApiModel'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 
 export interface CatalogIngredient {
+  id?: string
   name: string
   defaultUnit: string
   category: string
@@ -126,7 +135,92 @@ const BASE_INGREDIENTS: CatalogIngredient[] = [
 ]
 
 export function useIngredientCatalog() {
-  const customIngredients = useScopedFeatureStorage<CatalogIngredient[]>('ingredient-catalog', () => [])
+  const { user, activeOrganization, frontendOnly } = useCurrentUser()
+  const localCustomIngredients = useScopedFeatureStorage<CatalogIngredient[]>('ingredient-catalog', () => [])
+  const remoteCustomIngredients = useScopedFeatureState<CatalogIngredient[]>('ingredient-catalog-remote', () => [])
+  const catalogStatus = useScopedFeatureState<'idle' | 'loading' | 'ready' | 'error'>(
+    'ingredient-catalog-status',
+    () => (frontendOnly ? 'ready' : 'idle'),
+  )
+  const catalogError = useScopedFeatureState<string>('ingredient-catalog-error', () => '')
+  const loadedOrgId = useScopedFeatureState<string | null>('ingredient-catalog-loaded-org', () => null)
+
+  const customIngredients = computed<CatalogIngredient[]>({
+    get: () => (frontendOnly ? localCustomIngredients.value : remoteCustomIngredients.value),
+    set: (next) => {
+      if (frontendOnly) {
+        localCustomIngredients.value = next
+      }
+      else {
+        remoteCustomIngredients.value = next
+      }
+    },
+  })
+
+  const getContext = () => {
+    const userId = user.value.id
+    const organizationId = activeOrganization.value?.id
+    if (!userId || !organizationId || !isValidBigIntId(organizationId)) return null
+    return { userId, organizationId }
+  }
+
+  const readSession = createCookbookReadSession(
+    getContext,
+    (organizationId, signal) => cookbookApi.getCustomIngredients(organizationId, signal),
+    (state) => {
+      catalogStatus.value = state.status
+      catalogError.value = state.error
+      if (state.status === 'ready' && state.data) {
+        remoteCustomIngredients.value = state.data.ingredients.map(item => ({
+          id: item.id,
+          name: item.name,
+          defaultUnit: item.defaultUnit,
+          category: item.category,
+          defaultType: item.defaultType,
+        }))
+        loadedOrgId.value = state.data.organizationId
+      }
+      else if (state.status === 'error') {
+        remoteCustomIngredients.value = []
+      }
+    },
+  )
+
+  async function loadCustomIngredients(force = false) {
+    if (frontendOnly) {
+      catalogStatus.value = 'ready'
+      return
+    }
+    const ctx = getContext()
+    if (!ctx) {
+      readSession.invalidate()
+      remoteCustomIngredients.value = []
+      loadedOrgId.value = null
+      return
+    }
+    if (!force && loadedOrgId.value === ctx.organizationId && catalogStatus.value === 'ready') {
+      return
+    }
+    await readSession.load()
+  }
+
+  if (!frontendOnly && import.meta.client) {
+    watch(
+      () => [user.value.id, activeOrganization.value?.id] as const,
+      ([, orgId]) => {
+        if (orgId) {
+          void loadCustomIngredients()
+        }
+        else {
+          readSession.invalidate()
+          remoteCustomIngredients.value = []
+          loadedOrgId.value = null
+        }
+      },
+      { immediate: true },
+    )
+    onScopeDispose(() => readSession.invalidate())
+  }
 
   const catalog = computed<CatalogIngredient[]>(() => {
     const seen = new Set<string>()
@@ -177,6 +271,7 @@ export function useIngredientCatalog() {
     items: Array<{ name: string; unit: string; category: string; type: string }>,
   ) {
     const next = [...customIngredients.value]
+    const toPersist: Array<{ name: string; defaultUnit: string; category: string; defaultType: string }> = []
 
     for (const raw of items) {
       const trimmedName = raw.name.trim()
@@ -192,17 +287,84 @@ export function useIngredientCatalog() {
 
       const existingIdx = next.findIndex(item => item.name.trim().toLowerCase() === key)
       if (existingIdx >= 0) {
+        if (next[existingIdx]?.id) {
+          entry.id = next[existingIdx]!.id
+        }
         next.splice(existingIdx, 1)
       }
       next.unshift(entry)
+
+      const payload = {
+        name: entry.name,
+        defaultUnit: entry.defaultUnit,
+        category: entry.category,
+        defaultType: entry.defaultType,
+      }
+      if (validateCustomIngredientPayload(payload)) {
+        toPersist.push(payload)
+      }
     }
 
     customIngredients.value = next.slice(0, 200)
+
+    if (!frontendOnly && toPersist.length > 0) {
+      const ctx = getContext()
+      if (!ctx) return
+      void (async () => {
+        for (const payload of toPersist) {
+          try {
+            const saved = await cookbookApi.upsertCustomIngredient(ctx.organizationId, payload)
+            if (activeOrganization.value?.id !== ctx.organizationId) return
+            const key = saved.name.trim().toLowerCase()
+            remoteCustomIngredients.value = [
+              {
+                id: saved.id,
+                name: saved.name,
+                defaultUnit: saved.defaultUnit,
+                category: saved.category,
+                defaultType: saved.defaultType,
+              },
+              ...remoteCustomIngredients.value.filter(item => item.name.trim().toLowerCase() !== key),
+            ].slice(0, 200)
+          }
+          catch (error) {
+            if (activeOrganization.value?.id === ctx.organizationId) {
+              catalogError.value = cookbookErrorMessage(error)
+            }
+          }
+        }
+      })()
+    }
+  }
+
+  async function removeCustomIngredient(ingredientId: string): Promise<boolean> {
+    if (frontendOnly) {
+      localCustomIngredients.value = localCustomIngredients.value.filter(item => item.id !== ingredientId)
+      return true
+    }
+    const ctx = getContext()
+    if (!ctx || !isValidBigIntId(ingredientId)) return false
+    try {
+      await cookbookApi.deleteCustomIngredient(ctx.organizationId, ingredientId)
+      if (activeOrganization.value?.id !== ctx.organizationId) return false
+      remoteCustomIngredients.value = remoteCustomIngredients.value.filter(item => item.id !== ingredientId)
+      return true
+    }
+    catch (error) {
+      if (activeOrganization.value?.id === ctx.organizationId) {
+        catalogError.value = cookbookErrorMessage(error)
+      }
+      return false
+    }
   }
 
   return {
     catalog,
+    catalogStatus,
+    catalogError,
+    loadCustomIngredients,
     searchIngredients,
     learnIngredients,
+    removeCustomIngredient,
   }
 }

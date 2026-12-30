@@ -1,4 +1,16 @@
+import { onScopeDispose, watch } from 'vue'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import { cookbookApi } from '@/services/cookbookApi'
+import {
+  cookbookErrorMessage,
+  createCookbookReadSession,
+  isValidActionKey,
+  isValidBigIntId,
+  validateShoppingListWritePayload,
+  type ApiShoppingListDto,
+  type ShoppingListWritePayload,
+} from '@/lib/cookbookApiModel'
 import type { PlanerDay } from '@/composables/useActionPlaner'
 import type { RecipeOption } from '@/composables/useRecipes'
 
@@ -25,6 +37,9 @@ export interface CustomShoppingItem {
 
 export interface ShoppingListRecord {
   id: string
+  actionKey?: string
+  revision?: number
+  itemIdsByKey?: Record<string, string>
   recipeEntryKeys: string[]
   /** Optionale abweichende Portionen pro Rezept-Eintrag (`${eventId}-${recipeId}`) */
   recipePortionOverrides: Record<string, number>
@@ -67,16 +82,234 @@ const INITIAL_SHOPPING_LISTS: ShoppingListRecord[] = [
   },
 ]
 
+function mapApiShoppingListToRecord(dto: ApiShoppingListDto): ShoppingListRecord {
+  const customItems: CustomShoppingItem[] = []
+  const checkedIngredientKeys: string[] = []
+  const itemIdsByKey: Record<string, string> = {}
+
+  for (const item of dto.items) {
+    itemIdsByKey[item.itemKey] = item.id
+    if (item.isCustom) {
+      const customId = item.itemKey.startsWith('custom:')
+        ? item.itemKey.slice('custom:'.length)
+        : item.itemKey
+      customItems.push({
+        id: customId,
+        name: item.name,
+        amount: item.amount,
+        category: item.category,
+      })
+    }
+    if (item.isChecked) {
+      checkedIngredientKeys.push(item.itemKey)
+    }
+  }
+
+  return {
+    id: dto.id,
+    actionKey: dto.actionKey,
+    revision: dto.revision,
+    itemIdsByKey,
+    recipeEntryKeys: [...dto.recipeEntryKeys],
+    recipePortionOverrides: { ...dto.recipePortionOverrides },
+    customItems,
+    hiddenIngredientKeys: [...dto.hiddenIngredientKeys],
+    checkedIngredientKeys,
+    createdAt: dto.createdAt.slice(0, 10),
+  }
+}
+
+function buildShoppingListWritePayload(
+  list: ShoppingListRecord,
+  actionKey: string,
+  updating: boolean,
+): ShoppingListWritePayload {
+  const checkedSet = new Set(list.checkedIngredientKeys)
+  const payload: ShoppingListWritePayload = {
+    actionKey,
+    recipeEntryKeys: Array.from(new Set(list.recipeEntryKeys)),
+    recipePortionOverrides: { ...list.recipePortionOverrides },
+    hiddenIngredientKeys: Array.from(new Set(list.hiddenIngredientKeys)),
+    customItems: list.customItems.map((item) => {
+      const itemKey = `custom:${item.id}`
+      return {
+        itemKey,
+        name: item.name.trim(),
+        amount: item.amount.trim(),
+        category: item.category.trim() || 'Drogerie',
+        isChecked: checkedSet.has(itemKey),
+      }
+    }),
+    checkedIngredientKeys: Array.from(checkedSet),
+    ...(updating ? { revision: list.revision } : {}),
+  }
+  if (!validateShoppingListWritePayload(payload, updating)) {
+    throw new Error('Bitte prüfe die Einkaufslistendaten vor dem Speichern.')
+  }
+  return payload
+}
+
+function isConflictError(error: unknown): boolean {
+  const failure = error as { statusCode?: number; status?: number } | null
+  return (failure?.statusCode ?? failure?.status) === 409
+}
+
 export function useShoppingLists(actionId?: string) {
-  const sharedShoppingLists = useScopedFeatureState('shopping-lists',
-    () => structuredClone(INITIAL_SHOPPING_LISTS), { action: true, actionId })
+  const { user, activeOrganization, frontendOnly } = useCurrentUser()
+  const route = useRoute()
+
+  const resolveActionKey = (): string | null => {
+    const raw = actionId ?? (
+      route.path.startsWith('/actions/') && typeof route.params.id === 'string'
+        ? route.params.id
+        : null
+    )
+    if (!raw || !isValidActionKey(raw)) return null
+    return raw.trim()
+  }
+
+  const sharedShoppingLists = useScopedFeatureState<ShoppingListRecord[]>(
+    'shopping-lists',
+    () => (frontendOnly ? structuredClone(INITIAL_SHOPPING_LISTS) : []),
+    { action: true, actionId },
+  )
+  const shoppingListsStatus = useScopedFeatureState<'idle' | 'loading' | 'ready' | 'error'>(
+    'shopping-lists-status',
+    () => (frontendOnly ? 'ready' : 'idle'),
+    { action: true, actionId },
+  )
+  const shoppingListsError = useScopedFeatureState<string>(
+    'shopping-lists-error',
+    () => '',
+    { action: true, actionId },
+  )
+  const loadedScope = useScopedFeatureState<string | null>(
+    'shopping-lists-loaded-scope',
+    () => null,
+    { action: true, actionId },
+  )
+
+  const getContext = () => {
+    const userId = user.value.id
+    const organizationId = activeOrganization.value?.id
+    if (!userId || !organizationId || !isValidBigIntId(organizationId)) return null
+    return { userId, organizationId }
+  }
+
+  const readSession = createCookbookReadSession(
+    getContext,
+    async (organizationId, signal) => {
+      const actionKey = resolveActionKey()
+      if (!actionKey) {
+        return { organizationId, shoppingLists: [] }
+      }
+      return await cookbookApi.getShoppingLists(organizationId, actionKey, signal)
+    },
+    (state) => {
+      shoppingListsStatus.value = state.status
+      shoppingListsError.value = state.error
+      if (state.status === 'ready' && state.data) {
+        sharedShoppingLists.value = state.data.shoppingLists.map(mapApiShoppingListToRecord)
+        loadedScope.value = `${state.data.organizationId}:${resolveActionKey() ?? ''}`
+      }
+      else if (state.status === 'error') {
+        sharedShoppingLists.value = []
+      }
+    },
+  )
+
+  async function loadShoppingLists(force = false) {
+    if (frontendOnly) {
+      shoppingListsStatus.value = 'ready'
+      return
+    }
+    const ctx = getContext()
+    const actionKey = resolveActionKey()
+    if (!ctx || !actionKey) {
+      readSession.invalidate()
+      sharedShoppingLists.value = []
+      loadedScope.value = null
+      return
+    }
+    const scopeKey = `${ctx.organizationId}:${actionKey}`
+    if (!force && loadedScope.value === scopeKey && shoppingListsStatus.value === 'ready') {
+      return
+    }
+    await readSession.load()
+  }
+
+  if (!frontendOnly && import.meta.client) {
+    watch(
+      () => [user.value.id, activeOrganization.value?.id, resolveActionKey()] as const,
+      ([, orgId, actionKey]) => {
+        if (orgId && actionKey) {
+          void loadShoppingLists()
+        }
+        else {
+          readSession.invalidate()
+          sharedShoppingLists.value = []
+          loadedScope.value = null
+        }
+      },
+      { immediate: true },
+    )
+    onScopeDispose(() => readSession.invalidate())
+  }
+
+  // Serialize writes per list so rapid updates always advance the server revision cleanly.
+  const writeQueues = new Map<string, Promise<void>>()
+  function enqueueWrite(listId: string, operation: () => Promise<void>) {
+    const previous = writeQueues.get(listId) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(operation)
+    writeQueues.set(listId, next)
+    void next.finally(() => {
+      if (writeQueues.get(listId) === next) {
+        writeQueues.delete(listId)
+      }
+    })
+  }
+
+  function replaceListRecord(targetId: string, saved: ApiShoppingListDto) {
+    const mapped = mapApiShoppingListToRecord(saved)
+    sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
+      list.id === targetId ? mapped : list
+    ))
+  }
+
+  function persistFullList(listId: string) {
+    if (frontendOnly) return
+    const ctx = getContext()
+    const actionKey = resolveActionKey()
+    if (!ctx || !actionKey) return
+
+    enqueueWrite(listId, async () => {
+      const current = sharedShoppingLists.value.find(l => l.id === listId)
+      if (!current || !isValidBigIntId(current.id) || !current.revision) return
+      shoppingListsError.value = ''
+      try {
+        const payload = buildShoppingListWritePayload(current, current.actionKey ?? actionKey, true)
+        const saved = await cookbookApi.updateShoppingList(ctx.organizationId, current.id, payload)
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        replaceListRecord(current.id, saved)
+      }
+      catch (error) {
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        shoppingListsError.value = cookbookErrorMessage(error)
+        if (isConflictError(error)) {
+          await loadShoppingLists(true)
+        }
+      }
+    })
+  }
 
   function addShoppingList(payload: {
     recipeEntryKeys: string[]
     recipePortionOverrides: Record<string, number>
   }): ShoppingListRecord {
+    const actionKey = resolveActionKey() ?? undefined
     const record: ShoppingListRecord = {
       id: `shop-${Date.now()}`,
+      actionKey,
       recipeEntryKeys: Array.from(new Set(payload.recipeEntryKeys)),
       recipePortionOverrides: { ...payload.recipePortionOverrides },
       customItems: [],
@@ -85,6 +318,30 @@ export function useShoppingLists(actionId?: string) {
       createdAt: new Date().toISOString().slice(0, 10),
     }
     sharedShoppingLists.value = [...sharedShoppingLists.value, record]
+
+    if (!frontendOnly) {
+      const ctx = getContext()
+      if (!ctx || !actionKey) {
+        shoppingListsError.value = 'Einkaufsliste konnte ohne aktive Aktion oder Organisation nicht gespeichert werden.'
+        return record
+      }
+      const tempId = record.id
+      enqueueWrite(tempId, async () => {
+        shoppingListsError.value = ''
+        try {
+          const writePayload = buildShoppingListWritePayload(record, actionKey, false)
+          const saved = await cookbookApi.createShoppingList(ctx.organizationId, writePayload)
+          if (activeOrganization.value?.id !== ctx.organizationId) return
+          replaceListRecord(tempId, saved)
+        }
+        catch (error) {
+          if (activeOrganization.value?.id !== ctx.organizationId) return
+          sharedShoppingLists.value = sharedShoppingLists.value.filter(list => list.id !== tempId)
+          shoppingListsError.value = cookbookErrorMessage(error)
+        }
+      })
+    }
+
     return record
   }
 
@@ -104,24 +361,48 @@ export function useShoppingLists(actionId?: string) {
           }
         : list
     ))
+    persistFullList(id)
   }
 
   function deleteShoppingList(id: string) {
+    const existing = sharedShoppingLists.value.find(list => list.id === id)
     sharedShoppingLists.value = sharedShoppingLists.value.filter(list => list.id !== id)
+
+    if (frontendOnly || !existing || !isValidBigIntId(existing.id) || !existing.revision) return
+    const ctx = getContext()
+    if (!ctx) return
+
+    enqueueWrite(id, async () => {
+      shoppingListsError.value = ''
+      try {
+        await cookbookApi.archiveShoppingList(ctx.organizationId, existing.id, existing.revision!)
+      }
+      catch (error) {
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        shoppingListsError.value = cookbookErrorMessage(error)
+        await loadShoppingLists(true)
+      }
+    })
   }
 
   function toggleIngredient(listId: string, ingredientKey: string, checked?: boolean) {
+    let targetChecked = false
+    let changed = false
+
     sharedShoppingLists.value = sharedShoppingLists.value.map((list) => {
       if (list.id !== listId) return list
       const hasKey = list.checkedIngredientKeys.includes(ingredientKey)
       const shouldCheck = typeof checked === 'boolean' ? checked : !hasKey
+      targetChecked = shouldCheck
       if (shouldCheck && !hasKey) {
+        changed = true
         return {
           ...list,
           checkedIngredientKeys: [...list.checkedIngredientKeys, ingredientKey],
         }
       }
       if (!shouldCheck && hasKey) {
+        changed = true
         return {
           ...list,
           checkedIngredientKeys: list.checkedIngredientKeys.filter(k => k !== ingredientKey),
@@ -129,12 +410,45 @@ export function useShoppingLists(actionId?: string) {
       }
       return list
     })
+
+    if (frontendOnly || !changed) return
+    const ctx = getContext()
+    if (!ctx) return
+
+    enqueueWrite(listId, async () => {
+      const current = sharedShoppingLists.value.find(l => l.id === listId)
+      if (!current || !isValidBigIntId(current.id) || !current.revision) return
+      shoppingListsError.value = ''
+      try {
+        const knownItemId = current.itemIdsByKey?.[ingredientKey]
+        const saved = knownItemId && isValidBigIntId(knownItemId)
+          ? await cookbookApi.setShoppingItemChecked(ctx.organizationId, current.id, knownItemId, {
+              isChecked: targetChecked,
+              revision: current.revision,
+            })
+          : await cookbookApi.setShoppingItemChecked(ctx.organizationId, current.id, 'key', {
+              isChecked: targetChecked,
+              revision: current.revision,
+              itemKey: ingredientKey,
+            })
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        replaceListRecord(current.id, saved)
+      }
+      catch (error) {
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        shoppingListsError.value = cookbookErrorMessage(error)
+        if (isConflictError(error)) {
+          await loadShoppingLists(true)
+        }
+      }
+    })
   }
 
   function resetChecked(listId: string) {
     sharedShoppingLists.value = sharedShoppingLists.value.map(list => (
       list.id === listId ? { ...list, checkedIngredientKeys: [] } : list
     ))
+    persistFullList(listId)
   }
 
   function addCustomItem(
@@ -154,6 +468,7 @@ export function useShoppingLists(actionId?: string) {
         ? { ...list, customItems: [...list.customItems, item] }
         : list
     ))
+    persistFullList(listId)
   }
 
   function removeCustomItem(listId: string, itemId: string) {
@@ -167,6 +482,7 @@ export function useShoppingLists(actionId?: string) {
           }
         : list
     ))
+    persistFullList(listId)
   }
 
   function restoreCustomItem(listId: string, item: CustomShoppingItem, wasChecked = false) {
@@ -183,6 +499,7 @@ export function useShoppingLists(actionId?: string) {
         checkedIngredientKeys: nextChecked,
       }
     })
+    persistFullList(listId)
   }
 
   function hideIngredient(listId: string, ingredientKey: string) {
@@ -195,6 +512,7 @@ export function useShoppingLists(actionId?: string) {
         checkedIngredientKeys: list.checkedIngredientKeys.filter(k => k !== ingredientKey),
       }
     })
+    persistFullList(listId)
   }
 
   function unhideIngredient(listId: string, ingredientKey: string, wasChecked = false) {
@@ -209,10 +527,14 @@ export function useShoppingLists(actionId?: string) {
         checkedIngredientKeys: nextChecked,
       }
     })
+    persistFullList(listId)
   }
 
   return {
     shoppingLists: sharedShoppingLists,
+    shoppingListsStatus,
+    shoppingListsError,
+    loadShoppingLists,
     addShoppingList,
     updateShoppingList,
     deleteShoppingList,

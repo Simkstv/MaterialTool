@@ -1,0 +1,318 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript')
+const module = { exports: {} }
+const { outputText, diagnostics } = ts.transpileModule(
+  readFileSync(new URL('../app/lib/actionsApiModel.ts', import.meta.url), 'utf8'),
+  {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      strict: true,
+    },
+    reportDiagnostics: true,
+  },
+)
+
+assert.equal(diagnostics.filter(item => item.category === ts.DiagnosticCategory.Error).length, 0)
+runInNewContext(outputText, { module, exports: module.exports, AbortController })
+
+const {
+  MAX_ACTION_ATTACHMENT_BYTES,
+  actionsBasePath,
+  actionDetailPath,
+  actionAttachmentPath,
+  isPositiveBigIntId,
+  isValidIsoDate,
+  buildPreselectedMonthDates,
+  mapActionList,
+  mapActionDetail,
+  toActionItem,
+  validateActionWritePayload,
+  validateActionAttachmentFile,
+  createActionListReadSession,
+  createActionDetailReadSession,
+} = module.exports
+
+const ORG_A = '18446744073709551614'
+const ORG_B = '18446744073709551615'
+const ACTION_1 = '9007199254740993'
+const ACTION_2 = '9007199254740994'
+
+function actionSummary(organizationId = ORG_A, extra = {}) {
+  return {
+    id: ACTION_1,
+    organizationId,
+    title: 'Sommerlager 2027',
+    startDate: '2027-07-10',
+    endDate: '2027-07-24',
+    scope: 'Stamm',
+    icon: 'tent',
+    color: 'indigo',
+    stickers: [],
+    locationName: 'Zeltplatz Fuchsbau',
+    locationAddress: 'Waldstraße 12, Westerwald',
+    locationLat: 50.65,
+    locationLon: 7.95,
+    participantsCount: 40,
+    helpersCount: 8,
+    participantsLabel: '',
+    hasContent: true,
+    revision: 1,
+    createdAt: '2026-12-01T10:00:00.000000',
+    updatedAt: '2026-12-01T10:00:00.000000',
+    ...extra,
+  }
+}
+
+function actionDetail(organizationId = ORG_A, actionId = ACTION_1, extra = {}) {
+  return {
+    ...actionSummary(organizationId, { id: actionId }),
+    participantMembers: [{ userId: '101', name: 'Lea', role: 'Leitung' }],
+    workgroups: [{
+      id: '201',
+      organizationId,
+      actionId,
+      name: 'AK Küche',
+      icon: 'utensils',
+      kind: 'custom',
+      isProtected: false,
+      position: 0,
+      revision: 1,
+      memberIds: ['101'],
+      createdAt: '2026-12-01T10:00:00.000000',
+      updatedAt: '2026-12-01T10:00:00.000000',
+    }],
+    tasks: [{
+      id: '301',
+      organizationId,
+      actionId,
+      title: 'Zeltplatz buchen',
+      isDone: false,
+      dueDate: '2027-02-01',
+      assignedUserId: '101',
+      assignedUserName: 'Lea',
+      position: 0,
+      revision: 1,
+      createdAt: '2026-12-01T10:00:00.000000',
+      updatedAt: '2026-12-01T10:00:00.000000',
+    }],
+    notes: [{
+      id: '401',
+      organizationId,
+      actionId,
+      authorUserId: '101',
+      authorName: 'Lea',
+      title: 'Anreise',
+      body: 'Treffpunkt Bahnhof 09:00',
+      isPinned: true,
+      revision: 2,
+      createdAt: '2026-12-01T10:00:00.000000',
+      updatedAt: '2026-12-01T10:00:00.000000',
+    }],
+    attachments: [{
+      id: '501',
+      organizationId,
+      actionId,
+      uploadedByUserId: '101',
+      uploadedByName: 'Lea',
+      fileName: 'packliste.pdf',
+      contentType: 'application/pdf',
+      byteSize: 2048,
+      sha256Hex: 'a'.repeat(64),
+      revision: 1,
+      createdAt: '2026-12-01T10:00:00.000000',
+    }],
+    materialItems: [{
+      id: '601',
+      organizationId,
+      actionId,
+      materialId: 12,
+      groupId: null,
+      name: 'Kothe',
+      kind: 'material',
+      category: 'zelt',
+      isArchived: false,
+      quantity: 2,
+      note: 'Mit Gestänge',
+      position: 0,
+      revision: 1,
+      createdAt: '2026-12-01T10:00:00.000000',
+      updatedAt: '2026-12-01T10:00:00.000000',
+    }],
+    organizationMembers: [{
+      id: '101',
+      firstName: 'Lea',
+      lastName: 'Muster',
+      displayName: 'Lea Muster',
+      email: 'lea@example.org',
+      avatarKey: null,
+    }],
+    ...extra,
+  }
+}
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
+  return { promise, resolve, reject }
+}
+
+test('BIGINT decimal-string paths preserve exact precision and reject invalid IDs', () => {
+  assert.equal(isPositiveBigIntId(ORG_B), true)
+  assert.equal(isPositiveBigIntId(9007199254740993), false)
+  assert.equal(actionsBasePath(ORG_B), `/api/organizations/${ORG_B}/actions`)
+  assert.equal(actionDetailPath(ORG_A, ACTION_1), `/api/organizations/${ORG_A}/actions/${ACTION_1}`)
+  assert.equal(actionAttachmentPath(ORG_A, ACTION_1, '501'), `/api/organizations/${ORG_A}/actions/${ACTION_1}/attachments/501`)
+
+  for (const invalid of ['', '0', '-1', '01', '1/2', '18446744073709551616', 'abc', 10]) {
+    assert.throws(() => actionsBasePath(invalid))
+  }
+})
+
+test('mapActionList maps exact BIGINT IDs and converts to ActionItem', () => {
+  const list = mapActionList([actionSummary(ORG_A)], ORG_A)
+  assert.equal(list.length, 1)
+  assert.equal(list[0].id, ACTION_1)
+  assert.equal(list[0].organizationId, ORG_A)
+
+  const item = toActionItem(list[0])
+  assert.equal(item.id, ACTION_1)
+  assert.equal(item.location, 'Zeltplatz Fuchsbau')
+  assert.equal(item.participantsLabel, '40 TN · 8 H')
+})
+
+test('mapActionList rejects cross-org records, duplicate IDs, and numeric BIGINTs', () => {
+  assert.throws(() => mapActionList([actionSummary(ORG_B)], ORG_A))
+  assert.throws(() => mapActionList([actionSummary(ORG_A), actionSummary(ORG_A)], ORG_A))
+  assert.throws(() => mapActionList([actionSummary(10)], '10'))
+})
+
+test('mapActionDetail rejects cross-org and cross-action nested entities', () => {
+  const valid = mapActionDetail(actionDetail(ORG_A, ACTION_1), ORG_A, ACTION_1)
+  assert.equal(valid.workgroups.length, 1)
+  assert.equal(valid.materialItems[0].materialId, 12)
+
+  assert.throws(() => mapActionDetail(actionDetail(ORG_A, ACTION_1, {
+    workgroups: [{ ...actionDetail().workgroups[0], organizationId: ORG_B }],
+  }), ORG_A, ACTION_1))
+
+  assert.throws(() => mapActionDetail(actionDetail(ORG_A, ACTION_1, {
+    tasks: [{ ...actionDetail().tasks[0], actionId: ACTION_2 }],
+  }), ORG_A, ACTION_1))
+
+  assert.throws(() => mapActionDetail(actionDetail(ORG_A, ACTION_1, {
+    notes: [{ ...actionDetail().notes[0], organizationId: ORG_B }],
+  }), ORG_A, ACTION_1))
+
+  assert.throws(() => mapActionDetail(actionDetail(ORG_A, ACTION_1, {
+    attachments: [{ ...actionDetail().attachments[0], actionId: ACTION_2 }],
+  }), ORG_A, ACTION_1))
+
+  assert.throws(() => mapActionDetail(actionDetail(ORG_A, ACTION_1, {
+    materialItems: [{ ...actionDetail().materialItems[0], groupId: 5 }],
+  }), ORG_A, ACTION_1))
+})
+
+test('validation rejects invalid ISO dates, ranges, revisions, and unsafe attachments', () => {
+  assert.equal(isValidIsoDate('2028-02-29'), true)
+  assert.equal(isValidIsoDate('2027-02-29'), false)
+  assert.equal(isValidIsoDate('2027-04-31'), false)
+
+  const base = {
+    title: 'Pfingstlager',
+    startDate: '2027-05-14',
+    endDate: '2027-05-17',
+    scope: 'Stamm',
+    icon: 'trees',
+    color: 'mint',
+  }
+  assert.equal(validateActionWritePayload(base, false), null)
+  assert.match(validateActionWritePayload({ ...base, title: '  ' }, false), /Aktionsnamen/)
+  assert.match(validateActionWritePayload({ ...base, endDate: '2027-05-13' }, false), /Enddatum/)
+  assert.match(validateActionWritePayload({ ...base, startDate: '2027-02-30' }, false), /Startdatum/)
+  assert.match(validateActionWritePayload({ ...base, color: 'neon' }, false), /Aktionsfarbe/)
+  assert.match(validateActionWritePayload(base, true), /Versionsnummer/)
+  assert.equal(validateActionWritePayload({ ...base, revision: 2 }, true), null)
+
+  assert.equal(validateActionAttachmentFile({ name: 'plan.pdf', type: 'application/pdf', size: 1024 }), null)
+  assert.match(validateActionAttachmentFile({ name: 'xss.html', type: 'text/html', size: 100 }), /Dateityp/)
+  assert.match(validateActionAttachmentFile({ name: 'icon.svg', type: 'image/svg+xml', size: 100 }), /Dateityp/)
+  assert.match(validateActionAttachmentFile({ name: 'empty.pdf', type: 'application/pdf', size: 0 }), /Leere/)
+  assert.match(
+    validateActionAttachmentFile({ name: 'huge.pdf', type: 'application/pdf', size: MAX_ACTION_ATTACHMENT_BYTES + 1 }),
+    /5 MB/,
+  )
+})
+
+test('buildPreselectedMonthDates builds valid ISO dates including leap year and rollover', () => {
+  assert.deepEqual({ ...buildPreselectedMonthDates(2027, 4) }, { startDate: '2027-05-01', endDate: '2027-05-01' })
+  assert.deepEqual({ ...buildPreselectedMonthDates(2027, 11, 3) }, { startDate: '2027-12-01', endDate: '2027-12-03' })
+  assert.deepEqual({ ...buildPreselectedMonthDates(2028, 1, 29) }, { startDate: '2028-02-01', endDate: '2028-02-29' })
+  assert.deepEqual({ ...buildPreselectedMonthDates(2027, 11, 35) }, { startDate: '2027-12-01', endDate: '2028-01-04' })
+})
+
+test('list read session cancels stale requests and ignores late responses across org switches', async () => {
+  let context = { userId: '1', organizationId: ORG_A }
+  const states = []
+  const requests = []
+  const session = createActionListReadSession(
+    () => context,
+    (orgId, signal) => {
+      const d = deferred()
+      requests.push({ ...d, orgId, signal })
+      return d.promise
+    },
+    state => states.push(state),
+  )
+
+  const first = session.load()
+  context = { userId: '1', organizationId: ORG_B }
+  const second = session.load()
+
+  assert.equal(requests[0].signal.aborted, true)
+  requests[1].resolve([actionSummary(ORG_B, { title: 'Neu' })])
+  await second
+  requests[0].resolve([actionSummary(ORG_A, { title: 'Alt' })])
+  await first
+
+  assert.equal(states.at(-1).status, 'ready')
+  assert.equal(states.at(-1).items[0].title, 'Neu')
+
+  // 403 clears previous items
+  const third = session.load()
+  assert.equal(states.at(-1).items.length, 0)
+  requests[2].reject({ statusCode: 403 })
+  await third
+  assert.equal(states.at(-1).status, 'error')
+  assert.equal(states.at(-1).items.length, 0)
+})
+
+test('detail read session aborts on invalidate and ignores late response', async () => {
+  const context = { userId: '1', organizationId: ORG_A, actionId: ACTION_1 }
+  const states = []
+  const requests = []
+  const session = createActionDetailReadSession(
+    () => context,
+    (orgId, actionId, signal) => {
+      const d = deferred()
+      requests.push({ ...d, orgId, actionId, signal })
+      return d.promise
+    },
+    state => states.push(state),
+  )
+
+  const pending = session.load()
+  session.invalidate()
+  assert.equal(requests[0].signal.aborted, true)
+  requests[0].resolve(actionDetail(ORG_A, ACTION_1))
+  await pending
+
+  assert.equal(states.at(-1).status, 'idle')
+  assert.equal(states.at(-1).item, null)
+})

@@ -1,0 +1,118 @@
+import {
+  actionPlannerBasePath,
+  assertUnsignedBigIntId,
+  validatePlannerBlockMove,
+  validatePlannerBlockWrite,
+  type PlannerBlockMovePayload,
+  type PlannerBlockWritePayload,
+} from '@/lib/actionPlannerModel'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
+
+const options = {
+  credentials: 'same-origin',
+  cache: 'no-store',
+  retry: 0,
+  timeout: 30_000,
+} as const
+
+function mutationOptions() {
+  return { ...options, headers: realtimeClientHeaders() }
+}
+
+export interface PlannerAvailabilityQuery {
+  startDate?: string
+  endDate?: string
+  excludeBlockId?: string
+}
+
+export const actionPlannerApi = {
+  getPlanner(organizationId: string, actionId: string, signal?: AbortSignal): Promise<unknown> {
+    return $fetch(actionPlannerBasePath(organizationId, actionId), { ...options, signal })
+  },
+
+  createBlock(
+    organizationId: string,
+    actionId: string,
+    payload: PlannerBlockWritePayload,
+  ): Promise<unknown> {
+    const body = validatePlannerBlockWrite(payload, { requireRevision: false })
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body,
+    })
+  },
+
+  updateBlock(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    payload: PlannerBlockWritePayload,
+  ): Promise<unknown> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    const body = validatePlannerBlockWrite(payload, { requireRevision: true })
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}`, {
+      ...mutationOptions(),
+      method: 'PUT',
+      body,
+    })
+  },
+
+  moveBlock(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    payload: PlannerBlockMovePayload,
+  ): Promise<unknown> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    const body = validatePlannerBlockMove(payload)
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}/move`, {
+      ...mutationOptions(),
+      method: 'PATCH',
+      body,
+    })
+  },
+
+  async archiveBlock(
+    organizationId: string,
+    actionId: string,
+    blockId: string,
+    revision: number,
+  ): Promise<void> {
+    const safeBlockId = assertUnsignedBigIntId(blockId, 'Planerblock-ID')
+    if (!Number.isInteger(revision) || revision < 1 || revision > 4294967295) {
+      throw new Error('Eine gültige Block-Version (Revision) ist erforderlich.')
+    }
+    await $fetch(`${actionPlannerBasePath(organizationId, actionId)}/blocks/${safeBlockId}`, {
+      ...mutationOptions(),
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+
+  getPeople(organizationId: string, actionId: string, signal?: AbortSignal): Promise<unknown> {
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/people`, {
+      ...options,
+      signal,
+    })
+  },
+
+  getAvailability(
+    organizationId: string,
+    actionId: string,
+    query?: PlannerAvailabilityQuery,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const params: Record<string, string> = {}
+    if (query?.startDate) params.startDate = query.startDate
+    if (query?.endDate) params.endDate = query.endDate
+    if (query?.excludeBlockId) {
+      params.excludeBlockId = assertUnsignedBigIntId(query.excludeBlockId, 'Planerblock-ID')
+    }
+    return $fetch(`${actionPlannerBasePath(organizationId, actionId)}/availability`, {
+      ...options,
+      signal,
+      query: Object.keys(params).length > 0 ? params : undefined,
+    })
+  },
+}

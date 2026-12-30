@@ -1,0 +1,1139 @@
+using System.Data;
+using System.Globalization;
+using System.Text.Json;
+using Backend.DTOs.Cookbook;
+using Backend.DTOs.Organization;
+using Backend.Exceptions;
+using Backend.Services;
+using MySqlConnector;
+
+namespace Backend.Repositories;
+
+public sealed class CookbookRepository(
+  DatabaseService databaseService
+)
+{
+  private const string DateFormat = "yyyy-MM-dd'T'HH:mm:ss.ffffff";
+
+  private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+  public Task<RecipeListDto> GetRecipesAsync(
+    ulong actorId,
+    ulong orgId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
+    {
+      var org = orgId.ToString(CultureInfo.InvariantCulture);
+      var recipes = new List<RecipeBuilder>();
+      await using (var cmd = Command(c, t, """
+        SELECT id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_at, updated_at
+        FROM recipes
+        WHERE organization_id = @org AND archived_at IS NULL
+        ORDER BY updated_at DESC, id DESC;
+        """, ("@org", orgId)))
+      await using (var reader = await cmd.ExecuteReaderAsync(ct))
+      {
+        while (await reader.ReadAsync(ct))
+        {
+          recipes.Add(new RecipeBuilder(
+            reader.GetUInt64(0),
+            org,
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            ReadJson<List<string>>(reader.GetString(4)) ?? [],
+            reader.GetUInt32(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6),
+            reader.GetUInt32(7),
+            FormatDate(reader.GetDateTime(8)),
+            FormatDate(reader.GetDateTime(9))
+          ));
+        }
+      }
+
+      if (recipes.Count > 0)
+      {
+        var lookup = recipes.ToDictionary(r => r.Id);
+        await using (var cmd = Command(c, t, """
+          SELECT i.recipe_id, i.name, i.amount, i.category, i.ingredient_type
+          FROM recipe_ingredients i
+          JOIN recipes r ON r.organization_id = i.organization_id AND r.id = i.recipe_id
+          WHERE i.organization_id = @org AND r.archived_at IS NULL
+          ORDER BY i.recipe_id, i.position;
+          """, ("@org", orgId)))
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+        {
+          while (await reader.ReadAsync(ct))
+          {
+            lookup[reader.GetUInt64(0)].Ingredients.Add(new RecipeIngredientDto(
+              reader.GetString(1),
+              reader.GetString(2),
+              reader.GetString(3),
+              reader.IsDBNull(4) ? null : reader.GetString(4)
+            ));
+          }
+        }
+
+        await using (var cmd = Command(c, t, """
+          SELECT s.recipe_id, s.title, s.ingredient_count, s.lines_json
+          FROM recipe_steps s
+          JOIN recipes r ON r.organization_id = s.organization_id AND r.id = s.recipe_id
+          WHERE s.organization_id = @org AND r.archived_at IS NULL
+          ORDER BY s.recipe_id, s.position;
+          """, ("@org", orgId)))
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+        {
+          while (await reader.ReadAsync(ct))
+          {
+            var lines = ReadJson<List<List<RecipeStepSegmentDto>>>(reader.GetString(3)) ?? [];
+            lookup[reader.GetUInt64(0)].Steps.Add(new RecipeStepDto(
+              reader.GetString(1),
+              reader.GetUInt32(2),
+              lines
+            ));
+          }
+        }
+      }
+
+      return new RecipeListDto(org, recipes.Select(r => r.Build()).ToList());
+    }, ct);
+
+  public Task<RecipeDto> CreateRecipeAsync(
+    ulong actorId,
+    ulong orgId,
+    RecipeWriteValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create"], async (c, t, _) =>
+    {
+      await using var cmd = Command(c, t, """
+        INSERT INTO recipes
+          (organization_id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_by)
+        VALUES
+          (@org, @name, @category, @dietForm, @tags, @portions, @image, 1, @actor);
+        """,
+        ("@org", orgId),
+        ("@name", values.Name),
+        ("@category", values.Category),
+        ("@dietForm", values.DietForm),
+        ("@tags", JsonSerializer.Serialize(values.Tags, JsonOptions)),
+        ("@portions", values.Portions),
+        ("@image", (object?)values.ImageDataUrl ?? DBNull.Value),
+        ("@actor", actorId));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      var recipeId = checked((ulong)cmd.LastInsertedId);
+      await ReplaceRecipeChildrenAsync(c, t, orgId, recipeId, values, ct);
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.create", "recipe",
+        recipeId.ToString(CultureInfo.InvariantCulture),
+        new { name = values.Name, category = values.Category, ingredientCount = values.Ingredients.Count, stepCount = values.Steps.Count },
+        ct);
+
+      return await ReadRecipeByIdAsync(c, t, orgId, recipeId, ct);
+    }, ct);
+
+  public Task<RecipeDto> UpdateRecipeAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong recipeId,
+    RecipeWriteValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, _) =>
+    {
+      var existingImage = await LockRecipeAsync(c, t, orgId, recipeId, values.Revision!.Value, ct);
+      var nextImage = values.ImageDataUrl is not null
+        ? values.ImageDataUrl
+        : values.RemoveImage
+          ? null
+          : existingImage;
+
+      await using var cmd = Command(c, t, """
+        UPDATE recipes
+        SET name = @name,
+            category = @category,
+            diet_form = @dietForm,
+            tags_json = @tags,
+            portions = @portions,
+            image_data_url = @image,
+            revision = revision + 1
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """,
+        ("@org", orgId),
+        ("@id", recipeId),
+        ("@name", values.Name),
+        ("@category", values.Category),
+        ("@dietForm", values.DietForm),
+        ("@tags", JsonSerializer.Serialize(values.Tags, JsonOptions)),
+        ("@portions", values.Portions),
+        ("@image", (object?)nextImage ?? DBNull.Value));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      await ReplaceRecipeChildrenAsync(c, t, orgId, recipeId, values, ct);
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.edit", "recipe",
+        recipeId.ToString(CultureInfo.InvariantCulture),
+        new { name = values.Name, category = values.Category, revision = values.Revision.Value + 1 },
+        ct);
+
+      return await ReadRecipeByIdAsync(c, t, orgId, recipeId, ct);
+    }, ct);
+
+  public Task ArchiveRecipeAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong recipeId,
+    uint revision,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.delete"], async (c, t, _) =>
+    {
+      await LockRecipeAsync(c, t, orgId, recipeId, revision, ct);
+      await using var cmd = Command(c, t, """
+        UPDATE recipes
+        SET archived_at = UTC_TIMESTAMP(6), revision = revision + 1
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """, ("@org", orgId), ("@id", recipeId));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.delete", "recipe",
+        recipeId.ToString(CultureInfo.InvariantCulture),
+        new { revision = revision + 1 },
+        ct);
+      return true;
+    }, ct);
+
+  public Task<RecipeUsageListDto> GetRecipeUsageAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong recipeId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
+    {
+      await EnsureRecipeExistsAsync(c, t, orgId, recipeId, ct);
+      var org = orgId.ToString(CultureInfo.InvariantCulture);
+      var recId = recipeId.ToString(CultureInfo.InvariantCulture);
+
+      // Query action_planner_blocks only if the planner schema exists in this database.
+      var plannerColumns = await GetTableColumnsAsync(c, t, "action_planner_blocks", ct);
+      var actionColumns = await GetTableColumnsAsync(c, t, "actions", ct);
+      if (!plannerColumns.Contains("organization_id")
+        || !plannerColumns.Contains("action_id")
+        || !plannerColumns.Contains("recipe_id")
+        || !actionColumns.Contains("organization_id")
+        || !actionColumns.Contains("id")
+        || !actionColumns.Contains("title"))
+      {
+        return new RecipeUsageListDto(org, recId, []);
+      }
+
+      var hasStartDate = actionColumns.Contains("start_date");
+      var hasPortions = plannerColumns.Contains("portions");
+      var hasArchivedAt = actionColumns.Contains("archived_at");
+
+      var dateExpr = hasStartDate ? "a.start_date" : "NULL";
+      var portionsExpr = hasPortions ? "COALESCE(b.portions, 0)" : "0";
+      var archivedClause = hasArchivedAt ? "AND a.archived_at IS NULL" : "";
+
+      var entries = new List<RecipeUsageEntryDto>();
+      await using var cmd = Command(c, t, $"""
+        SELECT b.id, a.title, {dateExpr}, {portionsExpr}
+        FROM action_planner_blocks b
+        JOIN actions a ON a.organization_id = b.organization_id AND a.id = b.action_id
+        WHERE b.organization_id = @org
+          AND b.recipe_id = @recipeId
+          {archivedClause}
+        ORDER BY b.id DESC
+        LIMIT 50;
+        """, ("@org", orgId), ("@recipeId", recipeId));
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      while (await reader.ReadAsync(ct))
+      {
+        var dateLabel = reader.IsDBNull(2)
+          ? ""
+          : reader.GetDateTime(2).ToString("MMM yyyy", CultureInfo.GetCultureInfo("de-DE"));
+        entries.Add(new RecipeUsageEntryDto(
+          reader.GetValue(0)?.ToString() ?? "",
+          reader.GetString(1),
+          dateLabel,
+          Convert.ToUInt32(reader.GetValue(3), CultureInfo.InvariantCulture)
+        ));
+      }
+
+      return new RecipeUsageListDto(org, recId, entries);
+    }, ct);
+
+  public Task<CustomIngredientListDto> GetCustomIngredientsAsync(
+    ulong actorId,
+    ulong orgId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
+    {
+      var org = orgId.ToString(CultureInfo.InvariantCulture);
+      var ingredients = new List<CustomIngredientDto>();
+      await using var cmd = Command(c, t, """
+        SELECT id, name, default_unit, category, default_type, updated_at
+        FROM custom_ingredients
+        WHERE organization_id = @org
+        ORDER BY updated_at DESC, id DESC
+        LIMIT 200;
+        """, ("@org", orgId));
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      while (await reader.ReadAsync(ct))
+      {
+        ingredients.Add(new CustomIngredientDto(
+          reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+          org,
+          reader.GetString(1),
+          reader.GetString(2),
+          reader.GetString(3),
+          reader.GetString(4),
+          FormatDate(reader.GetDateTime(5))
+        ));
+      }
+      return new CustomIngredientListDto(org, ingredients);
+    }, ct);
+
+  public Task<CustomIngredientDto> UpsertCustomIngredientAsync(
+    ulong actorId,
+    ulong orgId,
+    CustomIngredientWriteValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create", "Cookbook.edit"], async (c, t, _) =>
+    {
+      await using (var cmd = Command(c, t, """
+        INSERT INTO custom_ingredients
+          (organization_id, name, normalized_name, default_unit, category, default_type, created_by)
+        VALUES
+          (@org, @name, @normalized, @unit, @category, @type, @actor)
+        ON DUPLICATE KEY UPDATE
+          name = VALUES(name),
+          default_unit = VALUES(default_unit),
+          category = VALUES(category),
+          default_type = VALUES(default_type),
+          updated_at = CURRENT_TIMESTAMP(6);
+        """,
+        ("@org", orgId),
+        ("@name", values.Name),
+        ("@normalized", values.NormalizedName),
+        ("@unit", values.DefaultUnit),
+        ("@category", values.Category),
+        ("@type", values.DefaultType),
+        ("@actor", actorId)))
+      {
+        await cmd.ExecuteNonQueryAsync(ct);
+      }
+
+      var org = orgId.ToString(CultureInfo.InvariantCulture);
+      await using var select = Command(c, t, """
+        SELECT id, name, default_unit, category, default_type, updated_at
+        FROM custom_ingredients
+        WHERE organization_id = @org AND normalized_name = @normalized;
+        """, ("@org", orgId), ("@normalized", values.NormalizedName));
+      await using var reader = await select.ExecuteReaderAsync(ct);
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(500, "INGREDIENT_SAVE_FAILED", "Die Zutat konnte nicht gespeichert werden.");
+
+      return new CustomIngredientDto(
+        reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+        org,
+        reader.GetString(1),
+        reader.GetString(2),
+        reader.GetString(3),
+        reader.GetString(4),
+        FormatDate(reader.GetDateTime(5))
+      );
+    }, ct);
+
+  public Task DeleteCustomIngredientAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong ingredientId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit", "Cookbook.delete"], async (c, t, _) =>
+    {
+      await using var cmd = Command(c, t, """
+        DELETE FROM custom_ingredients
+        WHERE organization_id = @org AND id = @id;
+        """, ("@org", orgId), ("@id", ingredientId));
+      var affected = await cmd.ExecuteNonQueryAsync(ct);
+      if (affected == 0)
+        throw new AppException(404, "INGREDIENT_NOT_FOUND", "Die benutzerdefinierte Zutat wurde nicht gefunden.");
+      return true;
+    }, ct);
+
+  public Task<ShoppingListCollectionDto> GetShoppingListsAsync(
+    ulong actorId,
+    ulong orgId,
+    string? actionKey,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
+    {
+      var org = orgId.ToString(CultureInfo.InvariantCulture);
+      var lists = new List<ShoppingListBuilder>();
+      await using (var cmd = Command(c, t, """
+        SELECT id, action_key, recipe_entry_keys_json, portion_overrides_json,
+               hidden_ingredient_keys_json, revision, created_at, updated_at
+        FROM shopping_lists
+        WHERE organization_id = @org
+          AND archived_at IS NULL
+          AND (@actionKey IS NULL OR action_key = @actionKey)
+        ORDER BY created_at ASC, id ASC;
+        """, ("@org", orgId), ("@actionKey", (object?)actionKey ?? DBNull.Value)))
+      await using (var reader = await cmd.ExecuteReaderAsync(ct))
+      {
+        while (await reader.ReadAsync(ct))
+        {
+          lists.Add(new ShoppingListBuilder(
+            reader.GetUInt64(0),
+            org,
+            reader.GetString(1),
+            ReadJson<List<string>>(reader.GetString(2)) ?? [],
+            ReadJson<Dictionary<string, uint>>(reader.GetString(3)) ?? new Dictionary<string, uint>(StringComparer.Ordinal),
+            ReadJson<List<string>>(reader.GetString(4)) ?? [],
+            reader.GetUInt32(5),
+            FormatDate(reader.GetDateTime(6)),
+            FormatDate(reader.GetDateTime(7))
+          ));
+        }
+      }
+
+      if (lists.Count > 0)
+      {
+        var lookup = lists.ToDictionary(l => l.Id);
+        await using var cmd = Command(c, t, """
+          SELECT i.shopping_list_id, i.id, i.item_key, i.is_custom, i.name, i.amount, i.category, i.is_checked, i.position
+          FROM shopping_list_items i
+          JOIN shopping_lists l ON l.organization_id = i.organization_id AND l.id = i.shopping_list_id
+          WHERE i.organization_id = @org
+            AND l.archived_at IS NULL
+            AND (@actionKey IS NULL OR l.action_key = @actionKey)
+          ORDER BY i.shopping_list_id, i.is_custom DESC, i.position ASC, i.id ASC;
+          """, ("@org", orgId), ("@actionKey", (object?)actionKey ?? DBNull.Value));
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+          lookup[reader.GetUInt64(0)].Items.Add(new ShoppingListItemDto(
+            reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture),
+            reader.GetString(2),
+            reader.GetBoolean(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            reader.GetString(6),
+            reader.GetBoolean(7),
+            reader.GetUInt32(8)
+          ));
+        }
+      }
+
+      return new ShoppingListCollectionDto(org, lists.Select(l => l.Build()).ToList());
+    }, ct);
+
+  public Task<ShoppingListDto> CreateShoppingListAsync(
+    ulong actorId,
+    ulong orgId,
+    ShoppingListWriteValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create"], async (c, t, _) =>
+    {
+      await using var cmd = Command(c, t, """
+        INSERT INTO shopping_lists
+          (organization_id, action_key, recipe_entry_keys_json, portion_overrides_json, hidden_ingredient_keys_json, revision, created_by)
+        VALUES
+          (@org, @actionKey, @entryKeys, @overrides, @hiddenKeys, 1, @actor);
+        """,
+        ("@org", orgId),
+        ("@actionKey", values.ActionKey),
+        ("@entryKeys", JsonSerializer.Serialize(values.RecipeEntryKeys, JsonOptions)),
+        ("@overrides", JsonSerializer.Serialize(values.RecipePortionOverrides, JsonOptions)),
+        ("@hiddenKeys", JsonSerializer.Serialize(values.HiddenIngredientKeys, JsonOptions)),
+        ("@actor", actorId));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      var listId = checked((ulong)cmd.LastInsertedId);
+      await ReplaceShoppingListItemsAsync(c, t, actorId, orgId, listId, values, ct);
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.shopping_list.create", "shopping_list",
+        listId.ToString(CultureInfo.InvariantCulture),
+        new { actionKey = values.ActionKey, recipeCount = values.RecipeEntryKeys.Count },
+        ct);
+
+      return await ReadShoppingListByIdAsync(c, t, orgId, listId, ct);
+    }, ct);
+
+  public Task<ShoppingListDto> UpdateShoppingListAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong listId,
+    ShoppingListWriteValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, _) =>
+    {
+      await LockShoppingListAsync(c, t, orgId, listId, values.Revision!.Value, ct);
+      await using var cmd = Command(c, t, """
+        UPDATE shopping_lists
+        SET action_key = @actionKey,
+            recipe_entry_keys_json = @entryKeys,
+            portion_overrides_json = @overrides,
+            hidden_ingredient_keys_json = @hiddenKeys,
+            revision = revision + 1
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """,
+        ("@org", orgId),
+        ("@id", listId),
+        ("@actionKey", values.ActionKey),
+        ("@entryKeys", JsonSerializer.Serialize(values.RecipeEntryKeys, JsonOptions)),
+        ("@overrides", JsonSerializer.Serialize(values.RecipePortionOverrides, JsonOptions)),
+        ("@hiddenKeys", JsonSerializer.Serialize(values.HiddenIngredientKeys, JsonOptions)));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      await ReplaceShoppingListItemsAsync(c, t, actorId, orgId, listId, values, ct);
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.shopping_list.edit", "shopping_list",
+        listId.ToString(CultureInfo.InvariantCulture),
+        new { actionKey = values.ActionKey, revision = values.Revision.Value + 1 },
+        ct);
+
+      return await ReadShoppingListByIdAsync(c, t, orgId, listId, ct);
+    }, ct);
+
+  public Task ArchiveShoppingListAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong listId,
+    uint revision,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.delete"], async (c, t, _) =>
+    {
+      await LockShoppingListAsync(c, t, orgId, listId, revision, ct);
+      await using var cmd = Command(c, t, """
+        UPDATE shopping_lists
+        SET archived_at = UTC_TIMESTAMP(6), revision = revision + 1
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """, ("@org", orgId), ("@id", listId));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.shopping_list.delete", "shopping_list",
+        listId.ToString(CultureInfo.InvariantCulture),
+        new { revision = revision + 1 },
+        ct);
+      return true;
+    }, ct);
+
+  public Task<ShoppingListDto> SetShoppingItemCheckedAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong listId,
+    ShoppingItemCheckedValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, _) =>
+    {
+      await LockShoppingListAsync(c, t, orgId, listId, values.Revision, ct);
+
+      if (values.ItemId.HasValue)
+      {
+        await using var cmd = Command(c, t, """
+          UPDATE shopping_list_items
+          SET is_checked = @checked,
+              checked_by = @actor,
+              checked_at = CASE WHEN @checked THEN UTC_TIMESTAMP(6) ELSE NULL END
+          WHERE organization_id = @org AND shopping_list_id = @listId AND id = @itemId;
+          """,
+          ("@org", orgId),
+          ("@listId", listId),
+          ("@itemId", values.ItemId.Value),
+          ("@checked", values.IsChecked),
+          ("@actor", actorId));
+        if (await cmd.ExecuteNonQueryAsync(ct) == 0)
+          throw new AppException(404, "SHOPPING_ITEM_NOT_FOUND", "Der Einkaufsartikel wurde nicht gefunden.");
+      }
+      else
+      {
+        await using var cmd = Command(c, t, """
+          INSERT INTO shopping_list_items
+            (organization_id, shopping_list_id, item_key, is_custom, name, amount, category, is_checked, position, checked_by, checked_at)
+          VALUES
+            (@org, @listId, @itemKey, FALSE, '', '', '', @checked, 0, @actor, CASE WHEN @checked THEN UTC_TIMESTAMP(6) ELSE NULL END)
+          ON DUPLICATE KEY UPDATE
+            is_checked = VALUES(is_checked),
+            checked_by = VALUES(checked_by),
+            checked_at = VALUES(checked_at),
+            updated_at = CURRENT_TIMESTAMP(6);
+          """,
+          ("@org", orgId),
+          ("@listId", listId),
+          ("@itemKey", values.ItemKey!),
+          ("@checked", values.IsChecked),
+          ("@actor", actorId));
+        await cmd.ExecuteNonQueryAsync(ct);
+      }
+
+      await using (var bump = Command(c, t, """
+        UPDATE shopping_lists
+        SET revision = revision + 1
+        WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+        """, ("@org", orgId), ("@id", listId)))
+      {
+        await bump.ExecuteNonQueryAsync(ct);
+      }
+
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.shopping_list.check", "shopping_list",
+        listId.ToString(CultureInfo.InvariantCulture),
+        new { itemId = values.ItemId?.ToString(CultureInfo.InvariantCulture), itemKey = values.ItemKey, isChecked = values.IsChecked, revision = values.Revision + 1 },
+        ct);
+
+      return await ReadShoppingListByIdAsync(c, t, orgId, listId, ct);
+    }, ct);
+
+  public Task<ShoppingQuickAccessDto> GetShoppingQuickAccessAsync(
+    ulong actorId,
+    ulong orgId,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
+    {
+      var org = orgId.ToString(CultureInfo.InvariantCulture);
+      var actionColumns = await GetTableColumnsAsync(c, t, "actions", ct);
+      if (!actionColumns.Contains("organization_id")
+        || !actionColumns.Contains("id")
+        || !actionColumns.Contains("title")
+        || !actionColumns.Contains("start_date")
+        || !actionColumns.Contains("end_date"))
+      {
+        return new ShoppingQuickAccessDto(org, []);
+      }
+
+      var hasArchivedAt = actionColumns.Contains("archived_at");
+      var archivedClause = hasArchivedAt ? "AND a.archived_at IS NULL" : "";
+      var actions = new List<ShoppingQuickAccessActionDto>();
+      await using var cmd = Command(c, t, $"""
+        SELECT
+          a.id,
+          a.title,
+          a.start_date,
+          a.end_date,
+          COUNT(l.id) AS open_lists_count
+        FROM actions a
+        LEFT JOIN shopping_lists l
+          ON l.organization_id = a.organization_id
+         AND l.action_key = CAST(a.id AS CHAR)
+         AND l.archived_at IS NULL
+        WHERE a.organization_id = @org
+          {archivedClause}
+        GROUP BY a.id, a.title, a.start_date, a.end_date
+        ORDER BY a.start_date ASC, a.id ASC
+        LIMIT 100;
+        """, ("@org", orgId));
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      while (await reader.ReadAsync(ct))
+      {
+        actions.Add(new ShoppingQuickAccessActionDto(
+          reader.GetValue(0)?.ToString() ?? "",
+          org,
+          reader.GetString(1),
+          reader.GetDateTime(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+          reader.GetDateTime(3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+          Convert.ToUInt32(reader.GetValue(4), CultureInfo.InvariantCulture)
+        ));
+      }
+
+      return new ShoppingQuickAccessDto(org, actions);
+    }, ct);
+
+  private async Task<T> ExecuteCookbookAsync<T>(
+    ulong actorId,
+    ulong orgId,
+    string[] anyPermissions,
+    Func<MySqlConnection, MySqlTransaction, HashSet<string>, Task<T>> action,
+    CancellationToken ct
+  )
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+    await using (var cmd = Command(c, t, """
+      SELECT disabled_modules FROM organizations
+      WHERE id = @org AND status = 'active' FOR UPDATE;
+      """, ("@org", orgId)))
+    {
+      var mask = await cmd.ExecuteScalarAsync(ct);
+      if (mask is null || mask is DBNull || (Convert.ToInt32(mask, CultureInfo.InvariantCulture) & OrganizationModulePolicy.Cookbook) != 0)
+        throw new AppException(403, "MODULE_DISABLED", "Das Kochbuch-Modul ist für die Organisation nicht verfügbar.");
+    }
+
+    var granted = new HashSet<string>(StringComparer.Ordinal);
+    await using (var cmd = Command(c, t, """
+      SELECT p.permission_key FROM effective_organization_permissions p
+      JOIN users u ON u.id = p.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
+      WHERE p.organization_id = @org AND p.user_id = @actor;
+      """, ("@org", orgId), ("@actor", actorId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+        granted.Add(reader.GetString(0));
+    }
+
+    RequirePermission(granted, ["Cookbook.view"]);
+    RequirePermission(granted, anyPermissions);
+
+    var result = await action(c, t, granted);
+    await t.CommitAsync(ct);
+    return result;
+  }
+
+  private static void RequirePermission(HashSet<string> granted, string[] anyPermissions)
+  {
+    if (granted.Contains("Cookbook.all")) return;
+    if (anyPermissions.Any(granted.Contains)) return;
+    throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für diese Aktion im Kochbuch.");
+  }
+
+  private static async Task<string?> LockRecipeAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong recipeId,
+    uint revision,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT revision, image_data_url FROM recipes
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
+      """, ("@org", orgId), ("@id", recipeId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    if (!await reader.ReadAsync(ct))
+      throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
+    if (reader.GetUInt32(0) != revision)
+      throw new AppException(409, "RECIPE_REVISION_CONFLICT", "Das Rezept wurde zwischenzeitlich geändert. Lade es erneut.");
+    return reader.IsDBNull(1) ? null : reader.GetString(1);
+  }
+
+  private static async Task EnsureRecipeExistsAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong recipeId,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT 1 FROM recipes WHERE organization_id = @org AND id = @id;
+      """, ("@org", orgId), ("@id", recipeId));
+    if (await cmd.ExecuteScalarAsync(ct) is null)
+      throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
+  }
+
+  private static async Task ReplaceRecipeChildrenAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong recipeId,
+    RecipeWriteValues values,
+    CancellationToken ct
+  )
+  {
+    await using (var delIng = Command(c, t,
+      "DELETE FROM recipe_ingredients WHERE organization_id = @org AND recipe_id = @recipeId;",
+      ("@org", orgId), ("@recipeId", recipeId)))
+      await delIng.ExecuteNonQueryAsync(ct);
+
+    await using (var delSteps = Command(c, t,
+      "DELETE FROM recipe_steps WHERE organization_id = @org AND recipe_id = @recipeId;",
+      ("@org", orgId), ("@recipeId", recipeId)))
+      await delSteps.ExecuteNonQueryAsync(ct);
+
+    for (var i = 0; i < values.Ingredients.Count; i++)
+    {
+      var ing = values.Ingredients[i];
+      await using var cmd = Command(c, t, """
+        INSERT INTO recipe_ingredients
+          (organization_id, recipe_id, position, name, amount, category, ingredient_type)
+        VALUES
+          (@org, @recipeId, @pos, @name, @amount, @category, @type);
+        """,
+        ("@org", orgId),
+        ("@recipeId", recipeId),
+        ("@pos", i),
+        ("@name", ing.Name),
+        ("@amount", ing.Amount),
+        ("@category", ing.Category),
+        ("@type", (object?)ing.Type ?? DBNull.Value));
+      await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    for (var i = 0; i < values.Steps.Count; i++)
+    {
+      var step = values.Steps[i];
+      await using var cmd = Command(c, t, """
+        INSERT INTO recipe_steps
+          (organization_id, recipe_id, position, title, ingredient_count, lines_json)
+        VALUES
+          (@org, @recipeId, @pos, @title, @count, @lines);
+        """,
+        ("@org", orgId),
+        ("@recipeId", recipeId),
+        ("@pos", i),
+        ("@title", step.Title),
+        ("@count", step.IngredientCount),
+        ("@lines", JsonSerializer.Serialize(step.Lines, JsonOptions)));
+      await cmd.ExecuteNonQueryAsync(ct);
+    }
+  }
+
+  private static async Task<RecipeDto> ReadRecipeByIdAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong recipeId,
+    CancellationToken ct
+  )
+  {
+    var org = orgId.ToString(CultureInfo.InvariantCulture);
+    RecipeBuilder builder;
+    await using (var cmd = Command(c, t, """
+      SELECT id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_at, updated_at
+      FROM recipes
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+      """, ("@org", orgId), ("@id", recipeId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
+      builder = new RecipeBuilder(
+        reader.GetUInt64(0),
+        org,
+        reader.GetString(1),
+        reader.GetString(2),
+        reader.GetString(3),
+        ReadJson<List<string>>(reader.GetString(4)) ?? [],
+        reader.GetUInt32(5),
+        reader.IsDBNull(6) ? null : reader.GetString(6),
+        reader.GetUInt32(7),
+        FormatDate(reader.GetDateTime(8)),
+        FormatDate(reader.GetDateTime(9))
+      );
+    }
+
+    await using (var cmd = Command(c, t, """
+      SELECT name, amount, category, ingredient_type
+      FROM recipe_ingredients
+      WHERE organization_id = @org AND recipe_id = @id
+      ORDER BY position;
+      """, ("@org", orgId), ("@id", recipeId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        builder.Ingredients.Add(new RecipeIngredientDto(
+          reader.GetString(0),
+          reader.GetString(1),
+          reader.GetString(2),
+          reader.IsDBNull(3) ? null : reader.GetString(3)
+        ));
+      }
+    }
+
+    await using (var cmd = Command(c, t, """
+      SELECT title, ingredient_count, lines_json
+      FROM recipe_steps
+      WHERE organization_id = @org AND recipe_id = @id
+      ORDER BY position;
+      """, ("@org", orgId), ("@id", recipeId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        builder.Steps.Add(new RecipeStepDto(
+          reader.GetString(0),
+          reader.GetUInt32(1),
+          ReadJson<List<List<RecipeStepSegmentDto>>>(reader.GetString(2)) ?? []
+        ));
+      }
+    }
+
+    return builder.Build();
+  }
+
+  private static async Task LockShoppingListAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong listId,
+    uint revision,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT revision FROM shopping_lists
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
+      """, ("@org", orgId), ("@id", listId));
+    var current = await cmd.ExecuteScalarAsync(ct);
+    if (current is null || current is DBNull)
+      throw new AppException(404, "SHOPPING_LIST_NOT_FOUND", "Die Einkaufsliste wurde nicht gefunden.");
+    if (Convert.ToUInt32(current, CultureInfo.InvariantCulture) != revision)
+      throw new AppException(409, "SHOPPING_LIST_REVISION_CONFLICT", "Die Einkaufsliste wurde zwischenzeitlich geändert. Lade sie erneut.");
+  }
+
+  private static async Task ReplaceShoppingListItemsAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong actorId,
+    ulong orgId,
+    ulong listId,
+    ShoppingListWriteValues values,
+    CancellationToken ct
+  )
+  {
+    await using (var del = Command(c, t,
+      "DELETE FROM shopping_list_items WHERE organization_id = @org AND shopping_list_id = @listId;",
+      ("@org", orgId), ("@listId", listId)))
+      await del.ExecuteNonQueryAsync(ct);
+
+    var checkedSet = new HashSet<string>(values.CheckedIngredientKeys, StringComparer.Ordinal);
+    var insertedKeys = new HashSet<string>(StringComparer.Ordinal);
+
+    for (var i = 0; i < values.CustomItems.Count; i++)
+    {
+      var item = values.CustomItems[i];
+      var isChecked = item.IsChecked || checkedSet.Contains(item.ItemKey);
+      insertedKeys.Add(item.ItemKey);
+      await using var cmd = Command(c, t, """
+        INSERT INTO shopping_list_items
+          (organization_id, shopping_list_id, item_key, is_custom, name, amount, category, is_checked, position, checked_by, checked_at)
+        VALUES
+          (@org, @listId, @itemKey, TRUE, @name, @amount, @category, @checked, @pos, @actor, CASE WHEN @checked THEN UTC_TIMESTAMP(6) ELSE NULL END);
+        """,
+        ("@org", orgId),
+        ("@listId", listId),
+        ("@itemKey", item.ItemKey),
+        ("@name", item.Name),
+        ("@amount", item.Amount),
+        ("@category", item.Category),
+        ("@checked", isChecked),
+        ("@pos", i),
+        ("@actor", isChecked ? (object)actorId : DBNull.Value));
+      await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    var position = 0;
+    foreach (var checkedKey in values.CheckedIngredientKeys)
+    {
+      if (!insertedKeys.Add(checkedKey)) continue;
+      await using var cmd = Command(c, t, """
+        INSERT INTO shopping_list_items
+          (organization_id, shopping_list_id, item_key, is_custom, name, amount, category, is_checked, position, checked_by, checked_at)
+        VALUES
+          (@org, @listId, @itemKey, FALSE, '', '', '', TRUE, @pos, @actor, UTC_TIMESTAMP(6));
+        """,
+        ("@org", orgId),
+        ("@listId", listId),
+        ("@itemKey", checkedKey),
+        ("@pos", position++),
+        ("@actor", actorId));
+      await cmd.ExecuteNonQueryAsync(ct);
+    }
+  }
+
+  private static async Task<ShoppingListDto> ReadShoppingListByIdAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    ulong listId,
+    CancellationToken ct
+  )
+  {
+    var org = orgId.ToString(CultureInfo.InvariantCulture);
+    ShoppingListBuilder builder;
+    await using (var cmd = Command(c, t, """
+      SELECT id, action_key, recipe_entry_keys_json, portion_overrides_json,
+             hidden_ingredient_keys_json, revision, created_at, updated_at
+      FROM shopping_lists
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
+      """, ("@org", orgId), ("@id", listId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "SHOPPING_LIST_NOT_FOUND", "Die Einkaufsliste wurde nicht gefunden.");
+      builder = new ShoppingListBuilder(
+        reader.GetUInt64(0),
+        org,
+        reader.GetString(1),
+        ReadJson<List<string>>(reader.GetString(2)) ?? [],
+        ReadJson<Dictionary<string, uint>>(reader.GetString(3)) ?? new Dictionary<string, uint>(StringComparer.Ordinal),
+        ReadJson<List<string>>(reader.GetString(4)) ?? [],
+        reader.GetUInt32(5),
+        FormatDate(reader.GetDateTime(6)),
+        FormatDate(reader.GetDateTime(7))
+      );
+    }
+
+    await using (var cmd = Command(c, t, """
+      SELECT id, item_key, is_custom, name, amount, category, is_checked, position
+      FROM shopping_list_items
+      WHERE organization_id = @org AND shopping_list_id = @id
+      ORDER BY is_custom DESC, position ASC, id ASC;
+      """, ("@org", orgId), ("@id", listId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        builder.Items.Add(new ShoppingListItemDto(
+          reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+          reader.GetString(1),
+          reader.GetBoolean(2),
+          reader.GetString(3),
+          reader.GetString(4),
+          reader.GetString(5),
+          reader.GetBoolean(6),
+          reader.GetUInt32(7)
+        ));
+      }
+    }
+
+    return builder.Build();
+  }
+
+  private static async Task<HashSet<string>> GetTableColumnsAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    string tableName,
+    CancellationToken ct
+  )
+  {
+    var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    await using var cmd = Command(c, t, """
+      SELECT COLUMN_NAME
+      FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = @tableName;
+      """, ("@tableName", tableName));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      cols.Add(reader.GetString(0));
+    return cols;
+  }
+
+  private static async Task AuditAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong actorId,
+    ulong orgId,
+    string action,
+    string targetType,
+    string targetId,
+    object details,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id, details)
+      VALUES (@org, @actor, @action, @targetType, @targetId, @details);
+      """,
+      ("@org", orgId),
+      ("@actor", actorId),
+      ("@action", action),
+      ("@targetType", targetType),
+      ("@targetId", targetId),
+      ("@details", JsonSerializer.Serialize(details, JsonOptions)));
+    await cmd.ExecuteNonQueryAsync(ct);
+  }
+
+  private static MySqlCommand Command(
+    MySqlConnection c,
+    MySqlTransaction t,
+    string sql,
+    params (string Name, object Value)[] parameters
+  )
+  {
+    var command = new MySqlCommand(sql, c, t);
+    foreach (var (name, value) in parameters)
+      command.Parameters.AddWithValue(name, value);
+    return command;
+  }
+
+  private static T? ReadJson<T>(string json)
+  {
+    try
+    {
+      return JsonSerializer.Deserialize<T>(json, JsonOptions);
+    }
+    catch (JsonException)
+    {
+      return default;
+    }
+  }
+
+  private static string FormatDate(DateTime value) =>
+    value.ToString(DateFormat, CultureInfo.InvariantCulture);
+
+  private sealed class RecipeBuilder(
+    ulong id,
+    string orgId,
+    string name,
+    string category,
+    string dietForm,
+    List<string> tags,
+    uint portions,
+    string? imageDataUrl,
+    uint revision,
+    string createdAt,
+    string updatedAt
+  )
+  {
+    public ulong Id { get; } = id;
+    public List<RecipeIngredientDto> Ingredients { get; } = [];
+    public List<RecipeStepDto> Steps { get; } = [];
+
+    public RecipeDto Build() => new(
+      Id.ToString(CultureInfo.InvariantCulture),
+      orgId,
+      name,
+      category,
+      dietForm,
+      tags,
+      imageDataUrl,
+      portions,
+      revision,
+      Ingredients,
+      Steps,
+      createdAt,
+      updatedAt
+    );
+  }
+
+  private sealed class ShoppingListBuilder(
+    ulong id,
+    string orgId,
+    string actionKey,
+    List<string> recipeEntryKeys,
+    Dictionary<string, uint> portionOverrides,
+    List<string> hiddenIngredientKeys,
+    uint revision,
+    string createdAt,
+    string updatedAt
+  )
+  {
+    public ulong Id { get; } = id;
+    public List<ShoppingListItemDto> Items { get; } = [];
+
+    public ShoppingListDto Build() => new(
+      Id.ToString(CultureInfo.InvariantCulture),
+      orgId,
+      actionKey,
+      recipeEntryKeys,
+      portionOverrides,
+      hiddenIngredientKeys,
+      Items,
+      revision,
+      createdAt,
+      updatedAt
+    );
+  }
+}

@@ -1,7 +1,10 @@
 import { computed } from 'vue'
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { PLANER_PEOPLE, type PersonOption } from '@/components/aktionen/planerConfig'
 import type { AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
+import type { ActionOrganizationMemberApiDto, ActionWorkgroupApiDto } from '@/lib/actionsApiModel'
+import { defaultAvatar, getProfileAvatar } from '@/lib/profileImages'
 
 export interface ActionWorkgroup {
   id: string
@@ -10,6 +13,7 @@ export interface ActionWorkgroup {
   memberIds: string[]
   isProtected?: boolean
   kind?: 'lead' | 'custom' | 'other'
+  revision?: number
 }
 
 export interface DeletedWorkgroupSnapshot {
@@ -57,12 +61,61 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
   },
 ]
 
-// TODO(backend): AKs & Zuordnungen pro Aktions-ID über die API laden und speichern
-export function useActionWorkgroups() {
-  const workgroups = useScopedFeatureState<ActionWorkgroup[]>('action-workgroups',
-    () => structuredClone(DEFAULT_WORKGROUPS), { action: true })
+function memberToPersonOption(member: ActionOrganizationMemberApiDto): PersonOption {
+  const first = member.firstName.trim()
+  const last = member.lastName.trim()
+  const name = member.displayName.trim() || `${first} ${last}`.trim() || member.email
+  const shortName = first || name.split(/\s+/)[0] || name
+  const initials = ((first.charAt(0) || name.charAt(0)) + (last.charAt(0) || '')).toUpperCase() || '?'
+  return {
+    id: member.id,
+    name,
+    shortName,
+    role: 'Mitglied',
+    initials,
+    avatar: member.avatarKey ? getProfileAvatar(member.avatarKey) : defaultAvatar,
+    avatarClass: 'bg-secondary text-secondary-foreground',
+  }
+}
 
-  const allPeople = computed<PersonOption[]>(() => PLANER_PEOPLE)
+function remoteToWorkgroup(group: ActionWorkgroupApiDto): ActionWorkgroup {
+  return {
+    id: group.id,
+    name: group.name,
+    icon: group.icon as AkIconKey,
+    memberIds: [...group.memberIds],
+    isProtected: group.isProtected,
+    kind: group.kind,
+    revision: group.revision,
+  }
+}
+
+export function useActionWorkgroups() {
+  const { frontendOnly } = useCurrentUser()
+
+  const workgroups = useScopedFeatureState<ActionWorkgroup[]>(
+    'action-workgroups',
+    () => (frontendOnly ? structuredClone(DEFAULT_WORKGROUPS) : []),
+    { action: true },
+  )
+  const remotePeople = useScopedFeatureState<PersonOption[]>(
+    'action-workgroups-people',
+    () => [],
+    { action: true },
+  )
+
+  const allPeople = computed<PersonOption[]>(() =>
+    frontendOnly ? PLANER_PEOPLE : remotePeople.value,
+  )
+
+  function syncRemoteWorkgroups(
+    nextWorkgroups: ActionWorkgroupApiDto[],
+    nextMembers: ActionOrganizationMemberApiDto[],
+  ) {
+    if (frontendOnly) return
+    workgroups.value = nextWorkgroups.map(remoteToWorkgroup)
+    remotePeople.value = nextMembers.map(memberToPersonOption)
+  }
 
   const peopleById = computed(() => {
     const map = new Map<string, PersonOption>()
@@ -218,5 +271,6 @@ export function useActionWorkgroups() {
     updateWorkgroup,
     deleteWorkgroup,
     restoreWorkgroup,
+    syncRemoteWorkgroups,
   }
 }

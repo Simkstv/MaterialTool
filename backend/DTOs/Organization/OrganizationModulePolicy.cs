@@ -5,16 +5,20 @@ namespace Backend.DTOs.Organization;
 // Keep these persisted flags stable. API keys match the frontend module catalog.
 internal static class OrganizationModulePolicy
 {
+  public const int Actions = 1;
+  public const int Cookbook = 2;
   public const int Material = 4;
   public const int MaterialGroups = 8;
+  public const int Scanner = 16;
+  public const int Damages = 32;
   private static readonly Dictionary<string, int> Flags = new(StringComparer.Ordinal)
   {
-    ["actions"] = 1,
-    ["cookbook"] = 2,
+    ["actions"] = Actions,
+    ["cookbook"] = Cookbook,
     ["material"] = Material,
     ["materialGroups"] = MaterialGroups,
-    ["scanner"] = 16,
-    ["damages"] = 32,
+    ["scanner"] = Scanner,
+    ["damages"] = Damages,
   };
 
   public static Dictionary<string, bool> Decode(int disabledMask) =>

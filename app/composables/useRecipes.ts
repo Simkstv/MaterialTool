@@ -1,5 +1,20 @@
-import { computed } from 'vue'
+import { computed, onScopeDispose, watch } from 'vue'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import { cookbookApi } from '@/services/cookbookApi'
+import {
+  assertBigIntId,
+  cookbookErrorMessage,
+  createCookbookReadSession,
+  fileToValidatedImageDataUrl,
+  isValidBigIntId,
+  validateRecipeImageDataUrl,
+  validateRecipeWritePayload,
+  type ApiRecipeCategory,
+  type ApiRecipeDietForm,
+  type ApiRecipeDto,
+  type RecipeWritePayload,
+} from '@/lib/cookbookApiModel'
 import bologneseImg from '@/assets/img/recipes/bolognese.jpg'
 import lagerdoenerImg from '@/assets/img/recipes/lagerdoener.jpg'
 import linsencurryImg from '@/assets/img/recipes/linsencurry.jpg'
@@ -63,10 +78,14 @@ export interface RecipeOption {
   diet: string
   imageUrl?: string
   portions: number
+  revision?: number
   ingredients: RecipeIngredientSummary[]
   steps: RecipeStepSummary[]
   usageHistory?: RecipeArchiveEntry[]
 }
+
+const pendingRecipeImageFiles = new WeakMap<RecipeOption, File>()
+const pendingRecipeRemoveImage = new WeakMap<RecipeOption, boolean>()
 
 export interface RecipeModalSavePayload {
   name: string
@@ -164,7 +183,7 @@ export function createRecipeFromModalData(
   const dietForm = resolveRecipeDietForm(data.dietForm ?? existing?.dietForm)
   const dietParts = [dietForm, ...tags]
 
-  return {
+  const result: RecipeOption = {
     id: existing?.id ?? `recipe-${Date.now()}`,
     name: data.name.trim(),
     category: resolveRecipeCategory(data.category),
@@ -172,6 +191,7 @@ export function createRecipeFromModalData(
     tags,
     diet: dietParts.join(' · '),
     portions: data.portions && data.portions > 0 ? data.portions : (existing?.portions ?? 10),
+    revision: existing?.revision,
     imageUrl: data.image
       ? URL.createObjectURL(data.image)
       : data.removeImage
@@ -181,6 +201,13 @@ export function createRecipeFromModalData(
     steps: mappedSteps,
     usageHistory: existing?.usageHistory ?? [],
   }
+  if (data.image) {
+    pendingRecipeImageFiles.set(result, data.image)
+  }
+  if (data.removeImage) {
+    pendingRecipeRemoveImage.set(result, true)
+  }
+  return result
 }
 
 // TODO(backend): Platzhalter-Rezeptliste später über Kochbuch-API laden und speichern
@@ -563,9 +590,185 @@ const INITIAL_RECIPES: RecipeOption[] = [
   },
 ]
 
+function mapApiRecipeToOption(dto: ApiRecipeDto, existingUsage?: RecipeArchiveEntry[]): RecipeOption {
+  const tags = dto.tags.map(tag => tag.trim()).filter(Boolean)
+  const dietParts = [dto.dietForm, ...tags]
+  return {
+    id: dto.id,
+    name: dto.name,
+    category: dto.category,
+    dietForm: dto.dietForm,
+    tags,
+    diet: dietParts.join(' · '),
+    imageUrl: dto.imageDataUrl ?? undefined,
+    portions: dto.portions,
+    revision: dto.revision,
+    ingredients: dto.ingredients.map(ing => ({
+      name: ing.name,
+      amount: ing.amount,
+      category: ing.category,
+      ...(ing.type ? { type: ing.type } : {}),
+    })),
+    steps: dto.steps.map(step => ({
+      title: step.title,
+      ingredientCount: step.ingredientCount,
+      lines: step.lines.map(line => line.map(seg => (
+        seg.chip ? { chip: seg.chip } : { text: seg.text ?? '' }
+      ))),
+    })),
+    usageHistory: existingUsage ?? [],
+  }
+}
+
+async function buildRecipeWritePayload(recipe: RecipeOption, existing?: RecipeOption): Promise<RecipeWritePayload> {
+  const pendingFile = pendingRecipeImageFiles.get(recipe)
+  const removeImage = pendingRecipeRemoveImage.get(recipe) === true
+    || (!recipe.imageUrl && Boolean(existing?.imageUrl))
+
+  let imageDataUrl: string | null = null
+  if (pendingFile) {
+    imageDataUrl = await fileToValidatedImageDataUrl(pendingFile)
+  }
+  else if (recipe.imageUrl && recipe.imageUrl.startsWith('data:')) {
+    const check = validateRecipeImageDataUrl(recipe.imageUrl)
+    if (!check.valid) {
+      throw new Error(check.error ?? 'Ungültiges Rezeptbild.')
+    }
+    imageDataUrl = check.value
+  }
+
+  const payload: RecipeWritePayload = {
+    name: recipe.name.trim(),
+    category: recipe.category as ApiRecipeCategory,
+    dietForm: recipe.dietForm as ApiRecipeDietForm,
+    tags: recipe.tags.map(tag => tag.trim()).filter(Boolean),
+    portions: recipe.portions > 0 ? Math.round(recipe.portions) : 10,
+    imageDataUrl,
+    ...(existing ? { revision: existing.revision, removeImage } : {}),
+    ingredients: recipe.ingredients.map(ing => ({
+      name: ing.name.trim(),
+      amount: ing.amount.trim(),
+      category: ing.category.trim() || 'Sonstiges',
+      type: ing.type?.trim() || null,
+    })),
+    steps: recipe.steps.map(step => ({
+      title: step.title.trim() || 'Schritt',
+      ingredientCount: step.ingredientCount,
+      lines: step.lines.map(line => line
+        .filter(seg => Boolean(seg.chip) || Boolean(seg.text))
+        .map(seg => (seg.chip ? { chip: seg.chip.trim() } : { text: seg.text ?? '' })),
+      ).filter(line => line.length > 0),
+    })),
+  }
+
+  if (!validateRecipeWritePayload(payload, Boolean(existing))) {
+    throw new Error('Bitte prüfe die Rezeptdaten vor dem Speichern.')
+  }
+  return payload
+}
+
 export function useRecipes() {
-  const sharedRecipes = useScopedFeatureState('recipes', () => structuredClone(INITIAL_RECIPES))
+  const { user, activeOrganization, frontendOnly } = useCurrentUser()
+  const sharedRecipes = useScopedFeatureState<RecipeOption[]>(
+    'recipes',
+    () => (frontendOnly ? structuredClone(INITIAL_RECIPES) : []),
+  )
   const customRecipeTags = useScopedFeatureState<string[]>('recipe-tags', () => [])
+  const recipesStatus = useScopedFeatureState<'idle' | 'loading' | 'ready' | 'error'>(
+    'recipes-status',
+    () => (frontendOnly ? 'ready' : 'idle'),
+  )
+  const recipesError = useScopedFeatureState<string>('recipes-error', () => '')
+  const recipesBusy = useScopedFeatureState<boolean>('recipes-busy', () => false)
+  const loadedOrgId = useScopedFeatureState<string | null>('recipes-loaded-org', () => null)
+
+  const getContext = () => {
+    const userId = user.value.id
+    const organizationId = activeOrganization.value?.id
+    if (!userId || !organizationId || !isValidBigIntId(organizationId)) return null
+    return { userId, organizationId }
+  }
+
+  const readSession = createCookbookReadSession(
+    getContext,
+    (organizationId, signal) => cookbookApi.getRecipes(organizationId, signal),
+    (state) => {
+      recipesStatus.value = state.status
+      recipesError.value = state.error
+      if (state.status === 'ready' && state.data) {
+        const previousUsage = new Map(sharedRecipes.value.map(r => [r.id, r.usageHistory ?? []]))
+        sharedRecipes.value = state.data.recipes.map(dto =>
+          mapApiRecipeToOption(dto, previousUsage.get(dto.id)),
+        )
+        loadedOrgId.value = state.data.organizationId
+      }
+      else if (state.status === 'error') {
+        sharedRecipes.value = []
+      }
+    },
+  )
+
+  async function loadRecipes(force = false) {
+    if (frontendOnly) {
+      recipesStatus.value = 'ready'
+      return
+    }
+    const ctx = getContext()
+    if (!ctx) {
+      readSession.invalidate()
+      sharedRecipes.value = []
+      loadedOrgId.value = null
+      return
+    }
+    if (!force && loadedOrgId.value === ctx.organizationId && recipesStatus.value === 'ready') {
+      return
+    }
+    await readSession.load()
+  }
+
+  async function refreshUsage(recipeId: string): Promise<RecipeArchiveEntry[]> {
+    if (frontendOnly) {
+      return findRecipe(recipeId)?.usageHistory ?? []
+    }
+    const ctx = getContext()
+    if (!ctx || !isValidBigIntId(recipeId)) return []
+    try {
+      const response = await cookbookApi.getRecipeUsage(ctx.organizationId, recipeId)
+      const entries: RecipeArchiveEntry[] = response.entries.map(e => ({
+        id: e.id,
+        eventName: e.eventName,
+        dateLabel: e.dateLabel,
+        portions: e.portions,
+      }))
+      sharedRecipes.value = sharedRecipes.value.map(recipe =>
+        recipe.id === recipeId ? { ...recipe, usageHistory: entries } : recipe,
+      )
+      return entries
+    }
+    catch (error) {
+      recipesError.value = cookbookErrorMessage(error)
+      return []
+    }
+  }
+
+  if (!frontendOnly && import.meta.client) {
+    watch(
+      () => [user.value.id, activeOrganization.value?.id] as const,
+      ([, orgId]) => {
+        if (orgId) {
+          void loadRecipes()
+        }
+        else {
+          readSession.invalidate()
+          sharedRecipes.value = []
+          loadedOrgId.value = null
+        }
+      },
+      { immediate: true },
+    )
+    onScopeDispose(() => readSession.invalidate())
+  }
+
   const availableTags = computed(() => {
     const tagSet = new Set<string>([...DEFAULT_RECIPE_TAGS, ...customRecipeTags.value])
     for (const recipe of sharedRecipes.value) {
@@ -583,17 +786,109 @@ export function useRecipes() {
   }
 
   function addRecipe(recipe: RecipeOption) {
-    sharedRecipes.value = [recipe, ...sharedRecipes.value]
+    if (frontendOnly) {
+      sharedRecipes.value = [recipe, ...sharedRecipes.value]
+      return
+    }
+    const ctx = getContext()
+    if (!ctx) {
+      recipesError.value = 'Keine aktive Organisation ausgewählt.'
+      return
+    }
+    recipesBusy.value = true
+    recipesError.value = ''
+    void (async () => {
+      try {
+        const payload = await buildRecipeWritePayload(recipe)
+        const created = await cookbookApi.createRecipe(ctx.organizationId, payload)
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        const mapped = mapApiRecipeToOption(created, [])
+        sharedRecipes.value = [mapped, ...sharedRecipes.value.filter(r => r.id !== mapped.id)]
+        recipesStatus.value = 'ready'
+      }
+      catch (error) {
+        if (activeOrganization.value?.id === ctx.organizationId) {
+          recipesError.value = cookbookErrorMessage(error)
+        }
+      }
+      finally {
+        recipesBusy.value = false
+      }
+    })()
   }
 
   function updateRecipe(id: string, updated: RecipeOption) {
-    sharedRecipes.value = sharedRecipes.value.map(recipe =>
-      recipe.id === id ? updated : recipe,
-    )
+    if (frontendOnly) {
+      sharedRecipes.value = sharedRecipes.value.map(recipe =>
+        recipe.id === id ? updated : recipe,
+      )
+      return
+    }
+    const ctx = getContext()
+    const existing = findRecipe(id)
+    if (!ctx || !existing || !existing.revision) {
+      recipesError.value = 'Das Rezept konnte nicht aktualisiert werden. Lade die Liste neu.'
+      return
+    }
+    recipesBusy.value = true
+    recipesError.value = ''
+    void (async () => {
+      try {
+        assertBigIntId(id, 'Rezept-ID')
+        const payload = await buildRecipeWritePayload(updated, existing)
+        const saved = await cookbookApi.updateRecipe(ctx.organizationId, id, payload)
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        const mapped = mapApiRecipeToOption(saved, existing.usageHistory)
+        sharedRecipes.value = sharedRecipes.value.map(recipe =>
+          recipe.id === id ? mapped : recipe,
+        )
+      }
+      catch (error) {
+        if (activeOrganization.value?.id === ctx.organizationId) {
+          recipesError.value = cookbookErrorMessage(error)
+          const status = (error as { statusCode?: number; status?: number } | null)?.statusCode
+            ?? (error as { status?: number } | null)?.status
+          if (status === 409) {
+            await loadRecipes(true)
+          }
+        }
+      }
+      finally {
+        recipesBusy.value = false
+      }
+    })()
   }
 
   function deleteRecipe(id: string) {
-    sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
+    if (frontendOnly) {
+      sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
+      return
+    }
+    const ctx = getContext()
+    const existing = findRecipe(id)
+    if (!ctx || !existing || !existing.revision) {
+      recipesError.value = 'Das Rezept konnte nicht gelöscht werden. Lade die Liste neu.'
+      return
+    }
+    recipesBusy.value = true
+    recipesError.value = ''
+    void (async () => {
+      try {
+        assertBigIntId(id, 'Rezept-ID')
+        await cookbookApi.archiveRecipe(ctx.organizationId, id, existing.revision!)
+        if (activeOrganization.value?.id !== ctx.organizationId) return
+        sharedRecipes.value = sharedRecipes.value.filter(recipe => recipe.id !== id)
+      }
+      catch (error) {
+        if (activeOrganization.value?.id === ctx.organizationId) {
+          recipesError.value = cookbookErrorMessage(error)
+          await loadRecipes(true)
+        }
+      }
+      finally {
+        recipesBusy.value = false
+      }
+    })()
   }
 
   function findRecipe(id?: string): RecipeOption | null {
@@ -603,8 +898,13 @@ export function useRecipes() {
 
   return {
     recipes: sharedRecipes,
+    recipesStatus,
+    recipesError,
+    recipesBusy,
     availableTags,
     registerTag,
+    loadRecipes,
+    refreshUsage,
     addRecipe,
     updateRecipe,
     deleteRecipe,

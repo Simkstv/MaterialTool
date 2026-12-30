@@ -40,6 +40,11 @@ builder.Services.AddScoped<AccountRequestRepository>();
 builder.Services.AddScoped<MaterialRepository>();
 builder.Services.AddScoped<MaterialPresetRepository>();
 builder.Services.AddScoped<MaterialLogRepository>();
+builder.Services.AddScoped<MaterialGroupLogRepository>();
+builder.Services.AddScoped<ActionRepository>();
+builder.Services.AddScoped<ActionPlannerRepository>();
+builder.Services.AddScoped<CookbookRepository>();
+builder.Services.AddScoped<ScannerDamageRepository>();
 builder.Services.AddScoped<AuditLogRepository>();
 
 // --------------------------------------------------
@@ -67,6 +72,7 @@ builder.Services.AddScoped<MaterialService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AuthAuditService>();
 builder.Services.AddSingleton<LoginAttemptLimiter>();
+builder.Services.AddSingleton<RealtimeEventBroker>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<OrganizationService>();
 

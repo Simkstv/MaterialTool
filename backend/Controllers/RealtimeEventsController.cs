@@ -1,0 +1,123 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Backend.DTOs.Organization;
+using Backend.Exceptions;
+using Backend.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using MySqlConnector;
+
+namespace Backend.Controllers;
+
+[ApiController]
+[Authorize]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[Route("api/organizations/{organizationId}/events")]
+public sealed class RealtimeEventsController(
+  DatabaseService databaseService,
+  RealtimeEventBroker broker
+) : ControllerBase
+{
+  private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+  private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(25);
+
+  private bool TryActor(out ulong id) =>
+    ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
+
+  [HttpGet]
+  public async Task Stream(
+    ulong organizationId,
+    [FromQuery] ulong? actionId,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId))
+    {
+      Response.StatusCode = StatusCodes.Status401Unauthorized;
+      return;
+    }
+
+    if (organizationId == 0 || (actionId.HasValue && actionId.Value == 0))
+      throw new AppException(400, "INVALID_REALTIME_SCOPE", "Ungültige Organisations- oder Aktions-ID.");
+
+    await EnsureAuthorizedAsync(userId, organizationId, ct);
+
+    Response.Headers["Content-Type"] = "text/event-stream; charset=utf-8";
+    Response.Headers["Cache-Control"] = "no-cache, no-transform";
+    Response.Headers["X-Accel-Buffering"] = "no";
+
+    var (subId, reader) = broker.Subscribe(organizationId, actionId);
+    try
+    {
+      await Response.WriteAsync(": connected\n\n", ct);
+      await Response.Body.FlushAsync(ct);
+
+      while (!ct.IsCancellationRequested)
+      {
+        using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        heartbeatCts.CancelAfter(HeartbeatInterval);
+
+        bool hasEvent;
+        try
+        {
+          hasEvent = await reader.WaitToReadAsync(heartbeatCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+          await Response.WriteAsync(": ping\n\n", ct);
+          await Response.Body.FlushAsync(ct);
+          continue;
+        }
+
+        if (!hasEvent) break;
+
+        while (reader.TryRead(out var evt))
+        {
+          var json = JsonSerializer.Serialize(evt, JsonOptions);
+          await Response.WriteAsync($"data: {json}\n\n", ct);
+        }
+        await Response.Body.FlushAsync(ct);
+      }
+    }
+    catch (OperationCanceledException)
+    {
+      // Client disconnected normally.
+    }
+    finally
+    {
+      broker.Unsubscribe(organizationId, subId);
+    }
+  }
+
+  private async Task EnsureAuthorizedAsync(ulong actorId, ulong orgId, CancellationToken ct)
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+
+    await using (var cmd = new MySqlCommand("""
+      SELECT disabled_modules FROM organizations
+      WHERE id = @org AND status = 'active';
+      """, c))
+    {
+      cmd.Parameters.AddWithValue("@org", orgId);
+      var mask = await cmd.ExecuteScalarAsync(ct);
+      if (mask is null || mask is DBNull || (Convert.ToInt32(mask, CultureInfo.InvariantCulture) & OrganizationModulePolicy.Actions) != 0)
+        throw new AppException(403, "MODULE_DISABLED", "Dieses Modul ist für die Organisation nicht verfügbar.");
+    }
+
+    await using (var cmd = new MySqlCommand("""
+      SELECT 1
+      FROM organization_members m
+      JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
+      WHERE m.organization_id = @org
+        AND m.user_id = @actor
+        AND m.status = 'active';
+      """, c))
+    {
+      cmd.Parameters.AddWithValue("@org", orgId);
+      cmd.Parameters.AddWithValue("@actor", actorId);
+      if (await cmd.ExecuteScalarAsync(ct) is null)
+        throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für die Live-Updates dieser Organisation.");
+    }
+  }
+}

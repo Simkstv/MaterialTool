@@ -1,0 +1,269 @@
+import {
+  actionAttachmentPath,
+  actionDetailPath,
+  actionsBasePath,
+  mapActionAttachmentMeta,
+  mapActionDetail,
+  mapActionMaterialItem,
+  mapActionNote,
+  mapActionTask,
+  mapActionWorkgroup,
+  type ActionAttachmentMetaApiDto,
+  type ActionAttachmentUploadPayload,
+  type ActionDetailApiDto,
+  type ActionMaterialItemApiDto,
+  type ActionMaterialItemWritePayload,
+  type ActionNoteApiDto,
+  type ActionNoteWritePayload,
+  type ActionTaskApiDto,
+  type ActionTaskWritePayload,
+  type ActionWorkgroupApiDto,
+  type ActionWorkgroupWritePayload,
+  type ActionWritePayload,
+} from '@/lib/actionsApiModel'
+import { realtimeClientHeaders } from '@/lib/realtimeEvents'
+
+const options = {
+  credentials: 'same-origin',
+  cache: 'no-store',
+  retry: 0,
+  timeout: 30_000,
+} as const
+
+function mutationOptions() {
+  return { ...options, headers: realtimeClientHeaders() }
+}
+
+export const actionApi = {
+  getAll(organizationId: string, signal?: AbortSignal): Promise<unknown> {
+    return $fetch(actionsBasePath(organizationId), { ...options, signal })
+  },
+
+  getById(organizationId: string, actionId: string, signal?: AbortSignal): Promise<unknown> {
+    return $fetch(actionDetailPath(organizationId, actionId), { ...options, signal })
+  },
+
+  async create(organizationId: string, payload: ActionWritePayload): Promise<ActionDetailApiDto> {
+    const raw = await $fetch(actionsBasePath(organizationId), { ...mutationOptions(), method: 'POST', body: payload })
+    return mapActionDetail(raw, organizationId)
+  },
+
+  async update(organizationId: string, actionId: string, payload: ActionWritePayload): Promise<ActionDetailApiDto> {
+    const raw = await $fetch(actionDetailPath(organizationId, actionId), { ...mutationOptions(), method: 'PUT', body: payload })
+    return mapActionDetail(raw, organizationId, actionId)
+  },
+
+  async archive(organizationId: string, actionId: string, revision: number): Promise<void> {
+    await $fetch(actionDetailPath(organizationId, actionId), {
+      ...mutationOptions(),
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+
+  async createWorkgroup(
+    organizationId: string,
+    actionId: string,
+    payload: ActionWorkgroupWritePayload,
+  ): Promise<ActionWorkgroupApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups`, {
+      ...options,
+      method: 'POST',
+      body: payload,
+    })
+    return mapActionWorkgroup(raw, organizationId, actionId)
+  },
+
+  async updateWorkgroup(
+    organizationId: string,
+    actionId: string,
+    workgroupId: string,
+    payload: ActionWorkgroupWritePayload,
+  ): Promise<ActionWorkgroupApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups/${workgroupId}`, {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+    return mapActionWorkgroup(raw, organizationId, actionId)
+  },
+
+  async replaceWorkgroupMembers(
+    organizationId: string,
+    actionId: string,
+    workgroupId: string,
+    memberIds: string[],
+    revision: number,
+  ): Promise<ActionWorkgroupApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups/${workgroupId}/members`, {
+      ...options,
+      method: 'PUT',
+      body: { memberIds, revision },
+    })
+    return mapActionWorkgroup(raw, organizationId, actionId)
+  },
+
+  async archiveWorkgroup(
+    organizationId: string,
+    actionId: string,
+    workgroupId: string,
+    revision: number,
+  ): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/workgroups/${workgroupId}`, {
+      ...options,
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+
+  async createTask(
+    organizationId: string,
+    actionId: string,
+    payload: ActionTaskWritePayload,
+  ): Promise<ActionTaskApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/tasks`, {
+      ...options,
+      method: 'POST',
+      body: payload,
+    })
+    return mapActionTask(raw, organizationId, actionId)
+  },
+
+  async updateTask(
+    organizationId: string,
+    actionId: string,
+    taskId: string,
+    payload: ActionTaskWritePayload,
+  ): Promise<ActionTaskApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/tasks/${taskId}`, {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+    return mapActionTask(raw, organizationId, actionId)
+  },
+
+  async archiveTask(
+    organizationId: string,
+    actionId: string,
+    taskId: string,
+    revision: number,
+  ): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/tasks/${taskId}`, {
+      ...options,
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+
+  async createNote(
+    organizationId: string,
+    actionId: string,
+    payload: ActionNoteWritePayload,
+  ): Promise<ActionNoteApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/notes`, {
+      ...options,
+      method: 'POST',
+      body: payload,
+    })
+    return mapActionNote(raw, organizationId, actionId)
+  },
+
+  async updateNote(
+    organizationId: string,
+    actionId: string,
+    noteId: string,
+    payload: ActionNoteWritePayload,
+  ): Promise<ActionNoteApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/notes/${noteId}`, {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+    return mapActionNote(raw, organizationId, actionId)
+  },
+
+  async archiveNote(
+    organizationId: string,
+    actionId: string,
+    noteId: string,
+    revision: number,
+  ): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/notes/${noteId}`, {
+      ...options,
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+
+  async uploadAttachment(
+    organizationId: string,
+    actionId: string,
+    payload: ActionAttachmentUploadPayload,
+  ): Promise<ActionAttachmentMetaApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/attachments`, {
+      ...options,
+      method: 'POST',
+      body: payload,
+      timeout: 60_000,
+    })
+    return mapActionAttachmentMeta(raw, organizationId, actionId)
+  },
+
+  attachmentDownloadUrl(organizationId: string, actionId: string, attachmentId: string): string {
+    return actionAttachmentPath(organizationId, actionId, attachmentId)
+  },
+
+  async archiveAttachment(
+    organizationId: string,
+    actionId: string,
+    attachmentId: string,
+    revision: number,
+  ): Promise<void> {
+    await $fetch(actionAttachmentPath(organizationId, actionId, attachmentId), {
+      ...options,
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+
+  async createMaterialItem(
+    organizationId: string,
+    actionId: string,
+    payload: ActionMaterialItemWritePayload,
+  ): Promise<ActionMaterialItemApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/materials`, {
+      ...options,
+      method: 'POST',
+      body: payload,
+    })
+    return mapActionMaterialItem(raw, organizationId, actionId)
+  },
+
+  async updateMaterialItem(
+    organizationId: string,
+    actionId: string,
+    itemId: string,
+    payload: ActionMaterialItemWritePayload,
+  ): Promise<ActionMaterialItemApiDto> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/materials/${itemId}`, {
+      ...options,
+      method: 'PUT',
+      body: payload,
+    })
+    return mapActionMaterialItem(raw, organizationId, actionId)
+  },
+
+  async archiveMaterialItem(
+    organizationId: string,
+    actionId: string,
+    itemId: string,
+    revision: number,
+  ): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/materials/${itemId}`, {
+      ...options,
+      method: 'DELETE',
+      query: { revision },
+    })
+  },
+}

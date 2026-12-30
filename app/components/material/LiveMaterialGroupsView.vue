@@ -21,7 +21,7 @@ import { groupDraft, groupItemUnavailable, materialGroupSummary, validGroupWrite
 import { createGroupAutosaveController, groupWriteFingerprint, type GroupAutosaveState } from '@/lib/materialGroupHistory'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { cn } from '@/lib/utils'
-import MaterialGroupAuditHistory from './MaterialGroupAuditHistory.vue'
+import MaterialGroupLiveLogbook from './MaterialGroupLiveLogbook.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import { MATERIAL_GROUP_CATEGORIES, getGroupCategoryMeta } from './materialGroupsConfig'
 
@@ -315,7 +315,7 @@ function rowShortage(id: number, amount: number) {
           <h3 class="text-sm font-medium text-muted-foreground">Gruppennotizen</h3>
           <p class="whitespace-pre-wrap break-words text-sm">{{ activeGroup.notes }}</p>
         </div>
-        <MaterialGroupAuditHistory :group-id="activeGroup.id" :refresh-key="historyRefreshKey" />
+        <MaterialGroupLiveLogbook :group-id="activeGroup.id" :refresh-key="historyRefreshKey" />
         <p class="text-xs text-muted-foreground">Buchungen sind noch nicht angebunden.</p>
       </section>
       <div v-else class="flex flex-1 items-center justify-center"><EmptyState title="Keine Gruppe ausgewählt" description="Wähle eine Materialgruppe aus der Liste." /></div>

@@ -1,0 +1,424 @@
+using System.Security.Claims;
+using Backend.DTOs.Action;
+using Backend.Repositories;
+using Backend.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Backend.Controllers;
+
+[ApiController]
+[Authorize]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[Route("api/organizations/{organizationId}/actions")]
+public sealed class ActionController(
+  ActionRepository actionRepository,
+  RealtimeEventBroker realtimeBroker
+) : ControllerBase
+{
+  private bool TryActor(out ulong id) =>
+    ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
+
+  private string? ReadClientId() =>
+    RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
+
+  private static ActionSummaryDto ToSummary(ActionDetailDto detail) => new(
+    detail.Id,
+    detail.OrganizationId,
+    detail.Title,
+    detail.StartDate,
+    detail.EndDate,
+    detail.Scope,
+    detail.Icon,
+    detail.Color,
+    detail.Stickers,
+    detail.LocationName,
+    detail.LocationAddress,
+    detail.LocationLat,
+    detail.LocationLon,
+    detail.ParticipantsCount,
+    detail.HelpersCount,
+    detail.ParticipantsLabel,
+    detail.HasContent,
+    detail.Revision,
+    detail.CreatedAt,
+    detail.UpdatedAt
+  );
+
+  // --------------------------------------------------
+  // Actions
+  // --------------------------------------------------
+
+  [HttpGet]
+  public async Task<IActionResult> GetAll(ulong organizationId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId);
+    return Ok(await actionRepository.GetAllAsync(userId, organizationId, ct));
+  }
+
+  [HttpGet("{actionId}")]
+  public async Task<IActionResult> GetById(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    return Ok(await actionRepository.GetByIdAsync(userId, organizationId, actionId, ct));
+  }
+
+  [HttpPost]
+  [RequestSizeLimit(128_000)]
+  public async Task<IActionResult> Create(
+    ulong organizationId,
+    [FromBody] ActionWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId);
+    var values = request.Validate(updating: false);
+    var created = await actionRepository.CreateAsync(userId, organizationId, values, ct);
+    if (ulong.TryParse(created.Id, out var createdActionId))
+    {
+      realtimeBroker.Publish(
+        "action.created",
+        organizationId,
+        createdActionId,
+        entityId: created.Id,
+        revision: created.Revision,
+        actorUserId: userId,
+        clientId: ReadClientId(),
+        payload: ToSummary(created));
+    }
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpPut("{actionId}")]
+  [RequestSizeLimit(128_000)]
+  public async Task<IActionResult> Update(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate(updating: true);
+    var updated = await actionRepository.UpdateAsync(userId, organizationId, actionId, values, ct);
+    realtimeBroker.Publish(
+      "action.updated",
+      organizationId,
+      actionId,
+      entityId: updated.Id,
+      revision: updated.Revision,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      payload: ToSummary(updated));
+    return Ok(updated);
+  }
+
+  [HttpDelete("{actionId}")]
+  public async Task<IActionResult> Archive(
+    ulong organizationId,
+    ulong actionId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(actionId, revision);
+    await actionRepository.ArchiveAsync(userId, organizationId, actionId, revision, ct);
+    realtimeBroker.Publish(
+      "action.archived",
+      organizationId,
+      actionId,
+      entityId: actionId.ToString(),
+      revision: revision + 1,
+      actorUserId: userId,
+      clientId: ReadClientId());
+    return NoContent();
+  }
+
+  // --------------------------------------------------
+  // Workgroups & members
+  // --------------------------------------------------
+
+  [HttpPost("{actionId}/workgroups")]
+  [RequestSizeLimit(32_000)]
+  public async Task<IActionResult> CreateWorkgroup(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionWorkgroupWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate(updating: false);
+    var created = await actionRepository.CreateWorkgroupAsync(userId, organizationId, actionId, values, ct);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpPut("{actionId}/workgroups/{workgroupId}")]
+  [RequestSizeLimit(32_000)]
+  public async Task<IActionResult> UpdateWorkgroup(
+    ulong organizationId,
+    ulong actionId,
+    ulong workgroupId,
+    [FromBody] ActionWorkgroupWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(workgroupId, request.Revision ?? 0, "INVALID_WORKGROUP_REVISION");
+    var values = request.Validate(updating: true);
+    return Ok(await actionRepository.UpdateWorkgroupAsync(userId, organizationId, actionId, workgroupId, values, ct));
+  }
+
+  [HttpPut("{actionId}/workgroups/{workgroupId}/members")]
+  [RequestSizeLimit(32_000)]
+  public async Task<IActionResult> ReplaceWorkgroupMembers(
+    ulong organizationId,
+    ulong actionId,
+    ulong workgroupId,
+    [FromBody] ActionWorkgroupMembersRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(workgroupId, request.Revision ?? 0, "INVALID_WORKGROUP_REVISION");
+    var values = request.Validate();
+    return Ok(await actionRepository.ReplaceWorkgroupMembersAsync(userId, organizationId, actionId, workgroupId, values, ct));
+  }
+
+  [HttpDelete("{actionId}/workgroups/{workgroupId}")]
+  public async Task<IActionResult> ArchiveWorkgroup(
+    ulong organizationId,
+    ulong actionId,
+    ulong workgroupId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(workgroupId, revision, "INVALID_WORKGROUP_REVISION");
+    await actionRepository.ArchiveWorkgroupAsync(userId, organizationId, actionId, workgroupId, revision, ct);
+    return NoContent();
+  }
+
+  // --------------------------------------------------
+  // Tasks
+  // --------------------------------------------------
+
+  [HttpPost("{actionId}/tasks")]
+  [RequestSizeLimit(16_000)]
+  public async Task<IActionResult> CreateTask(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionTaskWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate(updating: false);
+    var created = await actionRepository.CreateTaskAsync(userId, organizationId, actionId, values, ct);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpPut("{actionId}/tasks/{taskId}")]
+  [RequestSizeLimit(16_000)]
+  public async Task<IActionResult> UpdateTask(
+    ulong organizationId,
+    ulong actionId,
+    ulong taskId,
+    [FromBody] ActionTaskWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(taskId, request.Revision ?? 0, "INVALID_TASK_REVISION");
+    var values = request.Validate(updating: true);
+    return Ok(await actionRepository.UpdateTaskAsync(userId, organizationId, actionId, taskId, values, ct));
+  }
+
+  [HttpDelete("{actionId}/tasks/{taskId}")]
+  public async Task<IActionResult> ArchiveTask(
+    ulong organizationId,
+    ulong actionId,
+    ulong taskId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(taskId, revision, "INVALID_TASK_REVISION");
+    await actionRepository.ArchiveTaskAsync(userId, organizationId, actionId, taskId, revision, ct);
+    return NoContent();
+  }
+
+  // --------------------------------------------------
+  // Notes
+  // --------------------------------------------------
+
+  [HttpPost("{actionId}/notes")]
+  [RequestSizeLimit(32_000)]
+  public async Task<IActionResult> CreateNote(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionNoteWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate(updating: false);
+    var created = await actionRepository.CreateNoteAsync(userId, organizationId, actionId, values, ct);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpPut("{actionId}/notes/{noteId}")]
+  [RequestSizeLimit(32_000)]
+  public async Task<IActionResult> UpdateNote(
+    ulong organizationId,
+    ulong actionId,
+    ulong noteId,
+    [FromBody] ActionNoteWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(noteId, request.Revision ?? 0, "INVALID_NOTE_REVISION");
+    var values = request.Validate(updating: true);
+    return Ok(await actionRepository.UpdateNoteAsync(userId, organizationId, actionId, noteId, values, ct));
+  }
+
+  [HttpDelete("{actionId}/notes/{noteId}")]
+  public async Task<IActionResult> ArchiveNote(
+    ulong organizationId,
+    ulong actionId,
+    ulong noteId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(noteId, revision, "INVALID_NOTE_REVISION");
+    await actionRepository.ArchiveNoteAsync(userId, organizationId, actionId, noteId, revision, ct);
+    return NoContent();
+  }
+
+  // --------------------------------------------------
+  // Attachments (strict 5 MB limit, allowlist, nosniff download)
+  // --------------------------------------------------
+
+  [HttpPost("{actionId}/attachments")]
+  [RequestSizeLimit(8_000_000)]
+  public async Task<IActionResult> UploadAttachment(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionAttachmentUploadRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate();
+    var created = await actionRepository.CreateAttachmentAsync(userId, organizationId, actionId, values, ct);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpGet("{actionId}/attachments/{attachmentId}")]
+  public async Task<IActionResult> DownloadAttachment(
+    ulong organizationId,
+    ulong actionId,
+    ulong attachmentId,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (attachmentId == 0) return BadRequest();
+    var file = await actionRepository.DownloadAttachmentAsync(userId, organizationId, actionId, attachmentId, ct);
+    Response.Headers["X-Content-Type-Options"] = "nosniff";
+    Response.Headers["Content-Security-Policy"] = "sandbox";
+    return File(file.Content, file.ContentType, file.FileName);
+  }
+
+  [HttpDelete("{actionId}/attachments/{attachmentId}")]
+  public async Task<IActionResult> ArchiveAttachment(
+    ulong organizationId,
+    ulong actionId,
+    ulong attachmentId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(attachmentId, revision, "INVALID_ATTACHMENT_REVISION");
+    await actionRepository.ArchiveAttachmentAsync(userId, organizationId, actionId, attachmentId, revision, ct);
+    return NoContent();
+  }
+
+  // --------------------------------------------------
+  // Material items (action <-> material_id / group_id)
+  // --------------------------------------------------
+
+  [HttpPost("{actionId}/materials")]
+  [RequestSizeLimit(16_000)]
+  public async Task<IActionResult> CreateMaterialItem(
+    ulong organizationId,
+    ulong actionId,
+    [FromBody] ActionMaterialItemWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var values = request.Validate(updating: false);
+    var created = await actionRepository.CreateMaterialItemAsync(userId, organizationId, actionId, values, ct);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpPut("{actionId}/materials/{itemId}")]
+  [RequestSizeLimit(16_000)]
+  public async Task<IActionResult> UpdateMaterialItem(
+    ulong organizationId,
+    ulong actionId,
+    ulong itemId,
+    [FromBody] ActionMaterialItemWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(itemId, request.Revision ?? 0, "INVALID_ACTION_MATERIAL_REVISION");
+    var values = request.Validate(updating: true);
+    return Ok(await actionRepository.UpdateMaterialItemAsync(userId, organizationId, actionId, itemId, values, ct));
+  }
+
+  [HttpDelete("{actionId}/materials/{itemId}")]
+  public async Task<IActionResult> ArchiveMaterialItem(
+    ulong organizationId,
+    ulong actionId,
+    ulong itemId,
+    [FromQuery] uint revision,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    ActionValidation.RequireEntityRevision(itemId, revision, "INVALID_ACTION_MATERIAL_REVISION");
+    await actionRepository.ArchiveMaterialItemAsync(userId, organizationId, actionId, itemId, revision, ct);
+    return NoContent();
+  }
+}

@@ -61,53 +61,53 @@
 - [x] Automatisches Speichern an die API anbinden
 
 ## P2 – Aktionen
-- [ ] Aktionsliste aus der API laden
-- [ ] Aktionen erstellen, bearbeiten und löschen
-- [ ] Anlegen-Dialog mit vorausgewähltem Kalendermonat umsetzen
-- [ ] Aktionsname, Zeitraum und Erscheinungsbild speichern
-- [ ] Aktionsort dauerhaft speichern
-- [ ] Teilnehmende und Helfende laden
-- [ ] Arbeitskreise anlegen und Mitglieder zuordnen
-- [ ] Aktionsnotizen speichern
-- [ ] Aufgaben und ToDos speichern
-- [ ] Dateianhänge dauerhaft speichern
-- [ ] Aktionsbezogene Materialliste anbinden
+- [x] Aktionsliste aus der API laden
+- [x] Aktionen erstellen, bearbeiten und löschen
+- [x] Anlegen-Dialog mit vorausgewähltem Kalendermonat umsetzen
+- [x] Aktionsname, Zeitraum und Erscheinungsbild speichern
+- [x] Aktionsort dauerhaft speichern
+- [x] Teilnehmende und Helfende laden
+- [x] Arbeitskreise anlegen und Mitglieder zuordnen
+- [x] Aktionsnotizen speichern
+- [x] Aufgaben und ToDos speichern
+- [x] Dateianhänge dauerhaft speichern
+- [x] Aktionsbezogene Materialliste anbinden
 
 ## P2 – Aktionsplaner
-- [ ] Planertage aus dem Aktionszeitraum generieren
-- [ ] Planerblöcke aus der API laden
-- [ ] Planerblöcke erstellen, bearbeiten, verschieben und löschen
-- [ ] Echte Benutzer im Personen-Picker anzeigen
-- [ ] Arbeitskreiszuordnungen übernehmen
-- [ ] Teilnehmer- und Helfendenanzahl ermitteln
-- [ ] Materialbuchungen pro Planerblock speichern
-- [ ] Materialverfügbarkeit über den gesamten Aktionszeitraum prüfen
-- [ ] Rezepte dauerhaft mit Planerblöcken verknüpfen
+- [x] Planertage aus dem Aktionszeitraum generieren
+- [x] Planerblöcke aus der API laden
+- [x] Planerblöcke erstellen, bearbeiten, verschieben und löschen
+- [x] Echte Benutzer im Personen-Picker anzeigen
+- [x] Arbeitskreiszuordnungen übernehmen
+- [x] Teilnehmer- und Helfendenanzahl ermitteln
+- [x] Materialbuchungen pro Planerblock speichern
+- [x] Materialverfügbarkeit über den gesamten Aktionszeitraum prüfen
+- [x] Rezepte dauerhaft mit Planerblöcken verknüpfen
 
 ## P2 – Kochbuch und Einkaufslisten
-- [ ] Rezeptliste aus der Datenbank laden
-- [ ] Rezepte erstellen, bearbeiten und löschen
-- [ ] Rezeptbilder speichern
-- [ ] Zutaten und Zubereitungsschritte speichern
-- [ ] Zutatenkatalog an das Backend anbinden
-- [ ] Benutzerdefinierte Zutaten dauerhaft speichern
-- [ ] Rezept-Einsatzhistorie aus vergangenen Aktionen laden
-- [ ] Einkaufslisten erstellen und speichern
-- [ ] Portionsanpassungen und zusätzliche Einkaufsartikel speichern
-- [ ] Abgehakte Einkaufsartikel organisationsweit synchronisieren
-- [ ] Einkaufs-Schnellzugriff mit echten Aktionsdaten verbinden
+- [x] Rezeptliste aus der Datenbank laden
+- [x] Rezepte erstellen, bearbeiten und löschen
+- [x] Rezeptbilder speichern
+- [x] Zutaten und Zubereitungsschritte speichern
+- [x] Zutatenkatalog an das Backend anbinden
+- [x] Benutzerdefinierte Zutaten dauerhaft speichern
+- [x] Rezept-Einsatzhistorie aus vergangenen Aktionen laden
+- [x] Einkaufslisten erstellen und speichern
+- [x] Portionsanpassungen und zusätzliche Einkaufsartikel speichern
+- [x] Abgehakte Einkaufsartikel organisationsweit synchronisieren
+- [ ] Einkaufs-Schnellzugriff mit echten Aktionsdaten verbinden (Backend-Endpoint `GET .../shopping-quick-access` & Client-Helper bereit; `useActiveShoppingAccess.ts` noch anzubinden)
 
 ## P2 – QR-Scanner und Schäden
-- [ ] Material über QR-Code aus der Datenbank abrufen
-- [ ] QR-Codes Materialien eindeutig zuordnen
-- [ ] Materialrückgabe dauerhaft speichern
-- [ ] Materialstatus bei Rückgabe aktualisieren
-- [ ] Schadensfotos dauerhaft speichern
-- [ ] Schadensmeldungen organisationsbezogen laden
-- [ ] Reparaturstatus speichern
-- [ ] Aktionsbezogene Materialrückgabe anbinden
-- [ ] Rückgabeverlauf laden und fehlerhafte Einträge korrigieren
-- [ ] Demo-Daten und Simulationsfunktionen aus dem Produktivmodus entfernen
+- [x] Material über QR-Code aus der Datenbank abrufen
+- [x] QR-Codes Materialien eindeutig zuordnen
+- [x] Materialrückgabe dauerhaft speichern
+- [x] Materialstatus bei Rückgabe aktualisieren
+- [x] Schadensfotos dauerhaft speichern
+- [x] Schadensmeldungen organisationsbezogen laden
+- [x] Reparaturstatus speichern
+- [x] Aktionsbezogene Materialrückgabe anbinden
+- [x] Rückgabeverlauf laden und fehlerhafte Einträge korrigieren
+- [x] Demo-Daten und Simulationsfunktionen aus dem Produktivmodus entfernen
 
 ## P3 – Administration und Stammdaten
 - [ ] Organisationsdaten nachträglich bearbeiten

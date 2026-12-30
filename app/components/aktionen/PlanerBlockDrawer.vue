@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowRightToLine,
   Calendar,
@@ -17,6 +18,7 @@ import {
   LoaderCircle,
   Package,
   Plus,
+  RefreshCw,
   Rocket,
   Tag,
   Tent,
@@ -159,8 +161,11 @@ const props = withDefaults(defineProps<{
   /** Teilnehmeranzahl der Aktion, auf die Rezepte automatisch skaliert werden. */
   // TODO(backend): Teilnehmeranzahl aus Aktionsdaten übergeben (später aus Anmeldungen berechnet)
   participantCount?: number
+  /** Konflikt-Hinweis bei paralleler Bearbeitung durch andere Nutzende. */
+  remoteConflict?: { kind: 'updated' | 'deleted' } | null
 }>(), {
   mode: 'edit',
+  remoteConflict: null,
 })
 
 const open = defineModel<boolean>('open', { default: false })
@@ -170,6 +175,10 @@ const emit = defineEmits<{
   create: [payload: PlanerDrawerBlock]
   delete: [id: string]
   duplicate: [id: string]
+  dirtyChange: [isDirty: boolean]
+  reloadRemote: []
+  keepLocal: []
+  recreateFromDeleted: [payload: PlanerDrawerBlock]
 }>()
 
 const isCreateMode = computed(() => props.mode === 'create')
@@ -321,6 +330,15 @@ function clearSaveFeedbackTimer() {
 
 function scheduleEmitUpdate(delayMs = 150) {
   if (isCreateMode.value) return
+  emit('dirtyChange', true)
+  // Auto-Save pausieren, solange ein paralleler Remote-Konflikt offen ist,
+  // damit keine Änderungen stillschweigend überschrieben werden.
+  if (props.remoteConflict) {
+    clearEmitUpdateTimer()
+    clearSaveFeedbackTimer()
+    saveState.value = 'idle'
+    return
+  }
   clearEmitUpdateTimer()
   clearSaveFeedbackTimer()
   saveState.value = 'saving'
@@ -490,19 +508,32 @@ watch(
 
 function emitUpdate() {
   clearEmitUpdateTimer()
-  if (isCreateMode.value || !draft.value) return
+  if (isCreateMode.value || !draft.value || props.remoteConflict) return
   emit('update', {
     ...draft.value,
     people: [...draft.value.people],
     attachments: [...(draft.value.attachments ?? [])],
     materials: (draft.value.materials ?? []).map(m => ({ ...m })),
   })
+  emit('dirtyChange', false)
   clearSaveFeedbackTimer()
   saveState.value = 'saved'
   saveFeedbackTimer = setTimeout(() => {
     saveFeedbackTimer = null
     saveState.value = 'idle'
   }, 1800)
+}
+
+function handleRecreateFromDeleted() {
+  if (!draft.value) return
+  clearEmitUpdateTimer()
+  clearSaveFeedbackTimer()
+  emit('recreateFromDeleted', {
+    ...draft.value,
+    people: [...draft.value.people],
+    attachments: [...(draft.value.attachments ?? [])],
+    materials: (draft.value.materials ?? []).map(m => ({ ...m })),
+  })
 }
 
 function handleCreate() {
@@ -1172,6 +1203,67 @@ function confirmDelete() {
           ref="scrollAreaRef"
           class="min-h-0 flex-1 overflow-hidden"
         >
+          <div
+            v-if="props.remoteConflict"
+            role="alert"
+            :class="cn(
+              'mx-5 mt-4 flex flex-col gap-2.5 rounded-lg p-3 text-sm md:mx-6',
+              props.remoteConflict.kind === 'deleted'
+                ? 'bg-destructive/10 text-destructive'
+                : 'bg-brand-amber text-brand-amber-foreground',
+            )"
+          >
+            <div class="flex items-start gap-2">
+              <AlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p class="leading-snug">
+                <template v-if="props.remoteConflict.kind === 'deleted'">
+                  Dieser Termin wurde von jemand anderem gelöscht. Deine Eingaben bleiben hier erhalten.
+                </template>
+                <template v-else>
+                  Dieser Termin wurde von jemand anderem aktualisiert. Deine lokalen Änderungen wurden nicht überschrieben.
+                </template>
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pl-6">
+              <template v-if="props.remoteConflict.kind === 'deleted'">
+                <Button
+                  type="button"
+                  size="sm"
+                  @click="handleRecreateFromDeleted"
+                >
+                  <Plus class="size-3.5" />
+                  Als neuen Termin anlegen
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  @click="open = false"
+                >
+                  Schließen
+                </Button>
+              </template>
+              <template v-else>
+                <Button
+                  type="button"
+                  size="sm"
+                  @click="emit('reloadRemote')"
+                >
+                  <RefreshCw class="size-3.5" />
+                  Neu laden
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  @click="emit('keepLocal')"
+                >
+                  Änderungen behalten
+                </Button>
+              </template>
+            </div>
+          </div>
+
           <div ref="drawerHeaderRef">
             <!-- Header (Title left | subtle Date/Time ghost button right) -->
             <div class="flex items-center justify-between gap-4 px-5 pt-4 pb-2 md:px-6">
