@@ -11,10 +11,12 @@ public sealed class AuthAuditService(
     string action,
     ulong? targetUserId,
     bool authenticatedActor,
-    CancellationToken ct = default
+    CancellationToken ct = default,
+    string? clientIp = null
   )
   {
     // Keine E-Mail-Adressen, Passwörter, Hashes, Cookies oder Tokens loggen.
+    // Die Client-IP steht nur in der Datenbank, weil sie dort nach Frist gelöscht wird.
     logger.LogInformation(
       "Auth-Ereignis {Action} | TargetUserId: {TargetUserId}",
       action,
@@ -27,6 +29,7 @@ public sealed class AuthAuditService(
         action,
         targetUserId,
         authenticatedActor,
+        clientIp,
         ct
       );
     }

@@ -777,6 +777,16 @@ internal static partial class ActionValidation
     return "Externer Link";
   }
 
+  // Nur diese Typen zeigt der Browser direkt an, alles andere wird heruntergeladen.
+  internal static bool IsInlineContentType(string contentType) =>
+    contentType is "application/pdf" or "image/jpeg" or "image/png" or "image/webp" or "image/gif";
+
+  private static bool IsZipFile(byte[] bytes) =>
+    bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0x50, 0x4B, 0x03, 0x04]);
+
+  private static bool IsOleFile(byte[] bytes) =>
+    bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+
   internal static void VerifyMagicBytes(string contentType, byte[] bytes)
   {
     var valid = contentType switch
@@ -787,6 +797,11 @@ internal static partial class ActionValidation
       "image/gif" => bytes.Length >= 6 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == '8',
       "image/webp" => bytes.Length >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
         && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P',
+      "application/msword" or "application/vnd.ms-excel" or "application/vnd.ms-powerpoint" => IsOleFile(bytes),
+      // Kennwortgeschützte Office-Dateien (docx, xlsx, pptx) liegen ebenfalls im OLE-Format vor.
+      _ when contentType.StartsWith("application/vnd.openxmlformats-", StringComparison.Ordinal) =>
+        IsZipFile(bytes) || IsOleFile(bytes),
+      _ when contentType.StartsWith("application/vnd.oasis.", StringComparison.Ordinal) => IsZipFile(bytes),
       _ => true,
     };
     if (!valid)
