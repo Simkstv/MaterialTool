@@ -25,6 +25,7 @@ public sealed class RejectAccountRequestDto
 public sealed record AccountRequestDto(
   string Id,
   string OrganizationId,
+  string OrganizationName,
   string FirstName,
   string LastName,
   string Email,

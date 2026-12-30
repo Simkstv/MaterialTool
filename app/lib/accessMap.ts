@@ -77,7 +77,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
     scope: 'organization',
     permissions: [],
     anyOfRoutes: [
-      '/admin/OrganisationsManagement', '/admin/UserManagement', '/admin/Roles',
+      '/admin/OrganisationsManagement', '/admin/UserManagement', '/admin/AccountRequests', '/admin/Roles',
       '/stammdata', '/admin/AuditLog',
     ],
     navigation: {
@@ -88,6 +88,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   },
   '/admin/OrganisationsManagement': organizationAdminRule,
   '/admin/UserManagement': organizationAdminRule,
+  '/admin/AccountRequests': organizationAdminRule,
   '/admin/Roles': organizationAdminRule,
   '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
@@ -120,6 +121,11 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/toolverwaltung/StammAdministration': {
     scope: 'platform',
     permissions: ['Organization.view'],
+  },
+
+  '/toolverwaltung/AccountRequests': {
+    scope: 'platform',
+    permissions: ['Platform.users.view'],
   },
 
   '/toolverwaltung/UserAdministration': {

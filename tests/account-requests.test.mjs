@@ -47,6 +47,7 @@ const {
   mapAccountRequest,
   mapAccountRequestApproval,
   mapAccountRequestList,
+  mapPlatformAccountRequestList,
   mapRegistrationOrganizations,
   validateSignupRequest,
 } = accountRequests
@@ -161,6 +162,7 @@ test('mapAccountRequest, list, approval, and URL path builders enforce org scope
   const raw = {
     id: '42',
     organizationId: '9007199254740993',
+    organizationName: 'Stamm Beispiel',
     firstName: 'Lena',
     lastName: 'Beispiel',
     email: 'lena@beispiel.de',
@@ -179,6 +181,10 @@ test('mapAccountRequest, list, approval, and URL path builders enforce org scope
 
   assert.equal(mapAccountRequestList([raw], '9007199254740993').length, 1)
   assert.throws(() => mapAccountRequestList([raw], '9007199254740994'), InvalidAccountRequestResponse)
+
+  const platformList = mapPlatformAccountRequestList([raw, { ...raw, id: '43', organizationId: '7', organizationName: 'Stamm Zwei' }])
+  assert.deepEqual(Array.from(platformList, item => item.organizationName), ['Stamm Beispiel', 'Stamm Zwei'])
+  assert.throws(() => mapPlatformAccountRequestList([{ ...raw, organizationName: '' }]), InvalidAccountRequestResponse)
 
   const approval = mapAccountRequestApproval({ request: { ...raw, status: 'approved' }, userId: '99' }, '9007199254740993')
   assert.equal(approval.userId, '99')

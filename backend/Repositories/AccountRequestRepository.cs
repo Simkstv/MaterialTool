@@ -81,9 +81,9 @@ public sealed class AccountRequestRepository(
 
     await using var cmd = Command(c, t, """
       INSERT INTO account_requests
-        (organization_id, firstname, lastname, email, password_hash, status)
+        (organization_id, firstname, lastname, email, password_hash, status, created_at)
       VALUES
-        (@org, @first, @last, @email, @hash, 'pending');
+        (@org, @first, @last, @email, @hash, 'pending', UTC_TIMESTAMP(6));
       """,
       ("@org", input.OrganizationId),
       ("@first", input.FirstName),
@@ -106,11 +106,35 @@ public sealed class AccountRequestRepository(
   {
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await RequireOrgScopeAsync(c, null, actorId, orgId, ct);
+    return await ReadListAsync(c, orgId, status, ct);
+  }
 
+  /// <summary>Requests of all active organizations; platform administrators only.</summary>
+  public async Task<AccountRequestDto[]> ListForPlatformAsync(
+    ulong actorId,
+    string? status,
+    CancellationToken ct = default
+  )
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    if (!await IsPlatformAdminAsync(c, null, actorId, ct))
+      throw Denied();
+    return await ReadListAsync(c, null, status, ct);
+  }
+
+  private static async Task<AccountRequestDto[]> ReadListAsync(
+    MySqlConnection c,
+    ulong? orgId,
+    string? status,
+    CancellationToken ct
+  )
+  {
+    // Requests of suspended or archived organizations cannot be reviewed.
     await using var cmd = Command(c, null, """
       SELECT
         r.id,
         r.organization_id,
+        o.name AS organization_name,
         r.firstname,
         r.lastname,
         r.email,
@@ -121,12 +145,14 @@ public sealed class AccountRequestRepository(
         r.rejection_reason,
         r.created_at
       FROM account_requests r
+      JOIN organizations o ON o.id = r.organization_id
       LEFT JOIN users u ON u.id = r.reviewed_by_user_id
-      WHERE r.organization_id = @org
+      WHERE o.status = 'active'
+        AND (@org IS NULL OR r.organization_id = @org)
         AND (@status IS NULL OR r.status = @status)
       ORDER BY r.created_at DESC, r.id DESC;
       """,
-      ("@org", orgId),
+      ("@org", (object?)orgId ?? DBNull.Value),
       ("@status", (object?)status ?? DBNull.Value));
 
     var rows = new List<AccountRequestDto>();
@@ -308,6 +334,7 @@ public sealed class AccountRequestRepository(
       SELECT
         r.id,
         r.organization_id,
+        o.name AS organization_name,
         r.firstname,
         r.lastname,
         r.email,
@@ -318,6 +345,7 @@ public sealed class AccountRequestRepository(
         r.rejection_reason,
         r.created_at
       FROM account_requests r
+      JOIN organizations o ON o.id = r.organization_id
       LEFT JOIN users u ON u.id = r.reviewed_by_user_id
       WHERE r.id = @id AND r.organization_id = @org;
       """, ("@id", requestId), ("@org", orgId));
@@ -338,6 +366,7 @@ public sealed class AccountRequestRepository(
     return new AccountRequestDto(
       Id: IdText(reader.GetUInt64("id")),
       OrganizationId: IdText(reader.GetUInt64("organization_id")),
+      OrganizationName: reader.GetString("organization_name"),
       FirstName: reader.GetString("firstname"),
       LastName: reader.GetString("lastname"),
       Email: reader.GetString("email"),
@@ -380,15 +409,13 @@ public sealed class AccountRequestRepository(
       throw Denied();
   }
 
-  private static async Task RequireOrgScopeAsync(
+  private static async Task<bool> IsPlatformAdminAsync(
     MySqlConnection c,
     MySqlTransaction? t,
     ulong actorId,
-    ulong orgId,
     CancellationToken ct
-  )
-  {
-    var isPlatformAdmin = await ScalarLongAsync(c, t, """
+  ) =>
+    await ScalarLongAsync(c, t, """
       SELECT COUNT(*)
       FROM users u
       WHERE u.id = @actor
@@ -403,6 +430,16 @@ public sealed class AccountRequestRepository(
             AND r.is_system = 1
         );
       """, ct, ("@actor", actorId)) > 0;
+
+  private static async Task RequireOrgScopeAsync(
+    MySqlConnection c,
+    MySqlTransaction? t,
+    ulong actorId,
+    ulong orgId,
+    CancellationToken ct
+  )
+  {
+    var isPlatformAdmin = await IsPlatformAdminAsync(c, t, actorId, ct);
 
     var isOrgAdmin = isPlatformAdmin || await ScalarLongAsync(c, t, """
       SELECT COUNT(*)

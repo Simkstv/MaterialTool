@@ -10,6 +10,7 @@ export interface RegistrationOrganization {
 export interface AccountRequestRecord {
   id: string
   organizationId: string
+  organizationName: string
   firstName: string
   lastName: string
   email: string
@@ -166,6 +167,7 @@ export function mapAccountRequest(raw: unknown): AccountRequestRecord {
   const id = requireBigIntId(item.id)
   const organizationId = requireBigIntId(item.organizationId)
 
+  if (typeof item.organizationName !== 'string' || !item.organizationName.trim()) invalidResponse()
   if (!isValidPersonName(item.firstName) || !isValidPersonName(item.lastName)) invalidResponse()
   if (!isValidEmail(item.email)) invalidResponse()
   if (!isAccountRequestStatus(item.status)) invalidResponse()
@@ -196,6 +198,7 @@ export function mapAccountRequest(raw: unknown): AccountRequestRecord {
   return {
     id,
     organizationId,
+    organizationName: item.organizationName.trim(),
     firstName: item.firstName.trim(),
     lastName: item.lastName.trim(),
     email: item.email.trim().toLowerCase(),
@@ -218,6 +221,11 @@ export function mapAccountRequestList(raw: unknown, expectedOrganizationId: stri
     }
     return mapped
   })
+}
+
+export function mapPlatformAccountRequestList(raw: unknown): AccountRequestRecord[] {
+  if (!Array.isArray(raw)) invalidResponse()
+  return raw.map(mapAccountRequest)
 }
 
 export function mapAccountRequestApproval(raw: unknown, expectedOrganizationId: string): AccountRequestApprovalResult {
