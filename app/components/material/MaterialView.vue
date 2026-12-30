@@ -466,9 +466,6 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
         class="flex min-h-0 min-w-0 flex-1
                flex-col overflow-hidden"
       >
-        <p v-if="!frontendOnly" class="py-2 text-sm text-muted-foreground">
-          Materialbestand aus der Datenbank.
-        </p>
         <p v-if="!frontendOnly && (inventory.status === 'idle' || inventory.status === 'loading')" role="status" class="py-4 text-sm text-muted-foreground">
           Materialien werden geladen …
         </p>
