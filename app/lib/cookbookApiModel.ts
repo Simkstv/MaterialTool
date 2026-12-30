@@ -166,6 +166,9 @@ export interface RecipeWritePayload {
 }
 
 export interface CustomIngredientWritePayload {
+  mode?: 'create' | 'edit' | 'learn'
+  expectedId?: string
+  expectedUpdatedAt?: string
   name: string
   defaultUnit: string
   category: string

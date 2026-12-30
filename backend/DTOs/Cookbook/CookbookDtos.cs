@@ -207,6 +207,9 @@ public sealed record RecipeWriteValues(
 
 public sealed class CustomIngredientWriteRequest
 {
+  public string? Mode { get; init; }
+  public string? ExpectedId { get; init; }
+  public string? ExpectedUpdatedAt { get; init; }
   public string? Name { get; init; }
   public string? DefaultUnit { get; init; }
   public string? Category { get; init; }

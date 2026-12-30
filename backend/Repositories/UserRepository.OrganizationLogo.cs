@@ -47,6 +47,8 @@ public sealed partial class UserRepository
           WHERE m.organization_id = o.id AND m.user_id = u.id AND m.status = 'active')
         OR EXISTS (SELECT 1 FROM user_platform_roles ur JOIN platform_roles r ON r.id = ur.role_id
           WHERE ur.user_id = u.id AND r.role_key = 'PlatformAdmin' AND r.is_system = 1)
+        OR EXISTS (SELECT 1 FROM effective_platform_permissions p WHERE p.user_id = u.id
+          AND p.permission_key IN ('Organization.view', 'Organization.all'))
       );
       """, ("@actor", actorId), ("@org", organizationId));
     return await command.ExecuteScalarAsync(ct) as byte[];

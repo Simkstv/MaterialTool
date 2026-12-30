@@ -108,11 +108,11 @@ public sealed class OrganizationController(
   [HttpPut("{organizationId}/modules")]
   [RequestSizeLimit(4096)]
   public async Task<IActionResult> UpdateModules(ulong organizationId,
-    [FromBody] Dictionary<string, bool> settings, CancellationToken ct)
+    [FromBody] UpdateOrganizationModulesRequest request, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
       return Unauthorized();
-    var updated = await organizations.UpdateModulesAsync(actorId, organizationId, settings, ct);
+    var updated = await organizations.UpdateModulesAsync(actorId, organizationId, request, ct);
     realtimeBroker.UpdateDisabledModules(organizationId, OrganizationModulePolicy.Encode(updated));
     realtimeBroker.Publish(
       "organization.modules.changed",

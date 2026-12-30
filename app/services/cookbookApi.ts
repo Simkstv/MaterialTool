@@ -89,10 +89,10 @@ export const cookbookApi = {
     return mapCustomIngredientDto(raw, organizationId)
   },
 
-  async deleteCustomIngredient(organizationId: string, ingredientId: string): Promise<void> {
+  async deleteCustomIngredient(organizationId: string, ingredientId: string, expectedUpdatedAt?: string): Promise<void> {
     await $fetch(cookbookPaths(organizationId).customIngredient(ingredientId), {
       ...mutationOptions(),
-      method: 'DELETE',
+      method: 'DELETE', query: expectedUpdatedAt ? { expectedUpdatedAt } : undefined,
     })
   },
 

@@ -17,6 +17,7 @@ export interface UseRealtimeEventsOptions {
   target: Ref<RealtimeSubscriptionTarget | null> | ComputedRef<RealtimeSubscriptionTarget | null>
   onEvent: (event: RealtimeEventDto) => void
   onReconnect?: () => void
+  onDisconnect?: () => void
   ignoreSelf?: boolean
 }
 
@@ -25,6 +26,7 @@ interface StreamSubscriber {
   ignoreSelf: boolean
   onEvent: (event: RealtimeEventDto) => void
   onReconnect?: () => void
+  onDisconnect?: () => void
   onStatus: (status: RealtimeConnectionStatus) => void
 }
 
@@ -100,8 +102,11 @@ function getOrCreateOrgStream(organizationId: string): OrgStreamEntry {
 
   source.onerror = () => {
     if (orgStreams.get(organizationId) !== entry) return
+    const firstFailure = !entry.needsReloadOnOpen
     entry.needsReloadOnOpen = true
     setStatus('reconnecting')
+    // A suspended organization may never reconnect. Refresh auth on the first failure.
+    if (firstFailure) for (const sub of entry.subscribers) sub.onDisconnect?.()
   }
 
   document.addEventListener('visibilitychange', entry.visibilityListener)
@@ -155,6 +160,7 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions) {
       ignoreSelf,
       onEvent: options.onEvent,
       onReconnect: options.onReconnect,
+      onDisconnect: options.onDisconnect,
       onStatus: (next) => {
         if (activeSubscriber === subscriber) {
           status.value = next

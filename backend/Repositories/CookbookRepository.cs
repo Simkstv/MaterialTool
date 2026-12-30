@@ -296,61 +296,77 @@ public sealed class CookbookRepository(
       return new CustomIngredientListDto(org, ingredients);
     }, ct);
 
+  private static CustomIngredientDto ReadCustomIngredient(MySqlDataReader reader, ulong orgId) => new(
+    reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture), orgId.ToString(CultureInfo.InvariantCulture),
+    reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+    FormatDate(reader.GetDateTime(5)));
+
+  private static async Task<CustomIngredientDto?> FindCustomIngredientAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, string normalizedName, CancellationToken ct)
+  {
+    await using var select = Command(c, t, """
+      SELECT id, name, default_unit, category, default_type, updated_at
+      FROM custom_ingredients
+      WHERE organization_id = @org AND normalized_name = @normalized FOR UPDATE;
+      """, ("@org", orgId), ("@normalized", normalizedName));
+    await using var reader = await select.ExecuteReaderAsync(ct);
+    return await reader.ReadAsync(ct) ? ReadCustomIngredient(reader, orgId) : null;
+  }
+
   public Task<CustomIngredientDto> UpsertCustomIngredientAsync(
     ulong actorId,
     ulong orgId,
     CustomIngredientWriteValues values,
+    string mode, string? expectedId, string? expectedUpdatedAt,
     CancellationToken ct = default
   ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create", "Cookbook.edit"], async (c, t, _) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create", "Cookbook.edit"], async (c, t, granted) =>
     {
-      await using (var cmd = Command(c, t, """
-        INSERT INTO custom_ingredients
-          (organization_id, name, normalized_name, default_unit, category, default_type, created_by)
-        VALUES
-          (@org, @name, @normalized, @unit, @category, @type, @actor)
-        ON DUPLICATE KEY UPDATE
-          name = VALUES(name),
-          default_unit = VALUES(default_unit),
-          category = VALUES(category),
-          default_type = VALUES(default_type),
-          updated_at = CURRENT_TIMESTAMP(6);
-        """,
-        ("@org", orgId),
-        ("@name", values.Name),
-        ("@normalized", values.NormalizedName),
-        ("@unit", values.DefaultUnit),
-        ("@category", values.Category),
-        ("@type", values.DefaultType),
-        ("@actor", actorId)))
+      // ExecuteCookbookAsync holds the organization row lock, so the existence
+      // check, operation-specific permission and subsequent write are serialized.
+      var previous = await FindCustomIngredientAsync(c, t, orgId, values.NormalizedName, ct);
+      if (previous is null)
       {
+        if (mode == "edit")
+          throw new AppException(409, "INGREDIENT_CONFLICT", "Die Zutat wurde zwischenzeitlich geändert oder entfernt.");
+        RequirePermission(granted, ["Cookbook.create"]);
+      }
+      else
+      {
+        if (mode == "learn") return previous; // Recipe learning must not overwrite managed values.
+        if (mode == "create")
+          throw new AppException(409, "INGREDIENT_EXISTS", "Eine Zutat mit diesem Namen existiert bereits.");
+        RequirePermission(granted, ["Cookbook.edit"]);
+        if (mode == "edit" && (previous.Id != expectedId || previous.UpdatedAt != expectedUpdatedAt))
+          throw new AppException(409, "INGREDIENT_CONFLICT", "Die Zutat wurde zwischenzeitlich geändert. Lade die Liste neu.");
+        if (previous.Name == values.Name && previous.DefaultUnit == values.DefaultUnit
+            && previous.Category == values.Category && previous.DefaultType == values.DefaultType)
+          return previous;
+      }
+      if (previous is null)
+      {
+        await using var cmd = Command(c, t, """
+          INSERT INTO custom_ingredients
+            (organization_id, name, normalized_name, default_unit, category, default_type, created_by)
+          VALUES (@org, @name, @normalized, @unit, @category, @type, @actor);
+          """, ("@org", orgId), ("@name", values.Name), ("@normalized", values.NormalizedName),
+          ("@unit", values.DefaultUnit), ("@category", values.Category), ("@type", values.DefaultType), ("@actor", actorId));
         await cmd.ExecuteNonQueryAsync(ct);
       }
-
-      var org = orgId.ToString(CultureInfo.InvariantCulture);
-      await using var select = Command(c, t, """
-        SELECT id, name, default_unit, category, default_type, updated_at
-        FROM custom_ingredients
-        WHERE organization_id = @org AND normalized_name = @normalized;
-        """, ("@org", orgId), ("@normalized", values.NormalizedName));
-      CustomIngredientDto saved;
-      await using (var reader = await select.ExecuteReaderAsync(ct))
+      else
       {
-        if (!await reader.ReadAsync(ct))
-          throw new AppException(500, "INGREDIENT_SAVE_FAILED", "Die Zutat konnte nicht gespeichert werden.");
-
-        saved = new CustomIngredientDto(
-          reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
-          org,
-          reader.GetString(1),
-          reader.GetString(2),
-          reader.GetString(3),
-          reader.GetString(4),
-          FormatDate(reader.GetDateTime(5))
-        );
+        await using var cmd = Command(c, t, """
+          UPDATE custom_ingredients SET name = @name, default_unit = @unit, category = @category,
+            default_type = @type, updated_at = CURRENT_TIMESTAMP(6)
+          WHERE organization_id = @org AND id = @id;
+          """, ("@org", orgId), ("@id", ulong.Parse(previous.Id, CultureInfo.InvariantCulture)), ("@name", values.Name),
+          ("@unit", values.DefaultUnit), ("@category", values.Category), ("@type", values.DefaultType));
+        await cmd.ExecuteNonQueryAsync(ct);
       }
-      await AuditAsync(c, t, actorId, orgId, "Cookbook.ingredient.upsert", "custom_ingredient",
-        saved.Id, new { }, ct);
+      var saved = await FindCustomIngredientAsync(c, t, orgId, values.NormalizedName, ct)
+        ?? throw new AppException(500, "INGREDIENT_SAVE_FAILED", "Die Zutat konnte nicht gespeichert werden.");
+      await AuditAsync(c, t, actorId, orgId, previous is null ? "Cookbook.ingredient.create" : "Cookbook.ingredient.update",
+        "custom_ingredient", saved.Id, new { }, ct);
       return saved;
     }, ct);
 
@@ -358,10 +374,21 @@ public sealed class CookbookRepository(
     ulong actorId,
     ulong orgId,
     ulong ingredientId,
+    string? expectedUpdatedAt,
     CancellationToken ct = default
   ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit", "Cookbook.delete"], async (c, t, _) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.delete"], async (c, t, _) =>
     {
+      await using (var select = Command(c, t, """
+        SELECT updated_at FROM custom_ingredients WHERE organization_id = @org AND id = @id FOR UPDATE;
+        """, ("@org", orgId), ("@id", ingredientId)))
+      {
+        var current = await select.ExecuteScalarAsync(ct);
+        if (current is not DateTime timestamp)
+          throw new AppException(404, "INGREDIENT_NOT_FOUND", "Die benutzerdefinierte Zutat wurde nicht gefunden.");
+        if (expectedUpdatedAt is not null && FormatDate(timestamp) != expectedUpdatedAt)
+          throw new AppException(409, "INGREDIENT_CONFLICT", "Die Zutat wurde zwischenzeitlich geändert. Lade die Liste neu.");
+      }
       await using var cmd = Command(c, t, """
         DELETE FROM custom_ingredients
         WHERE organization_id = @org AND id = @id;

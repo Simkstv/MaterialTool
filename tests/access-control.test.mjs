@@ -163,3 +163,13 @@ test('master data access requires organization permission, never platform permis
   assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/stammdata'), false)
   assert.equal(context({ signedIn: false, organization: admin('MasterData.all') }).canAccessRoute('/stammdata'), false)
 })
+
+
+test('delegated organization readers use platform scope without obtaining admin role', () => {
+  const path = '/toolverwaltung/StammAdministration'
+  assert.equal(context({ platformPermissions: ['Organization.view'] }).canAccessRoute(path), true)
+  assert.equal(context({ platformPermissions: ['Organization.all'] }).canAccessRoute(path), true)
+  assert.equal(context({ platformPermissions: ['Organization.edit'] }).canAccessRoute(path), false)
+  assert.equal(context({ organization: member('Organization.all') }).canAccessRoute(path), false)
+  assert.equal(context({ platformPermissions: ['Organization.view'] }).canAccessRoute('/admin/Roles'), false)
+})

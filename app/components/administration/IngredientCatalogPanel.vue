@@ -17,10 +17,11 @@ const { hasPermission } = usePermissions()
 const { isModuleEnabled } = useOrganizationModules()
 const canView = computed(() => !frontendOnly && hasPermission('MasterData.view')
   && hasPermission('Cookbook.view') && isModuleEnabled('cookbook'))
-const canWrite = computed(() => canView.value && (hasPermission('Cookbook.create') || hasPermission('Cookbook.edit')))
-const canDelete = computed(() => canView.value && (hasPermission('Cookbook.edit') || hasPermission('Cookbook.delete')))
+const canCreate = computed(() => canView.value && hasPermission('Cookbook.create'))
+const canEdit = computed(() => canView.value && hasPermission('Cookbook.edit'))
+const canDelete = computed(() => canView.value && hasPermission('Cookbook.delete'))
 const context = computed(() => canView.value && activeOrganization.value
-  ? JSON.stringify([user.value.id, activeOrganization.value.id, canWrite.value, canDelete.value]) : null)
+  ? JSON.stringify([user.value.id, activeOrganization.value.id, canCreate.value, canEdit.value, canDelete.value]) : null)
 const rows = ref<ApiCustomIngredientDto[]>([])
 const search = ref('')
 const filtered = computed(() => rows.value.filter(row => row.name.toLocaleLowerCase('de').includes(search.value.trim().toLocaleLowerCase('de'))))
@@ -36,7 +37,7 @@ const deleteOpen = ref(false)
 const deleteTarget = ref<ApiCustomIngredientDto | null>(null)
 const blank = (): CustomIngredientWritePayload => ({ name: '', defaultUnit: 'Stk.', category: '', defaultType: '' })
 const draft = ref<CustomIngredientWritePayload>(blank())
-const valid = computed(() => canWrite.value && validateCustomIngredientPayload(draft.value))
+const valid = computed(() => (original.value ? canEdit.value : canCreate.value) && validateCustomIngredientPayload(draft.value))
 let generation = 0
 let controller: AbortController | undefined
 function reset() {
@@ -83,7 +84,7 @@ async function load() {
   finally { if (ticket === generation && !request.signal.aborted) loading.value = false }
 }
 function edit(row: ApiCustomIngredientDto | null) {
-  if (!canWrite.value || !loaded.value || loading.value || saving.value) return
+  if ((row ? !canEdit.value : !canCreate.value) || !loaded.value || loading.value || saving.value) return
   original.value = row
   draft.value = row ? { name: row.name, defaultUnit: row.defaultUnit, category: row.category, defaultType: row.defaultType } : blank()
   editError.value = ''
@@ -98,7 +99,11 @@ async function save() {
   saving.value = true
   editError.value = ''
   try {
-    await cookbookApi.upsertCustomIngredient(org, { ...draft.value })
+    const row = original.value
+    await cookbookApi.upsertCustomIngredient(org, {
+      ...draft.value,
+      ...(row ? { mode: 'edit' as const, expectedId: row.id, expectedUpdatedAt: row.updatedAt } : { mode: 'create' as const }),
+    })
     if (ticket !== generation || key !== context.value) return
     editOpen.value = false
     notice.value = 'Die Zutat wurde gespeichert.'
@@ -124,7 +129,7 @@ async function remove() {
   error.value = ''
   notice.value = ''
   try {
-    await cookbookApi.deleteCustomIngredient(org, row.id)
+    await cookbookApi.deleteCustomIngredient(org, row.id, row.updatedAt)
     if (ticket !== generation || key !== context.value) return
     notice.value = 'Die benutzerdefinierte Zutat wurde entfernt.'
     await load()
@@ -144,12 +149,12 @@ onBeforeUnmount(reset)
         <CardTitle>Benutzerdefinierte Zutaten</CardTitle>
         <div class="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" :disabled="saving || loading" @click="load">Aktualisieren</Button>
-          <Button v-if="canWrite" size="sm" :disabled="saving || loading || !loaded" @click="edit(null)">Zutat speichern</Button>
+          <Button v-if="canCreate" size="sm" :disabled="saving || loading || !loaded" @click="edit(null)">Zutat anlegen</Button>
         </div>
       </div>
     </CardHeader>
     <CardContent class="flex flex-col gap-3">
-      <p class="text-sm text-muted-foreground">Vorschlagskatalog des Kochbuchs (bis zu 200 zuletzt gespeicherte Zutaten). Speichern erfolgt nach Name und ersetzt gegebenenfalls vorhandene Vorschlagswerte. Das Kochbuch kann diese beim Lernen aus Rezepten aktualisieren. Bestehende Rezepte und der feste Basiskatalog bleiben unverändert.</p>
+      <p class="text-sm text-muted-foreground">Vorschlagskatalog des Kochbuchs (bis zu 200 zuletzt gespeicherte Zutaten). Namen müssen eindeutig sein. Das Kochbuch kann beim Lernen aus Rezepten neue Vorschläge hinzufügen, überschreibt jedoch keine vorhandenen Werte. Bestehende Rezepte und der feste Basiskatalog bleiben unverändert.</p>
       <Input v-model="search" aria-label="Zutaten suchen" placeholder="Zutaten suchen …" class="max-w-xs" />
       <p v-if="loading" role="status" class="text-sm text-muted-foreground">Zutaten werden geladen …</p>
       <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
@@ -162,18 +167,18 @@ onBeforeUnmount(reset)
             <p class="break-words text-xs text-muted-foreground">{{ [row.defaultUnit, row.category, row.defaultType].filter(Boolean).join(' · ') || 'Keine Vorgaben' }}</p>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Button v-if="canWrite" size="sm" variant="outline" :disabled="saving || loading || !loaded" @click="edit(row)">Bearbeiten</Button>
+            <Button v-if="canEdit" size="sm" variant="outline" :disabled="saving || loading || !loaded" @click="edit(row)">Bearbeiten</Button>
             <Button v-if="canDelete" size="sm" variant="destructive" :disabled="saving || loading || !loaded" @click="requestDelete(row)">Entfernen</Button>
           </div>
         </li>
       </ul>
     </CardContent>
-    <AppModal v-model:open="editOpen" :title="original ? 'Zutat bearbeiten' : 'Zutat speichern'"
+    <AppModal v-model:open="editOpen" :title="original ? 'Zutat bearbeiten' : 'Zutat anlegen'"
       :loading="saving" :prevent-close="saving" :disabled="!valid || !loaded" @save="save">
       <div class="flex flex-col gap-3">
         <Label for="master-ingredient-name">Name</Label>
         <Input id="master-ingredient-name" v-model="draft.name" maxlength="150" :disabled="saving || !!original" />
-        <p v-if="!original" class="text-xs text-muted-foreground">Ist der Name bereits vorhanden, werden dessen Vorschlagswerte ersetzt.</p>
+        <p v-if="!original" class="text-xs text-muted-foreground">Ist der Name bereits vorhanden, bearbeite den bestehenden Eintrag.</p>
         <Label for="master-ingredient-unit">Standardeinheit</Label>
         <Input id="master-ingredient-unit" v-model="draft.defaultUnit" maxlength="30" :disabled="saving" />
         <Label for="master-ingredient-category">Kategorie</Label>
