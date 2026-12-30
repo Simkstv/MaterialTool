@@ -24,7 +24,13 @@ import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TabsContent } from '@/components/ui/tabs'
-import { DEFAULT_ACTION_APPEARANCE } from '@/lib/actionAppearance'
+import {
+  DEFAULT_ACTION_APPEARANCE,
+} from '@/lib/actionAppearance'
+import {
+  moduleKeysToTabValues,
+  writeStoredActionModuleTabs,
+} from '@/lib/actionModules'
 import {
   buildPreselectedMonthDates,
   normalizeActionStickersForApi,
@@ -463,8 +469,10 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     icon: formPayload.icon,
     color: formPayload.color,
     stickers: normalizedStickers,
-    locationName: '',
-    locationAddress: '',
+    locationName: formPayload.locationName,
+    locationAddress: formPayload.locationAddress,
+    locationLat: formPayload.locationLat,
+    locationLon: formPayload.locationLon,
     participantsCount: null,
     helpersCount: null,
     participantsLabel: '',
@@ -481,6 +489,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     if (normalizedStickers.length > 0) {
       setStickers(newId, normalizedStickers)
     }
+    writeStoredActionModuleTabs(newId, moduleKeysToTabValues(formPayload.modules))
     demoCreatedActions.value = [
       ...demoCreatedActions.value,
       {
@@ -488,7 +497,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         title: payload.title,
         startDate: payload.startDate,
         endDate: payload.endDate,
-        location: '',
+        location: payload.locationName || 'Ort offen',
         scope: payload.scope,
         participantsLabel: '',
         icon: payload.icon,
@@ -504,6 +513,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
 
   const result = await createAction(payload)
   if (result.status === 'success') {
+    writeStoredActionModuleTabs(result.data.id, moduleKeysToTabValues(formPayload.modules))
     createModalOpen.value = false
     selectedYear.value = getActionYear({
       id: result.data.id,

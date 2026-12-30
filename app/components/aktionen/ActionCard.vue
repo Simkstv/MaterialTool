@@ -69,7 +69,7 @@ const {
 } = useActionTransition()
 
 const { frontendOnly } = useCurrentUser()
-const { getStickers } = useActionStickers()
+const { getStickers, getAppearance } = useActionStickers()
 
 const isClient = ref(false)
 const scratchMaskUrl = ref('')
@@ -97,8 +97,13 @@ const {
 })
 
 const isCompact = computed(() => props.size === 'compact')
-const iconComponent = computed(() => getActionIconComponent(props.action.icon))
-const bannerClass = computed(() => getActionCardClass(props.action.color))
+const savedFrontendAppearance = computed(() =>
+  frontendOnly && props.stickers === undefined ? getAppearance(props.action.id) : null,
+)
+const effectiveIcon = computed(() => savedFrontendAppearance.value?.icon ?? props.action.icon)
+const effectiveColor = computed(() => savedFrontendAppearance.value?.color ?? props.action.color)
+const iconComponent = computed(() => getActionIconComponent(effectiveIcon.value))
+const bannerClass = computed(() => getActionCardClass(effectiveColor.value))
 const inPlanning = computed(() => isActionInPlanning(props.action))
 const dateRange = computed(() => formatDateRange(props.action))
 const isPastAction = computed(() => {
@@ -227,13 +232,13 @@ function getStickerStyle(sticker: ActionSticker, idx: number) {
 function handleCardPointerDown() {
   onPointerDown()
   if (props.interactive && !props.disableTransition) {
-    setTransitionActionId(props.action.id, props.action.color)
+    setTransitionActionId(props.action.id, effectiveColor.value)
   }
 }
 
 function handleCardClick() {
   if (props.interactive && !props.disableTransition) {
-    setTransitionActionId(props.action.id, props.action.color)
+    setTransitionActionId(props.action.id, effectiveColor.value)
   }
 }
 </script>

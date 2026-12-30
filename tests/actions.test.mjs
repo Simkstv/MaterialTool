@@ -366,7 +366,21 @@ test('stickers are mapped, normalized, validated, and preserve action detail fie
   assert.equal(payload.helpersCount, detail.helpersCount)
   assert.equal(payload.participantMembers.length, 1)
   assert.equal(payload.participantMembers[0].userId, '101')
+  assert.equal(payload.icon, detail.icon)
+  assert.equal(payload.color, detail.color)
   assert.equal(payload.stickers.length, 2)
   assert.equal(payload.stickers[0].z, 0)
   assert.equal(validateActionWritePayload(payload, true), null)
+
+  // Explicit appearance overrides icon and color while preserving other fields
+  const styledPayload = buildActionStickersUpdatePayload(detail, rawStickers, {
+    icon: 'flame',
+    color: 'mint',
+  })
+  assert.equal(styledPayload.icon, 'flame')
+  assert.equal(styledPayload.color, 'mint')
+  assert.equal(styledPayload.revision, 4)
+  assert.equal(styledPayload.title, detail.title)
+  assert.equal(styledPayload.stickers.length, 2)
+  assert.equal(validateActionWritePayload(styledPayload, true), null)
 })

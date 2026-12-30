@@ -19,11 +19,15 @@ const open = defineModel<boolean>('open', { required: true })
 
 const props = defineProps<{
   action: ActionItem | null
-  saveStickers?: (actionId: string, stickers: ActionSticker[]) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
+  saveStickers?: (
+    actionId: string,
+    stickers: ActionSticker[],
+    appearance?: { icon?: ActionIconKey, color?: ActionColorKey },
+  ) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
 }>()
 
 const { frontendOnly } = useCurrentUser()
-const { getStickers, setStickers } = useActionStickers()
+const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
 const saving = ref(false)
 const saveError = ref('')
 
@@ -36,9 +40,10 @@ watch(
   ([isOpen, actionId]) => {
     if (isOpen && actionId && props.action) {
       const source = frontendOnly ? getStickers(actionId) : (props.action.stickers ?? [])
+      const savedAppearance = frontendOnly ? getAppearance(actionId) : null
       draftStickers.value = source.map(s => ({ ...s }))
-      draftIcon.value = props.action.icon
-      draftColor.value = props.action.color
+      draftIcon.value = savedAppearance?.icon ?? props.action.icon
+      draftColor.value = savedAppearance?.color ?? props.action.color
       saveError.value = ''
     }
     else if (!isOpen) {
@@ -61,19 +66,27 @@ async function handleSave() {
 
   if (frontendOnly || !props.saveStickers) {
     setStickers(props.action.id, normalized)
+    setAppearance(props.action.id, {
+      icon: draftIcon.value,
+      color: draftColor.value,
+    })
+    toast.success('Card gespeichert.')
     open.value = false
     return
   }
 
   saving.value = true
   try {
-    const result = await props.saveStickers(props.action.id, normalized)
+    const result = await props.saveStickers(props.action.id, normalized, {
+      icon: draftIcon.value,
+      color: draftColor.value,
+    })
     if (result.status === 'success') {
-      toast.success('Sticker gespeichert.')
+      toast.success('Card gespeichert.')
       open.value = false
     }
     else if (result.status === 'error') {
-      saveError.value = result.error || 'Die Sticker konnten nicht gespeichert werden.'
+      saveError.value = result.error || 'Die Änderungen konnten nicht gespeichert werden.'
       toast.error(saveError.value)
     }
     else {

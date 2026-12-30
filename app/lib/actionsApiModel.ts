@@ -796,14 +796,15 @@ export function validateActionStickers(stickers: readonly ActionStickerApiDto[])
 export function buildActionStickersUpdatePayload(
   detail: ActionDetailApiDto,
   stickers: readonly ActionStickerApiDto[],
+  appearance?: { icon?: ActionIconKey, color?: ActionColorKey },
 ): ActionWritePayload {
   return {
     title: detail.title,
     startDate: detail.startDate,
     endDate: detail.endDate,
     scope: detail.scope,
-    icon: detail.icon,
-    color: detail.color,
+    icon: appearance?.icon ?? detail.icon,
+    color: appearance?.color ?? detail.color,
     stickers: normalizeActionStickersForApi(stickers),
     locationName: detail.locationName,
     locationAddress: detail.locationAddress,

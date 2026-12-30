@@ -12,6 +12,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import {
   GERMAN_MONTHS,
   getActionMonthIndex,
@@ -40,7 +41,11 @@ const props = defineProps<{
   actions: ActionItem[]
   years: number[]
   skipInitialScroll?: boolean
-  saveStickers?: (actionId: string, stickers: ActionSticker[]) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
+  saveStickers?: (
+    actionId: string,
+    stickers: ActionSticker[],
+    appearance?: { icon?: ActionIconKey, color?: ActionColorKey },
+  ) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
 }>()
 
 const emit = defineEmits<{
@@ -620,7 +625,7 @@ function getStackLayerClass(index: number, total: number): string {
                 </ContextMenuItem>
                 <ContextMenuItem @select="openStickerModal(cell.actions[0]!)">
                   <Sticker class="size-4" />
-                  Sticker gestalten
+                  Card gestalten
                 </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
@@ -756,7 +761,7 @@ function getStackLayerClass(index: number, total: number): string {
                   </ContextMenuItem>
                   <ContextMenuItem @select="openStickerModal(action)">
                     <Sticker class="size-4" />
-                    Sticker gestalten
+                    Card gestalten
                   </ContextMenuItem>
                 </ContextMenuContent>
               </ContextMenu>

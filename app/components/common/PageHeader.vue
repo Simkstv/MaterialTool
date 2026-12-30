@@ -2,11 +2,17 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component, HTMLAttributes } from 'vue'
-import { ChevronLeft } from '@lucide/vue'
+import { ChevronLeft, Trash2 } from '@lucide/vue'
 import { cn } from '@/lib/utils'
 
 import { Badge } from '@/components/ui/badge'
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu'
 import {
   Tabs,
   TabsList,
@@ -19,6 +25,7 @@ interface PageTab {
   icon?: Component
   badge?: string | number
   disabled?: boolean
+  removable?: boolean
 }
 
 const props = withDefaults(defineProps<{
@@ -52,6 +59,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'sticky-change': [visible: boolean]
   back: [event: MouseEvent]
+  'remove-tab': [value: string]
 }>()
 
 const mobileActionsResetClass = 'max-md:[&_[data-variant=outline]]:border-transparent max-md:[&_[data-variant=outline]]:bg-transparent max-md:[&_[data-variant=outline]]:shadow-none max-md:[&_[data-variant=outline]]:hover:bg-accent max-md:[&_[data-variant=outline]]:hover:text-accent-foreground max-md:[&_[data-variant=outline]]:active:bg-foreground/10 max-md:[&_[data-variant=outline]]:active:text-accent-foreground max-md:dark:[&_[data-variant=outline]]:border-transparent max-md:dark:[&_[data-variant=outline]]:bg-transparent max-md:dark:[&_[data-variant=outline]]:hover:bg-accent/50 max-md:dark:[&_[data-variant=outline]]:active:bg-foreground/15'
@@ -322,35 +330,79 @@ onBeforeUnmount(() => {
             )"
             @scroll="updateTabScrollFades"
           >
-            <TabsList
-              variant="nav"
-              class="relative z-10 gap-1 md:gap-0"
-            >
-              <TabsTrigger
-                v-for="tab in tabs"
-                :key="tab.value"
-                :value="tab.value"
-                :disabled="tab.disabled"
+            <div class="relative z-10 flex w-max items-center gap-1">
+              <TabsList
                 variant="nav"
+                class="gap-1 md:gap-0"
               >
-                <!-- Tab icon -->
-                <component
-                  :is="tab.icon"
-                  v-if="tab.icon"
-                  class="size-4 shrink-0"
-                />
-
-                {{ tab.label }}
-
-                <!-- Optional badge -->
-                <Badge
-                  v-if="tab.badge !== undefined"
-                  size="sm"
+                <template
+                  v-for="tab in tabs"
+                  :key="tab.value"
                 >
-                  {{ tab.badge }}
-                </Badge>
-              </TabsTrigger>
-            </TabsList>
+                  <ContextMenu v-if="tab.removable">
+                    <ContextMenuTrigger as-child>
+                      <TabsTrigger
+                        :value="tab.value"
+                        :disabled="tab.disabled"
+                        variant="nav"
+                      >
+                        <!-- Tab icon -->
+                        <component
+                          :is="tab.icon"
+                          v-if="tab.icon"
+                          class="size-4 shrink-0"
+                        />
+
+                        {{ tab.label }}
+
+                        <!-- Optional badge -->
+                        <Badge
+                          v-if="tab.badge !== undefined"
+                          size="sm"
+                        >
+                          {{ tab.badge }}
+                        </Badge>
+                      </TabsTrigger>
+                    </ContextMenuTrigger>
+                    <ContextMenuContent class="w-44">
+                      <ContextMenuItem
+                        variant="destructive"
+                        @select="emit('remove-tab', tab.value)"
+                      >
+                        <Trash2 class="size-4" />
+                        Tab entfernen
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
+
+                  <TabsTrigger
+                    v-else
+                    :value="tab.value"
+                    :disabled="tab.disabled"
+                    variant="nav"
+                  >
+                    <!-- Tab icon -->
+                    <component
+                      :is="tab.icon"
+                      v-if="tab.icon"
+                      class="size-4 shrink-0"
+                    />
+
+                    {{ tab.label }}
+
+                    <!-- Optional badge -->
+                    <Badge
+                      v-if="tab.badge !== undefined"
+                      size="sm"
+                    >
+                      {{ tab.badge }}
+                    </Badge>
+                  </TabsTrigger>
+                </template>
+              </TabsList>
+
+              <slot name="tabs-append" />
+            </div>
           </div>
 
           <!-- Edge fade masks for horizontal scroll affordance -->

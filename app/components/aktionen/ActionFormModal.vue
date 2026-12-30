@@ -5,16 +5,27 @@ import type { DateRange } from 'reka-ui'
 import {
   CalendarDays,
   CalendarRange,
+  Loader2,
   MapPin,
   Package,
   ShoppingCart,
   Trash2,
+  X,
 } from '@lucide/vue'
 
 import ActionCardEditor from '@/components/aktionen/ActionCardEditor.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Combobox,
+  ComboboxAnchor,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -30,6 +41,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useLocationAutocomplete, type LocationSuggestion } from '@/composables/useLocationAutocomplete'
 import {
   DEFAULT_ACTION_APPEARANCE,
   type ActionColorKey,
@@ -54,6 +66,8 @@ export interface ActionFormInitialValues {
   scope: ActionScope
   locationName?: string
   locationAddress?: string
+  locationLat?: number | null
+  locationLon?: number | null
   icon: ActionIconKey
   color: ActionColorKey
   stickers?: ActionSticker[]
@@ -67,6 +81,9 @@ export interface ActionFormSubmitPayload {
   endDate: string
   scope: ActionScope
   locationName: string
+  locationAddress: string
+  locationLat: number | null
+  locationLon: number | null
   icon: ActionIconKey
   color: ActionColorKey
   stickers: ActionSticker[]
@@ -117,6 +134,9 @@ const form = reactive({
   endDate: '',
   scope: 'Stamm' as ActionScope,
   locationName: '',
+  locationAddress: '',
+  locationLat: null as number | null,
+  locationLon: null as number | null,
   icon: DEFAULT_ACTION_APPEARANCE.icon as ActionIconKey,
   color: DEFAULT_ACTION_APPEARANCE.color as ActionColorKey,
   stickers: [] as ActionSticker[],
@@ -126,6 +146,63 @@ const form = reactive({
 const stickersOpen = ref(false)
 const datePopoverOpen = ref(false)
 const confirmArchive = ref(false)
+
+const isLocationDropdownOpen = ref(false)
+const {
+  suggestions: locationSuggestions,
+  isLoading: isSearchingLocation,
+  hasSearched: hasSearchedLocation,
+  error: locationSearchError,
+  search: searchLocationSuggestions,
+  clear: clearLocationSuggestions,
+} = useLocationAutocomplete()
+
+watch(
+  [locationSuggestions, locationSearchError, hasSearchedLocation, isSearchingLocation, () => form.locationName],
+  () => {
+    const query = form.locationName.trim()
+    if (query.length < 2) {
+      isLocationDropdownOpen.value = false
+      return
+    }
+    if (form.locationLat !== null && form.locationLon !== null) {
+      isLocationDropdownOpen.value = false
+      return
+    }
+    isLocationDropdownOpen.value = (
+      locationSuggestions.value.length > 0
+      || Boolean(locationSearchError.value)
+      || (hasSearchedLocation.value && !isSearchingLocation.value)
+    )
+  },
+)
+
+function handleLocationQueryInput(value: string | number) {
+  const query = String(value)
+  form.locationName = query
+  form.locationAddress = ''
+  form.locationLat = null
+  form.locationLon = null
+  searchLocationSuggestions(query)
+}
+
+function selectLocationSuggestion(suggestion: LocationSuggestion) {
+  form.locationName = suggestion.name
+  form.locationAddress = suggestion.address
+  form.locationLat = suggestion.lat
+  form.locationLon = suggestion.lon
+  isLocationDropdownOpen.value = false
+  clearLocationSuggestions()
+}
+
+function clearLocation() {
+  form.locationName = ''
+  form.locationAddress = ''
+  form.locationLat = null
+  form.locationLon = null
+  isLocationDropdownOpen.value = false
+  clearLocationSuggestions()
+}
 
 function safeParseDate(iso: string): DateValue | undefined {
   if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return undefined
@@ -199,6 +276,8 @@ watch(
   (isOpen) => {
     if (!isOpen) {
       datePopoverOpen.value = false
+      isLocationDropdownOpen.value = false
+      clearLocationSuggestions()
       confirmArchive.value = false
       return
     }
@@ -207,12 +286,17 @@ watch(
     form.endDate = props.initialValues.endDate
     form.scope = props.initialValues.scope
     form.locationName = props.initialValues.locationName ?? ''
+    form.locationAddress = props.initialValues.locationAddress ?? ''
+    form.locationLat = props.initialValues.locationLat ?? null
+    form.locationLon = props.initialValues.locationLon ?? null
     form.icon = props.initialValues.icon
     form.color = props.initialValues.color
     form.stickers = (props.initialValues.stickers ?? []).map(s => ({ ...s }))
     form.modules = props.initialValues.modules ? [...props.initialValues.modules] : ['planner', 'shopping']
     stickersOpen.value = false
     datePopoverOpen.value = false
+    isLocationDropdownOpen.value = false
+    clearLocationSuggestions()
     confirmArchive.value = false
   },
   { immediate: true },
@@ -234,6 +318,9 @@ function handleSubmit() {
     endDate: form.endDate || form.startDate,
     scope: form.scope,
     locationName: form.locationName.trim(),
+    locationAddress: form.locationAddress.trim(),
+    locationLat: form.locationLat,
+    locationLon: form.locationLon,
     icon: form.icon,
     color: form.color,
     stickers: form.stickers.map(s => ({ ...s })),
@@ -329,11 +416,8 @@ function handleCancel() {
           </Popover>
         </div>
 
-        <!-- Ebene / Stufe (+ Ort in edit mode) -->
-        <div
-          v-if="props.mode === 'edit'"
-          class="grid grid-cols-[130px_minmax(0,1fr)] gap-3"
-        >
+        <!-- Ebene / Stufe + Ort (mit Autocomplete) -->
+        <div class="grid grid-cols-[130px_minmax(0,1fr)] gap-3">
           <div class="flex flex-col gap-1.5">
             <Label for="action-form-scope">Ebene / Stufe</Label>
             <Select v-model="form.scope">
@@ -349,31 +433,76 @@ function handleCancel() {
           </div>
           <div class="flex flex-col gap-1.5">
             <Label for="action-form-location">Ort</Label>
-            <div class="relative flex items-center">
-              <MapPin class="pointer-events-none absolute left-3 size-4 text-muted-foreground" aria-hidden="true" />
-              <Input
-                id="action-form-location"
-                v-model="form.locationName"
-                placeholder="Ort offen"
-                maxlength="200"
-                class="pl-9"
-              />
-            </div>
-          </div>
-        </div>
+            <Combobox
+              v-model:open="isLocationDropdownOpen"
+              :ignore-filter="true"
+              :reset-search-term-on-blur="false"
+              :reset-search-term-on-select="false"
+            >
+              <ComboboxAnchor class="relative flex items-center">
+                <Loader2
+                  v-if="isSearchingLocation"
+                  class="pointer-events-none absolute left-3 size-4 animate-spin text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <MapPin
+                  v-else
+                  class="pointer-events-none absolute left-3 size-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <ComboboxInput
+                  id="action-form-location"
+                  :model-value="form.locationName"
+                  placeholder="Ort oder Adresse suchen …"
+                  maxlength="200"
+                  class="h-10 w-full pr-8 pl-9"
+                  @update:model-value="handleLocationQueryInput"
+                />
+                <button
+                  v-if="form.locationName"
+                  type="button"
+                  aria-label="Ort leeren"
+                  class="absolute right-2 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
+                  @click="clearLocation"
+                >
+                  <X class="size-3.5" />
+                </button>
+              </ComboboxAnchor>
 
-        <div v-else class="flex flex-col gap-1.5">
-          <Label for="action-form-scope">Ebene / Stufe</Label>
-          <Select v-model="form.scope">
-            <SelectTrigger id="action-form-scope" class="w-full">
-              <SelectValue placeholder="Stufe wählen" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="scope in ACTION_SCOPES" :key="scope" :value="scope">
-                {{ scope }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+              <ComboboxList>
+                <ComboboxGroup
+                  v-if="locationSuggestions.length > 0"
+                  aria-label="Ortsvorschläge"
+                >
+                  <ComboboxItem
+                    v-for="suggestion in locationSuggestions"
+                    :key="suggestion.id"
+                    :value="suggestion"
+                    @select.prevent="selectLocationSuggestion(suggestion)"
+                  >
+                    <MapPin class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span class="truncate text-sm font-medium leading-4 text-foreground">
+                        {{ suggestion.name }}
+                      </span>
+                      <span
+                        v-if="suggestion.address"
+                        class="truncate text-xs leading-4 text-muted-foreground"
+                      >
+                        {{ suggestion.address }}
+                      </span>
+                    </span>
+                  </ComboboxItem>
+                </ComboboxGroup>
+                <ComboboxEmpty v-else-if="locationSearchError">
+                  {{ locationSearchError }}
+                </ComboboxEmpty>
+                <ComboboxEmpty v-else-if="hasSearchedLocation && !isSearchingLocation && form.locationName.trim().length >= 2">
+                  Keine Treffer gefunden.
+                </ComboboxEmpty>
+              </ComboboxList>
+            </Combobox>
+          </div>
         </div>
 
         <!-- Module auswählen (Asana-inspired, subtle bg-muted + foreground outline) -->

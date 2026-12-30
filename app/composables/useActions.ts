@@ -3,6 +3,7 @@ import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { actionApi } from '@/services/actionApi'
+import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import {
   buildActionStickersUpdatePayload,
   createActionListReadSession,
@@ -218,6 +219,7 @@ export function useActions() {
   async function saveActionStickers(
     actionId: string,
     stickers: readonly ActionStickerApiDto[],
+    appearance?: { icon?: ActionIconKey, color?: ActionColorKey },
   ): Promise<ActionMutationResult<ActionDetailApiDto>> {
     const active = context.value
     if (!active) return { status: 'stale' }
@@ -228,7 +230,7 @@ export function useActions() {
       const rawDetail = await actionApi.getById(active.organizationId, actionId)
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
       const detail = mapActionDetail(rawDetail, active.organizationId, actionId)
-      const payload = buildActionStickersUpdatePayload(detail, stickers)
+      const payload = buildActionStickersUpdatePayload(detail, stickers, appearance)
       const validationError = validateActionWritePayload(payload, true)
       if (validationError) return { status: 'error', error: validationError }
 

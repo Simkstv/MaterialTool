@@ -300,15 +300,28 @@ function getStickerHitStyle(sticker: ActionSticker, idx: number) {
   }
 }
 
-function selectStamp(emoji: string) {
+function selectStamp(emoji: string, event?: MouseEvent) {
   if (activeStampEmoji.value === emoji) {
     activeStampEmoji.value = null
     return
+  }
+  if (event) {
+    if (event.clientX !== 0 || event.clientY !== 0) {
+      pointerX.value = event.clientX
+      pointerY.value = event.clientY
+    }
+    else if (event.currentTarget instanceof HTMLElement) {
+      const rect = event.currentTarget.getBoundingClientRect()
+      pointerX.value = rect.left + rect.width / 2
+      pointerY.value = rect.top + rect.height / 2
+    }
   }
   activeStampEmoji.value = emoji
   pendingStampAngle.value = randomStickerAngle()
   pendingStampScale.value = randomStickerScale()
   selectedStickerId.value = null
+  isMagnetCheckActive.value = false
+  isOverCheck.value = false
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -837,7 +850,7 @@ defineExpose({ resetTransientState })
                     ? 'scale-95 opacity-35'
                     : 'opacity-100 hover:-translate-y-0.5 hover:scale-110',
                 )"
-                @click="selectStamp(item.id)"
+                @click="selectStamp(item.id, $event)"
               >
                 <img
                   v-if="isClient"

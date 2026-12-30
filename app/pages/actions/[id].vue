@@ -21,6 +21,7 @@ import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/akt
 import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialGroups } from '@/composables/useMaterialGroups'
@@ -57,6 +58,13 @@ import {
   type ActionColorKey,
   type ActionIconKey,
 } from '@/lib/actionAppearance'
+import {
+  ALL_MODULE_TAB_VALUES,
+  moduleKeysToTabValues,
+  readStoredActionModuleTabs,
+  tabValuesToModuleKeys,
+  writeStoredActionModuleTabs,
+} from '@/lib/actionModules'
 import { formatFileSize } from '@/lib/format'
 import type { Material } from '@/components/material/materialConfig'
 import { cn } from '@/lib/utils'
@@ -64,6 +72,14 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -102,6 +118,7 @@ const {
   updateRecentActionTitle,
 } = useRecentActions()
 const { syncRemoteWorkgroups } = useActionWorkgroups()
+const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
 
 // Optional catalogs for action-linked material list (self-guarded by permissions & modules)
 const materialInventory = useMaterialInventory()
@@ -236,6 +253,17 @@ const titleDraft = ref(actionTitle.value)
 const titleBeforeEdit = ref(actionTitle.value)
 const actionIcon = ref<ActionIconKey>(matchedMockAction.value?.icon ?? DEFAULT_ACTION_APPEARANCE.icon)
 const actionColor = ref<ActionColorKey>(matchedMockAction.value?.color ?? DEFAULT_ACTION_APPEARANCE.color)
+
+watch(
+  [actionId, () => matchedMockAction.value?.id],
+  () => {
+    if (!frontendOnly) return
+    const saved = getAppearance(actionId.value)
+    if (saved?.icon) actionIcon.value = saved.icon
+    if (saved?.color) actionColor.value = saved.color
+  },
+  { immediate: true },
+)
 
 const actionDateRange = computed(() => {
   if (detail.value) {
@@ -451,29 +479,84 @@ const settingsInitialValues = ref<ActionFormInitialValues>({
 })
 
 function openSettingsModal() {
-  if (!detail.value) return
-  settingsInitialValues.value = {
-    id: detail.value.id,
-    title: detail.value.title,
-    startDate: detail.value.startDate,
-    endDate: detail.value.endDate,
-    scope: detail.value.scope,
-    icon: detail.value.icon,
-    color: detail.value.color,
-    locationName: detail.value.locationName,
-    stickers: detail.value.stickers.map(s => ({ ...s })),
-    modules: ['planner', 'shopping'],
+  if (detail.value) {
+    settingsInitialValues.value = {
+      id: detail.value.id,
+      title: detail.value.title,
+      startDate: detail.value.startDate,
+      endDate: detail.value.endDate,
+      scope: detail.value.scope,
+      icon: detail.value.icon,
+      color: detail.value.color,
+      locationName: detail.value.locationName,
+      locationAddress: detail.value.locationAddress,
+      locationLat: detail.value.locationLat,
+      locationLon: detail.value.locationLon,
+      stickers: detail.value.stickers.map(s => ({ ...s })),
+      modules: tabValuesToModuleKeys(enabledModuleTabs.value),
+    }
+  }
+  else if (frontendOnly) {
+    const mock = matchedMockAction.value
+    const savedAppearance = getAppearance(actionId.value)
+    settingsInitialValues.value = {
+      id: actionId.value,
+      title: actionTitle.value || mock?.title || 'Sommerlager',
+      startDate: mock?.startDate ?? '2027-05-14',
+      endDate: mock?.endDate ?? '2027-05-27',
+      scope: mock?.scope ?? 'Stamm',
+      icon: savedAppearance?.icon ?? actionIcon.value,
+      color: savedAppearance?.color ?? actionColor.value,
+      locationName: mock?.location === 'Ort offen' ? '' : (mock?.location ?? ''),
+      stickers: getStickers(actionId.value).map(s => ({ ...s })),
+      modules: tabValuesToModuleKeys(enabledModuleTabs.value),
+    }
+  }
+  else {
+    return
   }
   settingsError.value = ''
   confirmArchive.value = false
   settingsOpen.value = true
 }
 
+function applyModuleSelectionFromForm(modules: ActionFormSubmitPayload['modules']) {
+  const nextTabs = moduleKeysToTabValues(modules, enabledModuleTabs.value)
+  enabledModuleTabs.value = nextTabs
+  writeStoredActionModuleTabs(actionId.value, nextTabs)
+  if (!tabs.value.some(tab => tab.value === activeTab.value)) {
+    activeTab.value = 'overview'
+  }
+}
+
 async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
   settingsError.value = ''
+  if (frontendOnly) {
+    const normalizedStickers = normalizeActionStickersForApi(formPayload.stickers)
+    actionTitle.value = formPayload.title
+    titleDraft.value = formPayload.title
+    titleBeforeEdit.value = formPayload.title
+    actionIcon.value = formPayload.icon
+    actionColor.value = formPayload.color
+    setStickers(actionId.value, normalizedStickers)
+    setAppearance(actionId.value, {
+      icon: formPayload.icon,
+      color: formPayload.color,
+    })
+    applyModuleSelectionFromForm(formPayload.modules)
+    updateRecentActionTitle(actionId.value, formPayload.title)
+    updateRecentActionAppearance(actionId.value, {
+      icon: formPayload.icon,
+      color: formPayload.color,
+    })
+    settingsOpen.value = false
+    toast.success('Einstellungen gespeichert (Demo-Modus)')
+    return
+  }
   const current = detail.value
   const nextLocationName = formPayload.locationName.trim()
   const locationChanged = current !== null && nextLocationName !== current.locationName.trim()
+  const hasPickedCoords = formPayload.locationLat !== null && formPayload.locationLon !== null
   const ok = await persistActionPatch({
     title: formPayload.title,
     startDate: formPayload.startDate,
@@ -483,9 +566,20 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
     color: formPayload.color,
     stickers: normalizeActionStickersForApi(formPayload.stickers),
     locationName: nextLocationName,
-    ...(locationChanged ? { locationLat: null, locationLon: null } : {}),
+    ...(hasPickedCoords
+      ? {
+          locationAddress: formPayload.locationAddress,
+          locationLat: formPayload.locationLat,
+          locationLon: formPayload.locationLon,
+        }
+      : locationChanged
+        ? { locationAddress: '', locationLat: null, locationLon: null }
+        : {}),
   }, 'Einstellungen gespeichert')
-  if (ok) settingsOpen.value = false
+  if (ok) {
+    applyModuleSelectionFromForm(formPayload.modules)
+    settingsOpen.value = false
+  }
 }
 
 async function handleArchiveAction() {
@@ -1116,15 +1210,46 @@ async function handleDeleteWorkgroup(workgroup: ActionWorkgroupApiDto) {
 // ---------------------------------------------------------------------------
 // Tabs & lifecycle
 // ---------------------------------------------------------------------------
-const tabs = [
-  { label: 'Übersicht', value: 'overview', icon: LayoutGrid },
-  { label: 'Planer', value: 'calendar', icon: CalendarDays },
-  { label: 'Einkaufsliste', value: 'shoppinglist', icon: ShoppingCart },
-  { label: 'Materialliste', value: 'materiallist', icon: Package },
-  { label: 'Teilnehmende', value: 'teilnehmer', icon: UsersRound },
-]
+const ALL_TABS = [
+  { label: 'Übersicht', value: 'overview', icon: LayoutGrid, removable: false },
+  { label: 'Planer', value: 'calendar', icon: CalendarDays, removable: true },
+  { label: 'Einkaufsliste', value: 'shoppinglist', icon: ShoppingCart, removable: true },
+  { label: 'Materialliste', value: 'materiallist', icon: Package, removable: true },
+  { label: 'Teilnehmende', value: 'teilnehmer', icon: UsersRound, removable: true },
+] as const
 
-const validTabValues = new Set(tabs.map(tab => tab.value))
+const validTabValues = new Set<string>(ALL_TABS.map(tab => tab.value))
+
+const enabledModuleTabs = ref<string[]>([...ALL_MODULE_TAB_VALUES])
+
+const tabs = computed(() =>
+  ALL_TABS.filter(tab => !tab.removable || enabledModuleTabs.value.includes(tab.value)),
+)
+
+const availableModuleTabs = computed(() =>
+  ALL_TABS.filter(tab => tab.removable && !enabledModuleTabs.value.includes(tab.value)),
+)
+
+function handleRemoveTab(value: string) {
+  const target = ALL_TABS.find(tab => tab.value === value)
+  if (!target || !target.removable) return
+  enabledModuleTabs.value = enabledModuleTabs.value.filter(v => v !== value)
+  writeStoredActionModuleTabs(actionId.value, enabledModuleTabs.value)
+  if (activeTab.value === value) {
+    activeTab.value = 'overview'
+  }
+  toast.success(`Tab „${target.label}“ entfernt`)
+}
+
+function handleAddTab(value: string) {
+  const target = ALL_TABS.find(tab => tab.value === value)
+  if (!target || !target.removable) return
+  if (!enabledModuleTabs.value.includes(value)) {
+    enabledModuleTabs.value = [...enabledModuleTabs.value, value]
+    writeStoredActionModuleTabs(actionId.value, enabledModuleTabs.value)
+  }
+  activeTab.value = value
+}
 
 function resolveTabFromQuery(value: unknown): string | null {
   return typeof value === 'string' && validTabValues.has(value) ? value : null
@@ -1134,8 +1259,20 @@ const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
 const isBodyMounted = ref(false)
 const isBodyVisible = ref(false)
 
+watch(actionId, (id) => {
+  if (!import.meta.client) return
+  enabledModuleTabs.value = readStoredActionModuleTabs(id)
+  if (!tabs.value.some(tab => tab.value === activeTab.value)) {
+    activeTab.value = 'overview'
+  }
+})
+
 onMounted(() => {
   mounted = true
+  enabledModuleTabs.value = readStoredActionModuleTabs(actionId.value)
+  if (!tabs.value.some(tab => tab.value === activeTab.value)) {
+    activeTab.value = 'overview'
+  }
   isBodyMounted.value = true
   requestAnimationFrame(() => {
     isBodyVisible.value = true
@@ -1193,7 +1330,42 @@ watch(activeTab, (tab) => {
       parent-to="/actions"
       title-transition-name="action-hero-title"
       @back="router.push('/actions')"
+      @remove-tab="handleRemoveTab"
     >
+      <template #tabs-append>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              class="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label="Modul hinzufügen"
+              title="Modul hinzufügen"
+            >
+              <Plus class="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" class="w-48">
+            <DropdownMenuLabel>Module</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              v-for="mod in availableModuleTabs"
+              :key="mod.value"
+              @select="handleAddTab(mod.value)"
+            >
+              <component :is="mod.icon" class="size-4 shrink-0" />
+              {{ mod.label }}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="availableModuleTabs.length === 0"
+              disabled
+            >
+              Alle Module aktiv
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </template>
       <template #title-prefix>
         <ActionAppearancePicker
           v-model:icon="actionIcon"
@@ -1621,7 +1793,7 @@ watch(activeTab, (tab) => {
 
     <!-- Action Settings & Archive Modal -->
     <ActionFormModal
-      v-if="detail"
+      v-if="detail || frontendOnly"
       v-model:open="settingsOpen"
       mode="edit"
       :initial-values="settingsInitialValues"
