@@ -2,6 +2,7 @@ import { computed, onScopeDispose, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useDashboardDemoSync } from '@/composables/useDashboardDemoSync'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { cookbookApi } from '@/services/cookbookApi'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
@@ -446,6 +447,14 @@ export function useRecipes() {
   async function addRecipe(recipe: RecipeOption): Promise<{ ok: boolean; error?: string; recipe?: RecipeOption }> {
     if (frontendOnly) {
       sharedRecipes.value = [recipe, ...sharedRecipes.value]
+      useDashboardDemoSync().addNewsItem({
+        kind: 'recipe',
+        actor: user.value.firstName?.trim() || 'Du',
+        verb: 'hat ein Rezept angelegt:',
+        subject: recipe.name,
+        areaLabel: 'Kochbuch',
+        to: '/cookbook',
+      })
       return { ok: true, recipe }
     }
     const ctx = getContext()
@@ -486,6 +495,14 @@ export function useRecipes() {
       sharedRecipes.value = sharedRecipes.value.map(recipe =>
         recipe.id === id ? updated : recipe,
       )
+      useDashboardDemoSync().addNewsItem({
+        kind: 'recipe',
+        actor: user.value.firstName?.trim() || 'Du',
+        verb: 'hat ein Rezept bearbeitet:',
+        subject: updated.name,
+        areaLabel: 'Kochbuch',
+        to: '/cookbook',
+      })
       return { ok: true, recipe: updated }
     }
     const ctx = getContext()

@@ -45,7 +45,8 @@ public sealed record ActionSummaryDto(
   bool HasContent,
   uint Revision,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  bool IsAssigned = false
 );
 
 public sealed record ActionOrganizationMemberDto(
@@ -69,7 +70,8 @@ public sealed record ActionWorkgroupDto(
   uint Revision,
   IReadOnlyList<string> MemberIds,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  bool IsAssigned = false
 );
 
 public sealed record ActionTaskDto(
@@ -84,7 +86,8 @@ public sealed record ActionTaskDto(
   uint Position,
   uint Revision,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  bool IsAssigned = false
 );
 
 public sealed record ActionNoteDto(
@@ -98,7 +101,8 @@ public sealed record ActionNoteDto(
   bool IsPinned,
   uint Revision,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  bool IsAssigned = false
 );
 
 public sealed record ActionAttachmentMetaDto(
@@ -139,7 +143,8 @@ public sealed record ActionMaterialItemDto(
   uint Position,
   uint Revision,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  bool IsAssigned = false
 );
 
 public sealed record ActionDetailDto(
@@ -170,7 +175,8 @@ public sealed record ActionDetailDto(
   IReadOnlyList<ActionAttachmentMetaDto> Attachments,
   IReadOnlyList<ActionMaterialItemDto> MaterialItems,
   IReadOnlyList<ActionOrganizationMemberDto> OrganizationMembers,
-  bool CanArchive
+  bool CanArchive,
+  bool IsAssigned = false
 );
 
 // --------------------------------------------------

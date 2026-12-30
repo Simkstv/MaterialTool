@@ -13,8 +13,11 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useActions } from '@/composables/useActions'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useDashboardDemoSync } from '@/composables/useDashboardDemoSync'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { getDurationDays, type ActionItem } from '@/lib/actionsData'
 import { berlinCalendarDate } from '@/lib/format'
+import { isValidRealtimeId } from '@/lib/realtimeEvents'
 
 interface ApiDashboardTodoDto {
   id: string
@@ -51,6 +54,7 @@ interface ApiDashboardSummaryDto {
 const router = useRouter()
 const { user, activeOrganization, activeOrganizationId, frontendOnly } = useCurrentUser()
 const { actionItems: liveActionItems } = useActions()
+const demoSync = useDashboardDemoSync()
 
 // Dev-only demo actions matching app/pages/actions/index.vue
 const demoSeedActions = ref<ActionItem[]>([])
@@ -60,11 +64,14 @@ if (import.meta.dev && frontendOnly) {
   })
 }
 
-const sourceActions = computed<ActionItem[]>(() =>
-  import.meta.dev && frontendOnly
+const sourceActions = computed<ActionItem[]>(() => {
+  const all = import.meta.dev && frontendOnly
     ? demoSeedActions.value
-    : liveActionItems.value,
-)
+    : liveActionItems.value
+  return all.filter(a => a.isAssigned === true)
+})
+
+const assignedActionIds = computed(() => new Set(sourceActions.value.map(a => a.id)))
 
 const todayIso = computed(() => {
   const d = berlinCalendarDate(new Date())
@@ -201,134 +208,65 @@ watch(
   { immediate: true },
 )
 
+const realtimeTarget = computed(() => {
+  if (frontendOnly) return null
+  const orgId = activeOrganizationId.value
+  if (!orgId || !isValidRealtimeId(orgId)) return null
+  return { organizationId: orgId }
+})
+
+const DASHBOARD_REFRESH_EVENTS = new Set([
+  'action.changed',
+  'action.task.changed',
+  'action.material.changed',
+  'cookbook.recipes.changed',
+  'cookbook.shopping.changed',
+  'material.changed',
+  'damage.changed',
+])
+
+if (!frontendOnly && import.meta.client) {
+  useRealtimeEvents({
+    target: realtimeTarget,
+    onEvent(event) {
+      if (DASHBOARD_REFRESH_EVENTS.has(event.type)) {
+        void loadDashboardSummary()
+      }
+    },
+    onReconnect() {
+      void loadDashboardSummary()
+    },
+  })
+}
+
 const isDevDemo = import.meta.dev && frontendOnly
 
-// Dev/frontendOnly preview examples (live mode renders real DB data or clean empty states).
-const demoTodos = ref<DashboardTodoItem[]>(
-  isDevDemo
-    ? [
-        {
-          id: 'dash-todo-1',
-          actionId: 'winterlager-2027',
-          actionTitle: 'Winterlager 2027',
-          title: 'Feuerholz & Zeltplatz abklären',
-          done: false,
-          dueDate: '05. Jan',
-          targetLabel: 'Öffnen',
-        },
-        {
-          id: 'dash-todo-2',
-          actionId: 'leiterrunde',
-          actionTitle: 'Leiterrunde',
-          title: 'Essen geplant',
-          done: false,
-          dueDate: '08. Jan',
-          targetLabel: 'Einkaufsliste',
-          targetTab: 'shoppinglist',
-        },
-        {
-          id: 'dash-todo-3',
-          actionId: 'winterlager-2027',
-          actionTitle: 'Winterlager 2027',
-          title: 'Material geplant',
-          done: false,
-          dueDate: '20. Jan',
-          targetLabel: 'Materialliste',
-          targetTab: 'materiallist',
-        },
-        {
-          id: 'dash-todo-done-1',
-          actionId: 'leiterrunde',
-          actionTitle: 'Leiterrunde',
-          title: 'Ort reserviert',
-          done: true,
-        },
-        {
-          id: 'dash-todo-done-2',
-          actionId: 'winterlager-2027',
-          actionTitle: 'Winterlager 2027',
-          title: 'Anmeldung gestartet',
-          done: true,
-        },
-      ]
-    : [],
+const demoTodos = computed<DashboardTodoItem[]>(() =>
+  demoSync.todos.value
+    .filter(t => assignedActionIds.value.size === 0 || assignedActionIds.value.has(t.actionId))
+    .map(t => ({
+      id: t.id,
+      actionId: t.actionId,
+      actionTitle: t.actionTitle,
+      title: t.title,
+      done: t.done,
+      dueDate: t.dueDate,
+      targetLabel: t.targetLabel || 'Öffnen',
+      targetTab: t.targetTab,
+    })),
 )
 
 const demoNews = computed<DashboardNewsItem[]>(() =>
-  isDevDemo
-    ? [
-        {
-          id: 'news-1',
-          kind: 'recipe',
-          actor: 'Anna',
-          verb: 'hat ein Rezept angelegt:',
-          subject: 'Rotes Linsen-Dal',
-          areaLabel: 'Kochbuch',
-          timeLabel: '2 Std.',
-          to: '/cookbook',
-        },
-        {
-          id: 'news-2',
-          kind: 'material',
-          actor: 'Lukas',
-          verb: 'hat die Packliste ergänzt:',
-          subject: 'Winterlager 2027',
-          areaLabel: 'Material',
-          timeLabel: 'Gestern',
-          to: '/material',
-        },
-        {
-          id: 'news-3',
-          kind: 'action',
-          actor: 'Miriam',
-          verb: 'hat eine Aktion erstellt:',
-          subject: 'Tagesaktion Orientierung',
-          areaLabel: 'Aktionen',
-          timeLabel: '2 Tg.',
-          to: '/actions',
-        },
-        {
-          id: 'news-4',
-          kind: 'signup',
-          actor: 'Tim',
-          verb: 'hat sich angemeldet:',
-          subject: 'Leiterrunde',
-          areaLabel: 'Anmeldung',
-          timeLabel: '4 Tg.',
-          to: '/actions',
-        },
-        {
-          id: 'news-5',
-          kind: 'todo',
-          actor: 'Ben',
-          verb: 'hat ein To-Do erledigt:',
-          subject: 'Bus anfragen',
-          areaLabel: 'To-Do',
-          timeLabel: '1 Wo.',
-          to: '/actions',
-        },
-        {
-          id: 'news-6',
-          kind: 'action',
-          actor: 'Clara',
-          verb: 'hat einen Termin angepasst:',
-          subject: 'Pfingstlager',
-          areaLabel: 'Aktionen',
-          timeLabel: '1 Wo.',
-          to: '/actions',
-        },
-        {
-          id: 'news-7',
-          kind: 'material',
-          actor: 'Jonas',
-          verb: 'hat ein Zelt als repariert markiert',
-          subject: '',
-          areaLabel: 'Material',
-          timeLabel: '2 Wo.',
-          to: '/material',
-        },
-      ]
-    : [],
+  demoSync.news.value.map(n => ({
+    id: n.id,
+    kind: n.kind,
+    actor: n.actor,
+    verb: n.verb,
+    subject: n.subject,
+    areaLabel: n.areaLabel,
+    timeLabel: formatRelativeTime(n.createdAt),
+    to: n.to,
+  })),
 )
 
 const displayedTodos = computed<DashboardTodoItem[]>(() =>
@@ -370,10 +308,7 @@ const displayedNews = computed<DashboardNewsItem[]>(() =>
 
 async function handleToggleTodo(payload: { id: string, done: boolean }) {
   if (isDevDemo) {
-    const item = demoTodos.value.find(t => t.id === payload.id)
-    if (item) {
-      item.done = payload.done
-    }
+    demoSync.toggleActionTodo(payload.id, payload.done, user.value.firstName?.trim() || 'Du')
     return
   }
 

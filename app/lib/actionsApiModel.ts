@@ -126,6 +126,7 @@ export interface ActionSummaryApiDto {
   helpersCount: number | null
   participantsLabel: string
   hasContent: boolean
+  isAssigned?: boolean
   revision: number
   createdAt: string
   updatedAt: string
@@ -529,6 +530,7 @@ export function mapActionSummary(payload: unknown, organizationId: string): Acti
     helpersCount: asOptionalUint(row.helpersCount),
     participantsLabel: asString(row.participantsLabel),
     hasContent: row.hasContent,
+    isAssigned: typeof row.isAssigned === 'boolean' ? row.isAssigned : false,
     revision: asUint(row.revision, false),
     createdAt: asString(row.createdAt),
     updatedAt: asString(row.updatedAt),
@@ -837,6 +839,7 @@ export function toActionItem(dto: ActionSummaryApiDto): ActionItem {
     color: dto.color,
     stickers: dto.stickers,
     hasContent: dto.hasContent,
+    isAssigned: dto.isAssigned ?? false,
   }
 }
 

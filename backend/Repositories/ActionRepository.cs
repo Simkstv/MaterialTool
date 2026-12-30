@@ -179,6 +179,19 @@ public sealed class ActionRepository(
     }
   }
 
+  private static bool IsActorAssigned(
+    ulong actorId,
+    ulong? createdByUserId,
+    IReadOnlyList<ActionParticipantMemberDto> participantMembers,
+    bool inWorkgroup
+  )
+  {
+    if (inWorkgroup) return true;
+    if (createdByUserId.HasValue && createdByUserId.Value == actorId) return true;
+    var actorText = IdText(actorId);
+    return participantMembers.Any(m => string.Equals(m.UserId, actorText, StringComparison.Ordinal));
+  }
+
   // --------------------------------------------------
   // Actions CRUD
   // --------------------------------------------------
@@ -199,16 +212,32 @@ public sealed class ActionRepository(
             OR EXISTS (SELECT 1 FROM action_notes n WHERE n.organization_id = a.organization_id AND n.action_id = a.id AND n.archived_at IS NULL)
             OR EXISTS (SELECT 1 FROM action_attachments att WHERE att.organization_id = a.organization_id AND att.action_id = a.id AND att.archived_at IS NULL)
             OR EXISTS (SELECT 1 FROM action_material_items mi WHERE mi.organization_id = a.organization_id AND mi.action_id = a.id AND mi.archived_at IS NULL)
-          ) AS has_content
+          ) AS has_content,
+          a.created_by_user_id,
+          a.participants_json,
+          EXISTS (
+            SELECT 1 FROM action_workgroup_members wm
+            JOIN action_workgroups w ON w.organization_id = wm.organization_id
+              AND w.action_id = wm.action_id
+              AND w.id = wm.workgroup_id
+              AND w.archived_at IS NULL
+            WHERE wm.organization_id = a.organization_id
+              AND wm.action_id = a.id
+              AND wm.user_id = @actor
+          ) AS in_workgroup
         FROM actions a
         WHERE a.organization_id = @org AND a.archived_at IS NULL
         ORDER BY a.start_date ASC, a.id ASC;
-        """, ("@org", orgId));
+        """, ("@org", orgId), ("@actor", actorId));
 
       var items = new List<ActionSummaryDto>();
       await using var reader = await cmd.ExecuteReaderAsync(ct);
       while (await reader.ReadAsync(ct))
       {
+        var createdByUserId = reader.IsDBNull(19) ? (ulong?)null : reader.GetUInt64(19);
+        var participantMembers = ReadParticipantMembers(reader.IsDBNull(20) ? null : reader.GetString(20));
+        var inWorkgroup = Convert.ToBoolean(reader.GetValue(21), CultureInfo.InvariantCulture);
+
         items.Add(new ActionSummaryDto(
           IdText(reader.GetUInt64(0)),
           orgText,
@@ -229,7 +258,8 @@ public sealed class ActionRepository(
           Convert.ToBoolean(reader.GetValue(18), CultureInfo.InvariantCulture),
           reader.GetUInt32(15),
           FormatWallClock(reader.GetDateTime(16)),
-          FormatWallClock(reader.GetDateTime(17))
+          FormatWallClock(reader.GetDateTime(17)),
+          IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup)
         ));
       }
       return items;
@@ -521,7 +551,7 @@ public sealed class ActionRepository(
       ("@position", values.Position.HasValue ? (object)values.Position.Value : DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
 
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.task.edit", new { taskId = IdText(taskId), isDone = values.IsDone }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.task.edit", new { taskId = IdText(taskId), title = values.Title, isDone = values.IsDone }, ct);
     return await ReadTaskByIdAsync(c, t, orgId, actionId, taskId, ct);
   }, ct);
 
@@ -994,13 +1024,14 @@ public sealed class ActionRepository(
     double? locationLat, locationLon;
     uint? participantsCount, helpersCount;
     uint revision;
+    ulong? createdByUserId;
 
     await using (var cmd = Command(c, t, """
       SELECT
         title, start_date, end_date, scope, icon, color, stickers_json,
         location_name, location_address, location_lat, location_lon,
         participants_count, helpers_count, participants_label, participants_json,
-        revision, created_at, updated_at
+        revision, created_at, updated_at, created_by_user_id
       FROM actions
       WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
       """, ("@org", orgId), ("@id", actionId)))
@@ -1026,6 +1057,7 @@ public sealed class ActionRepository(
       revision = reader.GetUInt32(15);
       createdAt = FormatWallClock(reader.GetDateTime(16));
       updatedAt = FormatWallClock(reader.GetDateTime(17));
+      createdByUserId = reader.IsDBNull(18) ? null : reader.GetUInt64(18);
     }
 
     var workgroups = await ReadWorkgroupsAsync(c, t, orgId, actionId, ct);
@@ -1036,6 +1068,9 @@ public sealed class ActionRepository(
     var orgMembers = await ReadOrganizationMembersAsync(c, t, orgId, ct);
 
     var canArchive = await CanArchiveAsync(c, t, actorId, orgId, actionId, ct);
+    var actorText = IdText(actorId);
+    var inWorkgroup = workgroups.Any(w => w.MemberIds.Contains(actorText, StringComparer.Ordinal));
+    var isAssigned = IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup);
 
     var hasContent = workgroups.Count > 0 || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
 
@@ -1044,7 +1079,7 @@ public sealed class ActionRepository(
       locationName, locationAddress, locationLat, locationLon,
       participantsCount, helpersCount, participantsLabel, participantMembers,
       hasContent, revision, createdAt, updatedAt,
-      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive
+      workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, isAssigned
     );
   }
 

@@ -69,7 +69,7 @@ public sealed class DashboardRepository(
     var damagesEnabled = (disabledModules & OrganizationModulePolicy.Damages) == 0;
 
     var todos = actionsEnabled
-      ? await LoadTodosAsync(c, t, orgId, ct)
+      ? await LoadTodosAsync(c, t, actorId, orgId, ct)
       : new DashboardTodosSummaryDto(0, 0, []);
 
     var news = await LoadNewsAsync(c, t, orgId, actionsEnabled, cookbookEnabled, materialEnabled, damagesEnabled, ct);
@@ -78,17 +78,108 @@ public sealed class DashboardRepository(
     return new DashboardSummaryDto(todos, news);
   }
 
-  private static async Task<DashboardTodosSummaryDto> LoadTodosAsync(
+  private static async Task<HashSet<ulong>> LoadAssignedActionIdsAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     CancellationToken ct
   )
   {
+    var actorText = IdText(actorId);
+    var assignedIds = new HashSet<ulong>();
+
+    await using var cmd = Command(c, t, """
+      SELECT
+        a.id,
+        a.created_by_user_id,
+        a.participants_json,
+        EXISTS (
+          SELECT 1 FROM action_workgroup_members wm
+          JOIN action_workgroups w ON w.organization_id = wm.organization_id
+            AND w.action_id = wm.action_id
+            AND w.id = wm.workgroup_id
+            AND w.archived_at IS NULL
+          WHERE wm.organization_id = a.organization_id
+            AND wm.action_id = a.id
+            AND wm.user_id = @actor
+        ) AS in_workgroup
+      FROM actions a
+      WHERE a.organization_id = @org
+        AND a.archived_at IS NULL;
+      """, ("@org", orgId), ("@actor", actorId));
+
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+    {
+      var actionId = reader.GetUInt64(0);
+      var createdBy = reader.IsDBNull(1) ? (ulong?)null : reader.GetUInt64(1);
+      var participantsRaw = reader.IsDBNull(2) ? null : reader.GetString(2);
+      var inWorkgroup = Convert.ToBoolean(reader.GetValue(3), CultureInfo.InvariantCulture);
+
+      if (inWorkgroup || (createdBy.HasValue && createdBy.Value == actorId))
+      {
+        assignedIds.Add(actionId);
+        continue;
+      }
+
+      if (!string.IsNullOrWhiteSpace(participantsRaw))
+      {
+        try
+        {
+          using var doc = JsonDocument.Parse(participantsRaw);
+          if (doc.RootElement.ValueKind == JsonValueKind.Array)
+          {
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+              if (item.ValueKind == JsonValueKind.Object &&
+                  item.TryGetProperty("userId", out var uidProp) &&
+                  uidProp.ValueKind == JsonValueKind.String &&
+                  string.Equals(uidProp.GetString(), actorText, StringComparison.Ordinal))
+              {
+                assignedIds.Add(actionId);
+                break;
+              }
+            }
+          }
+        }
+        catch
+        {
+          // Ignore malformed historical participants JSON
+        }
+      }
+    }
+
+    return assignedIds;
+  }
+
+  private static async Task<DashboardTodosSummaryDto> LoadTodosAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong actorId,
+    ulong orgId,
+    CancellationToken ct
+  )
+  {
+    var assignedActionIds = await LoadAssignedActionIdsAsync(c, t, actorId, orgId, ct);
+    if (assignedActionIds.Count == 0)
+      return new DashboardTodosSummaryDto(0, 0, []);
+
+    var idParams = new List<(string Name, object Value)> { ("@org", orgId) };
+    var idPlaceholders = new List<string>(assignedActionIds.Count);
+    var idx = 0;
+    foreach (var actionId in assignedActionIds)
+    {
+      var name = $"@aid{idx++}";
+      idPlaceholders.Add(name);
+      idParams.Add((name, actionId));
+    }
+    var actionFilter = $"AND tk.action_id IN ({string.Join(", ", idPlaceholders)})";
+
     int totalCount = 0;
     int doneCount = 0;
 
-    await using (var cmd = Command(c, t, """
+    await using (var cmd = Command(c, t, $"""
       SELECT
         COUNT(*) AS total_count,
         COALESCE(SUM(CASE WHEN tk.is_done = 1 THEN 1 ELSE 0 END), 0) AS done_count
@@ -96,8 +187,9 @@ public sealed class DashboardRepository(
       JOIN actions a ON a.id = tk.action_id AND a.organization_id = tk.organization_id
       WHERE tk.organization_id = @org
         AND tk.archived_at IS NULL
-        AND a.archived_at IS NULL;
-      """, ("@org", orgId)))
+        AND a.archived_at IS NULL
+        {actionFilter};
+      """, [.. idParams]))
     {
       await using var reader = await cmd.ExecuteReaderAsync(ct);
       if (await reader.ReadAsync(ct))
@@ -108,7 +200,7 @@ public sealed class DashboardRepository(
     }
 
     var openTodos = new List<DashboardTodoDto>();
-    await using (var cmd = Command(c, t, """
+    await using (var cmd = Command(c, t, $"""
       SELECT
         tk.id,
         tk.action_id,
@@ -125,9 +217,10 @@ public sealed class DashboardRepository(
         AND tk.archived_at IS NULL
         AND a.archived_at IS NULL
         AND tk.is_done = 0
+        {actionFilter}
       ORDER BY tk.due_date IS NULL, tk.due_date ASC, tk.position ASC, tk.id ASC
       LIMIT 50;
-      """, ("@org", orgId)))
+      """, [.. idParams]))
     {
       await using var reader = await cmd.ExecuteReaderAsync(ct);
       while (await reader.ReadAsync(ct))

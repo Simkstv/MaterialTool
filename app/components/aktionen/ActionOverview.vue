@@ -19,6 +19,8 @@ import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useDashboardDemoSync } from '@/composables/useDashboardDemoSync'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import { Badge } from '@/components/ui/badge'
@@ -558,60 +560,29 @@ function handleRemoveAttachment(id: string) {
 // ---------------------------------------------------------------------------
 // ToDos (selbst abhakbare Modul-ToDos + eigene ToDos ohne Tab-Link)
 // ---------------------------------------------------------------------------
-const mockTodos = ref<ActionOverviewTodo[]>(
-  import.meta.dev && !props.live
-    ? [
-        {
-          id: 'todo-location',
-          title: 'Zeltplatz oder Ort gebucht',
-          done: true,
-          isModule: true,
-        },
-        {
-          id: 'todo-schedule',
-          title: 'Tagesplan erstellt',
-          done: true,
-          isModule: true,
-          targetTab: 'calendar',
-          targetLabel: 'Planer',
-        },
-        {
-          id: 'todo-registration',
-          title: 'Anmeldung erstellt',
-          done: false,
-          isModule: true,
-          targetTab: 'teilnehmer',
-          targetLabel: 'Teilnehmende',
-        },
-        {
-          id: 'todo-food',
-          title: 'Essen geplant',
-          done: false,
-          isModule: true,
-          targetTab: 'shoppinglist',
-          targetLabel: 'Einkaufsliste',
-        },
-        {
-          id: 'todo-material',
-          title: 'Material geplant',
-          done: false,
-          isModule: true,
-          targetTab: 'materiallist',
-          targetLabel: 'Materialliste',
-        },
-        {
-          id: 'todo-bus',
-          title: 'Busunternehmen anfragen',
-          done: false,
-          isModule: false,
-        },
-      ]
-    : [],
-)
+const route = useRoute()
+const { user: currentUser } = useCurrentUser()
+const demoSync = useDashboardDemoSync()
 
-const displayedTodos = computed<ActionOverviewTodo[]>(() =>
-  props.live ? (props.todos ?? []) : mockTodos.value,
-)
+const currentDemoActionId = computed(() => {
+  const param = route.params.id
+  return typeof param === 'string' && param.trim() ? param.trim() : 'sommerlager-2027'
+})
+
+const currentDemoActor = computed(() => currentUser.value.firstName?.trim() || 'Du')
+
+const displayedTodos = computed<ActionOverviewTodo[]>(() => {
+  if (props.live) return props.todos ?? []
+  return demoSync.getActionTodos(currentDemoActionId.value).map(t => ({
+    id: t.id,
+    title: t.title,
+    done: t.done,
+    isModule: t.isModule,
+    dueDate: t.dueDate,
+    targetLabel: t.targetLabel,
+    targetTab: t.targetTab,
+  }))
+})
 
 const completedTodoCount = computed(() => displayedTodos.value.filter(item => item.done).length)
 const todoProgressPercent = computed(() =>
@@ -641,12 +612,12 @@ function submitNewTodo() {
     emit('createTodo', trimmed)
   }
   else {
-    mockTodos.value.push({
-      id: `todo-${Date.now()}`,
-      title: trimmed,
-      done: false,
-      isModule: false,
-    })
+    demoSync.addActionTodo(
+      currentDemoActionId.value,
+      props.actionTitle || 'Aktion',
+      trimmed,
+      currentDemoActor.value,
+    )
   }
   newTodoDraft.value = ''
   isAddingTodo.value = false
@@ -662,7 +633,7 @@ function removeTodo(id: string) {
     emit('removeTodo', id)
     return
   }
-  mockTodos.value = mockTodos.value.filter(item => item.id !== id)
+  demoSync.removeActionTodo(id)
 }
 
 function toggleTodo(id: string, checked: boolean | 'indeterminate') {
@@ -671,9 +642,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
     emit('toggleTodo', { id, done })
     return
   }
-  const target = mockTodos.value.find(item => item.id === id)
-  if (!target) return
-  target.done = done
+  demoSync.toggleActionTodo(id, done, currentDemoActor.value)
 }
 </script>
 

@@ -52,7 +52,8 @@ public sealed class ActionController(
     detail.HasContent,
     detail.Revision,
     detail.CreatedAt,
-    detail.UpdatedAt
+    detail.UpdatedAt,
+    detail.IsAssigned
   );
 
   // --------------------------------------------------

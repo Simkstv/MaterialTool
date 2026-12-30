@@ -13,6 +13,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'tent',
     color: 'indigo',
     hasContent: true,
+    isAssigned: true,
   },
   {
     id: 'pfingstlager-2026',
@@ -25,6 +26,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'trees',
     color: 'mint',
     hasContent: true,
+    isAssigned: true,
   },
   {
     id: 'halloween-2026',
@@ -37,6 +39,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'flame',
     color: 'amber',
     hasContent: true,
+    isAssigned: false,
   },
   {
     id: 'sommerlager-2027',
@@ -49,6 +52,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'tent',
     color: 'indigo',
     hasContent: true,
+    isAssigned: true,
   },
   {
     id: 'pfingstlager-2027',
@@ -61,6 +65,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'trees',
     color: 'mint',
     hasContent: true,
+    isAssigned: true,
   },
   {
     id: 'jupfi-wochenende-2027',
@@ -73,6 +78,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'backpack',
     color: 'blue',
     hasContent: true,
+    isAssigned: false,
   },
   {
     id: 'world-scout-jamboree-2027',
@@ -85,6 +91,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'sparkles',
     color: 'rose',
     hasContent: false,
+    isAssigned: false,
   },
   {
     id: 'dioezesan-lager-2027',
@@ -97,6 +104,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'compass',
     color: 'amber',
     hasContent: false,
+    isAssigned: false,
   },
   {
     id: 'halloween-2027',
@@ -109,6 +117,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'flame',
     color: 'amber',
     hasContent: false,
+    isAssigned: false,
   },
   {
     id: 'rover-huettentour-2027',
@@ -121,6 +130,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'mountain',
     color: 'rose',
     hasContent: false,
+    isAssigned: true,
   },
   {
     id: 'leiter-wochenende-2027',
@@ -133,6 +143,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'utensils',
     color: 'mint',
     hasContent: false,
+    isAssigned: false,
   },
   {
     id: 'sommerlager-2028',
@@ -145,5 +156,6 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'tent',
     color: 'indigo',
     hasContent: false,
+    isAssigned: false,
   },
 ]

@@ -31,6 +31,8 @@ export interface ActionItem {
   stickers?: ActionSticker[]
   /** Automatically derived from backend content (Planer/Einkauf/Material/Vorlage) */
   hasContent: boolean
+  /** Whether the current user is assigned to this action (creator, workgroup member, or participant) */
+  isAssigned?: boolean
 }
 
 export const GERMAN_MONTHS = [
