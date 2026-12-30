@@ -19,6 +19,7 @@ import {
   Calendar,
   CircleCheck,
   Users,
+  Wrench,
 } from '@lucide/vue'
 
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
@@ -396,6 +397,15 @@ const accountDetails = computed(() => [
 
 const isModal = computed(() => props.mode === 'modal')
 
+// Zugang zur Tool-Verwaltung (Administration) nur für Plattformrechte
+const { canAccessRoute } = usePermissions()
+const canOpenToolAdministration = computed(() => canAccessRoute('/toolverwaltung'))
+
+async function openToolAdministration() {
+  emit('close')
+  await navigateTo('/toolverwaltung')
+}
+
 async function handleLogout() {
   emit('close')
   await logout()
@@ -512,12 +522,25 @@ async function handleLogout() {
         </div>
       </nav>
 
-      <!-- Abmelden im Sidebar-Footer -->
+      <!-- Tool-Verwaltung & Abmelden im Sidebar-Footer -->
       <div
-        v-if="!frontendOnly"
-        class="mt-auto pt-2"
+        v-if="canOpenToolAdministration || !frontendOnly"
+        class="mt-auto flex flex-col gap-1 pt-2"
       >
         <Button
+          v-if="canOpenToolAdministration"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="w-full justify-start gap-2.5 px-3 md:px-2.5"
+          @click="openToolAdministration"
+        >
+          <Wrench class="size-4" aria-hidden="true" />
+          Tool-Verwaltung
+        </Button>
+
+        <Button
+          v-if="!frontendOnly"
           type="button"
           variant="ghost"
           size="sm"
