@@ -52,12 +52,9 @@ const props = withDefaults(defineProps<{
   showOverlay?: boolean
   initialPortions?: number
   showEdit?: boolean
-  /** Im Planer darf jeder das Rezept für den Termin anpassen, auch ein fremdes Original. */
-  planner?: boolean
 }>(), {
   showOverlay: true,
   showEdit: true,
-  planner: false,
 })
 
 const emit = defineEmits<{
@@ -264,8 +261,7 @@ const stepsCountLabel = computed(() => {
   return `${count} ${count === 1 ? 'Schritt' : 'Schritte'}`
 })
 
-const canEdit = computed(() => props.showEdit && (props.planner || !displayedRecipe.value?.readOnly))
-const editLabel = computed(() => props.planner ? 'Für diesen Termin anpassen' : 'Rezept bearbeiten')
+const canEdit = computed(() => props.showEdit && !displayedRecipe.value?.readOnly)
 
 const usageHistory = computed(() => displayedRecipe.value?.usageHistory ?? [])
 
@@ -340,7 +336,7 @@ function openPrintView() {
             <DropdownMenuSeparator />
             <DropdownMenuItem @select="emit('edit', displayedRecipe)">
               <Pencil class="size-4" />
-              <span>{{ editLabel }}</span>
+              <span>Rezept bearbeiten</span>
             </DropdownMenuItem>
           </template>
         </DropdownMenuContent>
@@ -478,14 +474,14 @@ function openPrintView() {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    :aria-label="editLabel"
+                    aria-label="Rezept bearbeiten"
                     @click="emit('edit', displayedRecipe)"
                   >
                     <Pencil class="size-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
-                  {{ editLabel }}
+                  Rezept bearbeiten
                 </TooltipContent>
               </Tooltip>
             </template>
@@ -614,14 +610,14 @@ function openPrintView() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        :aria-label="editLabel"
+                        aria-label="Rezept bearbeiten"
                         @click="emit('edit', displayedRecipe)"
                       >
                         <Pencil class="size-4" />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {{ editLabel }}
+                      Rezept bearbeiten
                     </TooltipContent>
                   </Tooltip>
                 </template>
@@ -724,7 +720,7 @@ function openPrintView() {
         position="absolute"
         visibility-class="z-20 lg:hidden"
         :fab-icon="canEdit && displayedRecipe ? Pencil : undefined"
-        :fab-label="editLabel"
+        fab-label="Rezept bearbeiten"
         @fab-click="displayedRecipe && emit('edit', displayedRecipe)"
       >
         <button

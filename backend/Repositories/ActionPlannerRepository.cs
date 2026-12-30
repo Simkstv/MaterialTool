@@ -863,8 +863,7 @@ public sealed class ActionPlannerRepository(
       throw new AppException(400, "INVALID_WORKGROUP", "Der ausgewählte Arbeitskreis wurde für diese Aktion nicht gefunden.");
   }
 
-  // Recipes are shared, so any organization's original can be linked, but only the
-  // organization's own planner copies. Links the block
+  // Recipes are shared, so any organization's recipe can be linked. Links the block
   // already has stay valid after a recipe is archived: the owning organization may do
   // that at any time and must not block others from saving their plan.
   private static async Task ValidateRecipesAsync(
@@ -902,8 +901,7 @@ public sealed class ActionPlannerRepository(
     var found = new HashSet<ulong>();
     await using (var cmd = Command(c, t, $"""
       SELECT r.id FROM recipes r
-      WHERE r.id IN ({string.Join(",", placeholders)})
-        AND (r.planner_source_id IS NULL OR r.organization_id = @org){archiveFilter};
+      WHERE r.id IN ({string.Join(",", placeholders)}){archiveFilter};
       """, parameters.ToArray()))
     await using (var reader = await cmd.ExecuteReaderAsync(ct))
     {

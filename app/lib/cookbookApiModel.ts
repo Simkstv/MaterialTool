@@ -66,8 +66,6 @@ export interface ApiRecipeDto {
   createdAt: string
   updatedAt: string
   createdByName: string | null
-  /** Gesetzt bei Planer-Kopien: ID des geteilten Originals. */
-  plannerSourceId: string | null
   canEdit: boolean
 }
 
@@ -283,7 +281,6 @@ export function cookbookPaths(organizationId: string) {
   return {
     recipes: `${base}/recipes`,
     recipe: (recipeId: string) => `${base}/recipes/${assertBigIntId(recipeId, 'Rezept-ID')}`,
-    recipePlannerCopies: (recipeId: string) => `${base}/recipes/${assertBigIntId(recipeId, 'Rezept-ID')}/planner-copies`,
     recipeUsage: (recipeId: string) => `${base}/recipes/${assertBigIntId(recipeId, 'Rezept-ID')}/usage`,
     customIngredients: `${base}/custom-ingredients`,
     customIngredient: (ingredientId: string) => `${base}/custom-ingredients/${assertBigIntId(ingredientId, 'Zutaten-ID')}`,
@@ -449,9 +446,6 @@ export function mapRecipeDto(raw: unknown, ownerId?: string): ApiRecipeDto {
     createdAt: asString(obj.createdAt),
     updatedAt: asString(obj.updatedAt),
     createdByName: asOptionalString(obj.createdByName),
-    plannerSourceId: obj.plannerSourceId == null
-      ? null
-      : (isValidBigIntId(obj.plannerSourceId) ? obj.plannerSourceId : invalidResponse()),
     canEdit: obj.canEdit === true,
   }
 }

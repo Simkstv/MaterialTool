@@ -43,7 +43,6 @@ public sealed record RecipeDto(
   string CreatedAt,
   string UpdatedAt,
   string? CreatedByName,
-  string? PlannerSourceId,
   bool CanEdit
 );
 
