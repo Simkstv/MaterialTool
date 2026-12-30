@@ -284,6 +284,7 @@ const effectiveSaveState = computed<'idle' | 'saving' | 'saved' | 'error'>(() =>
 // Local editable mirror of active block for instant live editing
 const draft = ref<PlanerDrawerBlock | null>(null)
 const activeMaterialRowId = ref<string | null>(null)
+const isMaterialFieldFocused = ref(false)
 const highlightedMaterialIndex = ref(-1)
 const materialListRef = ref<{ isDragging?: boolean } | null>(null)
 const isDraggingMaterial = ref(false)
@@ -332,9 +333,15 @@ function clearEmitUpdateTimer() {
 }
 
 function flushEmitUpdate() {
-  if (isCreateMode.value || !emitUpdateTimer) return
-  clearEmitUpdateTimer()
-  emitUpdate()
+  if (isCreateMode.value) return
+  if (emitUpdateTimer) {
+    clearEmitUpdateTimer()
+    emitUpdate()
+    return
+  }
+  if (hasMaterialChangesVsProp()) {
+    emitUpdate()
+  }
 }
 
 function clearSaveFeedbackTimer() {
@@ -587,7 +594,7 @@ watch(
     const currentAttachments = draft.value.attachments ?? []
     const attachmentsChanged = JSON.stringify(nextAttachments.map(a => [a.id, a.revision ?? 0, a.name]))
       !== JSON.stringify(currentAttachments.map(a => [a.id, a.revision ?? 0, a.name]))
-    if (isLocalDirty.value || emitUpdateTimer !== null || props.remoteConflict || props.saveStatus === 'saving') {
+    if (isLocalDirty.value || emitUpdateTimer !== null || props.remoteConflict || props.saveStatus === 'saving' || activeMaterialRowId.value !== null || isMaterialFieldFocused.value) {
       if (attachmentsChanged && !props.remoteConflict) {
         draft.value.attachments = nextAttachments
       }
@@ -942,6 +949,91 @@ function selectCatalogMaterialForRow(row: PlanerBlockMaterial, item: PlanerMater
   focusMaterialAmount(row.id)
 }
 
+function serializeFilledMaterials(list?: PlanerBlockMaterial[]): string {
+  return JSON.stringify(
+    (list ?? [])
+      .filter(m => m.name.trim().length > 0)
+      .map(m => ({
+        catalogId: m.catalogId ?? '',
+        name: m.name.trim(),
+        amount: Math.max(1, Math.round(m.amount || 1)),
+      })),
+  )
+}
+
+function hasMaterialChangesVsProp(): boolean {
+  if (!draft.value || !props.block) return false
+  return serializeFilledMaterials(draft.value.materials) !== serializeFilledMaterials(props.block.materials)
+}
+
+function commitMaterialChangesIfNeeded() {
+  if (isCreateMode.value || !draft.value) return
+  if (hasMaterialChangesVsProp()) {
+    emitUpdate()
+    return
+  }
+  if (isLocalDirty.value && emitUpdateTimer === null && props.saveStatus !== 'saving') {
+    isLocalDirty.value = false
+    emit('dirtyChange', false)
+  }
+}
+
+function shouldShowCustomMaterialOption(row: PlanerBlockMaterial): boolean {
+  const q = row.name.trim().toLowerCase()
+  if (!q) return false
+  return !props.materialCatalog.some(c => c.name.trim().toLowerCase() === q)
+}
+
+function selectCustomMaterialForRow(row: PlanerBlockMaterial) {
+  const trimmed = row.name.trim()
+  if (!trimmed) return
+  row.name = trimmed
+  row.catalogId = undefined
+  row.maxAvailable = undefined
+  row.category = ''
+  closeMaterialSuggestions()
+  isLocalDirty.value = true
+  emit('dirtyChange', true)
+  focusMaterialAmount(row.id)
+}
+
+function handleMaterialNameFocus(rowId: string) {
+  isMaterialFieldFocused.value = true
+  openMaterialSuggestions(rowId)
+}
+
+function handleMaterialNameBlur(row: PlanerBlockMaterial) {
+  // Let popover option clicks run before deciding whether focus left the material editor.
+  window.setTimeout(() => {
+    const activeEl = document.activeElement
+    const anchor = materialAnchorRefs.get(row.id)
+    if (anchor && activeEl instanceof Node && anchor.contains(activeEl)) return
+    const amountInput = materialAmountInputRefs.get(row.id)
+    if (amountInput && activeEl === amountInput) return
+    isMaterialFieldFocused.value = false
+    if (activeMaterialRowId.value === row.id) {
+      closeMaterialSuggestions()
+    }
+    commitMaterialChangesIfNeeded()
+  }, 120)
+}
+
+function handleMaterialAmountFocus() {
+  isMaterialFieldFocused.value = true
+}
+
+function handleMaterialAmountBlur() {
+  window.setTimeout(() => {
+    const activeEl = document.activeElement
+    const insideMaterial = Array.from(materialNameInputRefs.values()).some(el => el === activeEl)
+      || Array.from(materialAmountInputRefs.values()).some(el => el === activeEl)
+    if (!insideMaterial) {
+      isMaterialFieldFocused.value = false
+      commitMaterialChangesIfNeeded()
+    }
+  }, 120)
+}
+
 function handleMaterialNameInput(row: PlanerBlockMaterial) {
   if (row.catalogId) {
     const cat = props.materialCatalog.find(c => c.id === row.catalogId)
@@ -951,7 +1043,10 @@ function handleMaterialNameInput(row: PlanerBlockMaterial) {
     }
   }
   openMaterialSuggestions(row.id)
-  scheduleEmitUpdate()
+  if (!isCreateMode.value) {
+    isLocalDirty.value = true
+    emit('dirtyChange', true)
+  }
 }
 
 function getMaterialCompletionSuffix(row: PlanerBlockMaterial): string {
@@ -1038,12 +1133,15 @@ function addMaterialRow() {
   if (!draft.value) return
   const next = createEmptyMaterial()
   draft.value.materials = [...(draft.value.materials ?? []), next]
-  emitUpdate()
   focusMaterialName(next.id)
 }
 
 function handleMaterialAmountEnter(index: number) {
   if (!draft.value?.materials) return
+  const currentRow = draft.value.materials[index]
+  if (currentRow?.name.trim()) {
+    commitMaterialChangesIfNeeded()
+  }
   const nextRow = draft.value.materials[index + 1]
   if (nextRow) {
     focusMaterialName(nextRow.id)
@@ -1054,16 +1152,20 @@ function handleMaterialAmountEnter(index: number) {
 
 function removeMaterial(id: string) {
   if (!draft.value) return
+  const removed = (draft.value.materials ?? []).find(m => m.id === id)
   const remaining = (draft.value.materials ?? []).filter(m => m.id !== id)
   draft.value.materials = remaining.length > 0 ? remaining : [createEmptyMaterial()]
-  emitUpdate()
+  if (removed && removed.name.trim().length > 0) {
+    emitUpdate()
+  }
 }
 
 function updateMaterialAmount(item: PlanerBlockMaterial, raw: string | number) {
   const num = Math.max(1, Number.parseInt(String(raw), 10) || 1)
   const maxAvail = getEffectiveMaxAvailable(item)
   item.amount = maxAvail !== undefined && maxAvail > 0 ? Math.min(num, maxAvail) : num
-  emitUpdate()
+  if (!item.name.trim()) return
+  scheduleEmitUpdate(600)
 }
 
 function moveMaterial(fromIndex: number, toIndex: number) {
@@ -1788,7 +1890,8 @@ function confirmDelete() {
                           v-model="item.name"
                           placeholder="Material"
                           aria-label="Material"
-                          @focus="openMaterialSuggestions(item.id)"
+                          @focus="handleMaterialNameFocus(item.id)"
+                          @blur="handleMaterialNameBlur(item)"
                           @input="handleMaterialNameInput(item)"
                           @keydown="handleMaterialNameKeydown(item, $event)"
                         />
@@ -1854,11 +1957,25 @@ function confirmDelete() {
                           </span>
                         </button>
                         <p
-                          v-if="filteredCatalog.length === 0"
+                          v-if="filteredCatalog.length === 0 && !shouldShowCustomMaterialOption(item)"
                           class="px-2 py-3 text-center text-xs text-muted-foreground"
                         >
                           {{ props.materialCatalog.length === 0 ? 'Kein Material verfügbar' : 'Kein Material gefunden' }}
                         </p>
+                        <button
+                          v-if="shouldShowCustomMaterialOption(item)"
+                          type="button"
+                          class="flex w-full items-center gap-2.5 border-t border-border px-2 py-2 text-left transition-colors hover:bg-accent hover:text-accent-foreground"
+                          @mousedown.prevent
+                          @click="selectCustomMaterialForRow(item)"
+                        >
+                          <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
+                            <Plus class="size-3.5" />
+                          </span>
+                          <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                            „{{ item.name.trim() }}“ als eigenes Material hinzufügen
+                          </span>
+                        </button>
                       </MenuScrollContainer>
                     </PopoverContent>
                   </Popover>
@@ -1873,6 +1990,8 @@ function confirmDelete() {
                     placeholder="1"
                     aria-label="Menge"
                     class="text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    @focus="handleMaterialAmountFocus"
+                    @blur="handleMaterialAmountBlur"
                     @update:model-value="(val) => updateMaterialAmount(item, val)"
                     @keydown.enter.prevent="handleMaterialAmountEnter(index)"
                   />

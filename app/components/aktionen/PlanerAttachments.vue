@@ -401,9 +401,21 @@ async function submitLink() {
 const lightboxOpen = ref(false)
 const activeAttachmentId = ref<string | null>(null)
 
+const EXTERNAL_LINK_KINDS = new Set<PlanerAttachmentKind>([
+  'link',
+  'google-sheet',
+  'google-doc',
+  'google-slide',
+  'google-folder',
+  'google-drive',
+])
+
+function isExternalLink(att: PlanerAttachment): boolean {
+  return EXTERNAL_LINK_KINDS.has(resolveKind(att))
+}
+
 function canOpenInLightbox(att: PlanerAttachment): boolean {
-  const kind = resolveKind(att)
-  if (kind === 'link' || kind === 'google-folder') return false
+  if (isExternalLink(att)) return false
   return Boolean(att.url || previewImageUrl(att))
 }
 
@@ -695,11 +707,15 @@ function maxFileSizeLabel(): string {
         </div>
 
         <!-- Card preview area -->
-        <button
-          type="button"
+        <component
+          :is="isExternalLink(att) && att.url ? 'a' : 'button'"
+          :href="isExternalLink(att) && att.url ? att.url : undefined"
+          :target="isExternalLink(att) && att.url ? '_blank' : undefined"
+          :rel="isExternalLink(att) && att.url ? 'noopener noreferrer' : undefined"
+          :type="isExternalLink(att) && att.url ? undefined : 'button'"
           class="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg bg-card text-left transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :aria-label="`${att.name} öffnen`"
-          @click="openAttachment(att)"
+          :aria-label="isExternalLink(att) && att.url ? `${att.name} in neuem Tab öffnen` : `${att.name} öffnen`"
+          @click="isExternalLink(att) && att.url ? undefined : openAttachment(att)"
         >
           <!-- Image or Google Drive thumbnail -->
           <img
@@ -783,7 +799,7 @@ function maxFileSizeLabel(): string {
               {{ kindMeta(att).label }}
             </span>
           </div>
-        </button>
+        </component>
       </div>
     </div>
 

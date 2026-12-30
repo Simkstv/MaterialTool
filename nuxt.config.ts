@@ -75,7 +75,7 @@ export default defineNuxtConfig({
         'frame-src': ["'self'", 'blob:'],
         'object-src': ["'none'"],
         'base-uri': ["'self'"],
-        'frame-ancestors': ["'none'"],
+        'frame-ancestors': ["'self'"],
         'form-action': ["'self'"],
       },
 

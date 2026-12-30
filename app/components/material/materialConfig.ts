@@ -14,6 +14,7 @@ export type MaterialStatus =
   | 'Leer'
 
 export interface MaterialBooking {
+  actionId?: string
   actionName: string
   dateRange: string
 }

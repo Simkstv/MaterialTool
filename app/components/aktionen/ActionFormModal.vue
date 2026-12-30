@@ -146,6 +146,8 @@ const form = reactive({
 const stickersOpen = ref(false)
 const datePopoverOpen = ref(false)
 const confirmArchive = ref(false)
+const validationError = ref('')
+const displayError = computed(() => props.error || validationError.value)
 
 const isLocationDropdownOpen = ref(false)
 const {
@@ -222,6 +224,7 @@ const dateRangeModel = computed<DateRange>({
   set: (range) => {
     if (range.start) {
       form.startDate = range.start.toString()
+      validationError.value = ''
       if (range.end) {
         form.endDate = range.end.toString()
         datePopoverOpen.value = false
@@ -298,6 +301,7 @@ watch(
     isLocationDropdownOpen.value = false
     clearLocationSuggestions()
     confirmArchive.value = false
+    validationError.value = ''
   },
   { immediate: true },
 )
@@ -312,6 +316,16 @@ function toggleModule(key: ActionModuleKey) {
 }
 
 function handleSubmit() {
+  validationError.value = ''
+  if (!form.title.trim()) {
+    validationError.value = 'Bitte einen Aktionsnamen eingeben.'
+    return
+  }
+  if (!form.startDate) {
+    validationError.value = 'Bitte einen Zeitraum auswählen.'
+    return
+  }
+
   emit('submit', {
     title: form.title.trim(),
     startDate: form.startDate,
@@ -367,33 +381,39 @@ function handleCancel() {
         @submit.prevent="handleSubmit"
       >
         <div
-          v-if="props.error"
+          v-if="displayError"
           role="alert"
           class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
-          {{ props.error }}
+          {{ displayError }}
         </div>
 
-        <!-- Aktionsname -->
+        <!-- Aktionsname (Pflicht) -->
         <div class="flex flex-col gap-1.5">
-          <Label for="action-form-title">Aktionsname</Label>
+          <Label for="action-form-title">
+            <span>Aktionsname <span class="text-destructive" aria-hidden="true">*</span></span>
+          </Label>
           <Input
             id="action-form-title"
             v-model="form.title"
             placeholder="z. B. Sommerlager 2027"
             maxlength="150"
             required
+            @update:model-value="validationError = ''"
           />
         </div>
 
-        <!-- Zeitraum (Unified Range Calendar Trigger) -->
+        <!-- Zeitraum (Pflicht, Unified Range Calendar Trigger) -->
         <div class="flex flex-col gap-1.5">
-          <Label for="action-form-date-range">Zeitraum</Label>
+          <Label for="action-form-date-range">
+            <span>Zeitraum <span class="text-destructive" aria-hidden="true">*</span></span>
+          </Label>
           <Popover v-model:open="datePopoverOpen">
             <PopoverTrigger as-child>
               <button
                 id="action-form-date-range"
                 type="button"
+                aria-required="true"
                 class="flex h-10 w-full items-center gap-2 rounded-lg border border-input bg-background px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <CalendarRange class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -416,93 +436,93 @@ function handleCancel() {
           </Popover>
         </div>
 
-        <!-- Ebene / Stufe + Ort (mit Autocomplete) -->
-        <div class="grid grid-cols-[130px_minmax(0,1fr)] gap-3">
-          <div class="flex flex-col gap-1.5">
-            <Label for="action-form-scope">Ebene / Stufe</Label>
-            <Select v-model="form.scope">
-              <SelectTrigger id="action-form-scope" class="w-full">
-                <SelectValue placeholder="Stufe" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="scope in ACTION_SCOPES" :key="scope" :value="scope">
-                  {{ scope }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <Label for="action-form-location">Ort</Label>
-            <Combobox
-              v-model:open="isLocationDropdownOpen"
-              :ignore-filter="true"
-              :reset-search-term-on-blur="false"
-              :reset-search-term-on-select="false"
-            >
-              <ComboboxAnchor class="relative flex items-center">
-                <Loader2
-                  v-if="isSearchingLocation"
-                  class="pointer-events-none absolute left-3 size-4 animate-spin text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <MapPin
-                  v-else
-                  class="pointer-events-none absolute left-3 size-4 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <ComboboxInput
-                  id="action-form-location"
-                  :model-value="form.locationName"
-                  placeholder="Ort oder Adresse suchen …"
-                  maxlength="200"
-                  class="h-10 w-full pr-8 pl-9"
-                  @update:model-value="handleLocationQueryInput"
-                />
-                <button
-                  v-if="form.locationName"
-                  type="button"
-                  aria-label="Ort leeren"
-                  class="absolute right-2 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
-                  @click="clearLocation"
-                >
-                  <X class="size-3.5" />
-                </button>
-              </ComboboxAnchor>
+        <!-- Ort (mit Autocomplete) -->
+        <div class="flex flex-col gap-1.5">
+          <Label for="action-form-location">Ort</Label>
+          <Combobox
+            v-model:open="isLocationDropdownOpen"
+            :ignore-filter="true"
+            :reset-search-term-on-blur="false"
+            :reset-search-term-on-select="false"
+          >
+            <ComboboxAnchor class="relative flex items-center">
+              <Loader2
+                v-if="isSearchingLocation"
+                class="pointer-events-none absolute left-3 size-4 animate-spin text-muted-foreground"
+                aria-hidden="true"
+              />
+              <MapPin
+                v-else
+                class="pointer-events-none absolute left-3 size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <ComboboxInput
+                id="action-form-location"
+                :model-value="form.locationName"
+                placeholder="Ort oder Adresse suchen …"
+                maxlength="200"
+                class="h-10 w-full pr-8 pl-9"
+                @update:model-value="handleLocationQueryInput"
+              />
+              <button
+                v-if="form.locationName"
+                type="button"
+                aria-label="Ort leeren"
+                class="absolute right-2 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-foreground"
+                @click="clearLocation"
+              >
+                <X class="size-3.5" />
+              </button>
+            </ComboboxAnchor>
 
-              <ComboboxList>
-                <ComboboxGroup
-                  v-if="locationSuggestions.length > 0"
-                  aria-label="Ortsvorschläge"
+            <ComboboxList>
+              <ComboboxGroup
+                v-if="locationSuggestions.length > 0"
+                aria-label="Ortsvorschläge"
+              >
+                <ComboboxItem
+                  v-for="suggestion in locationSuggestions"
+                  :key="suggestion.id"
+                  :value="suggestion"
+                  @select.prevent="selectLocationSuggestion(suggestion)"
                 >
-                  <ComboboxItem
-                    v-for="suggestion in locationSuggestions"
-                    :key="suggestion.id"
-                    :value="suggestion"
-                    @select.prevent="selectLocationSuggestion(suggestion)"
-                  >
-                    <MapPin class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    <span class="flex min-w-0 flex-1 flex-col">
-                      <span class="truncate text-sm font-medium leading-4 text-foreground">
-                        {{ suggestion.name }}
-                      </span>
-                      <span
-                        v-if="suggestion.address"
-                        class="truncate text-xs leading-4 text-muted-foreground"
-                      >
-                        {{ suggestion.address }}
-                      </span>
+                  <MapPin class="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate text-sm font-medium leading-4 text-foreground">
+                      {{ suggestion.name }}
                     </span>
-                  </ComboboxItem>
-                </ComboboxGroup>
-                <ComboboxEmpty v-else-if="locationSearchError">
-                  {{ locationSearchError }}
-                </ComboboxEmpty>
-                <ComboboxEmpty v-else-if="hasSearchedLocation && !isSearchingLocation && form.locationName.trim().length >= 2">
-                  Keine Treffer gefunden.
-                </ComboboxEmpty>
-              </ComboboxList>
-            </Combobox>
-          </div>
+                    <span
+                      v-if="suggestion.address"
+                      class="truncate text-xs leading-4 text-muted-foreground"
+                    >
+                      {{ suggestion.address }}
+                    </span>
+                  </span>
+                </ComboboxItem>
+              </ComboboxGroup>
+              <ComboboxEmpty v-else-if="locationSearchError">
+                {{ locationSearchError }}
+              </ComboboxEmpty>
+              <ComboboxEmpty v-else-if="hasSearchedLocation && !isSearchingLocation && form.locationName.trim().length >= 2">
+                Keine Treffer gefunden.
+              </ComboboxEmpty>
+            </ComboboxList>
+          </Combobox>
+        </div>
+
+        <!-- Ebene / Stufe -->
+        <div class="flex flex-col gap-1.5">
+          <Label for="action-form-scope">Ebene / Stufe</Label>
+          <Select v-model="form.scope">
+            <SelectTrigger id="action-form-scope" class="w-full">
+              <SelectValue placeholder="Stufe" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="scope in ACTION_SCOPES" :key="scope" :value="scope">
+                {{ scope }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         <!-- Module auswählen (Asana-inspired, subtle bg-muted + foreground outline) -->

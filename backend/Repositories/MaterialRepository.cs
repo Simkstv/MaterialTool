@@ -74,6 +74,7 @@ public sealed partial class MaterialRepository(
     if (materials.Count > 0)
     {
       await PopulateLastCheckedAsync(connection, organizationId, materials, ct);
+      await PopulateNextBookingsAsync(connection, organizationId, materials, ct);
     }
 
     return materials;
@@ -163,6 +164,167 @@ public sealed partial class MaterialRepository(
           entry.Source);
       }
     }
+  }
+
+  private static async Task PopulateNextBookingsAsync(
+    MySqlConnection connection,
+    ulong organizationId,
+    List<Material> materials,
+    CancellationToken ct
+  )
+  {
+    var actionsModuleEnabled = false;
+    await using (var modCmd = new MySqlCommand("""
+      SELECT disabled_modules FROM organizations
+      WHERE id = @organizationId AND status = 'active';
+      """, connection))
+    {
+      modCmd.Parameters.AddWithValue("@organizationId", organizationId);
+      var mask = await modCmd.ExecuteScalarAsync(ct);
+      if (mask is not null && mask is not DBNull)
+        actionsModuleEnabled = (Convert.ToInt32(mask, CultureInfo.InvariantCulture) & OrganizationModulePolicy.Actions) == 0;
+    }
+
+    if (!actionsModuleEnabled) return;
+
+    async Task<bool> ExistsAsync(string tableName)
+    {
+      await using var checkCmd = new MySqlCommand("""
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = DATABASE() AND table_name = @table
+        LIMIT 1;
+        """, connection);
+      checkCmd.Parameters.AddWithValue("@table", tableName);
+      return await checkCmd.ExecuteScalarAsync(ct) is not null;
+    }
+
+    if (!await ExistsAsync("actions")) return;
+
+    var materialIds = new HashSet<uint>(materials.Select(m => m.Id));
+    var today = DateOnly.FromDateTime(DateTime.UtcNow).ToDateTime(TimeOnly.MinValue);
+    var earliest = new Dictionary<uint, (DateOnly Start, DateOnly End, ulong ActionId, string ActionName)>();
+
+    void Consider(uint materialId, ulong actionId, string actionName, DateOnly startDate, DateOnly endDate)
+    {
+      if (!materialIds.Contains(materialId)) return;
+      if (earliest.TryGetValue(materialId, out var current))
+      {
+        if (startDate > current.Start) return;
+        if (startDate == current.Start && endDate > current.End) return;
+        if (startDate == current.Start && endDate == current.End && actionId >= current.ActionId) return;
+      }
+      earliest[materialId] = (startDate, endDate, actionId, actionName);
+    }
+
+    // 1. Direct planner block material bookings.
+    if (await ExistsAsync("action_planner_blocks") && await ExistsAsync("action_planner_block_materials"))
+    {
+      await using var cmd = new MySqlCommand("""
+        SELECT bm.material_id, a.id, a.title, b.block_date
+        FROM action_planner_block_materials bm
+        JOIN action_planner_blocks b
+          ON b.organization_id = bm.organization_id AND b.id = bm.block_id
+        JOIN actions a
+          ON a.organization_id = b.organization_id AND a.id = b.action_id
+        WHERE bm.organization_id = @organizationId
+          AND b.archived_at IS NULL
+          AND a.archived_at IS NULL
+          AND b.block_date >= @today
+        ORDER BY b.block_date ASC, a.id ASC;
+        """, connection);
+      cmd.Parameters.AddWithValue("@organizationId", organizationId);
+      cmd.Parameters.AddWithValue("@today", today);
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      while (await reader.ReadAsync(ct))
+      {
+        var blockDate = DateOnly.FromDateTime(reader.GetDateTime(3));
+        Consider(reader.GetUInt32(0), reader.GetUInt64(1), reader.GetString(2), blockDate, blockDate);
+      }
+    }
+
+    // 2. Action material list bookings (direct and via material groups).
+    if (await ExistsAsync("action_material_items"))
+    {
+      await using (var cmd = new MySqlCommand("""
+        SELECT ami.material_id, a.id, a.title, a.start_date, a.end_date
+        FROM action_material_items ami
+        JOIN actions a
+          ON a.organization_id = ami.organization_id AND a.id = ami.action_id
+        WHERE ami.organization_id = @organizationId
+          AND ami.material_id IS NOT NULL
+          AND ami.archived_at IS NULL
+          AND a.archived_at IS NULL
+          AND a.end_date >= @today
+        ORDER BY a.start_date ASC, a.end_date ASC, a.id ASC;
+        """, connection))
+      {
+        cmd.Parameters.AddWithValue("@organizationId", organizationId);
+        cmd.Parameters.AddWithValue("@today", today);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+          Consider(
+            reader.GetUInt32(0),
+            reader.GetUInt64(1),
+            reader.GetString(2),
+            DateOnly.FromDateTime(reader.GetDateTime(3)),
+            DateOnly.FromDateTime(reader.GetDateTime(4)));
+        }
+      }
+
+      if (await ExistsAsync("material_groups") && await ExistsAsync("material_group_items"))
+      {
+        await using var cmd = new MySqlCommand("""
+          SELECT gi.material_id, a.id, a.title, a.start_date, a.end_date
+          FROM action_material_items ami
+          JOIN actions a
+            ON a.organization_id = ami.organization_id AND a.id = ami.action_id
+          JOIN material_groups g
+            ON g.organization_id = ami.organization_id AND g.id = ami.group_id
+          JOIN material_group_items gi
+            ON gi.organization_id = g.organization_id AND gi.group_id = g.id
+          WHERE ami.organization_id = @organizationId
+            AND ami.group_id IS NOT NULL
+            AND ami.archived_at IS NULL
+            AND a.archived_at IS NULL
+            AND g.archived_at IS NULL
+            AND a.end_date >= @today
+          ORDER BY a.start_date ASC, a.end_date ASC, a.id ASC;
+          """, connection);
+        cmd.Parameters.AddWithValue("@organizationId", organizationId);
+        cmd.Parameters.AddWithValue("@today", today);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+          Consider(
+            reader.GetUInt32(0),
+            reader.GetUInt64(1),
+            reader.GetString(2),
+            DateOnly.FromDateTime(reader.GetDateTime(3)),
+            DateOnly.FromDateTime(reader.GetDateTime(4)));
+        }
+      }
+    }
+
+    foreach (var material in materials)
+    {
+      if (earliest.TryGetValue(material.Id, out var booking))
+      {
+        material.NextBooking = new MaterialNextBooking(
+          booking.ActionId.ToString(CultureInfo.InvariantCulture),
+          booking.ActionName,
+          FormatBookingDateRange(booking.Start, booking.End));
+      }
+    }
+  }
+
+  private static string FormatBookingDateRange(DateOnly start, DateOnly end)
+  {
+    if (start == end)
+      return start.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+    if (start.Year == end.Year)
+      return $"{start.ToString("dd.MM.", CultureInfo.InvariantCulture)}–{end.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}";
+    return $"{start.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}–{end.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)}";
   }
 
   // All material writes for an organization take the same organization lock.

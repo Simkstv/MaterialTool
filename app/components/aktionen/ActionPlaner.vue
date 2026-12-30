@@ -238,6 +238,7 @@ async function flushDrawerUpdateQueue(blockId: string) {
   clearDrawerSaveFeedbackTimer()
   drawerSaveStatus.value = 'saving'
   drawerSaveError.value = ''
+  let didSaveAny = false
   try {
     while (pendingDrawerUpdates.has(blockId)) {
       const nextPayload = pendingDrawerUpdates.get(blockId)!
@@ -267,6 +268,7 @@ async function flushDrawerUpdateQueue(blockId: string) {
         break
       }
       if (outcome.status === 'success' && outcome.data) {
+        didSaveAny = true
         const afterSnapshot = buildWritePayload(outcome.data, { includeRevision: false })
         recordDrawerEditUndo(blockId, beforeSnapshot, afterSnapshot, beforeRevision, outcome.data.revision ?? (beforeRevision + 1))
         void refreshAvailability()
@@ -274,15 +276,20 @@ async function flushDrawerUpdateQueue(blockId: string) {
     }
 
     if (drawerSaveStatus.value !== 'error' && !pendingDrawerUpdates.has(blockId)) {
-      drawerSaveStatus.value = 'saved'
-      drawerBlockDirty.value = false
-      clearDrawerSaveFeedbackTimer()
-      drawerSaveFeedbackTimer = setTimeout(() => {
-        drawerSaveFeedbackTimer = null
-        if (drawerSaveStatus.value === 'saved') {
-          drawerSaveStatus.value = 'idle'
-        }
-      }, 1800)
+      if (didSaveAny) {
+        drawerSaveStatus.value = 'saved'
+        drawerBlockDirty.value = false
+        clearDrawerSaveFeedbackTimer()
+        drawerSaveFeedbackTimer = setTimeout(() => {
+          drawerSaveFeedbackTimer = null
+          if (drawerSaveStatus.value === 'saved') {
+            drawerSaveStatus.value = 'idle'
+          }
+        }, 1800)
+      }
+      else {
+        drawerSaveStatus.value = 'idle'
+      }
     }
   }
   finally {

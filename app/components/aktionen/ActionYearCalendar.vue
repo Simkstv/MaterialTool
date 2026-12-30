@@ -28,6 +28,7 @@ interface CalendarMonthCell {
   monthIndex: number
   label: string
   fullName: string
+  isCurrent: boolean
   actions: ActionItem[]
   stackPreview: ActionItem[]
 }
@@ -88,6 +89,10 @@ const yearGroups = computed<CalendarYearGroup[]>(() => {
     byKey.set(key, list)
   }
 
+  const today = new Date()
+  const currentYear = today.getFullYear()
+  const currentMonthIndex = today.getMonth()
+
   return props.years.map((year) => {
     const months = Array.from({ length: 12 }, (_, monthIndex) => {
       const key = `${year}-${monthIndex}`
@@ -100,6 +105,7 @@ const yearGroups = computed<CalendarYearGroup[]>(() => {
         monthIndex,
         label: fullName.toUpperCase(),
         fullName,
+        isCurrent: year === currentYear && monthIndex === currentMonthIndex,
         actions: items,
         stackPreview,
       }
@@ -558,8 +564,10 @@ function getStackLayerClass(index: number, total: number): string {
           v-for="cell in group.months"
           :key="cell.key"
           :ref="(el) => setMonthRef(cell.key, el)"
+          :aria-current="cell.isCurrent ? 'date' : undefined"
           :class="cn(
             'group/month flex min-h-[212px] scroll-mt-[calc(var(--page-header-sticky-offset,3.0625rem)+4rem)] flex-col gap-3 rounded-2xl border border-border p-3.5 md:scroll-mt-[4.5rem]',
+            cell.isCurrent && 'border-primary/40 bg-muted/40 ring-1 ring-primary/15',
             openMonthKey === cell.key && 'invisible',
           )"
         >
@@ -569,14 +577,25 @@ function getStackLayerClass(index: number, total: number): string {
               openMonthKey === cell.key ? 'opacity-0' : 'opacity-100',
             )"
           >
-            <h3
-              :class="cn(
-                'text-[11px] font-semibold leading-4 tracking-[0.06em]',
-                cell.actions.length > 0 ? 'text-muted-foreground' : 'text-muted-foreground/60',
-              )"
-            >
-              {{ cell.label }}
-            </h3>
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span
+                v-if="cell.isCurrent"
+                aria-hidden="true"
+                class="size-1.5 shrink-0 rounded-full bg-primary"
+              />
+              <h3
+                :class="cn(
+                  'text-[11px] font-semibold leading-4 tracking-[0.06em]',
+                  cell.isCurrent
+                    ? 'text-foreground'
+                    : cell.actions.length > 0
+                      ? 'text-muted-foreground'
+                      : 'text-muted-foreground/60',
+                )"
+              >
+                {{ cell.label }}
+              </h3>
+            </div>
 
             <button
               v-if="cell.actions.length > 1"

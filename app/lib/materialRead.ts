@@ -86,6 +86,14 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
       if (source !== undefined && source !== 'log' && source !== 'return') invalidResponse()
       lastChecked = { date, by, ...(source ? { source } : {}) }
     }
+    let nextBooking: Material['nextBooking']
+    if (item.nextBooking != null) {
+      const booking = asObject(item.nextBooking)
+      const actionId = booking.actionId == null ? undefined : text(booking.actionId)
+      const actionName = text(booking.actionName)
+      const dateRange = text(booking.dateRange)
+      nextBooking = { ...(actionId ? { actionId } : {}), actionName, dateRange }
+    }
     return {
       id,
       revision,
@@ -101,6 +109,7 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
       inventoryNumber: optionalText(item.inventoryNumber),
       isContainer: item.isContainer,
       ...(lastChecked ? { lastChecked } : {}),
+      ...(nextBooking ? { nextBooking } : {}),
       children: item.children.map(child => map(child, id, name)),
     }
   }

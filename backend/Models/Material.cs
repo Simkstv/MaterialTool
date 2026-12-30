@@ -2,6 +2,8 @@ namespace Backend.Models;
 
 public sealed record MaterialLastChecked(string Date, string? By, string Source);
 
+public sealed record MaterialNextBooking(string ActionId, string ActionName, string DateRange);
+
 public sealed class Material
 {
   public uint Id { get; set; }
@@ -25,6 +27,7 @@ public sealed class Material
   public string? InventoryNumber { get; set; }
   public bool IsContainer { get; set; }
   public MaterialLastChecked? LastChecked { get; set; }
+  public MaterialNextBooking? NextBooking { get; set; }
 
   public DateTime CreatedAt { get; set; }
   public DateTime UpdatedAt { get; set; }

@@ -322,8 +322,13 @@ function copyInventoryNumber() {
   }, 1500)
 }
 
-function handleBookingClick(actionName: string) {
-  toast.info(`Buchung „${actionName}“ — Direktlink zur Aktionsplanung folgt.`)
+function handleBookingClick(booking: { actionId?: string; actionName: string }) {
+  if (booking.actionId && /^[1-9][0-9]*$/.test(booking.actionId)) {
+    open.value = false
+    void navigateTo(`/actions/${booking.actionId}`)
+    return
+  }
+  toast.info(`Buchung „${booking.actionName}“ — Direktlink zur Aktionsplanung folgt.`)
 }
 
 function isExpanded(id: number) {
@@ -441,7 +446,7 @@ const belongsToIcon = computed(() => {
         <ScrollArea class="min-h-0 flex-1 overflow-hidden">
           <!-- Klare Materialgruppen-Zuordnung als Card -->
           <div
-            v-if="material.belongsTo && !readOnly"
+            v-if="material.belongsTo"
             class="px-5 pt-4 md:px-6"
           >
             <Card
@@ -481,10 +486,6 @@ const belongsToIcon = computed(() => {
               <div v-if="readOnly" class="flex min-w-0 flex-col gap-0.5">
                 <span class="text-xs font-medium leading-4 text-muted-foreground">Materialtyp</span>
                 <span class="text-sm font-medium text-foreground">{{ material.isContainer ? 'Container' : 'Einzelmaterial' }}</span>
-              </div>
-              <div v-if="readOnly && material.belongsTo" class="flex min-w-0 flex-col gap-0.5">
-                <span class="text-xs font-medium leading-4 text-muted-foreground">Übergeordneter Container</span>
-                <span class="truncate text-sm font-medium text-foreground" :title="material.belongsTo">{{ material.belongsTo }}</span>
               </div>
               <div class="flex min-w-0 flex-col gap-0.5">
                 <span class="text-xs font-medium leading-4 text-muted-foreground">
@@ -621,7 +622,7 @@ const belongsToIcon = computed(() => {
                   v-if="material.nextBooking"
                   type="button"
                   class="group -mx-2.5 flex w-[calc(100%+1.25rem)] items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  @click="handleBookingClick(material.nextBooking.actionName)"
+                  @click="handleBookingClick(material.nextBooking)"
                 >
                   <Calendar class="size-4 shrink-0 text-muted-foreground" />
                   <div class="flex min-w-0 flex-1 flex-col">
@@ -639,7 +640,7 @@ const belongsToIcon = computed(() => {
                   v-else
                   class="text-sm text-muted-foreground"
                 >
-                  {{ readOnly ? 'Buchungsdaten sind noch nicht angebunden.' : 'Aktuell nicht verplant.' }}
+                  Aktuell nicht verplant.
                 </p>
               </section>
 

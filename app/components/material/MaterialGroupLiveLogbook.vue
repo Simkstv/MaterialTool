@@ -376,7 +376,7 @@ defineExpose({
         :entries="timelineEntries"
         :current-user-name="currentUserDisplayName"
         :show-composer="true"
-        :show-filters="false"
+        :show-filters="true"
         :show-pinned="showPinned"
         :show-system-toggle="true"
         :clickable-sources="clickableSources"

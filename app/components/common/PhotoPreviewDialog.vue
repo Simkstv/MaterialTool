@@ -58,10 +58,6 @@ const isImage = computed(() => props.kind === 'image')
 const isPdf = computed(() => props.kind === 'pdf')
 const showNavigation = computed(() => props.hasPrev || props.hasNext)
 const effectiveDownloadUrl = computed(() => (props.downloadable && props.src ? props.src : null))
-const pdfViewerSrc = computed(() => {
-  if (!isPdf.value || !props.src) return null
-  return props.src.includes('#') ? props.src : `${props.src}#view=FitH`
-})
 
 const MIN_SCALE = 1
 const MAX_SCALE = 4
@@ -76,8 +72,44 @@ let didDrag = false
 const shouldMountPdf = ref(false)
 const pdfLoaded = ref(false)
 const pdfLoadSlow = ref(false)
+const pdfLoadError = ref(false)
+const resolvedPdfSrc = ref<string | null>(null)
+let pdfObjectUrl: string | null = null
+let pdfAbortController: AbortController | null = null
 let pdfMountTimer: ReturnType<typeof setTimeout> | null = null
 let pdfSlowTimer: ReturnType<typeof setTimeout> | null = null
+
+const pdfViewerSrc = computed(() => {
+  if (!isPdf.value || !resolvedPdfSrc.value) return null
+  return resolvedPdfSrc.value.includes('#')
+    ? resolvedPdfSrc.value
+    : `${resolvedPdfSrc.value}#view=FitH`
+})
+
+function isSameOriginHttpUrl(src: string): boolean {
+  if (typeof window === 'undefined') return false
+  if (src.startsWith('blob:') || src.startsWith('data:')) return false
+  try {
+    const parsed = new URL(src, window.location.origin)
+    return parsed.origin === window.location.origin && (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+  } catch {
+    return false
+  }
+}
+
+function revokePdfObjectUrl() {
+  if (pdfObjectUrl) {
+    URL.revokeObjectURL(pdfObjectUrl)
+    pdfObjectUrl = null
+  }
+}
+
+function abortPdfFetch() {
+  if (pdfAbortController) {
+    pdfAbortController.abort()
+    pdfAbortController = null
+  }
+}
 
 function clearPdfTimers() {
   if (pdfMountTimer) {
@@ -90,6 +122,17 @@ function clearPdfTimers() {
   }
 }
 
+function resetPdfState() {
+  clearPdfTimers()
+  abortPdfFetch()
+  revokePdfObjectUrl()
+  shouldMountPdf.value = false
+  pdfLoaded.value = false
+  pdfLoadSlow.value = false
+  pdfLoadError.value = false
+  resolvedPdfSrc.value = null
+}
+
 function handlePdfIframeLoad() {
   pdfLoaded.value = true
   pdfLoadSlow.value = false
@@ -99,21 +142,62 @@ function handlePdfIframeLoad() {
   }
 }
 
+async function loadPdfSource(src: string) {
+  abortPdfFetch()
+  revokePdfObjectUrl()
+  pdfLoadError.value = false
+
+  if (!isSameOriginHttpUrl(src)) {
+    resolvedPdfSrc.value = src
+    return
+  }
+
+  const controller = new AbortController()
+  pdfAbortController = controller
+  try {
+    const response = await fetch(src, {
+      credentials: 'include',
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`)
+    }
+    const rawBlob = await response.blob()
+    if (controller.signal.aborted) return
+    const pdfBlob = rawBlob.type === 'application/pdf'
+      ? rawBlob
+      : new Blob([rawBlob], { type: 'application/pdf' })
+    pdfObjectUrl = URL.createObjectURL(pdfBlob)
+    resolvedPdfSrc.value = pdfObjectUrl
+  } catch {
+    if (controller.signal.aborted) return
+    pdfLoadError.value = true
+    pdfLoadSlow.value = false
+    if (pdfSlowTimer) {
+      clearTimeout(pdfSlowTimer)
+      pdfSlowTimer = null
+    }
+  } finally {
+    if (pdfAbortController === controller) {
+      pdfAbortController = null
+    }
+  }
+}
+
 function schedulePdfMount(delayMs = 180) {
-  clearPdfTimers()
-  shouldMountPdf.value = false
-  pdfLoaded.value = false
-  pdfLoadSlow.value = false
-  if (!open.value || !isPdf.value || !pdfViewerSrc.value) return
+  resetPdfState()
+  if (!open.value || !isPdf.value || !props.src) return
+  const src = props.src
   const mount = () => {
-    if (!open.value || !isPdf.value || !pdfViewerSrc.value) return
+    if (!open.value || !isPdf.value || props.src !== src) return
     shouldMountPdf.value = true
     pdfSlowTimer = setTimeout(() => {
       pdfSlowTimer = null
-      if (!pdfLoaded.value && open.value && isPdf.value) {
+      if (!pdfLoaded.value && !pdfLoadError.value && open.value && isPdf.value) {
         pdfLoadSlow.value = true
       }
     }, 5000)
+    void loadPdfSource(src)
   }
   if (delayMs <= 0) {
     mount()
@@ -221,10 +305,7 @@ watch(open, (isOpen) => {
     if (isPdf.value) schedulePdfMount(180)
   } else {
     window.removeEventListener('keydown', handleKeydown)
-    clearPdfTimers()
-    shouldMountPdf.value = false
-    pdfLoaded.value = false
-    pdfLoadSlow.value = false
+    resetPdfState()
     resetZoom()
   }
 })
@@ -241,16 +322,13 @@ watch(isPdf, (nowPdf) => {
   if (nowPdf) {
     schedulePdfMount(0)
   } else {
-    clearPdfTimers()
-    shouldMountPdf.value = false
-    pdfLoaded.value = false
-    pdfLoadSlow.value = false
+    resetPdfState()
   }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
-  clearPdfTimers()
+  resetPdfState()
 })
 </script>
 
@@ -357,25 +435,61 @@ onBeforeUnmount(() => {
           v-if="!pdfLoaded"
           class="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground"
         >
-          <div class="flex items-center gap-2">
-            <Loader2 class="size-4 animate-spin" />
-            <span>Dokument wird geladen …</span>
-          </div>
-          <Button
-            v-if="pdfLoadSlow && props.externalUrl"
-            as-child
-            variant="outline"
-            size="sm"
-          >
-            <a
-              :href="props.externalUrl"
-              target="_blank"
-              rel="noopener noreferrer"
+          <template v-if="pdfLoadError">
+            <span>Die PDF-Vorschau konnte nicht geladen werden.</span>
+            <div class="flex items-center gap-2">
+              <Button
+                v-if="props.externalUrl"
+                as-child
+                variant="outline"
+                size="sm"
+              >
+                <a
+                  :href="props.externalUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink class="size-3.5" />
+                  In neuem Tab öffnen
+                </a>
+              </Button>
+              <Button
+                v-if="effectiveDownloadUrl"
+                as-child
+                variant="outline"
+                size="sm"
+              >
+                <a
+                  :href="effectiveDownloadUrl"
+                  :download="props.title"
+                >
+                  <Download class="size-3.5" />
+                  Herunterladen
+                </a>
+              </Button>
+            </div>
+          </template>
+          <template v-else>
+            <div class="flex items-center gap-2">
+              <Loader2 class="size-4 animate-spin" />
+              <span>Dokument wird geladen …</span>
+            </div>
+            <Button
+              v-if="pdfLoadSlow && props.externalUrl"
+              as-child
+              variant="outline"
+              size="sm"
             >
-              <ExternalLink class="size-3.5" />
-              In neuem Tab öffnen
-            </a>
-          </Button>
+              <a
+                :href="props.externalUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <ExternalLink class="size-3.5" />
+                In neuem Tab öffnen
+              </a>
+            </Button>
+          </template>
         </div>
         <iframe
           v-if="shouldMountPdf && pdfViewerSrc"
