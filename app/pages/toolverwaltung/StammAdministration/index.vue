@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/card'
 import { getOrganizationLogo } from '@/lib/commonVariables'
 import { organizationModules, isModuleSettings, type OrganizationModuleKey, type OrganizationModuleSettings } from '@/lib/organizationModules'
+import { isValidOrganizationName, isValidOrganizationSlug, suggestOrganizationSlug } from '@/lib/organizationSlug'
 import { organizationApi } from '@/services/organizationApi'
 import type { ManagedOrganization } from '@/types/dto/userManagement'
 import type { CreatedOrganization, OrganizationStatus, PlatformOrganization } from '@/types/dto/organizationCreation'
@@ -160,23 +161,14 @@ async function selectLogo(event: Event) {
 
 watch(createOpen, open => { if (!open) { clearLogo(); editingLogo.value = null; editingDetails.value = null } })
 
-function suggestSlug(value: string) {
-  return value.trim().toLowerCase()
-    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-    .slice(0, 100).replace(/-+$/g, '')
-}
-
 watch(name, value => {
-  if (!slugEdited.value) slug.value = suggestSlug(value)
+  if (!slugEdited.value) slug.value = suggestOrganizationSlug(value)
 })
 
 const validCreate = computed(() => {
   const trimmedName = name.value.trim()
-  return platformAdmin.value && trimmedName.length > 0 && trimmedName.length <= 150
-    && !/[\x00-\x1f\x7f-\x9f]/.test(trimmedName)
-    && slug.value.length <= 100 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.value)
+  return platformAdmin.value && isValidOrganizationName(trimmedName)
+    && isValidOrganizationSlug(slug.value)
     && description.value.trim().length <= 2000
     && !logoProcessing.value && !logoError.value
 })

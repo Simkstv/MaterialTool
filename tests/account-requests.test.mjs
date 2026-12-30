@@ -30,7 +30,9 @@ function loadModule(path, mocks = {}) {
 }
 
 const passwordPolicy = loadModule('../app/lib/passwordPolicy.ts')
+const organizationSlug = loadModule('../app/lib/organizationSlug.ts')
 const accountRequests = loadModule('../app/lib/accountRequests.ts', {
+  '@/lib/organizationSlug': organizationSlug,
   '@/lib/passwordPolicy': passwordPolicy,
 })
 
@@ -40,6 +42,7 @@ const {
   accountRequestActionPath,
   accountRequestErrorMessage,
   accountRequestsPath,
+  organizationRequestPath,
   isOrganizationId,
   isValidEmail,
   isValidPersonName,
@@ -47,6 +50,7 @@ const {
   mapAccountRequest,
   mapAccountRequestApproval,
   mapAccountRequestList,
+  mapPlatformAccountRequestList,
   mapRegistrationOrganizations,
   validateSignupRequest,
 } = accountRequests
@@ -161,6 +165,7 @@ test('mapAccountRequest, list, approval, and URL path builders enforce org scope
   const raw = {
     id: '42',
     organizationId: '9007199254740993',
+    organizationName: 'Stamm Beispiel',
     firstName: 'Lena',
     lastName: 'Beispiel',
     email: 'lena@beispiel.de',
@@ -179,6 +184,10 @@ test('mapAccountRequest, list, approval, and URL path builders enforce org scope
 
   assert.equal(mapAccountRequestList([raw], '9007199254740993').length, 1)
   assert.throws(() => mapAccountRequestList([raw], '9007199254740994'), InvalidAccountRequestResponse)
+
+  const platformList = mapPlatformAccountRequestList([raw, { ...raw, id: '43', organizationId: '7', organizationName: 'Stamm Zwei' }])
+  assert.deepEqual(Array.from(platformList, item => item.organizationName), ['Stamm Beispiel', 'Stamm Zwei'])
+  assert.throws(() => mapPlatformAccountRequestList([{ ...raw, organizationName: '' }]), InvalidAccountRequestResponse)
 
   const approval = mapAccountRequestApproval({ request: { ...raw, status: 'approved' }, userId: '99' }, '9007199254740993')
   assert.equal(approval.userId, '99')
@@ -213,4 +222,30 @@ test('accountRequestErrorMessage handles duplicates, conflicts, rate limits, and
     accountRequestErrorMessage(new InvalidAccountRequestResponse('Ungültige Antwort')),
     'Ungültige Antwort',
   )
+})
+
+test('requests for a new organization carry a name instead of an ID and use the platform endpoints', () => {
+  const person = { firstName: 'Lena', lastName: 'Beispiel', email: 'lena@beispiel.de', password: validPassword }
+  const { valid, payload } = validateSignupRequest({ ...person, newOrganizationName: '  Stamm Neu ' })
+  assert.equal(valid, true)
+  assert.equal(payload.newOrganizationName, 'Stamm Neu')
+  assert.equal('organizationId' in payload, false)
+  assert.equal(validateSignupRequest({ ...person, newOrganizationName: ' ' }).valid, false)
+  assert.equal(validateSignupRequest(person).valid, false)
+
+  const raw = {
+    id: '5', organizationId: null, organizationName: 'Stamm Neu', isNewOrganization: true, ...person,
+    status: 'pending', createdAt: '2026-12-30T12:00:00Z',
+  }
+  assert.equal(mapPlatformAccountRequestList([raw])[0].organizationId, null)
+  assert.throws(() => mapAccountRequest({ ...raw, isNewOrganization: false }), InvalidAccountRequestResponse)
+  assert.throws(() => mapAccountRequestList([raw], '1'), InvalidAccountRequestResponse)
+  assert.throws(() => mapAccountRequestApproval({ request: raw, userId: '9' }), InvalidAccountRequestResponse)
+  assert.equal(mapAccountRequestApproval({ request: { ...raw, organizationId: '8' }, userId: '9' }).request.organizationId, '8')
+  assert.equal(accountRequestActionPath(null, '5', 'approve'), '/api/platform/account-requests/5/approve')
+  assert.equal(organizationRequestPath('5'), '/api/platform/account-requests/5')
+  assert.throws(() => organizationRequestPath('../5'))
+
+  assert.equal(organizationSlug.suggestOrganizationSlug(' DPSG Stamm Müller & Söhne '), 'dpsg-stamm-mueller-soehne')
+  assert.equal(organizationSlug.isValidOrganizationSlug('a--b'), false)
 })

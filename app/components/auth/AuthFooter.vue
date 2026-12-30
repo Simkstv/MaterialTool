@@ -19,7 +19,7 @@ const programLine = computed(() =>
     v-if="props.variant === 'consent'"
     class="mx-auto max-w-64 text-center text-xs text-white"
   >
-    Mit einem Klick auf „Account Anfragen“ stimmst du unseren
+    Mit deiner Anfrage stimmst du unseren
     <NuxtLink
       to="/rechtliches/nutzungsbedingungen"
       class="underline underline-offset-4"

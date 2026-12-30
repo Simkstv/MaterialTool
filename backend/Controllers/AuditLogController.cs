@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Backend.DTOs.Audit;
 using Backend.Repositories;
+using Backend.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -9,6 +10,7 @@ namespace Backend.Controllers;
 [ApiController]
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[RequirePasswordConfirmation]
 public sealed class AuditLogController(UserRepository users) : ControllerBase
 {
   [HttpGet("api/organizations/{organizationId}/audit-log")]

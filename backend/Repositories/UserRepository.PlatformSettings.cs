@@ -25,13 +25,13 @@ public sealed partial class UserRepository
   internal static async Task<PlatformSettingsDto> ReadPlatformSettingsRowAsync(
     MySqlConnection c, MySqlTransaction? t, bool lockRow, CancellationToken ct)
   {
-    const string sql = "SELECT signup_enabled, signup_notice, revision, updated_at FROM platform_settings WHERE id = 1";
+    const string sql = "SELECT signup_enabled, organization_signup_enabled, signup_notice, revision, updated_at FROM platform_settings WHERE id = 1";
     await using var cmd = Cmd(c, t, sql + (lockRow ? " FOR UPDATE;" : ";"));
     await using var r = await cmd.ExecuteReaderAsync(ct);
     if (!await r.ReadAsync(ct))
       throw AdminError(503, "PLATFORM_SETTINGS_MISSING", "Die Systemeinstellungen sind derzeit nicht verfügbar.");
-    return new(r.GetBoolean(0), r.GetString(1), r.GetUInt32(2),
-      r.IsDBNull(3) ? null : DateTime.SpecifyKind(r.GetDateTime(3), DateTimeKind.Utc));
+    return new(r.GetBoolean(0), r.GetBoolean(1), r.GetString(2), r.GetUInt32(3),
+      r.IsDBNull(4) ? null : DateTime.SpecifyKind(r.GetDateTime(4), DateTimeKind.Utc));
   }
 
   public async Task<PlatformSettingsDto> GetPlatformSettingsAsync(ulong actor, CancellationToken ct)
@@ -48,8 +48,8 @@ public sealed partial class UserRepository
   {
     await using var c = await _databaseService.OpenConnectionAsync(ct);
     var result = await ReadPlatformSettingsRowAsync(c, null, false, ct);
-    // Only the two intentionally public registration values, never admin metadata.
-    return new(result.SignupEnabled, result.SignupNotice);
+    // Only the intentionally public registration values, never admin metadata.
+    return new(result.SignupEnabled, result.OrganizationSignupEnabled, result.SignupNotice);
   }
 
   public async Task<PlatformSettingsDto> UpdatePlatformSettingsAsync(
@@ -65,7 +65,7 @@ public sealed partial class UserRepository
         throw AdminError(503, "ADMIN_ROLE_MISSING", "Die Administratorrolle fehlt.");
     }
     await RequirePlatformSettingsPermission(c, t, actor, true, ct);
-    if (request.SignupEnabled is null || request.SignupNotice is null
+    if (request.SignupEnabled is null || request.OrganizationSignupEnabled is null || request.SignupNotice is null
         || request.ExpectedRevision is null or 0
         || request.SignupNotice.Length > 500 || request.SignupNotice.Any(char.IsControl))
       throw AdminError(400, "INVALID_PLATFORM_SETTINGS", "Bitte überprüfe die Einstellungen. Der Hinweis darf höchstens 500 Zeichen ohne Steuerzeichen enthalten.");
@@ -74,7 +74,9 @@ public sealed partial class UserRepository
     if (current.Revision != request.ExpectedRevision.Value)
       throw AdminError(409, "PLATFORM_SETTINGS_CONFLICT", "Die Einstellungen wurden zwischenzeitlich geändert. Lade sie neu.");
 
-    if (current.SignupEnabled == request.SignupEnabled.Value && current.SignupNotice == notice)
+    if (current.SignupEnabled == request.SignupEnabled.Value
+        && current.OrganizationSignupEnabled == request.OrganizationSignupEnabled.Value
+        && current.SignupNotice == notice)
     {
       await t.CommitAsync(ct);
       return current;
@@ -82,14 +84,18 @@ public sealed partial class UserRepository
     if (current.Revision == uint.MaxValue)
       throw AdminError(409, "PLATFORM_SETTINGS_REVISION_LIMIT", "Die Einstellungen können derzeit nicht geändert werden.");
     await Exec(c, t, """
-      UPDATE platform_settings SET signup_enabled = @enabled, signup_notice = @notice,
+      UPDATE platform_settings SET signup_enabled = @enabled,
+        organization_signup_enabled = @organizationEnabled, signup_notice = @notice,
         revision = revision + 1, updated_at = UTC_TIMESTAMP(6)
       WHERE id = 1 AND revision = @expected;
-      """, ct, ("@enabled", request.SignupEnabled.Value), ("@notice", notice), ("@expected", current.Revision));
+      """, ct, ("@enabled", request.SignupEnabled.Value),
+      ("@organizationEnabled", request.OrganizationSignupEnabled.Value), ("@notice", notice), ("@expected", current.Revision));
     // Do not copy arbitrary free text into the audit log.
     var details = JsonSerializer.Serialize(new {
       signupEnabledBefore = current.SignupEnabled,
       signupEnabledAfter = request.SignupEnabled.Value,
+      organizationSignupEnabledBefore = current.OrganizationSignupEnabled,
+      organizationSignupEnabledAfter = request.OrganizationSignupEnabled.Value,
       signupNoticeChanged = current.SignupNotice != notice
     });
     await Exec(c, t, """

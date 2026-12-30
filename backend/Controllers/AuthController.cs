@@ -78,18 +78,21 @@ public sealed class AuthController(
     });
   }
 
-  private async Task SignInUserAsync(AuthUser user)
+  private async Task SignInUserAsync(AuthUser user, bool passwordConfirmed = false)
   {
     // Identität erstellen
     var identity = new ClaimsIdentity(
       SessionStamp.CreateClaims(user),
       CookieAuthenticationDefaults.AuthenticationScheme
     );
+    var principal = new ClaimsPrincipal(identity);
+    if (passwordConfirmed)
+      principal = PasswordConfirmation.Confirm(principal, DateTimeOffset.UtcNow);
 
     // Authentifizierungscookie setzen
     await HttpContext.SignInAsync(
       CookieAuthenticationDefaults.AuthenticationScheme,
-      new ClaimsPrincipal(identity),
+      principal,
       new AuthenticationProperties
       {
         IsPersistent = false
@@ -144,8 +147,54 @@ public sealed class AuthController(
       });
     }
 
-    await SignInUserAsync(user);
+    // Das aktuelle Passwort wurde gerade geprüft, das gilt auch als Bestätigung.
+    await SignInUserAsync(user, passwordConfirmed: true);
     return NoContent();
+  }
+
+  // --------------------------------------------------
+  // Passwort für die Verwaltungsbereiche bestätigen
+  // POST /api/auth/confirm-password
+  // --------------------------------------------------
+
+  [HttpPost("confirm-password")]
+  [Authorize]
+  [EnableRateLimiting("login")]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> ConfirmPassword(
+    [FromBody] ConfirmPasswordRequest request,
+    CancellationToken ct)
+  {
+    if (!TryGetUserId(out var userId)) return Unauthorized();
+    await auth.ConfirmPasswordAsync(
+      userId,
+      request,
+      ClientAddress.Key(HttpContext.Connection.RemoteIpAddress),
+      ct
+    );
+
+    var session = await HttpContext.AuthenticateAsync(
+      CookieAuthenticationDefaults.AuthenticationScheme
+    );
+    var now = DateTimeOffset.UtcNow;
+    var principal = PasswordConfirmation.Confirm(User, now);
+
+    // Die Bestätigung verlängert die Anmeldung nicht.
+    await HttpContext.SignInAsync(
+      CookieAuthenticationDefaults.AuthenticationScheme,
+      principal,
+      new AuthenticationProperties
+      {
+        IsPersistent = false,
+        IssuedUtc = session.Properties?.IssuedUtc,
+        ExpiresUtc = session.Properties?.ExpiresUtc
+      }
+    );
+
+    return Ok(new
+    {
+      passwordConfirmedSeconds = PasswordConfirmation.RemainingSeconds(principal, now)
+    });
   }
 
   // --------------------------------------------------
@@ -198,6 +247,9 @@ public sealed class AuthController(
     return Ok(new
     {
       authenticated = true,
+
+      passwordConfirmedSeconds =
+        PasswordConfirmation.RemainingSeconds(User, DateTimeOffset.UtcNow),
 
       user = new
       {

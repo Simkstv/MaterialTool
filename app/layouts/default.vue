@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import MobileBottomNav from '@/components/navigation/MobileBottomNav.vue'
+import PasswordConfirmationModal from '@/components/auth/PasswordConfirmationModal.vue'
 import UserSettingsModal from '@/components/user/UserSettingsModal.vue'
 import { cn } from '@/lib/utils'
 
@@ -89,5 +90,6 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
     />
 
     <UserSettingsModal />
+    <PasswordConfirmationModal />
   </SidebarProvider>
 </template>

@@ -148,6 +148,51 @@ public sealed class AuthService(
     return avatarKey!;
   }
 
+  public async Task ConfirmPasswordAsync(
+    ulong userId,
+    ConfirmPasswordRequest request,
+    string client,
+    CancellationToken ct = default)
+  {
+    if (string.IsNullOrEmpty(request.Password))
+    {
+      throw new AppException(400, "INVALID_CURRENT_PASSWORD", "Bitte gib dein Passwort ein.");
+    }
+
+    var user = await users.FindByIdAsync(userId, ct);
+    if (user is null || !user.IsActive || string.IsNullOrEmpty(user.PasswordHash))
+    {
+      throw new AppException(401, "UNAUTHORIZED", "Deine Sitzung ist abgelaufen.");
+    }
+
+    // Dieselbe Grenze wie beim Login, damit hier keine zusätzlichen Versuche möglich sind.
+    using var turn = await loginLimiter.EnterLoginAsync(user.Id, client, ct);
+    if (!turn.IsAcquired || !loginLimiter.IsLoginAllowed(user.Id, client))
+    {
+      await audit.RecordAsync("Auth.password.confirm.throttled", user.Id, true, ct);
+      throw new AppException(429, "TOO_MANY_ATTEMPTS", "Zu viele Versuche. Bitte warte ein paar Minuten.");
+    }
+
+    PasswordVerificationResult verification;
+    try
+    {
+      verification = passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
+    }
+    catch (FormatException)
+    {
+      verification = PasswordVerificationResult.Failed;
+    }
+
+    if (verification == PasswordVerificationResult.Failed)
+    {
+      loginLimiter.RecordLoginFailure(user.Id, client);
+      await audit.RecordAsync("Auth.password.confirm.failed", user.Id, true, ct);
+      throw new AppException(400, "INVALID_CURRENT_PASSWORD", "Das Passwort ist nicht korrekt.");
+    }
+
+    await audit.RecordAsync("Auth.password.confirm.success", user.Id, true, ct);
+  }
+
   public async Task<AuthUser> ChangePasswordAsync(
     ulong userId,
     ChangePasswordRequest request,

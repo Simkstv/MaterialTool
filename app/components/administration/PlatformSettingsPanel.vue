@@ -15,13 +15,16 @@ const canEdit = computed(() => canView.value && hasPermission('Platform.settings
 const context = computed(() => canView.value ? JSON.stringify([user.value.id, canEdit.value]) : null)
 const stored = ref<PlatformSettings | null>(null)
 const signupEnabled = ref(false)
+const organizationSignupEnabled = ref(false)
 const signupNotice = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const success = ref('')
 const dirty = computed(() => stored.value !== null &&
-  (signupEnabled.value !== stored.value.signupEnabled || signupNotice.value.trim() !== stored.value.signupNotice))
+  (signupEnabled.value !== stored.value.signupEnabled
+    || organizationSignupEnabled.value !== stored.value.organizationSignupEnabled
+    || signupNotice.value.trim() !== stored.value.signupNotice))
 const valid = computed(() => validSignupNotice(signupNotice.value))
 let generation = 0
 let controller: AbortController | undefined
@@ -33,6 +36,7 @@ function message(e: unknown, fallback: string) {
 function adopt(value: PlatformSettings) {
   stored.value = value
   signupEnabled.value = value.signupEnabled
+  organizationSignupEnabled.value = value.organizationSignupEnabled
   signupNotice.value = value.signupNotice
 }
 function reset() {
@@ -40,6 +44,7 @@ function reset() {
   controller?.abort()
   stored.value = null
   signupEnabled.value = false
+  organizationSignupEnabled.value = false
   signupNotice.value = ''
   loading.value = false
   saving.value = false
@@ -68,7 +73,11 @@ async function save() {
   error.value = ''
   success.value = ''
   try {
-    const result = await platformSettingsApi.update(signupEnabled.value, signupNotice.value, stored.value.revision)
+    const result = await platformSettingsApi.update({
+      signupEnabled: signupEnabled.value,
+      organizationSignupEnabled: organizationSignupEnabled.value,
+      signupNotice: signupNotice.value,
+    }, stored.value.revision)
     if (ticket !== generation) return
     adopt(result)
     success.value = 'Die Systemeinstellungen wurden gespeichert.'
@@ -87,7 +96,7 @@ onBeforeUnmount(reset)
   <Card variant="tonal">
     <CardHeader>
       <CardTitle>Globale Einstellungen</CardTitle>
-      <CardDescription>Plattformweite Konfiguration der öffentlichen Account-Anfragen.</CardDescription>
+      <CardDescription>Plattformweite Konfiguration der öffentlichen Anfragen.</CardDescription>
     </CardHeader>
     <CardContent class="flex flex-col gap-4">
       <p v-if="!canView" role="status" class="text-sm text-muted-foreground">Die Einstellungen benötigen eine Backend-Verbindung und Leserechte.</p>
@@ -99,9 +108,16 @@ onBeforeUnmount(reset)
           <div class="flex items-start justify-between gap-3">
             <div class="flex flex-col gap-1">
               <Label for="platform-signup-enabled">Öffentliche Account-Anfragen erlauben</Label>
-              <p class="text-sm text-muted-foreground">Bei Deaktivierung können keine neuen Anfragen gestellt werden. Bestehende Konten und offene Anfragen bleiben unverändert.</p>
+              <p class="text-sm text-muted-foreground">Erlaubt Anfragen für einen Account in einer bestehenden Organisation. Bei Deaktivierung verschwindet „Account anfragen“ aus dem Login. Bestehende Konten und offene Anfragen bleiben unverändert.</p>
             </div>
             <Switch id="platform-signup-enabled" v-model="signupEnabled" :disabled="!canEdit || saving" />
+          </div>
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex flex-col gap-1">
+              <Label for="platform-organization-signup-enabled">Anfragen für neue Organisationen erlauben</Label>
+              <p class="text-sm text-muted-foreground">Bei Deaktivierung verschwindet „Organisation anfragen“ aus dem Login. Offene Anfragen bleiben unverändert.</p>
+            </div>
+            <Switch id="platform-organization-signup-enabled" v-model="organizationSignupEnabled" :disabled="!canEdit || saving" />
           </div>
           <div class="flex flex-col gap-2">
             <Label for="platform-signup-notice">Öffentlicher Registrierungshinweis</Label>

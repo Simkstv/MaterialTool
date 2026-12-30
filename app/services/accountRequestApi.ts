@@ -10,7 +10,9 @@ import {
   mapAccountRequest,
   mapAccountRequestApproval,
   mapAccountRequestList,
+  mapPlatformAccountRequestList,
   mapRegistrationOrganizations,
+  organizationRequestPath,
 } from '@/lib/accountRequests'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
@@ -46,6 +48,15 @@ export const accountRequestApi = {
     return mapAccountRequestList(raw, organizationId)
   },
 
+  async listForPlatform(status?: AccountRequestStatus, signal?: AbortSignal): Promise<AccountRequestRecord[]> {
+    const raw = await $fetch<unknown>('/api/platform/account-requests', {
+      ...baseOptions,
+      query: status ? { status } : undefined,
+      signal,
+    })
+    return mapPlatformAccountRequestList(raw)
+  },
+
   async approve(organizationId: string, requestId: string): Promise<AccountRequestApprovalResult> {
     const raw = await $fetch<unknown>(accountRequestActionPath(organizationId, requestId, 'approve'), {
       ...baseOptions,
@@ -55,8 +66,29 @@ export const accountRequestApi = {
     return mapAccountRequestApproval(raw, organizationId)
   },
 
+  async approveNewOrganization(
+    requestId: string,
+    organization: { name: string, slug: string },
+  ): Promise<AccountRequestApprovalResult> {
+    const raw = await $fetch<unknown>(accountRequestActionPath(null, requestId, 'approve'), {
+      ...baseOptions,
+      method: 'POST',
+      body: organization,
+      headers: realtimeClientHeaders(),
+    })
+    return mapAccountRequestApproval(raw)
+  },
+
+  async deleteNewOrganizationRequest(requestId: string): Promise<void> {
+    await $fetch(organizationRequestPath(requestId), {
+      ...baseOptions,
+      method: 'DELETE',
+      headers: realtimeClientHeaders(),
+    })
+  },
+
   async reject(
-    organizationId: string,
+    organizationId: string | null,
     requestId: string,
     reason?: string,
   ): Promise<AccountRequestRecord> {

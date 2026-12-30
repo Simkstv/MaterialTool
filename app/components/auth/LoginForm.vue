@@ -2,6 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
+import { platformSettingsApi } from '@/services/platformSettingsApi'
 import type { LoginRequestDto, LoginResponseDto } from '@/types/dto'
 
 import AuthFooter from '@/components/auth/AuthFooter.vue'
@@ -29,6 +30,17 @@ const programData = useProgramData()
 const props = defineProps<{
   class?: HTMLAttributes['class']
 }>()
+
+// Registrierung nur anbieten, wenn die Tool-Verwaltung sie zulässt. Ist die
+// Einstellung nicht abrufbar, bleibt der Link: Die Anfrageseite prüft selbst.
+const { frontendOnly } = useCurrentUser()
+const { data: registration, error: registrationError } = useAsyncData(
+  'registration-settings',
+  async () => frontendOnly ? { signupEnabled: true, organizationSignupEnabled: true } : platformSettingsApi.registration(),
+)
+const showSignup = computed(() => registration.value?.signupEnabled ?? !!registrationError.value)
+const showOrganizationSignup = computed(() =>
+  registration.value?.organizationSignupEnabled ?? !!registrationError.value)
 
 // Login data
 const email = ref('')
@@ -181,15 +193,27 @@ async function handleLogin() {
             </Field>
 
             <!-- Registration -->
-            <FieldDescription class="text-center">
-              Du hast noch keinen Account?
+            <FieldDescription v-if="showSignup || showOrganizationSignup" class="text-center">
+              <span v-if="showSignup" class="block">
+                Du hast noch keinen Account?
 
-              <NuxtLink
-                to="/auth/signup"
-                class="font-medium underline-offset-4 hover:underline"
-              >
-                Account anfragen
-              </NuxtLink>
+                <NuxtLink
+                  to="/auth/signup"
+                  class="font-medium underline-offset-4 hover:underline"
+                >
+                  Account anfragen
+                </NuxtLink>
+              </span>
+              <span v-if="showOrganizationSignup" class="block">
+                Neue Organisation?
+
+                <NuxtLink
+                  to="/auth/signup-organization"
+                  class="font-medium underline-offset-4 hover:underline"
+                >
+                  Organisation anfragen
+                </NuxtLink>
+              </span>
             </FieldDescription>
 
           </FieldGroup>

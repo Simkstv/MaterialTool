@@ -11,10 +11,18 @@ public sealed record RegistrationOrganizationDto(string Id, string Name);
 public sealed class CreateAccountRequestDto
 {
   public string? OrganizationId { get; init; }
+  /// <summary>Set instead of OrganizationId to request a new organization.</summary>
+  public string? NewOrganizationName { get; init; }
   public string? FirstName { get; init; }
   public string? LastName { get; init; }
   public string? Email { get; init; }
   public string? Password { get; init; }
+}
+
+public sealed class ApproveOrganizationRequestDto
+{
+  public string? Name { get; init; }
+  public string? Slug { get; init; }
 }
 
 public sealed class RejectAccountRequestDto
@@ -24,7 +32,9 @@ public sealed class RejectAccountRequestDto
 
 public sealed record AccountRequestDto(
   string Id,
-  string OrganizationId,
+  string? OrganizationId,
+  string OrganizationName,
+  bool IsNewOrganization,
   string FirstName,
   string LastName,
   string Email,
@@ -42,7 +52,8 @@ public sealed record AccountRequestApprovalDto(
 );
 
 public sealed record ValidatedAccountRequest(
-  ulong OrganizationId,
+  ulong? OrganizationId,
+  string? NewOrganizationName,
   string FirstName,
   string LastName,
   string Email,
@@ -52,6 +63,7 @@ public sealed record ValidatedAccountRequest(
 public static partial class AccountRequestValidation
 {
   public const int MaxNameLength = 100;
+  public const int MaxOrganizationNameLength = 150;
   public const int MaxEmailLength = 254;
   public const int MaxRejectionReasonLength = 255;
 
@@ -82,6 +94,12 @@ public static partial class AccountRequestValidation
     }
     trimmed = value.Trim();
     return trimmed.Length is >= 1 and <= MaxNameLength;
+  }
+
+  public static bool IsValidOrganizationName(string? value, out string trimmed)
+  {
+    trimmed = value?.Trim() ?? "";
+    return !trimmed.Any(char.IsControl) && trimmed.Length is >= 1 and <= MaxOrganizationNameLength;
   }
 
   public static bool IsValidEmail(string? value, out string normalized)
@@ -153,8 +171,20 @@ public static partial class AccountRequestValidation
 
   public static ValidatedAccountRequest ValidateCreate(CreateAccountRequestDto request)
   {
-    if (!TryParseBigIntId(request.OrganizationId, out var organizationId))
-      throw new AppException(400, "INVALID_ORGANIZATION", "Bitte wähle eine gültige Organisation aus.");
+    ulong? organizationId = null;
+    string? newOrganizationName = null;
+    if (request.NewOrganizationName is not null)
+    {
+      if (request.OrganizationId is not null || !IsValidOrganizationName(request.NewOrganizationName, out var name))
+        throw new AppException(400, "INVALID_ORGANIZATION", "Bitte gib einen gültigen Namen für die neue Organisation ein (1 bis 150 Zeichen).");
+      newOrganizationName = name;
+    }
+    else
+    {
+      if (!TryParseBigIntId(request.OrganizationId, out var id))
+        throw new AppException(400, "INVALID_ORGANIZATION", "Bitte wähle eine gültige Organisation aus.");
+      organizationId = id;
+    }
 
     if (!IsValidName(request.FirstName, out var firstName) || !IsValidName(request.LastName, out var lastName))
       throw new AppException(400, "INVALID_NAME", "Bitte überprüfe Vor- und Nachname (jeweils 1 bis 100 Zeichen).");
@@ -165,6 +195,6 @@ public static partial class AccountRequestValidation
     if (!PasswordPolicy.IsValid(request.Password))
       throw new AppException(400, "INVALID_PASSWORD", PasswordPolicy.RequirementMessage);
 
-    return new ValidatedAccountRequest(organizationId, firstName, lastName, email, request.Password!);
+    return new ValidatedAccountRequest(organizationId, newOrganizationName, firstName, lastName, email, request.Password!);
   }
 }

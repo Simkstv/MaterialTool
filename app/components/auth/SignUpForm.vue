@@ -20,6 +20,7 @@ import {
   isValidPersonName,
   validateSignupRequest,
 } from '@/lib/accountRequests'
+import { ORGANIZATION_NAME_MAX_LENGTH, isValidOrganizationName } from '@/lib/organizationSlug'
 import { accountRequestApi } from '@/services/accountRequestApi'
 import { platformSettingsApi } from '@/services/platformSettingsApi'
 
@@ -57,9 +58,13 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  /** account: bestehender Organisation beitreten, organization: neue Organisation anfragen */
+  mode?: 'account' | 'organization'
   class?: HTMLAttributes['class']
-}>()
+}>(), {
+  mode: 'account',
+})
 
 // Registration data
 const firstName = ref('')
@@ -68,6 +73,9 @@ const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const organizationId = ref('')
+const newOrganizationName = ref('')
+
+const requestsNewOrganization = computed(() => props.mode === 'organization')
 
 // Organizations state
 const organizations = ref<RegistrationOrganization[]>([])
@@ -87,8 +95,12 @@ const minPasswordLength = PASSWORD_MIN_LENGTH
 // Validation
 const passwordsMatch = computed(() => password.value === confirmPassword.value)
 const passwordValid = computed(() => isValidPassword(password.value))
+const signupDisabled = computed(
+  () => !orgsLoading.value && !orgsError.value && !signupEnabled.value,
+)
 const noOrganizationsAvailable = computed(
-  () => !orgsLoading.value && !orgsError.value && organizations.value.length === 0,
+  () => !requestsNewOrganization.value && !orgsLoading.value && !orgsError.value
+    && signupEnabled.value && organizations.value.length === 0,
 )
 
 const formValid = computed(() =>
@@ -99,8 +111,10 @@ const formValid = computed(() =>
   && passwordValid.value
   && confirmPassword.value !== ''
   && passwordsMatch.value
-  && isOrganizationId(organizationId.value)
-  && organizations.value.some(item => item.id === organizationId.value),
+  && (requestsNewOrganization.value
+    ? isValidOrganizationName(newOrganizationName.value)
+    : isOrganizationId(organizationId.value)
+      && organizations.value.some(item => item.id === organizationId.value)),
 )
 
 async function loadOrganizations() {
@@ -114,9 +128,11 @@ async function loadOrganizations() {
   try {
     const settings = await platformSettingsApi.registration(controller.signal)
     if (controller.signal.aborted) return
-    signupEnabled.value = settings.signupEnabled
+    signupEnabled.value = requestsNewOrganization.value
+      ? settings.organizationSignupEnabled
+      : settings.signupEnabled
     signupNotice.value = settings.signupNotice
-    const items = settings.signupEnabled
+    const items = signupEnabled.value && !requestsNewOrganization.value
       ? await accountRequestApi.getRegistrationOrganizations(controller.signal)
       : []
     if (controller.signal.aborted) return
@@ -137,7 +153,9 @@ async function loadOrganizations() {
     organizationId.value = ''
     orgsError.value = accountRequestErrorMessage(
       error,
-      'Die verfügbaren Organisationen konnten nicht geladen werden.',
+      requestsNewOrganization.value
+        ? 'Das Formular konnte nicht geladen werden.'
+        : 'Die verfügbaren Organisationen konnten nicht geladen werden.',
     )
   }
   finally {
@@ -163,7 +181,9 @@ async function handleSignup() {
   errorMessage.value = ''
 
   const validation = validateSignupRequest({
-    organizationId: organizationId.value,
+    ...(requestsNewOrganization.value
+      ? { newOrganizationName: newOrganizationName.value }
+      : { organizationId: organizationId.value }),
     firstName: firstName.value,
     lastName: lastName.value,
     email: email.value,
@@ -202,11 +222,13 @@ async function handleSignup() {
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">
         <CardTitle class="text-2xl font-semibold">
-          Account erstellen
+          {{ requestsNewOrganization ? 'Organisation anfragen' : 'Account erstellen' }}
         </CardTitle>
 
         <CardDescription>
-          Beantrage deinen Zugang für deine Organisation
+          {{ requestsNewOrganization
+            ? 'Beantrage eine neue Organisation und deinen Zugang dazu'
+            : 'Beantrage deinen Zugang für deine Organisation' }}
         </CardDescription>
       </CardHeader>
 
@@ -348,7 +370,7 @@ async function handleSignup() {
             </Field>
 
             <!-- Organization Selection -->
-            <Field class="gap-2">
+            <Field v-if="!requestsNewOrganization" class="gap-2">
               <FieldLabel for="signup-organization">
                 Organisation
                 <span class="text-destructive">*</span>
@@ -356,7 +378,7 @@ async function handleSignup() {
 
               <Select
                 v-model="organizationId"
-                :disabled="loading || orgsLoading || !!orgsError || noOrganizationsAvailable || !!successMessage"
+                :disabled="loading || orgsLoading || !!orgsError || signupDisabled || noOrganizationsAvailable || !!successMessage"
               >
                 <SelectTrigger
                   id="signup-organization"
@@ -365,9 +387,7 @@ async function handleSignup() {
                   <SelectValue
                     :placeholder="orgsLoading
                       ? 'Organisationen werden geladen...'
-                      : noOrganizationsAvailable
-                        ? 'Keine Organisationen verfügbar'
-                        : 'Organisation auswählen'"
+                      : 'Organisation auswählen'"
                   />
                 </SelectTrigger>
                 <SelectContent>
@@ -380,35 +400,66 @@ async function handleSignup() {
                   </SelectItem>
                 </SelectContent>
               </Select>
+            </Field>
 
-              <div
-                v-if="orgsError"
-                class="flex flex-col gap-2"
-              >
-                <Alert variant="destructive">
-                  <AlertDescription>{{ orgsError }}</AlertDescription>
-                </Alert>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="self-start"
-                  :disabled="orgsLoading"
-                  @click="loadOrganizations"
-                >
-                  <RefreshCw class="size-3.5" />
-                  Erneut laden
-                </Button>
-              </div>
+            <Field v-else class="gap-2">
+              <FieldLabel for="signup-new-organization">
+                Name der neuen Organisation
+                <span class="text-destructive">*</span>
+              </FieldLabel>
 
-              <p
-                v-else-if="noOrganizationsAvailable"
-                role="status"
-                class="text-xs text-muted-foreground"
-              >
-                {{ signupEnabled ? 'Derzeit sind keine Organisationen für die Registrierung verfügbar.' : 'Öffentliche Account-Anfragen sind derzeit deaktiviert.' }}
+              <Input
+                id="signup-new-organization"
+                v-model="newOrganizationName"
+                type="text"
+                placeholder="DPSG Stamm Beispiel"
+                autocomplete="organization"
+                :maxlength="ORGANIZATION_NAME_MAX_LENGTH"
+                :disabled="loading || !!successMessage"
+                aria-describedby="signup-new-organization-hint"
+                required
+              />
+
+              <p id="signup-new-organization-hint" class="text-xs text-muted-foreground">
+                Nach der Freigabe verwaltest du die Organisation als Admin.
               </p>
             </Field>
+
+            <div
+              v-if="orgsError"
+              class="flex flex-col gap-2"
+            >
+              <Alert variant="destructive">
+                <AlertDescription>{{ orgsError }}</AlertDescription>
+              </Alert>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="self-start"
+                :disabled="orgsLoading"
+                @click="loadOrganizations"
+              >
+                <RefreshCw class="size-3.5" />
+                Erneut laden
+              </Button>
+            </div>
+
+            <p
+              v-else-if="signupDisabled"
+              role="status"
+              class="text-xs text-muted-foreground"
+            >
+              {{ requestsNewOrganization ? 'Anfragen für neue Organisationen sind derzeit deaktiviert.' : 'Öffentliche Account-Anfragen sind derzeit deaktiviert.' }}
+            </p>
+
+            <p
+              v-else-if="noOrganizationsAvailable"
+              role="status"
+              class="text-xs text-muted-foreground"
+            >
+              Derzeit sind keine Organisationen für die Registrierung verfügbar.
+            </p>
 
             <!-- Error Message -->
             <Alert
@@ -433,7 +484,7 @@ async function handleSignup() {
                 type="submit"
                 size="lg"
                 class="w-full"
-                :disabled="loading || orgsLoading || noOrganizationsAvailable || !!orgsError || !formValid || !!successMessage"
+                :disabled="loading || orgsLoading || !!orgsError || !formValid || !!successMessage"
               >
                 <LoaderCircle
                   v-if="loading"
@@ -443,7 +494,7 @@ async function handleSignup() {
                 {{
                   loading
                     ? 'Anfrage wird gesendet...'
-                    : 'Account anfragen'
+                    : requestsNewOrganization ? 'Organisation anfragen' : 'Account anfragen'
                 }}
               </Button>
             </Field>

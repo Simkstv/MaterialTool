@@ -97,14 +97,18 @@ test('material list and material groups remain independently configurable', () =
   assert.equal(access.isNavigationEnabled('/material/gruppen'), false)
 })
 
-function middleware({ signedIn = true, permission = true, moduleEnabled = true } = {}) {
+const passwordConfirmation = loadTs('../app/lib/passwordConfirmation.ts', {})
+
+function middleware({ signedIn = true, permission = true, moduleEnabled = true, confirmed = false, frontendOnly = false } = {}) {
   return loadTs('../app/middleware/access.global.ts', {
     '@/lib/accessMap': { isProtectedPath: path => path.startsWith('/cookbook') },
+    '@/lib/passwordConfirmation': passwordConfirmation,
   }, {
     defineNuxtRouteMiddleware: callback => callback,
-    useCurrentUser: () => ({ fetchUser: async () => signedIn }),
+    useCurrentUser: () => ({ fetchUser: async () => signedIn, frontendOnly }),
     usePermissions: () => ({ canAccessRoute: () => permission }),
     useOrganizationModules: () => ({ isNavigationEnabled: () => moduleEnabled }),
+    usePasswordConfirmationState: () => ({ value: { seconds: confirmed ? 60 : 0 } }),
     navigateTo: path => path,
     createError: data => Object.assign(new Error(data.statusMessage), data),
   }).default
@@ -117,6 +121,19 @@ test('direct route access requires both permission and an enabled module', async
   assert.equal(await middleware()(to), undefined)
   assert.equal(await middleware({ signedIn: false })(to), '/auth/login')
   assert.equal(await middleware({ moduleEnabled: false })({ path: '/dashboard' }), undefined)
+})
+
+test('administration opens only after the password was confirmed', async () => {
+  const admin = { path: '/admin', fullPath: '/admin?tab=rollen', query: { tab: 'rollen' } }
+  const page = { path: '/confirm-password', query: { weiter: admin.fullPath } }
+  const redirect = await middleware()(admin)
+  assert.equal(redirect.path, page.path)
+  assert.equal(redirect.query.weiter, admin.fullPath)
+  assert.equal(await middleware({ confirmed: true })(admin), undefined)
+  assert.equal(await middleware({ frontendOnly: true })(admin), undefined)
+  assert.equal(await middleware()(page), undefined)
+  assert.equal(await middleware({ confirmed: true })(page), admin.fullPath)
+  await assert.rejects(middleware({ moduleEnabled: false, confirmed: true })({ path: '/cookbook/1/print' }), { statusCode: 403 })
 })
 
 test('frontend module catalog matches persisted server flags', () => {

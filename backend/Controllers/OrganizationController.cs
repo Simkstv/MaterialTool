@@ -11,6 +11,7 @@ namespace Backend.Controllers;
 [Authorize]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/platform/organizations")]
+[RequirePasswordConfirmation]
 public sealed class OrganizationController(
   OrganizationService organizations,
   RealtimeEventBroker realtimeBroker
@@ -123,6 +124,7 @@ public sealed class OrganizationController(
   }
 
   [HttpGet("~/api/organizations/{organizationId}/logo")]
+  [AllowWithoutPasswordConfirmation]
   public async Task<IActionResult> GetLogo(ulong organizationId, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)

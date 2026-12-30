@@ -1,8 +1,14 @@
 import { isProtectedPath } from '@/lib/accessMap'
+import {
+  PASSWORD_CONFIRMATION_PATH,
+  passwordConfirmationTarget,
+  requiresPasswordConfirmation,
+} from '@/lib/passwordConfirmation'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const {
     fetchUser,
+    frontendOnly,
   } = useCurrentUser()
 
   const {
@@ -15,6 +21,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     '/auth/login',
     '/auth/2fa',
     '/auth/signup',
+    '/auth/signup-organization',
     '/auth/reset-password',
     '/auth/confirm-email',
     '/rechtliches/datenschutz',
@@ -62,5 +69,20 @@ export default defineNuxtRouteMiddleware(async (to) => {
       statusCode: 403,
       statusMessage: 'Zugriff verweigert',
     })
+  }
+
+  // Verwaltungsbereiche erst nach erneuter Passworteingabe öffnen.
+  // Die Demo ohne Backend kennt kein Passwort.
+  const confirmed = frontendOnly || usePasswordConfirmationState().value.seconds > 0
+
+  if (requiresPasswordConfirmation(to.path) && !confirmed) {
+    return navigateTo(
+      { path: PASSWORD_CONFIRMATION_PATH, query: { weiter: to.fullPath } },
+      { replace: true },
+    )
+  }
+
+  if (to.path === PASSWORD_CONFIRMATION_PATH && confirmed) {
+    return navigateTo(passwordConfirmationTarget(to.query.weiter), { replace: true })
   }
 })

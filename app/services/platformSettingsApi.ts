@@ -1,5 +1,6 @@
 export interface PublicRegistrationSettings {
   signupEnabled: boolean
+  organizationSignupEnabled: boolean
   signupNotice: string
 }
 export interface PlatformSettings extends PublicRegistrationSettings {
@@ -13,9 +14,14 @@ export function validSignupNotice(value: unknown): value is string {
 
 function publicSettings(raw: unknown): PublicRegistrationSettings {
   const value = raw as Partial<PublicRegistrationSettings> | null
-  if (!value || typeof value.signupEnabled !== 'boolean' || !validSignupNotice(value.signupNotice))
+  if (!value || typeof value.signupEnabled !== 'boolean'
+    || typeof value.organizationSignupEnabled !== 'boolean' || !validSignupNotice(value.signupNotice))
     throw new Error('Ungültige Registrierungseinstellungen.')
-  return { signupEnabled: value.signupEnabled, signupNotice: value.signupNotice }
+  return {
+    signupEnabled: value.signupEnabled,
+    organizationSignupEnabled: value.organizationSignupEnabled,
+    signupNotice: value.signupNotice,
+  }
 }
 function adminSettings(raw: unknown): PlatformSettings {
   const data = publicSettings(raw)
@@ -31,12 +37,14 @@ export const platformSettingsApi = {
   async get(signal?: AbortSignal): Promise<PlatformSettings> {
     return adminSettings(await $fetch<unknown>('/api/platform/settings', { ...options, signal }))
   },
-  async update(signupEnabled: boolean, signupNotice: string, expectedRevision: number): Promise<PlatformSettings> {
-    if (typeof signupEnabled !== 'boolean' || !validSignupNotice(signupNotice)
+  async update(settings: PublicRegistrationSettings, expectedRevision: number): Promise<PlatformSettings> {
+    const { signupEnabled, organizationSignupEnabled, signupNotice } = settings
+    if (typeof signupEnabled !== 'boolean' || typeof organizationSignupEnabled !== 'boolean' || !validSignupNotice(signupNotice)
       || !Number.isInteger(expectedRevision) || expectedRevision < 1 || expectedRevision > 4294967295)
       throw new Error('Ungültige Systemeinstellungen.')
     return adminSettings(await $fetch<unknown>('/api/platform/settings', {
-      ...options, method: 'PUT', body: { signupEnabled, signupNotice: signupNotice.trim(), expectedRevision },
+      ...options, method: 'PUT',
+      body: { signupEnabled, organizationSignupEnabled, signupNotice: signupNotice.trim(), expectedRevision },
     }))
   },
   async registration(signal?: AbortSignal): Promise<PublicRegistrationSettings> {
