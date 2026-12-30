@@ -1157,6 +1157,14 @@ function removeParticipantMemberEntry(index: number) {
   participantsDraft.members.splice(index, 1)
 }
 
+// Leer = keine Angabe, NaN = ungültige Eingabe. Zahlenfelder können String oder Zahl liefern.
+function parseOptionalCount(raw: string | number): number | null {
+  const value = String(raw).trim()
+  if (!value) return null
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed >= 0 && parsed <= 100_000 ? parsed : Number.NaN
+}
+
 async function handleSaveParticipants() {
   const participantsCount = parseOptionalCount(participantsDraft.participantsCount)
   const helpersCount = parseOptionalCount(participantsDraft.helpersCount)

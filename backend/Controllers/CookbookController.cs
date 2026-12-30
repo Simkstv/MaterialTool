@@ -74,25 +74,6 @@ public sealed class CookbookController(
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
-  [HttpPost("recipes/{recipeId}/planner-copies")]
-  [RequestSizeLimit(3_200_000)]
-  public async Task<IActionResult> CreatePlannerCopy(
-    ulong organizationId,
-    string recipeId,
-    [FromBody] RecipeWriteRequest request,
-    CancellationToken ct
-  )
-  {
-    if (!TryActor(out var userId)) return Unauthorized();
-    CookbookValidation.RequireOrganization(organizationId);
-    var id = CookbookValidation.RequireId(recipeId, "INVALID_RECIPE", "Ungültige Rezept-ID.");
-    var values = request.Validate(updating: false);
-    var created = await cookbookRepository.CreatePlannerCopyAsync(userId, organizationId, id, values, ct);
-    // Copies are private to the planning organization, so only its clients reload.
-    PublishCookbook("cookbook.recipe.changed", organizationId, null, created.Id, created.Revision, userId);
-    return StatusCode(StatusCodes.Status201Created, created);
-  }
-
   [HttpPut("recipes/{recipeId}")]
   [RequestSizeLimit(3_200_000)]
   public async Task<IActionResult> UpdateRecipe(

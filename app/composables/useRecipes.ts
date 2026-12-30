@@ -80,10 +80,8 @@ export interface RecipeOption {
   imageUrl?: string
   portions: number
   revision?: number
-  /** Das Original darf nur bearbeiten, wer es erstellt hat. Im Planer sind Anpassungen trotzdem möglich. */
+  /** Bearbeiten und löschen darf nur, wer das Rezept erstellt hat. */
   readOnly?: boolean
-  /** Gesetzt bei einer im Planer angepassten Kopie: ID des Originals. */
-  plannerSourceId?: string
   createdByName?: string
   ingredients: RecipeIngredientSummary[]
   steps: RecipeStepSummary[]
@@ -232,7 +230,6 @@ function mapApiRecipeToOption(dto: ApiRecipeDto, existingUsage?: RecipeArchiveEn
     portions: dto.portions,
     revision: dto.revision,
     readOnly: !dto.canEdit,
-    plannerSourceId: dto.plannerSourceId ?? undefined,
     createdByName: dto.createdByName ?? undefined,
     ingredients: dto.ingredients.map(ing => ({
       name: ing.name,
@@ -340,14 +337,9 @@ export function useRecipes() {
       recipesError.value = state.error
       if (state.status === 'ready' && state.data) {
         const previousUsage = new Map(sharedRecipes.value.map(r => [r.id, r.usageHistory ?? []]))
-        const imageById = new Map(state.data.recipes.map(dto => [dto.id, dto.imageDataUrl]))
-        sharedRecipes.value = state.data.recipes.map((dto) => {
-          const recipe = mapApiRecipeToOption(dto, previousUsage.get(dto.id))
-          // Planer-Kopien speichern kein eigenes Bild, sie zeigen das des Originals.
-          return dto.plannerSourceId
-            ? { ...recipe, imageUrl: imageById.get(dto.plannerSourceId) ?? undefined }
-            : recipe
-        })
+        sharedRecipes.value = state.data.recipes.map(dto =>
+          mapApiRecipeToOption(dto, previousUsage.get(dto.id)),
+        )
         loadedOrgId.value = state.data.organizationId
       }
       else if (state.status === 'error') {
@@ -504,46 +496,6 @@ export function useRecipes() {
     }
   }
 
-  /** Passt ein Rezept nur für den Planer an. Das Original bleibt unverändert, das Ergebnis ist immer eine neue Kopie. */
-  async function customizeRecipeForPlanner(
-    base: RecipeOption,
-    data: RecipeModalSavePayload,
-  ): Promise<{ ok: boolean; error?: string; recipe?: RecipeOption }> {
-    const adjusted = createRecipeFromModalData({ ...data, image: null, removeImage: false }, base)
-    if (frontendOnly) {
-      const copy = { ...adjusted, id: `recipe-${Date.now()}`, plannerSourceId: base.plannerSourceId ?? base.id }
-      sharedRecipes.value = [copy, ...sharedRecipes.value]
-      return { ok: true, recipe: copy }
-    }
-    const ctx = getContext()
-    if (!ctx) {
-      const errorMessage = 'Keine aktive Organisation ausgewählt.'
-      toast.error(errorMessage)
-      return { ok: false, error: errorMessage }
-    }
-    recipesBusy.value = true
-    try {
-      const payload = await buildRecipeWritePayload({ ...adjusted, imageUrl: undefined })
-      const created = await cookbookApi.createPlannerCopy(ctx.organizationId, base.id, payload)
-      if (activeOrganization.value?.id !== ctx.organizationId) {
-        return { ok: false, error: 'Die aktive Organisation wurde gewechselt.' }
-      }
-      const mapped = { ...mapApiRecipeToOption(created, []), imageUrl: base.imageUrl }
-      sharedRecipes.value = [mapped, ...sharedRecipes.value.filter(r => r.id !== mapped.id)]
-      return { ok: true, recipe: mapped }
-    }
-    catch (error) {
-      const errorMessage = cookbookErrorMessage(error)
-      if (activeOrganization.value?.id === ctx.organizationId) {
-        toast.error(errorMessage)
-      }
-      return { ok: false, error: errorMessage }
-    }
-    finally {
-      recipesBusy.value = false
-    }
-  }
-
   async function updateRecipe(id: string, updated: RecipeOption): Promise<{ ok: boolean; error?: string; recipe?: RecipeOption }> {
     if (frontendOnly) {
       sharedRecipes.value = sharedRecipes.value.map(recipe =>
@@ -643,11 +595,8 @@ export function useRecipes() {
     return sharedRecipes.value.find(recipe => recipe.id === id) ?? null
   }
 
-  // Planer-Kopien gehören nur zu ihrem Termin und erscheinen weder im Kochbuch noch in der Rezeptauswahl.
-  const recipes = computed(() => sharedRecipes.value.filter(recipe => !recipe.plannerSourceId))
-
   return {
-    recipes,
+    recipes: sharedRecipes,
     recipesStatus,
     recipesError,
     recipesBusy,
@@ -657,7 +606,6 @@ export function useRecipes() {
     refreshUsage,
     addRecipe,
     updateRecipe,
-    customizeRecipeForPlanner,
     deleteRecipe,
     findRecipe,
   }

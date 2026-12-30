@@ -17,24 +17,9 @@ public sealed class CookbookRepository(
 
   private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-  // Originals are shared with every organization. Planner copies stay inside their
-  // organization and are listed while a block uses them, plus one day so that undo works.
-  private const string VisibleRecipesFilter = """
-    ((r.planner_source_id IS NULL AND r.archived_at IS NULL)
-      OR (r.planner_source_id IS NOT NULL AND r.organization_id = @org
-        AND (r.created_at > NOW(6) - INTERVAL 1 DAY OR EXISTS (
-          SELECT 1 FROM action_planner_block_recipes pbr
-          WHERE pbr.organization_id = r.organization_id AND pbr.recipe_id = r.id))))
-    """;
-
-  // Only the creator may change an original. Recipes whose creator was deleted or is no
-  // longer an active member fall back to everyone with the edit or delete permission.
-  private const string RecipeEditorFilter = """
-    (r.planner_source_id IS NULL AND r.organization_id = @org AND (r.created_by = @actor OR NOT EXISTS (
-      SELECT 1 FROM organization_members cm
-      JOIN users cu ON cu.id = cm.user_id AND cu.is_active = 1 AND cu.deleted_at IS NULL
-      WHERE cm.organization_id = r.organization_id AND cm.user_id = r.created_by AND cm.status = 'active')))
-    """;
+  // Only the creator may change a recipe, without exception.
+  private const string RecipeEditorFilter =
+    "(r.organization_id = @org AND COALESCE(r.created_by = @actor, FALSE))";
 
   public Task<RecipeListDto> GetRecipesAsync(
     ulong actorId,
@@ -51,10 +36,10 @@ public sealed class CookbookRepository(
       await using (var cmd = Command(c, t, $"""
         SELECT r.id, r.organization_id, r.name, r.category, r.diet_form, r.tags_json, r.portions, r.image_data_url,
                r.revision, r.created_at, r.updated_at, NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.lastname)), ''),
-               r.planner_source_id, {RecipeEditorFilter}
+               {RecipeEditorFilter}
         FROM recipes r
         LEFT JOIN users u ON u.id = r.created_by AND u.deleted_at IS NULL
-        WHERE {VisibleRecipesFilter}
+        WHERE r.archived_at IS NULL
         ORDER BY r.updated_at DESC, r.id DESC;
         """, ("@org", orgId), ("@actor", actorId)))
       await using (var reader = await cmd.ExecuteReaderAsync(ct))
@@ -68,13 +53,13 @@ public sealed class CookbookRepository(
       if (recipes.Count > 0)
       {
         var lookup = recipes.ToDictionary(r => r.Id);
-        await using (var cmd = Command(c, t, $"""
+        await using (var cmd = Command(c, t, """
           SELECT i.recipe_id, i.name, i.amount, i.category, i.ingredient_type
           FROM recipe_ingredients i
           JOIN recipes r ON r.organization_id = i.organization_id AND r.id = i.recipe_id
-          WHERE {VisibleRecipesFilter}
+          WHERE r.archived_at IS NULL
           ORDER BY i.recipe_id, i.position;
-          """, ("@org", orgId)))
+          """))
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
           while (await reader.ReadAsync(ct))
@@ -90,13 +75,13 @@ public sealed class CookbookRepository(
           }
         }
 
-        await using (var cmd = Command(c, t, $"""
+        await using (var cmd = Command(c, t, """
           SELECT s.recipe_id, s.title, s.ingredient_count, s.lines_json
           FROM recipe_steps s
           JOIN recipes r ON r.organization_id = s.organization_id AND r.id = s.recipe_id
-          WHERE {VisibleRecipesFilter}
+          WHERE r.archived_at IS NULL
           ORDER BY s.recipe_id, s.position;
-          """, ("@org", orgId)))
+          """))
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
           while (await reader.ReadAsync(ct))
@@ -123,7 +108,24 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create"], async (c, t, granted) =>
     {
-      var recipeId = await InsertRecipeAsync(c, t, actorId, orgId, values, null, ct);
+      await using var cmd = Command(c, t, """
+        INSERT INTO recipes
+          (organization_id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_by)
+        VALUES
+          (@org, @name, @category, @dietForm, @tags, @portions, @image, 1, @actor);
+        """,
+        ("@org", orgId),
+        ("@name", values.Name),
+        ("@category", values.Category),
+        ("@dietForm", values.DietForm),
+        ("@tags", JsonSerializer.Serialize(values.Tags, JsonOptions)),
+        ("@portions", values.Portions),
+        ("@image", (object?)values.ImageDataUrl ?? DBNull.Value),
+        ("@actor", actorId));
+      await cmd.ExecuteNonQueryAsync(ct);
+
+      var recipeId = checked((ulong)cmd.LastInsertedId);
+      await ReplaceRecipeChildrenAsync(c, t, orgId, recipeId, values, ct);
       await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.create", "recipe",
         recipeId.ToString(CultureInfo.InvariantCulture),
         new { name = values.Name, category = values.Category, ingredientCount = values.Ingredients.Count, stepCount = values.Steps.Count },
@@ -131,71 +133,6 @@ public sealed class CookbookRepository(
 
       return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, MayEditRecipes(granted), ct);
     }, ct);
-
-  // Everyone who can plan with recipes may adjust them for a block. The result is always a
-  // new copy, so the original, other blocks and the planner's undo history stay untouched.
-  public Task<RecipeDto> CreatePlannerCopyAsync(
-    ulong actorId,
-    ulong orgId,
-    ulong recipeId,
-    RecipeWriteValues values,
-    CancellationToken ct = default
-  ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, granted) =>
-    {
-      ulong sourceId;
-      await using (var cmd = Command(c, t, """
-        SELECT COALESCE(planner_source_id, id) FROM recipes
-        WHERE id = @id
-          AND ((planner_source_id IS NULL AND archived_at IS NULL)
-            OR (planner_source_id IS NOT NULL AND organization_id = @org));
-        """, ("@id", recipeId), ("@org", orgId)))
-      {
-        if (await cmd.ExecuteScalarAsync(ct) is not { } source || source is DBNull)
-          throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
-        sourceId = Convert.ToUInt64(source, CultureInfo.InvariantCulture);
-      }
-
-      // The image always comes from the original instead of being stored per copy.
-      var copyId = await InsertRecipeAsync(c, t, actorId, orgId, values with { ImageDataUrl = null }, sourceId, ct);
-      await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.planner_copy", "recipe",
-        copyId.ToString(CultureInfo.InvariantCulture),
-        new { name = values.Name, sourceId = sourceId.ToString(CultureInfo.InvariantCulture) },
-        ct);
-      return await ReadRecipeByIdAsync(c, t, actorId, orgId, copyId, MayEditRecipes(granted), ct);
-    }, ct);
-
-  private static async Task<ulong> InsertRecipeAsync(
-    MySqlConnection c,
-    MySqlTransaction t,
-    ulong actorId,
-    ulong orgId,
-    RecipeWriteValues values,
-    ulong? plannerSourceId,
-    CancellationToken ct
-  )
-  {
-    await using var cmd = Command(c, t, """
-      INSERT INTO recipes
-        (organization_id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_by, planner_source_id)
-      VALUES
-        (@org, @name, @category, @dietForm, @tags, @portions, @image, 1, @actor, @source);
-      """,
-      ("@org", orgId),
-      ("@name", values.Name),
-      ("@category", values.Category),
-      ("@dietForm", values.DietForm),
-      ("@tags", JsonSerializer.Serialize(values.Tags, JsonOptions)),
-      ("@portions", values.Portions),
-      ("@image", (object?)values.ImageDataUrl ?? DBNull.Value),
-      ("@actor", actorId),
-      ("@source", (object?)plannerSourceId ?? DBNull.Value));
-    await cmd.ExecuteNonQueryAsync(ct);
-
-    var recipeId = checked((ulong)cmd.LastInsertedId);
-    await ReplaceRecipeChildrenAsync(c, t, orgId, recipeId, values, ct);
-    return recipeId;
-  }
 
   public Task<RecipeDto> UpdateRecipeAsync(
     ulong actorId,
@@ -306,8 +243,7 @@ public sealed class CookbookRepository(
         FROM action_planner_blocks b
         JOIN actions a ON a.organization_id = b.organization_id AND a.id = b.action_id
         WHERE b.organization_id = @org
-          AND b.recipe_id IN (
-            SELECT id FROM recipes WHERE id = @recipeId OR (planner_source_id = @recipeId AND organization_id = @org))
+          AND b.recipe_id = @recipeId
           {archivedClause}
         ORDER BY b.id DESC
         LIMIT 50;
@@ -809,7 +745,7 @@ public sealed class CookbookRepository(
   {
     await using var cmd = Command(c, t, $"""
       SELECT r.revision, r.image_data_url, {RecipeEditorFilter} FROM recipes r
-      WHERE r.organization_id = @org AND r.id = @id AND r.planner_source_id IS NULL AND r.archived_at IS NULL FOR UPDATE;
+      WHERE r.organization_id = @org AND r.id = @id AND r.archived_at IS NULL FOR UPDATE;
       """, ("@org", orgId), ("@id", recipeId), ("@actor", actorId));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
@@ -905,8 +841,7 @@ public sealed class CookbookRepository(
     FormatDate(reader.GetDateTime(9)),
     FormatDate(reader.GetDateTime(10)),
     reader.IsDBNull(11) ? null : reader.GetString(11),
-    reader.IsDBNull(12) ? null : reader.GetUInt64(12).ToString(CultureInfo.InvariantCulture),
-    mayEdit && reader.GetBoolean(13)
+    mayEdit && reader.GetBoolean(12)
   );
 
   private static async Task<RecipeDto> ReadRecipeByIdAsync(
@@ -923,7 +858,7 @@ public sealed class CookbookRepository(
     await using (var cmd = Command(c, t, $"""
       SELECT r.id, r.organization_id, r.name, r.category, r.diet_form, r.tags_json, r.portions, r.image_data_url,
              r.revision, r.created_at, r.updated_at, NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.lastname)), ''),
-             r.planner_source_id, {RecipeEditorFilter}
+             {RecipeEditorFilter}
       FROM recipes r
       LEFT JOIN users u ON u.id = r.created_by AND u.deleted_at IS NULL
       WHERE r.organization_id = @org AND r.id = @id AND r.archived_at IS NULL;
@@ -1200,7 +1135,6 @@ public sealed class CookbookRepository(
     string createdAt,
     string updatedAt,
     string? createdByName,
-    string? plannerSourceId,
     bool canEdit
   )
   {
@@ -1223,7 +1157,6 @@ public sealed class CookbookRepository(
       createdAt,
       updatedAt,
       createdByName,
-      plannerSourceId,
       canEdit
     );
   }
