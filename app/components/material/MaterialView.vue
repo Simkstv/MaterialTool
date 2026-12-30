@@ -6,6 +6,7 @@ import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
+import { useMaterialGroups } from '@/composables/useMaterialGroups'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { useMaterialPresets } from '@/composables/useMaterialPresets'
 import { usePermissions } from '@/composables/usePermissions'
@@ -87,7 +88,41 @@ const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
 const { state: inventory, reload, frontendOnly, saving, create, update, remove, createFromPreset } = useMaterialInventory()
+const { state: groupState, reload: reloadGroups } = useMaterialGroups()
 const { state: presetState, reload: reloadPresets } = useMaterialPresets({ enabled: () => props.mode === 'items' })
+
+const groupNameByMaterialId = computed(() => {
+  const map = new Map<number, string>()
+  const groups = groupState.value.snapshot?.groups
+  if (!groups) return map
+  for (const group of groups) {
+    const name = group.name.trim()
+    if (!name) continue
+    for (const entry of group.items) {
+      if (!map.has(entry.materialId)) map.set(entry.materialId, name)
+    }
+  }
+  return map
+})
+
+function attachGroupNames(items: Material[]): Material[] {
+  const lookup = groupNameByMaterialId.value
+  if (lookup.size === 0) return items
+  return items.map(item => ({
+    ...item,
+    belongsTo: item.belongsTo ?? lookup.get(item.id),
+    children: item.children?.length ? attachGroupNames(item.children) : item.children,
+  }))
+}
+
+const tableItems = computed(() =>
+  frontendOnly ? undefined : attachGroupNames(inventory.value.items),
+)
+
+function handleReload() {
+  void reload()
+  void reloadGroups()
+}
 const { hasPermission } = usePermissions()
 const canCreate = computed(() => frontendOnly || hasPermission('Material.create'))
 const canEdit = computed(() => frontendOnly || hasPermission('Material.edit'))
@@ -393,7 +428,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     <!-- Header Actions -->
     <template #actions>
       <div v-if="!frontendOnly" class="flex items-center gap-2">
-        <Button variant="outline" size="sm" :disabled="saving || inventory.status === 'loading'" @click="reload">
+        <Button variant="outline" size="sm" :disabled="saving || inventory.status === 'loading'" @click="handleReload">
           Aktualisieren
         </Button>
         <Button v-if="mode === 'items' && canCreate" variant="outline" size="sm" :disabled="saving || inventory.status !== 'ready'" @click="presetModalOpen = true">
@@ -476,7 +511,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
         <MaterialTable
           v-else
           ref="materialTableRef"
-          :items="frontendOnly ? undefined : inventory.items"
+          :items="tableItems"
           :read-only="!frontendOnly"
           :allow-edit="canEdit && !saving"
           :allow-delete="canDelete && !saving"

@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
+  Info,
   LoaderCircle,
   Lock,
   LockOpen,
@@ -292,6 +293,19 @@ const autosave = createGroupAutosaveController({
 function cancelAutosave() {
   autosaveRunId++
   autosave.cancel()
+}
+
+function rowMetaTitle(materialId: number): string | undefined {
+  const item = lookup.value.get(materialId)
+  if (!item) return undefined
+  const parts = [
+    item.inventoryNumber ?? 'Keine Inventarnummer',
+    item.location || '—',
+    `Bestand: ${availableQuantity(materialId)}`,
+  ]
+  const booked = availabilityByMaterial.value.get(materialId)
+  if (booked?.bookedQuantity) parts.push(`Frei: ${booked.availableQuantity}`)
+  return parts.join(' · ')
 }
 
 function loadDraftFromGroup(group: LiveMaterialGroup) {
@@ -584,6 +598,7 @@ async function confirmArchive() {
           <Button
             variant="ghost"
             size="icon-sm"
+            class="text-muted-foreground hover:text-foreground"
             aria-label="Materialgruppen aktualisieren"
             :disabled="saving || state.status === 'loading'"
             @click="reload"
@@ -648,7 +663,7 @@ async function confirmArchive() {
       class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:flex-row md:gap-0 md:pt-4"
     >
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
-      <aside class="flex min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-border bg-background pb-3 md:w-[300px] md:border-r md:border-b-0 md:pb-0">
+      <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col overflow-hidden border-b border-border bg-background pb-3 md:w-[300px] md:border-r md:border-b-0 md:pb-0">
         <!-- Suche & Filter -->
         <div class="flex shrink-0 items-center gap-2 pb-4 md:pr-4">
           <SearchInput
@@ -1082,9 +1097,25 @@ async function confirmArchive() {
                 <!-- 1. Material-Liste (Hauptfokus) -->
                 <section class="flex flex-col gap-2.5">
                   <div class="grid grid-cols-[minmax(0,1fr)_88px_148px] items-center gap-2.5 text-sm font-medium leading-5 text-muted-foreground">
-                    <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-                      Material
-                    </h3>
+                    <div class="flex items-center gap-1.5">
+                      <h3 class="text-sm font-medium leading-5 text-muted-foreground">
+                        Material
+                      </h3>
+                      <Tooltip>
+                        <TooltipTrigger as-child>
+                          <button
+                            type="button"
+                            class="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label="Hinweis zu Mengen und Status"
+                          >
+                            <Info class="size-3.5" aria-hidden="true" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" class="max-w-xs">
+                          Die Mengen sind Soll-Zuordnungen, keine Reservierungen. Der Status berücksichtigt die direkt zugeordneten Materialdatensätze.
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
                     <span>Menge</span>
                     <span>Status</span>
                   </div>
@@ -1098,32 +1129,25 @@ async function confirmArchive() {
                     @move="moveItemRow"
                   >
                     <template #row="{ item }">
-                      <!-- Material Name + Meta -->
-                      <div class="flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-1.5">
-                        <div class="min-w-0 flex-1">
-                          <button
-                            v-if="lookup.has(item.materialId)"
-                            type="button"
-                            class="block max-w-full cursor-pointer truncate text-left text-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            @click="openCatalogMaterialById(item.materialId)"
-                          >
-                            {{ lookup.get(item.materialId)?.name }}
-                          </button>
-                          <p
-                            v-else
-                            class="truncate text-sm font-medium text-foreground"
-                          >
-                            Material #{{ item.materialId }}
-                          </p>
-                          <p class="truncate text-xs text-muted-foreground">
-                            {{ lookup.get(item.materialId)?.inventoryNumber ?? 'Keine Inventarnummer' }}
-                            · {{ lookup.get(item.materialId)?.location ?? '—' }}
-                            · Bestand: {{ availableQuantity(item.materialId) }}
-                            <template v-if="availabilityByMaterial.get(item.materialId)?.bookedQuantity">
-                              · Frei: {{ availabilityByMaterial.get(item.materialId)!.availableQuantity }}
-                            </template>
-                          </p>
-                        </div>
+                      <!-- Material Name (einzeilig, bündig zu Menge & Status) -->
+                      <div
+                        class="flex h-9 min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-background px-3 shadow-xs transition-colors hover:border-ring/40"
+                        :title="rowMetaTitle(item.materialId)"
+                      >
+                        <button
+                          v-if="lookup.has(item.materialId)"
+                          type="button"
+                          class="min-w-0 flex-1 cursor-pointer truncate text-left text-sm text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          @click="openCatalogMaterialById(item.materialId)"
+                        >
+                          {{ lookup.get(item.materialId)?.name }}
+                        </button>
+                        <span
+                          v-else
+                          class="min-w-0 flex-1 truncate text-sm text-foreground"
+                        >
+                          Material #{{ item.materialId }}
+                        </span>
                         <Badge
                           v-if="rowShortage(item.materialId, item.amount)"
                           variant="secondary"
@@ -1187,7 +1211,7 @@ async function confirmArchive() {
                     </template>
 
                     <template #ghost="{ item }">
-                      <div class="flex h-9 min-w-0 items-center rounded-md border border-border bg-background px-3 text-sm font-medium">
+                      <div class="flex h-9 min-w-0 items-center rounded-md border border-border bg-background px-3 text-sm">
                         <span class="truncate">{{ lookup.get(item.materialId)?.name ?? `Material #${item.materialId}` }}</span>
                       </div>
                       <Input
@@ -1289,40 +1313,9 @@ async function confirmArchive() {
                       </PopoverContent>
                     </Popover>
                   </div>
-
-                  <p class="text-xs text-muted-foreground">
-                    Die Mengen sind Soll-Zuordnungen, keine Reservierungen. Der Status berücksichtigt die direkt zugeordneten Materialdatensätze.
-                  </p>
                 </section>
 
-                <!-- 2. Gruppennotizen -->
-                <section
-                  v-if="canEdit || draft.notes.trim()"
-                  class="flex flex-col gap-2"
-                >
-                  <Label
-                    for="live-group-notes"
-                    class="text-sm font-medium leading-5 text-muted-foreground"
-                  >
-                    Gruppennotizen
-                  </Label>
-                  <Textarea
-                    v-if="canEdit"
-                    id="live-group-notes"
-                    v-model="draft.notes"
-                    maxlength="2000"
-                    rows="2"
-                    placeholder="Allgemeine Hinweise zur Gruppe (z. B. Aufbau, Packmaß, Pflege) …"
-                  />
-                  <p
-                    v-else
-                    class="whitespace-pre-wrap break-words text-sm text-foreground"
-                  >
-                    {{ draft.notes }}
-                  </p>
-                </section>
-
-                <!-- 3. Buchungen & Verfügbarkeit -->
+                <!-- 2. Geplante Buchungen -->
                 <section>
                   <MaterialGroupBookingsPanel
                     :group-id="activeGroup.id"
@@ -1332,7 +1325,7 @@ async function confirmArchive() {
                   />
                 </section>
 
-                <!-- 4. Live-Logbuch & Änderungsverlauf -->
+                <!-- 3. Live-Logbuch & Änderungsverlauf -->
                 <section class="pt-2">
                   <MaterialGroupLiveLogbook
                     ref="liveLogbookRef"
@@ -1436,16 +1429,6 @@ async function confirmArchive() {
               </SelectItem>
             </SelectContent>
           </Select>
-        </div>
-        <div class="flex flex-col gap-2">
-          <Label for="create-group-notes">Gruppennotizen (optional)</Label>
-          <Textarea
-            id="create-group-notes"
-            v-model="createDraft.notes"
-            maxlength="2000"
-            rows="2"
-            :disabled="creating"
-          />
         </div>
       </form>
     </AppModal>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
-import { RefreshCw } from '@lucide/vue'
+import { Info, RefreshCw } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
@@ -273,23 +274,41 @@ defineExpose({
   <div class="flex flex-col gap-6">
     <div class="flex flex-col gap-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
+        <div class="flex items-center gap-1.5">
           <h3 class="text-sm font-medium leading-5 text-muted-foreground">Logbuch</h3>
-          <p class="text-xs text-muted-foreground">
-            Eigene Gruppennotizen bleiben nur in der Gruppe. Einträge von enthaltenen Einzelmaterialien erscheinen hier live – werden Probleme dort als behoben markiert, wird das auch beim Einzelmaterial übernommen.
-          </p>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/70 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="Hinweis zum Logbuch"
+              >
+                <Info class="size-3.5" aria-hidden="true" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right" class="max-w-xs">
+              Eigene Gruppennotizen bleiben nur in der Gruppe. Einträge von enthaltenen Einzelmaterialien erscheinen hier live – werden Probleme dort als behoben markiert, wird das auch beim Einzelmaterial übernommen.
+            </TooltipContent>
+          </Tooltip>
         </div>
-        <Button
-          v-if="context"
-          type="button"
-          variant="outline"
-          size="sm"
-          :disabled="state.status === 'loading' || isBusy"
-          @click="session.reload"
-        >
-          <RefreshCw class="size-3.5" aria-hidden="true" />
-          Aktualisieren
-        </Button>
+        <Tooltip v-if="context">
+          <TooltipTrigger as-child>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              class="text-muted-foreground hover:text-foreground"
+              aria-label="Logbuch aktualisieren"
+              :disabled="state.status === 'loading' || isBusy"
+              @click="session.reload"
+            >
+              <RefreshCw class="size-3.5" :class="state.status === 'loading' ? 'animate-spin' : ''" aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left">
+            Aktualisieren
+          </TooltipContent>
+        </Tooltip>
       </div>
 
       <p v-if="!context" class="text-sm text-muted-foreground">

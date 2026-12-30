@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
-import { CalendarRange, RefreshCw } from '@lucide/vue'
-import EmptyState from '@/components/common/EmptyState.vue'
+import { ChevronRight, RefreshCw } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { usePermissions } from '@/composables/usePermissions'
@@ -128,29 +128,41 @@ const hasAnyBookings = computed(() =>
 
 <template>
   <div class="flex flex-col gap-3">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2">
-        <h3 class="text-sm font-medium text-muted-foreground">
-          Buchungen &amp; Verfügbarkeit
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex min-w-0 items-center gap-2">
+        <h3 class="text-sm font-medium leading-5 text-muted-foreground">
+          Geplante Buchungen
         </h3>
         <span
-          v-if="snapshot"
-          class="text-xs text-muted-foreground"
+          v-if="snapshot?.groupBookings.length"
+          class="text-xs font-medium text-muted-foreground tabular-nums"
         >
-          ({{ formatBookingDateRange(snapshot.startDate, snapshot.endDate) }})
+          {{ snapshot.groupBookings.length }} geplant
         </span>
       </div>
-      <Button
-        v-if="context"
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Buchungen aktualisieren"
-        :disabled="state.status === 'loading'"
-        @click="session.load()"
-      >
-        <RefreshCw class="size-4" :class="state.status === 'loading' ? 'animate-spin' : ''" />
-      </Button>
+      <Tooltip v-if="context">
+        <TooltipTrigger as-child>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            class="text-muted-foreground hover:text-foreground"
+            aria-label="Buchungen aktualisieren"
+            :disabled="state.status === 'loading'"
+            @click="session.load()"
+          >
+            <RefreshCw class="size-3.5" :class="state.status === 'loading' ? 'animate-spin' : ''" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="left">
+          <template v-if="snapshot">
+            Aktualisieren ({{ formatBookingDateRange(snapshot.startDate, snapshot.endDate) }})
+          </template>
+          <template v-else>
+            Aktualisieren
+          </template>
+        </TooltipContent>
+      </Tooltip>
     </div>
 
     <p
@@ -182,47 +194,78 @@ const hasAnyBookings = computed(() =>
     <template v-else-if="snapshot">
       <p
         v-if="!snapshot.actionsAvailable"
-        class="text-xs text-muted-foreground"
+        class="text-sm text-muted-foreground"
       >
         Das Aktionsmodul ist für diese Organisation nicht verfügbar. Es wird nur der aktuelle Lagerbestand berücksichtigt.
       </p>
 
-      <EmptyState
+      <p
         v-else-if="!hasAnyBookings"
-        compact
-        title="Keine Buchungen im Zeitraum"
-        description="Weder diese Gruppe noch ihre Materialien sind in den nächsten 90 Tagen für Aktionen eingeplant."
-      />
+        class="text-sm text-muted-foreground"
+      >
+        Aktuell keine geplanten Buchungen für diese Gruppe.
+      </p>
 
       <div v-else class="flex flex-col gap-4">
-        <div v-if="snapshot.groupBookings.length" class="flex flex-col gap-2">
-          <h4 class="text-xs font-semibold uppercase text-muted-foreground">
-            Direkte Gruppenbuchungen ({{ snapshot.groupBookings.length }})
-          </h4>
-          <div class="divide-y rounded-lg border border-border">
+        <div v-if="snapshot.groupBookings.length" class="flex flex-col">
+          <div
+            v-for="(booking, idx) in snapshot.groupBookings"
+            :key="`${booking.actionId}-${booking.startDate}-${booking.endDate}`"
+            class="relative flex items-stretch gap-3"
+          >
             <div
-              v-for="booking in snapshot.groupBookings"
-              :key="`${booking.actionId}-${booking.startDate}-${booking.endDate}`"
-              class="flex flex-wrap items-center gap-3 px-3 py-2.5"
+              class="relative flex w-4 shrink-0 justify-center"
+              aria-hidden="true"
             >
-              <CalendarRange class="size-4 shrink-0 text-muted-foreground" />
-              <div class="min-w-0 flex-1">
-                <NuxtLink
-                  v-if="canOpenActions"
-                  :to="`/actions/${encodeURIComponent(booking.actionId)}`"
-                  class="break-words text-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {{ booking.actionTitle }}
-                </NuxtLink>
-                <p v-else class="break-words text-sm font-medium text-foreground">
-                  {{ booking.actionTitle }}
-                </p>
-                <p class="text-xs text-muted-foreground">
-                  {{ formatBookingDateRange(booking.startDate, booking.endDate) }} · {{ booking.scope }}
-                  <span v-if="booking.note"> · {{ booking.note }}</span>
-                </p>
-              </div>
-              <Badge variant="secondary" class="tabular-nums">
+              <span
+                class="absolute w-px bg-border"
+                :class="[
+                  idx === 0 ? 'top-4' : 'top-0',
+                  idx === snapshot.groupBookings.length - 1
+                    ? 'bottom-[calc(100%-1rem)]'
+                    : 'bottom-0',
+                ]"
+              />
+              <span class="relative z-10 mt-3.5 size-2.5 shrink-0 rounded-full border-2 border-background bg-primary ring-1 ring-border" />
+            </div>
+
+            <NuxtLink
+              v-if="canOpenActions"
+              :to="`/actions/${encodeURIComponent(booking.actionId)}`"
+              class="group mb-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span class="w-36 shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+                {{ formatBookingDateRange(booking.startDate, booking.endDate) }}
+              </span>
+              <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                {{ booking.actionTitle }}
+              </span>
+              <Badge
+                v-if="booking.quantity > 1"
+                variant="secondary"
+                size="sm"
+                class="shrink-0 tabular-nums"
+              >
+                {{ booking.quantity }}×
+              </Badge>
+              <ChevronRight class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+            </NuxtLink>
+            <div
+              v-else
+              class="mb-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-left"
+            >
+              <span class="w-36 shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+                {{ formatBookingDateRange(booking.startDate, booking.endDate) }}
+              </span>
+              <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                {{ booking.actionTitle }}
+              </span>
+              <Badge
+                v-if="booking.quantity > 1"
+                variant="secondary"
+                size="sm"
+                class="shrink-0 tabular-nums"
+              >
                 {{ booking.quantity }}×
               </Badge>
             </div>
