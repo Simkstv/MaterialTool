@@ -117,6 +117,15 @@ export default defineNuxtConfig({
     componentDir: '@/components/ui',
   },
 
+  // Frühere Einzelseiten sind jetzt Tabs der Stammesverwaltung
+  routeRules: {
+    '/stammdata': { redirect: '/admin?tab=stammdaten' },
+    '/admin/OrganisationsManagement': { redirect: '/admin?tab=uebersicht' },
+    '/admin/UserManagement': { redirect: '/admin?tab=mitglieder' },
+    '/admin/Roles': { redirect: '/admin?tab=rollen' },
+    '/admin/AuditLog': { redirect: '/admin?tab=protokoll' },
+  },
+
   // Runtime Configuration
   runtimeConfig: {
     apiProxyTarget:

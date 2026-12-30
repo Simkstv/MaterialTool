@@ -8,7 +8,6 @@ import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
 } from '@/components/ui/alert-dialog'
-import PageHeader from '@/components/common/PageHeader.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -293,82 +292,80 @@ onBeforeUnmount(reset)
 </script>
 
 <template>
-  <PageHeader title="Rollenverwaltung" :meta="activeOrganization?.name">
-    <template #actions>
-      <Button v-if="allowed" variant="outline" size="sm" :disabled="loading || saving || membersLoading" @click="refresh">
-        <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
-      </Button>
+  <div class="flex flex-col gap-4 py-4">
+    <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">
+      {{ frontendOnly ? 'Die Rollenverwaltung benötigt eine Backend-Verbindung.' : 'Wähle eine Organisation aus, für die du Administratorrechte hast.' }}
+    </p>
+    <template v-else>
+      <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+      <p v-if="notice" role="status" class="text-sm text-muted-foreground">{{ notice }}</p>
+      <Card variant="tonal">
+        <CardHeader><CardTitle>Individuelle Rolle erstellen</CardTitle></CardHeader>
+        <CardContent>
+          <form class="flex flex-col gap-3" @submit.prevent="create">
+            <Label for="role-name">Rollenname</Label>
+            <Input id="role-name" v-model="name" maxlength="100" required :disabled="saving" />
+            <p class="text-sm text-muted-foreground">Neue Rollen besitzen noch keine Berechtigungen oder Mitglieder.</p>
+            <div><Button type="submit" :disabled="loading || saving || membersLoading || !name.trim()">{{ saving ? 'Wird erstellt …' : 'Rolle erstellen' }}</Button></div>
+          </form>
+        </CardContent>
+      </Card>
+      <Card variant="tonal">
+        <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle>Vorhandene Rollen</CardTitle>
+          <Button variant="outline" size="sm" :disabled="loading || saving || membersLoading" @click="refresh">
+            <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <p v-if="loading" role="status" class="text-sm text-muted-foreground">Rollen werden geladen …</p>
+          <p v-else-if="!roles.length && !error" class="text-sm text-muted-foreground">Keine Rollen vorhanden.</p>
+          <ul v-else class="flex flex-col gap-3">
+            <li v-for="role in roles" :key="role.id" class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <span class="break-words text-sm font-medium">{{ role.name }}</span>
+                <Badge variant="secondary">{{ role.isSystem ? 'Systemrolle' : isCustomOrganizationRole(role) ? 'Individuelle Rolle' : 'Standardrolle' }}</Badge>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openPermissions(role)">Berechtigungen</Button>
+                <template v-if="isCustomOrganizationRole(role)">
+                  <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openMembers(role)">Mitglieder</Button>
+                  <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openEdit(role)">Bearbeiten</Button>
+                  <Button variant="destructive" size="sm" :disabled="saving || loading || membersLoading" @click="openDelete(role)">Löschen</Button>
+                </template>
+              </div>
+            </li>
+          </ul>
+        </CardContent>
+      </Card>
+      <Card v-if="selectedRole" variant="tonal">
+        <CardHeader><CardTitle>Mitglieder: {{ selectedRole.name }}</CardTitle></CardHeader>
+        <CardContent class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <SearchInput v-model="memberSearch" aria-label="Mitglieder suchen" placeholder="Name suchen …"
+              clearable :disabled="saving || membersLoading" @keydown.enter="searchMembers" @clear="searchMembers" />
+            <Button variant="outline" :disabled="saving || membersLoading" @click="searchMembers">Suchen</Button>
+            <Button variant="ghost" :disabled="saving" @click="clearMembers">Schließen</Button>
+          </div>
+          <p v-if="membersError" role="alert" class="text-sm text-destructive">{{ membersError }}</p>
+          <p v-if="membersLoading" role="status" class="text-sm text-muted-foreground">Mitglieder werden geladen …</p>
+          <p v-else-if="!members.length && !membersError" class="text-sm text-muted-foreground">Keine Mitglieder gefunden.</p>
+          <ul class="flex flex-col gap-3">
+            <li v-for="member in members" :key="member.id" class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                <span class="break-words text-sm">{{ member.firstName }} {{ member.lastName }}</span>
+                <Badge v-if="!member.canAssign" variant="secondary">Inaktiv</Badge>
+                <Badge v-if="member.assigned" variant="secondary">Zugewiesen</Badge>
+              </div>
+              <Button variant="outline" size="sm" :disabled="saving || membersLoading || (!member.assigned && !member.canAssign)"
+                :aria-label="(member.assigned ? 'Rolle entziehen: ' : 'Rolle zuweisen: ') + member.firstName + ' ' + member.lastName"
+                @click="changeMember(member)">{{ member.assigned ? 'Entziehen' : 'Zuweisen' }}</Button>
+            </li>
+          </ul>
+          <div v-if="memberCursor"><Button variant="outline" :disabled="saving || membersLoading" @click="loadMembers(true)">Weitere laden</Button></div>
+        </CardContent>
+      </Card>
     </template>
-    <div class="flex flex-col gap-4 py-4">
-      <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">
-        {{ frontendOnly ? 'Die Rollenverwaltung benötigt eine Backend-Verbindung.' : 'Wähle eine Organisation aus, für die du Administratorrechte hast.' }}
-      </p>
-      <template v-else>
-        <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-        <p v-if="notice" role="status" class="text-sm text-muted-foreground">{{ notice }}</p>
-        <Card variant="tonal">
-          <CardHeader><CardTitle>Individuelle Rolle erstellen</CardTitle></CardHeader>
-          <CardContent>
-            <form class="flex flex-col gap-3" @submit.prevent="create">
-              <Label for="role-name">Rollenname</Label>
-              <Input id="role-name" v-model="name" maxlength="100" required :disabled="saving" />
-              <p class="text-sm text-muted-foreground">Neue Rollen besitzen noch keine Berechtigungen oder Mitglieder.</p>
-              <div><Button type="submit" :disabled="loading || saving || membersLoading || !name.trim()">{{ saving ? 'Wird erstellt …' : 'Rolle erstellen' }}</Button></div>
-            </form>
-          </CardContent>
-        </Card>
-        <Card variant="tonal">
-          <CardHeader><CardTitle>Vorhandene Rollen</CardTitle></CardHeader>
-          <CardContent>
-            <p v-if="loading" role="status" class="text-sm text-muted-foreground">Rollen werden geladen …</p>
-            <p v-else-if="!roles.length && !error" class="text-sm text-muted-foreground">Keine Rollen vorhanden.</p>
-            <ul v-else class="flex flex-col gap-3">
-              <li v-for="role in roles" :key="role.id" class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="break-words text-sm font-medium">{{ role.name }}</span>
-                  <Badge variant="secondary">{{ role.isSystem ? 'Systemrolle' : isCustomOrganizationRole(role) ? 'Individuelle Rolle' : 'Standardrolle' }}</Badge>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openPermissions(role)">Berechtigungen</Button>
-                  <template v-if="isCustomOrganizationRole(role)">
-                    <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openMembers(role)">Mitglieder</Button>
-                    <Button variant="outline" size="sm" :disabled="saving || loading || membersLoading" @click="openEdit(role)">Bearbeiten</Button>
-                    <Button variant="destructive" size="sm" :disabled="saving || loading || membersLoading" @click="openDelete(role)">Löschen</Button>
-                  </template>
-                </div>
-              </li>
-            </ul>
-          </CardContent>
-        </Card>
-        <Card v-if="selectedRole" variant="tonal">
-          <CardHeader><CardTitle>Mitglieder: {{ selectedRole.name }}</CardTitle></CardHeader>
-          <CardContent class="flex flex-col gap-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <SearchInput v-model="memberSearch" aria-label="Mitglieder suchen" placeholder="Name suchen …"
-                clearable :disabled="saving || membersLoading" @keydown.enter="searchMembers" @clear="searchMembers" />
-              <Button variant="outline" :disabled="saving || membersLoading" @click="searchMembers">Suchen</Button>
-              <Button variant="ghost" :disabled="saving" @click="clearMembers">Schließen</Button>
-            </div>
-            <p v-if="membersError" role="alert" class="text-sm text-destructive">{{ membersError }}</p>
-            <p v-if="membersLoading" role="status" class="text-sm text-muted-foreground">Mitglieder werden geladen …</p>
-            <p v-else-if="!members.length && !membersError" class="text-sm text-muted-foreground">Keine Mitglieder gefunden.</p>
-            <ul class="flex flex-col gap-3">
-              <li v-for="member in members" :key="member.id" class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="break-words text-sm">{{ member.firstName }} {{ member.lastName }}</span>
-                  <Badge v-if="!member.canAssign" variant="secondary">Inaktiv</Badge>
-                  <Badge v-if="member.assigned" variant="secondary">Zugewiesen</Badge>
-                </div>
-                <Button variant="outline" size="sm" :disabled="saving || membersLoading || (!member.assigned && !member.canAssign)"
-                  :aria-label="(member.assigned ? 'Rolle entziehen: ' : 'Rolle zuweisen: ') + member.firstName + ' ' + member.lastName"
-                  @click="changeMember(member)">{{ member.assigned ? 'Entziehen' : 'Zuweisen' }}</Button>
-              </li>
-            </ul>
-            <div v-if="memberCursor"><Button variant="outline" :disabled="saving || membersLoading" @click="loadMembers(true)">Weitere laden</Button></div>
-          </CardContent>
-        </Card>
-      </template>
-    </div>
     <RolePermissionsModal v-if="permissionOpen && permissionRole && organizationId && context"
       :key="context + ':' + permissionRole.id" v-model:open="permissionOpen" :organization-id="organizationId"
       :role="permissionRole" @saved="permissionsSaved" />
@@ -394,5 +391,5 @@ onBeforeUnmount(reset)
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  </PageHeader>
+  </div>
 </template>

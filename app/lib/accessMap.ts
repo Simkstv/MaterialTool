@@ -2,7 +2,6 @@ import type { Component } from 'vue'
 
 import {
   LayoutGrid,
-  Shield,
   Users,
 } from '@lucide/vue'
 
@@ -14,6 +13,8 @@ export interface AccessRule {
   mode?: 'all' | 'any'
   requiredOrganizationRole?: 'OrganizationAdmin'
   allowPlatformAdmin?: boolean
+  /** Zugriff, sobald mindestens eine dieser Routen freigegeben ist. */
+  anyOfRoutes?: string[]
 }
 
 export interface NavigationMeta {
@@ -29,6 +30,7 @@ export type AccessMapEntry = {
     scope?: never
     permissions?: never
     mode?: never
+    anyOfRoutes?: never
   }
 )
 
@@ -68,13 +70,16 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/scanner': { scope: 'organization', permissions: ['Material.view', 'QRCode.scan'] },
   '/damages': { scope: 'organization', permissions: ['Damage.view'] },
   '/inventur': { scope: 'organization', permissions: ['Inventory.view'] },
-  '/stammdata': {
-    scope: 'organization', permissions: ['MasterData.view'],
-    navigation: { title: 'Stammdaten', group: 'Verwaltung', icon: LayoutGrid },
-  },
 
+  // Stammesverwaltung: eine Seite, deren Tabs (organizationAdminTabs) jeweils
+  // die Regel ihres früheren Einzelpfads behalten.
   '/admin': {
-    ...organizationAdminRule,
+    scope: 'organization',
+    permissions: [],
+    anyOfRoutes: [
+      '/admin/OrganisationsManagement', '/admin/UserManagement', '/admin/Roles',
+      '/stammdata', '/admin/AuditLog',
+    ],
     navigation: {
       title: 'Stammesverwaltung',
       group: 'Verwaltung',
@@ -84,12 +89,10 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/admin/OrganisationsManagement': organizationAdminRule,
   '/admin/UserManagement': organizationAdminRule,
   '/admin/Roles': organizationAdminRule,
-  '/admin/AuditLog': {
-    scope: 'organization', permissions: ['AuditLog.view'],
-    navigation: { title: 'Änderungsprotokoll', group: 'Verwaltung', icon: Shield },
-  },
+  '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
+  '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 
-  // Tool-Verwaltung (in der Sidebar als ein Eintrag zusammengefasst)
+  // Tool-Verwaltung (nur über das Account-Fenster erreichbar, nicht in der Sidebar)
 
   '/toolverwaltung': {
     scope: 'platform',
@@ -100,11 +103,6 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
       'Platform.auditLog.view',
     ],
     mode: 'any',
-    navigation: {
-      title: 'Administration',
-      group: 'Verwaltung',
-      icon: Shield,
-    },
   },
 
   '/toolverwaltung/AuditLog': { scope: 'platform', permissions: ['Platform.auditLog.view'] },

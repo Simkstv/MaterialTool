@@ -173,3 +173,19 @@ test('delegated organization readers use platform scope without obtaining admin 
   assert.equal(context({ organization: member('Organization.all') }).canAccessRoute(path), false)
   assert.equal(context({ platformPermissions: ['Organization.view'] }).canAccessRoute('/admin/Roles'), false)
 })
+
+test('organization administration opens as soon as one of its tabs is accessible', () => {
+  assert.equal(context({ organization: member('MasterData.view') }).canAccessRoute('/admin'), true)
+  assert.equal(context({ organization: member('AuditLog.view') }).canAccessRoute('/admin'), true)
+  assert.equal(context({ organization: admin() }).canAccessRoute('/admin'), true)
+  assert.equal(context({ platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin'), true)
+  assert.equal(context({ organization: member('Material.view', 'User.all') }).canAccessRoute('/admin'), false)
+  assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/admin'), false)
+})
+
+test('sidebar administration consists of the organization page only', () => {
+  const paths = Object.entries(accessMap.accessMap)
+    .filter(([, entry]) => entry.navigation?.group === 'Verwaltung')
+    .map(([path]) => path)
+  assert.deepEqual(paths, ['/admin'])
+})

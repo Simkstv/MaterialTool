@@ -54,6 +54,8 @@ export function usePermissions() {
 
     if (!rule) return !isProtectedPath(path)
 
+    if (rule.anyOfRoutes) return rule.anyOfRoutes.some(canAccessRoute)
+
     // This exception is limited to the organization admin routes; it does
     // not grant platform admins blanket access to organization feature data.
     if (rule.allowPlatformAdmin && currentUser.value.platformRoles.includes('PlatformAdmin')) {

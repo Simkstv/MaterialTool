@@ -1,46 +1,55 @@
 <script setup lang="ts">
-import { Building2, Database, Shield, Users } from '@lucide/vue'
-import AdministrationSections from '@/components/common/AdministrationSections.vue'
+import { computed } from 'vue'
+import AuditLogView from '@/components/administration/AuditLogView.vue'
+import MasterDataPanel from '@/components/administration/MasterDataPanel.vue'
+import OrganizationOverviewPanel from '@/components/administration/OrganizationOverviewPanel.vue'
+import OrganizationRolesPanel from '@/components/administration/OrganizationRolesPanel.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import UserManagementView from '@/components/user-management/UserManagementView.vue'
+import { organizationAdminTabs } from '@/lib/organizationAdminTabs'
 
+const organizationsPath = '/toolverwaltung/StammAdministration'
+
+const route = useRoute()
+const router = useRouter()
 const { activeOrganization } = useCurrentUser()
+const { canAccessRoute } = usePermissions()
 
-const sections = [
-  {
-    title: 'Organisationsübersicht',
-    description: 'Stammdaten und freigeschaltete Module deiner aktiven Organisation ansehen.',
-    path: '/admin/OrganisationsManagement',
-    icon: Building2,
+const tabs = computed(() => organizationAdminTabs.filter(tab => canAccessRoute(tab.accessPath)))
+
+// The URL is the single source of truth. Tabs without access are never
+// rendered, even when they are requested directly through the query.
+const activeTab = computed<string>({
+  get: () => (tabs.value.find(tab => tab.value === route.query.tab) ?? tabs.value[0])?.value ?? '',
+  set: (tab) => {
+    // organizationId belongs to the member list only; the other tabs always
+    // show the active organization.
+    if (tab !== activeTab.value) void router.replace({ query: { tab } })
   },
-  {
-    title: 'Benutzerverwaltung',
-    description: 'Mitglieder verwalten und Organisationsadministratorrechte zuweisen.',
-    path: '/admin/UserManagement',
-    icon: Users,
-  },
-  {
-    title: 'Rollenverwaltung',
-    description: 'Individuelle Rollen erstellen, bearbeiten, löschen und Mitgliedern zuweisen.',
-    path: '/admin/Roles',
-    icon: Shield,
-  },
-  {
-    title: 'Stammdaten',
-    description: 'Lagerorte, Materialvorlagen und benutzerdefinierte Zutaten verwalten.',
-    path: '/stammdata',
-    icon: Database,
-  },
-  {
-    title: 'Änderungsprotokoll',
-    description: 'Protokollierte Änderungen innerhalb deiner Organisation nachvollziehen.',
-    path: '/admin/AuditLog',
-    icon: Shield,
-  },
-] as const
+})
+
+// Platform admins arrive here from the organization list of the
+// Tool-Verwaltung when they manage the members of any organization.
+const cameFromOrganizations = computed(() =>
+  typeof route.query.organizationId === 'string' && canAccessRoute(organizationsPath),
+)
 </script>
 
 <template>
-  <PageHeader title="Stammesverwaltung" :meta="activeOrganization?.name ?? 'Keine Organisation ausgewählt'">
-    <AdministrationSections :sections="sections" />
+  <PageHeader
+    v-model="activeTab"
+    title="Stammesverwaltung"
+    :meta="cameFromOrganizations ? undefined : activeOrganization?.name ?? 'Keine Organisation ausgewählt'"
+    :tabs="tabs"
+    :show-back="cameFromOrganizations"
+    parent-label="Organisationsverwaltung"
+    :parent-to="organizationsPath"
+    @back="navigateTo(organizationsPath)"
+  >
+    <OrganizationOverviewPanel v-if="activeTab === 'uebersicht'" />
+    <UserManagementView v-else-if="activeTab === 'mitglieder'" scope="organization" />
+    <OrganizationRolesPanel v-else-if="activeTab === 'rollen'" />
+    <MasterDataPanel v-else-if="activeTab === 'stammdaten'" />
+    <AuditLogView v-else-if="activeTab === 'protokoll'" :platform="false" />
   </PageHeader>
 </template>
