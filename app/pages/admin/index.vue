@@ -24,6 +24,12 @@ const sections = [
     path: '/admin/Roles',
     icon: Shield,
   },
+  {
+    title: 'Änderungsprotokoll',
+    description: 'Protokollierte Änderungen innerhalb deiner Organisation nachvollziehen.',
+    path: '/admin/AuditLog',
+    icon: Shield,
+  },
 ] as const
 </script>
 

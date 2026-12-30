@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, Settings, Users } from '@lucide/vue'
+import { Building2, Settings, Shield, Users } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AdministrationSections from '@/components/common/AdministrationSections.vue'
@@ -19,9 +19,15 @@ const sections = [
   },
   {
     title: 'Tool-Verwaltung',
-    description: 'Systeminformationen und die Erreichbarkeit der Backend-API überprüfen.',
+    description: 'Globale Registrierungseinstellungen speichern und die Erreichbarkeit der Backend-API überprüfen.',
     path: '/toolverwaltung/ToolAdministration',
     icon: Settings,
+  },
+  {
+    title: 'Änderungsprotokoll',
+    description: 'Globale und organisationsbezogene Protokolleinträge einsehen und filtern.',
+    path: '/toolverwaltung/AuditLog',
+    icon: Shield,
   },
 ] as const
 

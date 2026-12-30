@@ -81,6 +81,10 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/admin/OrganisationsManagement': organizationAdminRule,
   '/admin/UserManagement': organizationAdminRule,
   '/admin/Roles': organizationAdminRule,
+  '/admin/AuditLog': {
+    scope: 'organization', permissions: ['AuditLog.view'],
+    navigation: { title: 'Änderungsprotokoll', group: 'Verwaltung', icon: Shield },
+  },
 
   // Tool-Verwaltung (in der Sidebar als ein Eintrag zusammengefasst)
 
@@ -90,6 +94,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
       'Platform.settings.view',
       'Organization.view',
       'Platform.users.view',
+      'Platform.auditLog.view',
     ],
     mode: 'any',
     navigation: {
@@ -98,6 +103,8 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
       icon: Shield,
     },
   },
+
+  '/toolverwaltung/AuditLog': { scope: 'platform', permissions: ['Platform.auditLog.view'] },
 
   '/toolverwaltung/ToolAdministration': {
     scope: 'platform',

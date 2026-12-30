@@ -21,6 +21,7 @@ import {
   validateSignupRequest,
 } from '@/lib/accountRequests'
 import { accountRequestApi } from '@/services/accountRequestApi'
+import { platformSettingsApi } from '@/services/platformSettingsApi'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -70,6 +71,8 @@ const organizationId = ref('')
 
 // Organizations state
 const organizations = ref<RegistrationOrganization[]>([])
+const signupEnabled = ref(false)
+const signupNotice = ref('')
 const orgsLoading = ref(true)
 const orgsError = ref('')
 let orgLoadController: AbortController | undefined
@@ -89,7 +92,8 @@ const noOrganizationsAvailable = computed(
 )
 
 const formValid = computed(() =>
-  isValidPersonName(firstName.value)
+  signupEnabled.value
+  && isValidPersonName(firstName.value)
   && isValidPersonName(lastName.value)
   && isValidEmail(email.value)
   && passwordValid.value
@@ -108,7 +112,13 @@ async function loadOrganizations() {
   orgsError.value = ''
 
   try {
-    const items = await accountRequestApi.getRegistrationOrganizations(controller.signal)
+    const settings = await platformSettingsApi.registration(controller.signal)
+    if (controller.signal.aborted) return
+    signupEnabled.value = settings.signupEnabled
+    signupNotice.value = settings.signupNotice
+    const items = settings.signupEnabled
+      ? await accountRequestApi.getRegistrationOrganizations(controller.signal)
+      : []
     if (controller.signal.aborted) return
 
     organizations.value = items
@@ -121,6 +131,8 @@ async function loadOrganizations() {
   }
   catch (error) {
     if (controller.signal.aborted) return
+    signupEnabled.value = false
+    signupNotice.value = ''
     organizations.value = []
     organizationId.value = ''
     orgsError.value = accountRequestErrorMessage(
@@ -146,7 +158,7 @@ onScopeDispose(() => {
 
 // Registration submission
 async function handleSignup() {
-  if (loading.value || successMessage.value || orgsLoading.value || noOrganizationsAvailable.value) return
+  if (loading.value || successMessage.value || orgsLoading.value || !signupEnabled.value || !formValid.value) return
 
   errorMessage.value = ''
 
@@ -201,6 +213,9 @@ async function handleSignup() {
       <CardContent>
         <form @submit.prevent="handleSignup">
           <FieldGroup class="gap-5">
+            <Alert v-if="signupNotice" role="status">
+              <AlertDescription>{{ signupNotice }}</AlertDescription>
+            </Alert>
             <!-- Name -->
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field class="gap-2">
@@ -391,7 +406,7 @@ async function handleSignup() {
                 role="status"
                 class="text-xs text-muted-foreground"
               >
-                Derzeit sind keine Organisationen für die Registrierung verfügbar.
+                {{ signupEnabled ? 'Derzeit sind keine Organisationen für die Registrierung verfügbar.' : 'Öffentliche Account-Anfragen sind derzeit deaktiviert.' }}
               </p>
             </Field>
 
