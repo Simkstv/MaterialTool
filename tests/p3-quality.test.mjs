@@ -10,7 +10,7 @@ test('organization read permission is explicit and writes detect stale state', (
   assert.match(repo, /ORGANIZATION_DETAILS_CONFLICT/)
   assert.match(repo, /ORGANIZATION_STATUS_CONFLICT/)
   assert.match(modules, /ORGANIZATION_MODULES_CONFLICT/)
-  assert.match(modules, /KnownModuleFlags = 63;[\s\S]*?current & ~KnownModuleFlags/)
+  assert.match(modules, /current & ~63/)
 })
 test('registration and account review share transactional locks with administration', () => {
   const repo = read('backend/Repositories/AccountRequestRepository.cs')
