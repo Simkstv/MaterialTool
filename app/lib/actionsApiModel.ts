@@ -235,6 +235,7 @@ export interface ActionDetailApiDto extends ActionSummaryApiDto {
   attachments: ActionAttachmentMetaApiDto[]
   materialItems: ActionMaterialItemApiDto[]
   organizationMembers: ActionOrganizationMemberApiDto[]
+  canArchive: boolean
 }
 
 export interface ActionWritePayload {
@@ -743,6 +744,7 @@ export function mapActionDetail(
     attachments: row.attachments.map(item => mapActionAttachmentMeta(item, organizationId, summary.id)),
     materialItems: row.materialItems.map(item => mapActionMaterialItem(item, organizationId, summary.id)),
     organizationMembers: row.organizationMembers.map(mapOrganizationMember),
+    canArchive: row.canArchive === true,
   }
 }
 
