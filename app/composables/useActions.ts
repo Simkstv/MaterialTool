@@ -247,7 +247,7 @@ export function useActions() {
     }
     catch (error) {
       if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
-      return { status: 'error', error: formatActionApiError(error, 'Die Sticker konnten nicht gespeichert werden.') }
+      return { status: 'error', error: formatActionApiError(error, 'Die Kartengestaltung (Hintergrund, Symbol und Sticker) konnte nicht gespeichert werden. Bitte versuche es erneut.') }
     }
     finally {
       if (contextKey.value === capturedKey) saving.value = false

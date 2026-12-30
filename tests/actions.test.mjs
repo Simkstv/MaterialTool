@@ -384,3 +384,24 @@ test('stickers are mapped, normalized, validated, and preserve action detail fie
   assert.equal(styledPayload.stickers.length, 2)
   assert.equal(validateActionWritePayload(styledPayload, true), null)
 })
+
+
+test('all action card backgrounds match the API and database allowlists', () => {
+  const colors = ['indigo', 'mint', 'amber', 'yellow', 'blue', 'rose', 'cosmos', 'ember', 'holo']
+  const backend = readFileSync(new URL('../backend/DTOs/Action/ActionDtos.cs', import.meta.url), 'utf8')
+  const migration = readFileSync(new URL('../backend/sql/migrations/024_action_card_colors.sql', import.meta.url), 'utf8')
+  const backendColors = [...backend.match(/AllowedColors = [^]*?\{([^]*?)\};/)[1].matchAll(/"([^"]+)"/g)].map(match => match[1])
+  const databaseColors = [...migration.match(/color IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(match => match[1])
+  assert.deepEqual(backendColors, colors)
+  assert.deepEqual(databaseColors, colors)
+  assert.deepEqual(Array.from(module.exports.ACTION_API_COLORS), colors)
+  for (const color of colors) {
+    const detail = mapActionDetail(actionDetail(), ORG_A, ACTION_1)
+    for (const stickers of [[], [{ id: 'st-1', emoji: '🔥', x: 25, y: 25, rotate: 0, scale: 1, z: 0 }]]) {
+      const payload = buildActionStickersUpdatePayload(detail, stickers, { color })
+      assert.equal(payload.color, color)
+      assert.equal(validateActionWritePayload(payload, true), null)
+      assert.equal(mapActionList([actionSummary(ORG_A, { color, stickers })], ORG_A)[0].color, color)
+    }
+  }
+})
