@@ -1,9 +1,12 @@
 {
   "version": 2,
-  "dgSpecHash": "KqfITKvbnWo=",
+  "dgSpecHash": "yjY3Lx+kKd0=",
   "success": true,
   "projectFilePath": "/Users/benni/Documents/MaterialTool/backend/Backend.csproj",
   "expectedPackageFiles": [
+    "/Users/benni/.nuget/packages/anglesharp/1.11.4/anglesharp.1.11.4.nupkg.sha512",
+    "/Users/benni/.nuget/packages/anglesharp.css/1.6.2/anglesharp.css.1.6.2.nupkg.sha512",
+    "/Users/benni/.nuget/packages/htmlsanitizer/11.0.113/htmlsanitizer.11.0.113.nupkg.sha512",
     "/Users/benni/.nuget/packages/microsoft.aspnetcore.openapi/10.0.16/microsoft.aspnetcore.openapi.10.0.16.nupkg.sha512",
     "/Users/benni/.nuget/packages/microsoft.openapi/2.13.0/microsoft.openapi.2.13.0.nupkg.sha512",
     "/Users/benni/.nuget/packages/mysqlconnector/3.0.0/mysqlconnector.3.0.0.nupkg.sha512"
