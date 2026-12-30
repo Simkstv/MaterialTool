@@ -2,6 +2,7 @@ import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import type { ActionItem, ActionScope } from '@/lib/actionsData'
 
 export const MAX_ACTION_ATTACHMENT_BYTES = 5 * 1024 * 1024 // 5 MB
+export const MAX_ACTION_STICKERS = 32
 
 export const ACTION_API_SCOPES = [
   'Stamm',
@@ -726,6 +727,70 @@ export function formatParticipantsLabel(dto: Pick<ActionSummaryApiDto, 'particip
   return 'TN offen'
 }
 
+export function normalizeActionStickersForApi(stickers: readonly ActionStickerApiDto[]): ActionStickerApiDto[] {
+  return [...stickers]
+    .sort((a, b) => a.z - b.z)
+    .map((sticker, index) => ({
+      id: sticker.id,
+      emoji: sticker.emoji,
+      x: Math.round(sticker.x * 100) / 100,
+      y: Math.round(sticker.y * 100) / 100,
+      rotate: Math.round(sticker.rotate * 100) / 100,
+      scale: Math.round(sticker.scale * 1000) / 1000,
+      z: index,
+    }))
+}
+
+export function validateActionStickers(stickers: readonly ActionStickerApiDto[]): string | null {
+  if (stickers.length > MAX_ACTION_STICKERS) {
+    return `Maximal ${MAX_ACTION_STICKERS} Sticker pro Aktion sind erlaubt.`
+  }
+  const seen = new Set<string>()
+  for (const sticker of stickers) {
+    if (!sticker || typeof sticker !== 'object') return 'Ungültiger Sticker-Eintrag.'
+    const id = typeof sticker.id === 'string' ? sticker.id.trim() : ''
+    if (!id || id.length > 64 || /[\r\n]/.test(id)) return 'Ungültige Sticker-ID.'
+    if (seen.has(id)) return 'Doppelte Sticker-ID.'
+    seen.add(id)
+    const emoji = typeof sticker.emoji === 'string' ? sticker.emoji.trim() : ''
+    if (!emoji || emoji.length > 64 || /[\r\n]/.test(emoji)) return 'Ungültiges Sticker-Motiv.'
+    if (
+      !Number.isFinite(sticker.x) || sticker.x < -20 || sticker.x > 120
+      || !Number.isFinite(sticker.y) || sticker.y < -20 || sticker.y > 120
+      || !Number.isFinite(sticker.rotate) || sticker.rotate < -360 || sticker.rotate > 360
+      || !Number.isFinite(sticker.scale) || sticker.scale < 0.2 || sticker.scale > 4
+      || !Number.isInteger(sticker.z) || sticker.z < 0 || sticker.z > 10_000
+    ) {
+      return 'Ungültige Sticker-Position oder Skalierung.'
+    }
+  }
+  return null
+}
+
+export function buildActionStickersUpdatePayload(
+  detail: ActionDetailApiDto,
+  stickers: readonly ActionStickerApiDto[],
+): ActionWritePayload {
+  return {
+    title: detail.title,
+    startDate: detail.startDate,
+    endDate: detail.endDate,
+    scope: detail.scope,
+    icon: detail.icon,
+    color: detail.color,
+    stickers: normalizeActionStickersForApi(stickers),
+    locationName: detail.locationName,
+    locationAddress: detail.locationAddress,
+    locationLat: detail.locationLat,
+    locationLon: detail.locationLon,
+    participantsCount: detail.participantsCount,
+    helpersCount: detail.helpersCount,
+    participantsLabel: detail.participantsLabel,
+    participantMembers: detail.participantMembers,
+    revision: detail.revision,
+  }
+}
+
 export function toActionItem(dto: ActionSummaryApiDto): ActionItem {
   return {
     id: dto.id,
@@ -737,6 +802,7 @@ export function toActionItem(dto: ActionSummaryApiDto): ActionItem {
     participantsLabel: formatParticipantsLabel(dto),
     icon: dto.icon,
     color: dto.color,
+    stickers: dto.stickers,
     hasContent: dto.hasContent,
   }
 }
@@ -761,6 +827,10 @@ export function validateActionWritePayload(payload: ActionWritePayload, updating
   }
   if (payload.helpersCount != null && (!Number.isInteger(payload.helpersCount) || payload.helpersCount < 0 || payload.helpersCount > 100_000)) {
     return 'Bitte gib eine gültige Helfendenzahl (0–100.000) ein.'
+  }
+  if (payload.stickers !== undefined) {
+    const stickerError = validateActionStickers(payload.stickers)
+    if (stickerError) return stickerError
   }
   if (updating && (!payload.revision || !Number.isInteger(payload.revision) || payload.revision < 1)) {
     return 'Versionsnummer fehlt. Bitte lade die Aktion erneut.'

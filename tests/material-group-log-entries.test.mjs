@@ -135,3 +135,41 @@ test('stale responses after switching group or organization are ignored', async 
   assert.equal(state.status, 'ready')
   assert.equal(state.entries.length, 0)
 })
+
+test('maps info/check/issue/note types to valid MaterialTimelineLog types and handles group revision conflicts', () => {
+  const mapped = groupLog.mapMaterialGroupLogFeed({
+    organizationId: org,
+    groupId: 3,
+    entries: [
+      baseGroupRow({ id: '1', entryType: 'note' }),
+      baseGroupRow({ id: '2', entryType: 'info' }),
+      baseGroupRow({ id: '3', entryType: 'check' }),
+      baseGroupRow({ id: '4', entryType: 'issue' }),
+    ],
+  }, org, 3)
+
+  assert.deepEqual(
+    mapped.map(entry => groupLog.toGroupTimelineEntry(entry).type),
+    ['note', 'note', 'checked', 'damage'],
+  )
+  assert.deepEqual(
+    mapped.map(entry => groupLog.toGroupTimelineEntry(entry).title),
+    ['Notiz', 'Hinweis', 'Geprüft & OK', 'Mangel'],
+  )
+
+  const conflictErr = { statusCode: 409, data: { errorCode: 'MATERIAL_GROUP_LOG_REVISION_CONFLICT' } }
+  assert.equal(groupLog.isMaterialLogRevisionConflict(conflictErr), true)
+  assert.equal(
+    groupLog.materialLogErrorMessage(conflictErr, 'Fallback'),
+    'Der Logbucheintrag wurde zwischenzeitlich geändert. Das Logbuch wurde aktualisiert.',
+  )
+  assert.equal(groupLog.materialLogErrorMessage(new Error('boom'), 'Speichern fehlgeschlagen.'), 'Speichern fehlgeschlagen.')
+
+  let invalidErr
+  try {
+    groupLog.mapMaterialGroupLogEntry({}, org, 3)
+  } catch (err) {
+    invalidErr = err
+  }
+  assert.equal(groupLog.materialLogErrorMessage(invalidErr, 'Fallback'), 'Die API hat ungültige Gruppen-Logbuchdaten geliefert.')
+})

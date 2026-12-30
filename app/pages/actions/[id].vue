@@ -3,20 +3,14 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, onScopeDisp
 import {
   CalendarDays,
   CheckCircle2,
-  Download,
-  File as FileIcon,
   LayoutGrid,
-  Loader2,
-  MapPin,
   Package,
-  Pin,
   Plus,
   Printer,
   Settings,
   ShoppingCart,
   Star,
   Trash2,
-  Upload,
   UsersRound,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -37,7 +31,6 @@ import {
   createActionDetailReadSession,
   emptyActionDetailState,
   formatActionApiError,
-  formatParticipantsLabel,
   isPositiveBigIntId,
   MAX_ACTION_ATTACHMENT_BYTES,
   validateActionAttachmentFile,
@@ -68,7 +61,6 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -81,7 +73,8 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TabsContent } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
+import type { ActionOverviewNote, ActionOverviewTodo } from '@/components/aktionen/ActionOverview.vue'
+import type { PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
 
 // Lazy-load heavy tab bodies so opening /actions/[id] starts the hero card expand instantly
 const ActionOverview = defineAsyncComponent(() => import('@/components/aktionen/ActionOverview.vue'))
@@ -208,6 +201,8 @@ function buildUpdatePayload(current: ActionDetailApiDto, overrides: Partial<{
   color: ActionColorKey
   locationName: string
   locationAddress: string
+  locationLat: number | null
+  locationLon: number | null
   participantsCount: number | null
   helpersCount: number | null
   participantsLabel: string
@@ -223,8 +218,8 @@ function buildUpdatePayload(current: ActionDetailApiDto, overrides: Partial<{
     stickers: current.stickers,
     locationName: overrides.locationName ?? current.locationName,
     locationAddress: overrides.locationAddress ?? current.locationAddress,
-    locationLat: current.locationLat,
-    locationLon: current.locationLon,
+    locationLat: overrides.locationLat !== undefined ? overrides.locationLat : current.locationLat,
+    locationLon: overrides.locationLon !== undefined ? overrides.locationLon : current.locationLon,
     participantsCount: overrides.participantsCount !== undefined ? overrides.participantsCount : current.participantsCount,
     helpersCount: overrides.helpersCount !== undefined ? overrides.helpersCount : current.helpersCount,
     participantsLabel: overrides.participantsLabel ?? current.participantsLabel,
@@ -444,30 +439,76 @@ async function handleArchiveAction() {
 }
 
 // ---------------------------------------------------------------------------
-// Tasks / ToDos CRUD (live mode)
+// Overview live mappings & CRUD handlers
 // ---------------------------------------------------------------------------
-const newTaskTitle = ref('')
-const newTaskDueDate = ref('')
+const ACTION_ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp'
 
-async function handleCreateTask() {
+const overviewAttachments = computed<PlanerAttachment[]>(() => {
+  const current = detail.value
+  if (!current) return []
+  return current.attachments.map((att) => {
+    const ext = att.fileName.split('.').pop()?.toLowerCase() || 'file'
+    return {
+      id: att.id,
+      name: att.fileName,
+      ext,
+      sizeLabel: formatFileSize(att.byteSize),
+      uploadedBy: att.uploadedByName,
+      url: getAttachmentDownloadUrl(att.id),
+    }
+  })
+})
+
+const overviewTodos = computed<ActionOverviewTodo[]>(() => {
+  const current = detail.value
+  if (!current) return []
+  return current.tasks.map(task => ({
+    id: task.id,
+    title: task.title,
+    done: task.isDone,
+    isModule: false,
+    dueDate: task.dueDate,
+  }))
+})
+
+const overviewNotes = computed<ActionOverviewNote[]>(() => {
+  const current = detail.value
+  if (!current) return []
+  return current.notes.map(note => ({
+    id: note.id,
+    title: note.title,
+    body: note.body,
+    authorName: note.authorName,
+    isPinned: note.isPinned,
+  }))
+})
+
+async function handleOverviewUpdateLocation(payload: { name: string, address: string, lat: number | null, lon: number | null }) {
+  await persistActionPatch({
+    locationName: payload.name,
+    locationAddress: payload.address,
+    locationLat: payload.lat,
+    locationLon: payload.lon,
+  }, 'Ort aktualisiert')
+}
+
+async function handleCreateTask(title: string) {
   const ctx = detailContext.value
   const current = detail.value
-  const title = newTaskTitle.value.trim()
-  if (!ctx || !current || !title) return
+  const trimmed = title.trim()
+  if (!ctx || !current || !trimmed) return
   isMutatingChild.value = true
   try {
     const created = await actionApi.createTask(ctx.organizationId, ctx.actionId, {
-      title,
+      title: trimmed,
       isDone: false,
-      dueDate: newTaskDueDate.value || null,
+      dueDate: null,
     })
     liveDetailState.value = {
       status: 'ready',
       item: { ...current, hasContent: true, tasks: [...current.tasks, created] },
       error: '',
     }
-    newTaskTitle.value = ''
-    newTaskDueDate.value = ''
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Aufgabe konnte nicht erstellt werden.'))
@@ -505,6 +546,12 @@ async function handleToggleTask(task: ActionTaskApiDto, done: boolean) {
   }
 }
 
+async function handleToggleTodoById(payload: { id: string, done: boolean }) {
+  const task = detail.value?.tasks.find(t => t.id === payload.id)
+  if (!task) return
+  await handleToggleTask(task, payload.done)
+}
+
 async function handleDeleteTask(task: ActionTaskApiDto) {
   const ctx = detailContext.value
   const current = detail.value
@@ -526,21 +573,24 @@ async function handleDeleteTask(task: ActionTaskApiDto) {
   }
 }
 
+async function handleRemoveTodoById(id: string) {
+  const task = detail.value?.tasks.find(t => t.id === id)
+  if (!task) return
+  await handleDeleteTask(task)
+}
+
 // ---------------------------------------------------------------------------
 // Notes CRUD (live mode)
 // ---------------------------------------------------------------------------
-const newNoteTitle = ref('')
-const newNoteBody = ref('')
-
-async function handleCreateNote() {
+async function handleCreateNote(payload: { title: string, body: string }) {
   const ctx = detailContext.value
   const current = detail.value
-  const body = newNoteBody.value.trim()
+  const body = payload.body.trim()
   if (!ctx || !current || !body) return
   isMutatingChild.value = true
   try {
     const created = await actionApi.createNote(ctx.organizationId, ctx.actionId, {
-      title: newNoteTitle.value.trim(),
+      title: payload.title.trim(),
       body,
       isPinned: false,
     })
@@ -549,8 +599,6 @@ async function handleCreateNote() {
       item: { ...current, hasContent: true, notes: [created, ...current.notes] },
       error: '',
     }
-    newNoteTitle.value = ''
-    newNoteBody.value = ''
     toast.success('Notiz gespeichert')
   }
   catch (error) {
@@ -590,6 +638,12 @@ async function handleTogglePinNote(note: ActionNoteApiDto) {
   }
 }
 
+async function handleTogglePinNoteById(noteId: string) {
+  const note = detail.value?.notes.find(n => n.id === noteId)
+  if (!note) return
+  await handleTogglePinNote(note)
+}
+
 async function handleDeleteNote(note: ActionNoteApiDto) {
   const ctx = detailContext.value
   const current = detail.value
@@ -611,10 +665,15 @@ async function handleDeleteNote(note: ActionNoteApiDto) {
   }
 }
 
+async function handleRemoveNoteById(noteId: string) {
+  const note = detail.value?.notes.find(n => n.id === noteId)
+  if (!note) return
+  await handleDeleteNote(note)
+}
+
 // ---------------------------------------------------------------------------
 // Attachments upload / download / delete (strict 5 MB limit + allowlist)
 // ---------------------------------------------------------------------------
-const attachmentInputRef = ref<HTMLInputElement | null>(null)
 const isUploadingAttachment = ref(false)
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -630,36 +689,33 @@ function readFileAsBase64(file: File): Promise<string> {
   })
 }
 
-async function handleAttachmentSelect(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-
+async function handleUploadAttachments(files: File[]) {
   const ctx = detailContext.value
-  const current = detail.value
-  if (!ctx || !current) return
-
-  const validationError = validateActionAttachmentFile({ name: file.name, type: file.type, size: file.size })
-  if (validationError) {
-    toast.error(validationError)
-    return
-  }
+  if (!ctx || !detail.value || files.length === 0) return
 
   isUploadingAttachment.value = true
   try {
-    const contentBase64 = await readFileAsBase64(file)
-    const created = await actionApi.uploadAttachment(ctx.organizationId, ctx.actionId, {
-      fileName: file.name,
-      contentType: file.type,
-      contentBase64,
-    })
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, hasContent: true, attachments: [created, ...current.attachments] },
-      error: '',
+    for (const file of files) {
+      const current = detail.value
+      if (!current) break
+      const validationError = validateActionAttachmentFile({ name: file.name, type: file.type, size: file.size })
+      if (validationError) {
+        toast.error(validationError)
+        continue
+      }
+      const contentBase64 = await readFileAsBase64(file)
+      const created = await actionApi.uploadAttachment(ctx.organizationId, ctx.actionId, {
+        fileName: file.name,
+        contentType: file.type,
+        contentBase64,
+      })
+      liveDetailState.value = {
+        status: 'ready',
+        item: { ...current, hasContent: true, attachments: [created, ...current.attachments] },
+        error: '',
+      }
+      toast.success(`„${created.fileName}“ hochgeladen`)
     }
-    toast.success(`„${created.fileName}“ hochgeladen`)
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Der Anhang konnte nicht hochgeladen werden.'))
@@ -667,6 +723,12 @@ async function handleAttachmentSelect(event: Event) {
   finally {
     isUploadingAttachment.value = false
   }
+}
+
+function handleOverviewFilesRejected(files: File[]) {
+  const first = files[0]
+  if (!first) return
+  toast.error(`„${first.name}“ überschreitet das Limit von ${formatFileSize(MAX_ACTION_ATTACHMENT_BYTES)}.`)
 }
 
 async function handleDeleteAttachment(attachmentId: string, revision: number) {
@@ -689,6 +751,12 @@ async function handleDeleteAttachment(attachmentId: string, revision: number) {
   finally {
     isMutatingChild.value = false
   }
+}
+
+async function handleRemoveAttachmentById(attachmentId: string) {
+  const att = detail.value?.attachments.find(a => a.id === attachmentId)
+  if (!att) return
+  await handleDeleteAttachment(att.id, att.revision)
 }
 
 function getAttachmentDownloadUrl(attachmentId: string): string {
@@ -887,6 +955,133 @@ async function handleToggleWorkgroupMember(workgroup: ActionWorkgroupApiDto, use
   finally {
     isMutatingChild.value = false
   }
+}
+
+async function handleUpdateWorkgroup(payload: { groupId: string, name: string, icon: AkIconKey }) {
+  const ctx = detailContext.value
+  const current = detail.value
+  const target = current?.workgroups.find(wg => wg.id === payload.groupId)
+  if (!ctx || !current || !target) return
+  isMutatingChild.value = true
+  try {
+    const updated = await actionApi.updateWorkgroup(ctx.organizationId, ctx.actionId, target.id, {
+      name: payload.name,
+      icon: payload.icon,
+      position: target.position,
+      revision: target.revision,
+    })
+    const nextWorkgroups = current.workgroups.map(wg => (wg.id === target.id ? updated : wg))
+    liveDetailState.value = {
+      status: 'ready',
+      item: { ...current, workgroups: nextWorkgroups },
+      error: '',
+    }
+    syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
+  }
+  catch (error) {
+    toast.error(formatActionApiError(error, 'Arbeitskreis konnte nicht aktualisiert werden.'))
+  }
+  finally {
+    isMutatingChild.value = false
+  }
+}
+
+async function handleToggleWorkgroupMemberById(payload: { groupId: string, personId: string }) {
+  const workgroup = detail.value?.workgroups.find(wg => wg.id === payload.groupId)
+  if (!workgroup) return
+  await handleToggleWorkgroupMember(workgroup, payload.personId)
+}
+
+async function handleRemovePersonFromWorkgroupById(payload: { groupId: string, personId: string }) {
+  const workgroup = detail.value?.workgroups.find(wg => wg.id === payload.groupId)
+  if (!workgroup || !workgroup.memberIds.includes(payload.personId)) return
+  await handleToggleWorkgroupMember(workgroup, payload.personId)
+}
+
+async function handleRemovePersonFromActionById(personId: string) {
+  const ctx = detailContext.value
+  if (!ctx || !detail.value) return
+  const matching = detail.value.workgroups.filter(wg => wg.memberIds.includes(personId))
+  if (matching.length === 0) return
+  const memberName = detail.value.organizationMembers.find(m => m.id === personId)?.displayName || 'Person'
+  isMutatingChild.value = true
+  try {
+    let nextWorkgroups = [...detail.value.workgroups]
+    for (const wg of matching) {
+      const updated = await actionApi.replaceWorkgroupMembers(
+        ctx.organizationId,
+        ctx.actionId,
+        wg.id,
+        wg.memberIds.filter(id => id !== personId),
+        wg.revision,
+      )
+      nextWorkgroups = nextWorkgroups.map(item => (item.id === wg.id ? updated : item))
+    }
+    if (detail.value) {
+      liveDetailState.value = {
+        status: 'ready',
+        item: { ...detail.value, workgroups: nextWorkgroups },
+        error: '',
+      }
+      syncRemoteWorkgroups(nextWorkgroups, detail.value.organizationMembers)
+    }
+    toast.success(`${memberName} wurde aus der Aktion entfernt`)
+  }
+  catch (error) {
+    toast.error(formatActionApiError(error, 'Person konnte nicht entfernt werden.'))
+  }
+  finally {
+    isMutatingChild.value = false
+  }
+}
+
+async function handleMovePersonBetweenWorkgroups(payload: { personId: string, sourceGroupId: string, targetGroupId: string }) {
+  const ctx = detailContext.value
+  const current = detail.value
+  if (!ctx || !current) return
+  const source = current.workgroups.find(wg => wg.id === payload.sourceGroupId)
+  const target = current.workgroups.find(wg => wg.id === payload.targetGroupId)
+  if (!source || !target || target.memberIds.includes(payload.personId)) return
+  isMutatingChild.value = true
+  try {
+    const updatedSource = await actionApi.replaceWorkgroupMembers(
+      ctx.organizationId,
+      ctx.actionId,
+      source.id,
+      source.memberIds.filter(id => id !== payload.personId),
+      source.revision,
+    )
+    const updatedTarget = await actionApi.replaceWorkgroupMembers(
+      ctx.organizationId,
+      ctx.actionId,
+      target.id,
+      [...target.memberIds, payload.personId],
+      target.revision,
+    )
+    const nextWorkgroups = current.workgroups.map((wg) => {
+      if (wg.id === source.id) return updatedSource
+      if (wg.id === target.id) return updatedTarget
+      return wg
+    })
+    liveDetailState.value = {
+      status: 'ready',
+      item: { ...current, workgroups: nextWorkgroups },
+      error: '',
+    }
+    syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
+  }
+  catch (error) {
+    toast.error(formatActionApiError(error, 'Zuordnung konnte nicht verschoben werden.'))
+  }
+  finally {
+    isMutatingChild.value = false
+  }
+}
+
+async function handleDeleteWorkgroupById(groupId: string) {
+  const workgroup = detail.value?.workgroups.find(wg => wg.id === groupId)
+  if (!workgroup) return
+  await handleDeleteWorkgroup(workgroup)
 }
 
 async function handleDeleteWorkgroup(workgroup: ActionWorkgroupApiDto) {
@@ -1132,286 +1327,48 @@ watch(activeTab, (tab) => {
         <!-- Übersicht -->
         <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mb-4 lg:pt-4 lg:pb-4">
           <div
-            v-if="frontendOnly"
             :class="cn(
               'flex min-h-0 flex-1 origin-center flex-col transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]',
               isBodyVisible ? 'scale-100 opacity-100' : 'scale-[0.94] opacity-0',
             )"
           >
             <ActionOverview
-              v-if="isBodyMounted"
+              v-if="isBodyMounted && (frontendOnly || detail)"
               :action-title="actionTitle"
               :initial-location="matchedMockAction?.location"
+              :live="!frontendOnly"
+              :date-label="actionDateRange"
+              :scope-label="detail?.scope ?? matchedMockAction?.scope ?? ''"
+              :location-name="detail?.locationName ?? ''"
+              :location-address="detail?.locationAddress ?? ''"
+              :location-lat="detail?.locationLat ?? null"
+              :location-lon="detail?.locationLon ?? null"
+              :attachments="overviewAttachments"
+              :accepted-attachments="ACTION_ATTACHMENT_ACCEPT"
+              :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
+              :is-uploading-attachment="isUploadingAttachment"
+              :todos="overviewTodos"
+              :notes="overviewNotes"
+              :is-mutating="isMutatingChild"
               @navigate-tab="activeTab = $event"
+              @update-location="handleOverviewUpdateLocation"
+              @create-workgroup="handleCreateWorkgroup"
+              @update-workgroup="handleUpdateWorkgroup"
+              @delete-workgroup="handleDeleteWorkgroupById"
+              @toggle-workgroup-member="handleToggleWorkgroupMemberById"
+              @remove-person-from-workgroup="handleRemovePersonFromWorkgroupById"
+              @remove-person-from-action="handleRemovePersonFromActionById"
+              @move-person-between-workgroups="handleMovePersonBetweenWorkgroups"
+              @upload-files="handleUploadAttachments"
+              @files-rejected="handleOverviewFilesRejected"
+              @remove-attachment="handleRemoveAttachmentById"
+              @create-todo="handleCreateTask"
+              @toggle-todo="handleToggleTodoById"
+              @remove-todo="handleRemoveTodoById"
+              @create-note="handleCreateNote"
+              @toggle-pin-note="handleTogglePinNoteById"
+              @remove-note="handleRemoveNoteById"
             />
-          </div>
-
-          <div
-            v-else-if="detail"
-            class="grid grid-cols-1 gap-4 lg:grid-cols-2"
-          >
-            <!-- Summary & location -->
-            <Card class="flex flex-col gap-4 p-4">
-              <div class="flex items-start justify-between gap-2">
-                <div class="flex flex-col gap-1">
-                  <h2 class="text-sm font-semibold text-foreground">
-                    Eckdaten & Ort
-                  </h2>
-                  <p class="text-xs text-muted-foreground">
-                    {{ actionDateRange }} · {{ detail.scope }}
-                  </p>
-                </div>
-                <Button variant="outline" size="sm" @click="openSettingsModal">
-                  Bearbeiten
-                </Button>
-              </div>
-              <div class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                <div class="flex items-start gap-2 rounded-lg bg-muted/50 p-3">
-                  <MapPin class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <div class="min-w-0">
-                    <p class="font-medium text-foreground">
-                      {{ detail.locationName || 'Ort offen' }}
-                    </p>
-                    <p v-if="detail.locationAddress" class="text-xs text-muted-foreground">
-                      {{ detail.locationAddress }}
-                    </p>
-                  </div>
-                </div>
-                <div class="flex items-start gap-2 rounded-lg bg-muted/50 p-3">
-                  <UsersRound class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <div class="min-w-0">
-                    <p class="font-medium text-foreground">
-                      {{ formatParticipantsLabel(detail) }}
-                    </p>
-                    <p class="text-xs text-muted-foreground">
-                      {{ detail.workgroups.length }} Arbeitskreise
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <Button variant="secondary" size="sm" @click="activeTab = 'materiallist'">
-                  <Package class="size-3.5" />
-                  Materialliste ({{ detail.materialItems.length }})
-                </Button>
-                <Button variant="secondary" size="sm" @click="activeTab = 'teilnehmer'">
-                  <UsersRound class="size-3.5" />
-                  Teilnehmende & AKs
-                </Button>
-              </div>
-            </Card>
-
-            <!-- Tasks / ToDos -->
-            <Card class="flex flex-col gap-3 p-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-foreground">
-                  Aufgaben & ToDos
-                </h2>
-                <Badge variant="secondary" class="tabular-nums">
-                  {{ detail.tasks.filter(t => t.isDone).length }} / {{ detail.tasks.length }}
-                </Badge>
-              </div>
-              <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="handleCreateTask">
-                <Input
-                  v-model="newTaskTitle"
-                  placeholder="Neue Aufgabe …"
-                  aria-label="Neue Aufgabe"
-                  maxlength="200"
-                  class="flex-1"
-                />
-                <Input
-                  v-model="newTaskDueDate"
-                  type="date"
-                  aria-label="Fälligkeitsdatum"
-                  class="sm:w-40"
-                />
-                <Button type="submit" size="sm" :disabled="!newTaskTitle.trim() || isMutatingChild">
-                  <Plus class="size-4" />
-                  Hinzufügen
-                </Button>
-              </form>
-              <div v-if="detail.tasks.length === 0" class="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                Noch keine Aufgaben angelegt.
-              </div>
-              <ul v-else class="flex flex-col gap-1.5">
-                <li
-                  v-for="task in detail.tasks"
-                  :key="task.id"
-                  class="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2"
-                >
-                  <Checkbox
-                    :model-value="task.isDone"
-                    :aria-label="`${task.title} als erledigt markieren`"
-                    @update:model-value="(checked) => handleToggleTask(task, checked === true)"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <p :class="cn('truncate text-sm', task.isDone && 'text-muted-foreground line-through')">
-                      {{ task.title }}
-                    </p>
-                    <p v-if="task.dueDate" class="text-xs text-muted-foreground">
-                      Fällig: {{ task.dueDate }}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    class="text-muted-foreground hover:text-destructive"
-                    :aria-label="`${task.title} löschen`"
-                    @click="handleDeleteTask(task)"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </Button>
-                </li>
-              </ul>
-            </Card>
-
-            <!-- Notes -->
-            <Card class="flex flex-col gap-3 p-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-foreground">
-                  Notizen
-                </h2>
-                <Badge variant="secondary" class="tabular-nums">
-                  {{ detail.notes.length }}
-                </Badge>
-              </div>
-              <form class="flex flex-col gap-2" @submit.prevent="handleCreateNote">
-                <Input
-                  v-model="newNoteTitle"
-                  placeholder="Titel (optional)"
-                  aria-label="Notiztitel"
-                  maxlength="150"
-                />
-                <Textarea
-                  v-model="newNoteBody"
-                  placeholder="Wichtige Infos, Absprachen oder Hinweise …"
-                  aria-label="Notiztext"
-                  rows="3"
-                />
-                <div class="flex justify-end">
-                  <Button type="submit" size="sm" :disabled="!newNoteBody.trim() || isMutatingChild">
-                    <Plus class="size-4" />
-                    Notiz speichern
-                  </Button>
-                </div>
-              </form>
-              <div v-if="detail.notes.length === 0" class="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                Noch keine Notizen vorhanden.
-              </div>
-              <ul v-else class="flex flex-col gap-2">
-                <li
-                  v-for="note in detail.notes"
-                  :key="note.id"
-                  class="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/30 p-3"
-                >
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="min-w-0">
-                      <p v-if="note.title" class="truncate text-sm font-medium text-foreground">
-                        {{ note.title }}
-                      </p>
-                      <p class="text-xs text-muted-foreground">
-                        {{ note.authorName }}
-                      </p>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-0.5">
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        :aria-label="note.isPinned ? 'Notiz lösen' : 'Notiz anheften'"
-                        @click="handleTogglePinNote(note)"
-                      >
-                        <Pin :class="cn('size-3.5', note.isPinned ? 'text-primary' : 'text-muted-foreground')" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        class="text-muted-foreground hover:text-destructive"
-                        aria-label="Notiz löschen"
-                        @click="handleDeleteNote(note)"
-                      >
-                        <Trash2 class="size-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                  <p class="whitespace-pre-wrap text-sm text-foreground">
-                    {{ note.body }}
-                  </p>
-                </li>
-              </ul>
-            </Card>
-
-            <!-- Attachments -->
-            <Card class="flex flex-col gap-3 p-4">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <h2 class="text-sm font-semibold text-foreground">
-                    Dateianhänge
-                  </h2>
-                  <Badge variant="secondary" class="tabular-nums">
-                    {{ detail.attachments.length }}
-                  </Badge>
-                </div>
-                <input
-                  ref="attachmentInputRef"
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp"
-                  class="hidden"
-                  @change="handleAttachmentSelect"
-                >
-                <Button
-                  variant="outline"
-                  size="sm"
-                  :disabled="isUploadingAttachment"
-                  @click="attachmentInputRef?.click()"
-                >
-                  <Loader2 v-if="isUploadingAttachment" class="size-3.5 animate-spin" />
-                  <Upload v-else class="size-3.5" />
-                  Hochladen
-                </Button>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                Max. {{ formatFileSize(MAX_ACTION_ATTACHMENT_BYTES) }} pro Datei (PDF, Bilder, Office, Text).
-              </p>
-              <div v-if="detail.attachments.length === 0" class="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-                Noch keine Dateianhänge hochgeladen.
-              </div>
-              <ul v-else class="flex flex-col gap-1.5">
-                <li
-                  v-for="att in detail.attachments"
-                  :key="att.id"
-                  class="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2"
-                >
-                  <FileIcon class="size-4 shrink-0 text-muted-foreground" />
-                  <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium text-foreground">
-                      {{ att.fileName }}
-                    </p>
-                    <p class="text-xs text-muted-foreground">
-                      {{ formatFileSize(att.byteSize) }} · {{ att.uploadedByName }}
-                    </p>
-                  </div>
-                  <Button
-                    as="a"
-                    :href="getAttachmentDownloadUrl(att.id)"
-                    :download="att.fileName"
-                    variant="ghost"
-                    size="icon-xs"
-                    :aria-label="`${att.fileName} herunterladen`"
-                  >
-                    <Download class="size-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    class="text-muted-foreground hover:text-destructive"
-                    :aria-label="`${att.fileName} löschen`"
-                    @click="handleDeleteAttachment(att.id, att.revision)"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </Button>
-                </li>
-              </ul>
-            </Card>
           </div>
         </TabsContent>
 

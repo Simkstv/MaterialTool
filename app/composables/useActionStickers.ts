@@ -3,7 +3,8 @@ import type { ActionSticker } from '@/lib/actionStickers'
 
 const STORAGE_KEY = 'materialtool:action-stickers'
 
-// TODO(backend): Sticker pro Aktion über API laden & speichern
+// Demo-only persistence for frontendOnly mode.
+// Live mode reads/writes stickers via the Actions API (`useActions().saveActionStickers`).
 function readStoredStickers(): Record<string, ActionSticker[]> {
   if (!import.meta.client) return {}
   try {

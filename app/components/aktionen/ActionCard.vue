@@ -5,6 +5,7 @@ import { NuxtLink } from '#components'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useCardTilt } from '@/composables/useCardTilt'
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import {
   formatDateRange,
   formatDurationLabel,
@@ -67,6 +68,7 @@ const {
   getCardTitleTransitionStyle,
 } = useActionTransition()
 
+const { frontendOnly } = useCurrentUser()
 const { getStickers } = useActionStickers()
 
 const isClient = ref(false)
@@ -100,7 +102,8 @@ const bannerClass = computed(() => getActionCardClass(props.action.color))
 const inPlanning = computed(() => isActionInPlanning(props.action))
 const dateRange = computed(() => formatDateRange(props.action))
 const isPastAction = computed(() => {
-  const today = new Date().toISOString().slice(0, 10)
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   return props.action.endDate < today
 })
 const effectiveSheenStrength = computed(() =>
@@ -109,7 +112,9 @@ const effectiveSheenStrength = computed(() =>
 
 const resolvedStickers = computed(() => {
   if (!props.showStickers) return []
-  const list = props.stickers !== undefined ? props.stickers : getStickers(props.action.id)
+  const list = props.stickers !== undefined
+    ? props.stickers
+    : (frontendOnly ? getStickers(props.action.id) : (props.action.stickers ?? []))
   return [...list].sort((a, b) => a.z - b.z)
 })
 
@@ -229,6 +234,7 @@ function handleCardClick() {
     @pointerenter="onPointerEnter"
     @pointermove="onPointerMove"
     @pointerdown="handleCardPointerDown"
+    @pointerup="onPointerUp"
     @pointerleave="onPointerLeave"
     @click="handleCardClick"
   >
@@ -382,12 +388,6 @@ function handleCardClick() {
 .action-card-icon {
   width: clamp(15px, 5.8cqi, 22px);
   height: clamp(15px, 5.8cqi, 22px);
-}
-
-.action-card-pill {
-  padding: clamp(1.5px, 0.6cqi, 3px) clamp(6px, 2.4cqi, 10px);
-  font-size: clamp(9.5px, 3.1cqi, 11.5px);
-  line-height: 1.35;
 }
 
 .action-card-title {

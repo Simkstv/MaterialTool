@@ -34,7 +34,7 @@ import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
-  resolvePlanerPerson,
+  resolvePersonFromOptions,
   usePlanerRecipes,
   type PersonOption,
   type PlanerDayOption,
@@ -51,6 +51,7 @@ export interface PlanerModalBlock {
   endMinutes: number
   type: PlanerBlockType
   people: string[]
+  peopleUserIds?: string[]
   recipeId?: string
   recipeName?: string
 }
@@ -62,11 +63,14 @@ export interface PlanerAnchorRect {
   height: number
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   block: PlanerModalBlock | null
   anchorRect: PlanerAnchorRect | null
   days: PlanerDayOption[]
-}>()
+  people?: PersonOption[]
+}>(), {
+  people: () => [],
+})
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -82,10 +86,11 @@ const form = reactive({
   id: '' as string | undefined,
   title: '',
   type: 'Programm' as PlanerBlockType,
-  dayId: 'fri',
+  dayId: '',
   startMinutes: 10 * 60,
   endMinutes: 11 * 60 + 30,
   people: [] as string[],
+  peopleUserIds: [] as string[],
   recipeId: undefined as string | undefined,
 })
 
@@ -98,22 +103,32 @@ const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
 
 function isPersonSelected(person: PersonOption): boolean {
-  return form.people.includes(person.shortName) || form.people.includes(person.name)
+  return form.peopleUserIds.includes(person.id)
+    || form.people.includes(person.shortName)
+    || form.people.includes(person.name)
 }
 
 function togglePerson(person: PersonOption) {
   if (isPersonSelected(person)) {
     form.people = form.people.filter(
-      entry => entry !== person.shortName && entry !== person.name,
+      entry => entry !== person.shortName && entry !== person.name && entry !== person.id,
     )
+    form.peopleUserIds = form.peopleUserIds.filter(id => id !== person.id)
   }
   else {
-    form.people = [...form.people, person.shortName]
+    form.people = [...form.people, person.name]
+    form.peopleUserIds = form.peopleUserIds.includes(person.id)
+      ? form.peopleUserIds
+      : [...form.peopleUserIds, person.id]
   }
 }
 
 function removePerson(label: string) {
+  const match = resolvePersonFromOptions(label, props.people)
   form.people = form.people.filter(entry => entry !== label)
+  if (match) {
+    form.peopleUserIds = form.peopleUserIds.filter(id => id !== match.id)
+  }
 }
 
 const {
@@ -125,11 +140,19 @@ const {
   reset: resetPeoplePicker,
 } = usePlanerPeoplePicker({
   open: peopleOpen,
+  people: computed(() => props.people),
   isSelected: isPersonSelected,
   onToggle: togglePerson,
   onBackspaceEmpty: () => {
     if (form.people.length > 0) {
+      const removed = form.people[form.people.length - 1]
       form.people = form.people.slice(0, -1)
+      if (removed) {
+        const match = resolvePersonFromOptions(removed, props.people)
+        if (match) {
+          form.peopleUserIds = form.peopleUserIds.filter(id => id !== match.id)
+        }
+      }
     }
   },
 })
@@ -145,6 +168,7 @@ watch(
     form.startMinutes = block.startMinutes
     form.endMinutes = block.endMinutes
     form.people = [...block.people]
+    form.peopleUserIds = block.peopleUserIds ? [...block.peopleUserIds] : []
     form.recipeId = block.recipeId
     resetPeoplePicker()
     recipeQuery.value = ''
@@ -186,6 +210,7 @@ function buildPayload(useFallbackTitle = true): PlanerModalBlock {
     endMinutes: form.endMinutes,
     type: form.type,
     people: [...form.people],
+    peopleUserIds: [...form.peopleUserIds],
     recipeId: form.type === 'Essen' ? form.recipeId : undefined,
     recipeName: form.type === 'Essen' ? selectedRecipe.value?.name : undefined,
   }
@@ -313,9 +338,9 @@ function removeBlock() {
                   v-for="person in form.people"
                   :key="person"
                   :name="person"
-                  :avatar="resolvePlanerPerson(person)?.avatar"
-                  :initials="resolvePlanerPerson(person)?.initials"
-                  :avatar-class="resolvePlanerPerson(person)?.avatarClass"
+                  :avatar="resolvePersonFromOptions(person, props.people)?.avatar"
+                  :initials="resolvePersonFromOptions(person, props.people)?.initials"
+                  :avatar-class="resolvePersonFromOptions(person, props.people)?.avatarClass"
                   variant="outline"
                   removable
                   @remove="removePerson(person)"

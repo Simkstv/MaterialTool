@@ -1,7 +1,7 @@
 import { computed } from 'vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
-import { PLANER_PEOPLE, type PersonOption } from '@/components/aktionen/planerConfig'
+import type { PersonOption } from '@/components/aktionen/planerConfig'
 import type { AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import type { ActionOrganizationMemberApiDto, ActionWorkgroupApiDto } from '@/lib/actionsApiModel'
 import { defaultAvatar, getProfileAvatar } from '@/lib/profileImages'
@@ -21,6 +21,72 @@ export interface DeletedWorkgroupSnapshot {
   index: number
   movedToOtherIds: string[]
 }
+
+const FRONTEND_ONLY_WORKGROUP_PEOPLE: PersonOption[] = [
+  {
+    id: 'benjamin',
+    name: 'Benjamin Kaczynski',
+    shortName: 'Benjamin',
+    role: 'AK Programm',
+    initials: 'BK',
+    avatar: getProfileAvatar('Woodbadge'),
+    avatarClass: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
+  },
+  {
+    id: 'maya',
+    name: 'Maya Weber',
+    shortName: 'Maya',
+    role: 'AK Programm',
+    initials: 'MW',
+    avatar: getProfileAvatar('Jungpfadfinder'),
+    avatarClass: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
+  },
+  {
+    id: 'theresa',
+    name: 'Theresa Brandt',
+    shortName: 'Theresa',
+    role: 'AK Küche',
+    initials: 'TB',
+    avatar: getProfileAvatar('Pfadfinder'),
+    avatarClass: 'bg-brand-amber text-brand-amber-foreground',
+  },
+  {
+    id: 'jacob',
+    name: 'Jacob Hilke',
+    shortName: 'Jacob',
+    role: 'Aktionsleitung',
+    initials: 'JH',
+    avatar: getProfileAvatar('Rover'),
+    avatarClass: 'bg-brand-mint text-brand-mint-foreground',
+  },
+  {
+    id: 'simon',
+    name: 'Simon Ocker',
+    shortName: 'Simon',
+    role: 'AK Material',
+    initials: 'SO',
+    avatar: getProfileAvatar('Leiter'),
+    avatarClass: 'bg-brand-indigo text-brand-indigo-foreground',
+  },
+  {
+    id: 'lea',
+    name: 'Lea Hoffmann',
+    shortName: 'Lea',
+    role: 'AK Programm',
+    initials: 'LH',
+    avatar: getProfileAvatar('Woelflinge'),
+    avatarClass: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
+  },
+  {
+    id: 'noah',
+    name: 'Noah Bauer',
+    shortName: 'Noah',
+    role: 'AK Technik',
+    initials: 'NB',
+    avatar: getProfileAvatar('Woelflinge'),
+    avatarClass: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
+  },
+]
 
 const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
   {
@@ -105,7 +171,7 @@ export function useActionWorkgroups() {
   )
 
   const allPeople = computed<PersonOption[]>(() =>
-    frontendOnly ? PLANER_PEOPLE : remotePeople.value,
+    frontendOnly ? FRONTEND_ONLY_WORKGROUP_PEOPLE : remotePeople.value,
   )
 
   function syncRemoteWorkgroups(

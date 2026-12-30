@@ -1,6 +1,7 @@
 import type { Component } from 'vue'
 import { Flag, Rocket, Utensils } from '@lucide/vue'
-import { getProfileAvatar } from '@/lib/profileImages'
+import { isUnsignedBigIntId, type PlannerPersonOptionDto } from '@/lib/actionPlannerModel'
+import { defaultAvatar, getProfileAvatar } from '@/lib/profileImages'
 import type { PlanerBlockType } from './PlanerBlock.vue'
 
 export {
@@ -91,74 +92,51 @@ export const PLANER_BLOCK_TYPES: Record<PlanerBlockType, PlanerBlockTypeMeta> = 
 
 export const PLANER_BLOCK_TYPE_LIST: PlanerBlockType[] = ['Programm', 'Essen', 'Neutral']
 
-// TODO(backend): Platzhalter-Personenliste später über Benutzer-/Helfenden-API laden
-export const PLANER_PEOPLE: PersonOption[] = [
-  {
-    id: 'benjamin',
-    name: 'Benjamin Kaczynski',
-    shortName: 'Benjamin',
-    role: 'AK Programm',
-    initials: 'BK',
-    avatar: getProfileAvatar('Woodbadge'),
-    avatarClass: 'bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300',
-  },
-  {
-    id: 'maya',
-    name: 'Maya Weber',
-    shortName: 'Maya',
-    role: 'AK Programm',
-    initials: 'MW',
-    avatar: getProfileAvatar('Jungpfadfinder'),
-    avatarClass: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300',
-  },
-  {
-    id: 'theresa',
-    name: 'Theresa Brandt',
-    shortName: 'Theresa',
-    role: 'AK Küche',
-    initials: 'TB',
-    avatar: getProfileAvatar('Pfadfinder'),
-    avatarClass: 'bg-brand-amber text-brand-amber-foreground',
-  },
-  {
-    id: 'jacob',
-    name: 'Jacob Hilke',
-    shortName: 'Jacob',
-    role: 'Aktionsleitung',
-    initials: 'JH',
-    avatar: getProfileAvatar('Rover'),
-    avatarClass: 'bg-brand-mint text-brand-mint-foreground',
-  },
-  {
-    id: 'simon',
-    name: 'Simon Ocker',
-    shortName: 'Simon',
-    role: 'AK Material',
-    initials: 'SO',
-    avatar: getProfileAvatar('Leiter'),
-    avatarClass: 'bg-brand-indigo text-brand-indigo-foreground',
-  },
-  {
-    id: 'lea',
-    name: 'Lea Hoffmann',
-    shortName: 'Lea',
-    role: 'AK Programm',
-    initials: 'LH',
-    avatar: getProfileAvatar('Woelflinge'),
-    avatarClass: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
-  },
-  {
-    id: 'noah',
-    name: 'Noah Bauer',
-    shortName: 'Noah',
-    role: 'AK Technik',
-    initials: 'NB',
-    avatar: getProfileAvatar('Woelflinge'),
-    avatarClass: 'bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300',
-  },
-]
+export function mapPlannerPersonOption(person: PlannerPersonOptionDto): PersonOption {
+  return {
+    id: person.id,
+    name: person.name,
+    shortName: person.shortName,
+    role: person.roleLabel?.trim() || 'Mitglied',
+    initials: person.initials || '?',
+    avatar: person.avatarKey ? getProfileAvatar(person.avatarKey) : defaultAvatar,
+    avatarClass: 'bg-secondary text-secondary-foreground',
+  }
+}
 
-export function resolvePlanerPerson(label: string): PersonOption | undefined {
-  return PLANER_PEOPLE.find(person => person.shortName === label || person.name === label)
+export function resolvePersonFromOptions(
+  label: string,
+  people: PersonOption[],
+): PersonOption | undefined {
+  return people.find(
+    person => person.id === label || person.shortName === label || person.name === label,
+  )
+}
+
+export function resolvePeopleUserIds(
+  labels: string[],
+  people: PersonOption[],
+  fallbackIds?: string[],
+): string[] {
+  const result: string[] = []
+  const seen = new Set<string>()
+  const push = (id: string | undefined) => {
+    if (!id || !isUnsignedBigIntId(id) || seen.has(id)) return
+    seen.add(id)
+    result.push(id)
+  }
+
+  for (const id of fallbackIds ?? []) {
+    push(id)
+  }
+
+  if (result.length === 0) {
+    for (const label of labels) {
+      const match = resolvePersonFromOptions(label, people)
+      push(match?.id)
+    }
+  }
+
+  return result
 }
 

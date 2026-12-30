@@ -1,4 +1,5 @@
 import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
+import type { ActionSticker } from '@/lib/actionStickers'
 
 export const ACTION_SCOPES = [
   'Stamm',
@@ -25,6 +26,8 @@ export interface ActionItem {
   participantsLabel: string
   icon: ActionIconKey
   color: ActionColorKey
+  /** Saved die-cut stickers from the API (live mode) */
+  stickers?: ActionSticker[]
   /** Automatically derived from backend content (Planer/Einkauf/Material/Vorlage) */
   hasContent: boolean
 }

@@ -45,7 +45,7 @@ const props = withDefaults(
     type: 'Programm',
     size: 'Default',
     compact: false,
-    people: () => ['Jacob'],
+    people: () => [],
     canRollTop: false,
     canRollBottom: false,
     seamTop: false,

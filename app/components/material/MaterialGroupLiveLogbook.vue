@@ -18,16 +18,25 @@ import {
   materialLogErrorMessage,
   toGroupTimelineEntry,
 } from '@/lib/materialGroupLogEntries'
-import type { MaterialLogEntry } from './materialConfig'
+import { isEntryPinned, type MaterialLogEntry } from './materialConfig'
 import MaterialGroupAuditHistory from './MaterialGroupAuditHistory.vue'
 import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
 
 const props = withDefaults(defineProps<{
   groupId: number
   refreshKey?: number
+  showPinned?: boolean
+  clickableSources?: boolean
 }>(), {
   refreshKey: 0,
+  showPinned: true,
+  clickableSources: false,
 })
+
+const emit = defineEmits<{
+  'update:pinned': [entries: MaterialLogEntry[]]
+  'source-click': [materialId: number]
+}>()
 
 const { user, fullName, activeOrganization, frontendOnly } = useCurrentUser()
 const { hasPermission } = usePermissions()
@@ -76,6 +85,21 @@ const timelineEntries = computed<MaterialLogEntry[]>(() =>
   state.value.entries.map(toGroupTimelineEntry),
 )
 
+const pinnedEntries = computed<MaterialLogEntry[]>(() =>
+  timelineEntries.value.filter(isEntryPinned),
+)
+
+watch(pinnedEntries, (next) => {
+  emit('update:pinned', next)
+}, { immediate: true })
+
+function handleSourceClick(entry: MaterialLogEntry) {
+  const record = recordByTimelineId.value.get(entry.id)
+  if (record?.sourceType === 'material' && record.materialId != null) {
+    emit('source-click', record.materialId)
+  }
+}
+
 const currentUserDisplayName = computed(() => fullName.value.trim())
 
 function setBusy(timelineId: string, busy: boolean) {
@@ -101,12 +125,11 @@ async function handleAddEntry(payload: AddLogEntryPayload) {
   creating.value = true
   try {
     await materialGroupLogApi.create(scope.organizationId, scope.groupId, {
-      entryType: mapComposerTypeToEntryType(payload.type),
+      entryType: mapComposerTypeToEntryType(payload.type, payload.title),
       body: payload.text.trim(),
       isPinned: payload.type === 'damage',
     })
-    timelineLogRef.value?.resetComposer()
-    if (payload.photo) {
+    if (payload.photoUrl) {
       toast.info('Hinweis: Foto-Anhänge werden im Gruppenlogbuch noch nicht serverseitig gespeichert.')
     }
     toast.success('Gruppen-Logbucheintrag gespeichert.')
@@ -118,9 +141,9 @@ async function handleAddEntry(payload: AddLogEntryPayload) {
   }
 }
 
-async function handleUpdateNote(payload: { entryId: string; text: string }) {
+async function handleUpdateNote(payload: { id: string; text: string }) {
   const scope = context.value
-  const record = recordByTimelineId.value.get(payload.entryId)
+  const record = recordByTimelineId.value.get(payload.id)
   if (!scope || !record || record.sourceType !== 'group' || busyIds.value.has(record.timelineId)) return
   mutationError.value = ''
   setBusy(record.timelineId, true)
@@ -137,9 +160,9 @@ async function handleUpdateNote(payload: { entryId: string; text: string }) {
   }
 }
 
-async function handleDeleteNote(entry: MaterialLogEntry) {
+async function handleDeleteNote(entryId: string) {
   const scope = context.value
-  const record = recordByTimelineId.value.get(entry.id)
+  const record = recordByTimelineId.value.get(entryId)
   if (!scope || !record || record.sourceType !== 'group' || busyIds.value.has(record.timelineId)) return
   mutationError.value = ''
   setBusy(record.timelineId, true)
@@ -203,6 +226,9 @@ async function handleResolveEntry(entry: MaterialLogEntry) {
 let mounted = false
 watch(contextKey, () => {
   mutationError.value = ''
+  busyIds.value = new Set()
+  creating.value = false
+  timelineLogRef.value?.resetState()
   session.invalidate()
   if (mounted && context.value) void session.reload()
 }, { flush: 'sync' })
@@ -211,6 +237,11 @@ watch(() => props.refreshKey, (next, prev) => {
 })
 onMounted(() => { mounted = true; if (context.value) void session.reload() })
 onScopeDispose(() => { mounted = false; session.invalidate() })
+
+defineExpose({
+  togglePin: handleTogglePin,
+  resolveEntry: handleResolveEntry,
+})
 </script>
 
 <template>
@@ -258,7 +289,8 @@ onScopeDispose(() => { mounted = false; session.invalidate() })
           :current-user-name="currentUserDisplayName"
           :show-composer="true"
           :show-filters="false"
-          :show-pinned="true"
+          :show-pinned="showPinned"
+          :clickable-sources="clickableSources"
           composer-placeholder="Gruppennotiz schreiben …"
           empty-text="Noch keine Logbucheinträge in dieser Gruppe."
           @add-entry="handleAddEntry"
@@ -266,6 +298,7 @@ onScopeDispose(() => { mounted = false; session.invalidate() })
           @delete-note="handleDeleteNote"
           @toggle-pin="handleTogglePin"
           @resolve-entry="handleResolveEntry"
+          @source-click="handleSourceClick"
         />
       </template>
     </div>

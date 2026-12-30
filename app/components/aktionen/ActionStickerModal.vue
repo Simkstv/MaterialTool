@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, Trash2 } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useActionStickers } from '@/composables/useActionStickers'
+import { useCurrentUser } from '@/composables/useCurrentUser'
+import {
+  MAX_ACTION_STICKERS,
+  normalizeActionStickersForApi,
+  validateActionStickers,
+} from '@/lib/actionsApiModel'
 import type { ActionItem } from '@/lib/actionsData'
 import {
   clampStickerScale,
@@ -25,9 +32,13 @@ const open = defineModel<boolean>('open', { required: true })
 
 const props = defineProps<{
   action: ActionItem | null
+  saveStickers?: (actionId: string, stickers: ActionSticker[]) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
 }>()
 
+const { frontendOnly } = useCurrentUser()
 const { getStickers, setStickers } = useActionStickers()
+const saving = ref(false)
+const saveError = ref('')
 
 const isClient = ref(false)
 onMounted(() => {
@@ -145,7 +156,9 @@ watch(
   [open, () => props.action?.id],
   ([isOpen, actionId]) => {
     if (isOpen && actionId) {
-      draftStickers.value = getStickers(actionId).map(s => ({ ...s }))
+      const source = frontendOnly ? getStickers(actionId) : (props.action?.stickers ?? [])
+      draftStickers.value = source.map(s => ({ ...s }))
+      saveError.value = ''
       selectedStickerId.value = null
       justPlacedStickerId.value = null
       activeStampEmoji.value = null
@@ -155,6 +168,7 @@ watch(
       isPointerOverCard.value = false
     }
     else if (!isOpen) {
+      saveError.value = ''
       activeStampEmoji.value = null
       selectedStickerId.value = null
       draggingStickerId.value = null
@@ -365,7 +379,12 @@ function getCardRect(): DOMRect | null {
 }
 
 function onOverlayClick(event: MouseEvent) {
+  if (saving.value) return
   if (activeStampEmoji.value) {
+    if (draftStickers.value.length >= MAX_ACTION_STICKERS) {
+      toast.warning(`Maximal ${MAX_ACTION_STICKERS} Sticker pro Aktion sind erlaubt.`)
+      return
+    }
     const rect = getCardRect()
     if (!rect || !rect.width || !rect.height) return
 
@@ -409,7 +428,7 @@ function onStageBackgroundClick(event: MouseEvent) {
 }
 
 function onStickerPointerDown(event: PointerEvent, sticker: ActionSticker) {
-  if (activeStampEmoji.value) return
+  if (activeStampEmoji.value || saving.value) return
   event.stopPropagation()
   event.preventDefault()
 
@@ -538,13 +557,45 @@ function clearAllStickers() {
   selectedStickerId.value = null
 }
 
-function handleSave() {
-  if (!props.action) return
-  setStickers(props.action.id, draftStickers.value)
-  open.value = false
+async function handleSave() {
+  if (!props.action || saving.value) return
+  saveError.value = ''
+  const normalized = normalizeActionStickersForApi(draftStickers.value)
+  const validationError = validateActionStickers(normalized)
+  if (validationError) {
+    saveError.value = validationError
+    toast.error(validationError)
+    return
+  }
+
+  if (frontendOnly || !props.saveStickers) {
+    setStickers(props.action.id, normalized)
+    open.value = false
+    return
+  }
+
+  saving.value = true
+  try {
+    const result = await props.saveStickers(props.action.id, normalized)
+    if (result.status === 'success') {
+      toast.success('Sticker gespeichert.')
+      open.value = false
+    }
+    else if (result.status === 'error') {
+      saveError.value = result.error || 'Die Sticker konnten nicht gespeichert werden.'
+      toast.error(saveError.value)
+    }
+    else {
+      open.value = false
+    }
+  }
+  finally {
+    saving.value = false
+  }
 }
 
 function handleCancel() {
+  if (saving.value) return
   open.value = false
 }
 </script>
@@ -557,10 +608,19 @@ function handleCancel() {
     size="lg"
     save-label="Speichern"
     cancel-label="Abbrechen"
+    :loading="saving"
+    :prevent-close="saving"
     content-class="relative flex flex-col gap-0 p-0 md:p-0 overflow-hidden bg-background"
     @save="handleSave"
     @cancel="handleCancel"
   >
+    <p
+      v-if="saveError"
+      role="alert"
+      class="px-6 pt-2 text-center text-sm text-destructive"
+    >
+      {{ saveError }}
+    </p>
     <!-- Top Stage -->
     <div
       class="relative z-10 flex min-h-[270px] shrink-0 flex-col items-center justify-center bg-transparent px-6 pt-6 pb-8 sm:min-h-[300px]"

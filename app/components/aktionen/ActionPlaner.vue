@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Plus, Redo2, Trash2, Undo2 } from '@lucide/vue'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, LoaderCircle, Pencil, Plus, Redo2, RefreshCw, Trash2, Undo2 } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
 import { ScrollBar } from '@/components/ui/scroll-area'
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
 import { useDragWiggle } from '@/composables/useDragWiggle'
+import { isUnsignedBigIntId, type PlannerBlockWritePayload } from '@/lib/actionPlannerModel'
 import { formatMinutes } from '@/lib/format'
 import {
   Popover,
@@ -29,8 +32,9 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import AppModal from '@/components/common/AppModal.vue'
+import EmptyState from '@/components/common/EmptyState.vue'
 import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
-import { PLANER_TIME_BOUNDS } from './planerConfig'
+import { PLANER_TIME_BOUNDS, resolvePeopleUserIds } from './planerConfig'
 import PlanerBlock, {
   type PlanerBlockSize,
   type PlanerBlockType,
@@ -43,6 +47,7 @@ import PlanerBlockDrawer, {
   type PlanerAttachment,
   type PlanerBlockMaterial,
   type PlanerDrawerBlock,
+  type PlanerMaterialCatalogItem,
 } from './PlanerBlockDrawer.vue'
 
 interface PositionedEvent extends PlanerEvent {
@@ -87,14 +92,193 @@ const timeTicks = [
   '24:00',
 ]
 
+const { user } = useCurrentUser()
 const {
   days,
   events,
+  defaultPortions,
+  isLiveMode,
+  contextKey,
+  plannerState,
+  actionDateRange,
+  mappedPeopleOptions,
+  availability,
   remoteConflict,
   setActiveEdit,
   dismissRemoteConflict,
   acceptRemoteConflictUpdate,
+  reloadPlanner,
+  loadPeople,
+  loadAvailability,
+  createBlock,
+  updateBlock,
+  moveBlock,
+  archiveBlock,
 } = useActionPlaner()
+
+const currentUserName = computed(() =>
+  [user.value.firstName, user.value.lastName].filter(Boolean).join(' ').trim() || user.value.email || '',
+)
+
+const isPlannerLoading = computed(() =>
+  isLiveMode.value && (plannerState.value.status === 'idle' || plannerState.value.status === 'loading'),
+)
+const isPlannerError = computed(() =>
+  isLiveMode.value && plannerState.value.status === 'error',
+)
+
+const materialCatalog = computed<PlanerMaterialCatalogItem[]>(() =>
+  (availability.value?.materials ?? []).map(item => ({
+    id: String(item.materialId),
+    name: item.name,
+    unit: 'Stk.',
+    category: item.category,
+    available: item.availableQuantity,
+    blocked: item.isArchived || item.availableQuantity <= 0,
+  })),
+)
+
+const drawerActionDateRange = computed(() => {
+  const range = actionDateRange.value
+  if (!range) return undefined
+  return { start: range.startDate, end: range.endDate }
+})
+
+function buildWritePayload(
+  source: {
+    dayId: string
+    startMinutes: number
+    endMinutes: number
+    title: string
+    type: PlanerBlockType
+    workgroupId?: string | null
+    recipeId?: string
+    recipeIds?: string[]
+    notesHtml?: string
+    preferredCol?: number
+    revision?: number
+    people: string[]
+    peopleUserIds?: string[]
+    materials?: PlanerBlockMaterial[]
+  },
+  options: { includeRevision?: boolean } = {},
+): { payload: PlannerBlockWritePayload; skippedUnlinkedMaterials: number } {
+  const candidateRecipeIds = source.recipeIds?.length
+    ? source.recipeIds
+    : (source.recipeId ? [source.recipeId] : [])
+  const recipeId = candidateRecipeIds.find(id => isUnsignedBigIntId(id)) ?? null
+  const peopleUserIds = resolvePeopleUserIds(source.people, mappedPeopleOptions.value, source.peopleUserIds)
+
+  const seenMaterialIds = new Set<number>()
+  const materials: Array<{ materialId: number; quantity: number }> = []
+  let skippedUnlinkedMaterials = 0
+
+  for (const row of source.materials ?? []) {
+    const trimmedName = row.name.trim()
+    if (!trimmedName) continue
+    const catalogId = row.catalogId?.trim() ?? ''
+    const materialId = /^\d+$/.test(catalogId) ? Number(catalogId) : 0
+    if (!Number.isInteger(materialId) || materialId <= 0 || materialId > 4294967295) {
+      skippedUnlinkedMaterials++
+      continue
+    }
+    if (seenMaterialIds.has(materialId)) continue
+    seenMaterialIds.add(materialId)
+    materials.push({
+      materialId,
+      quantity: Math.max(1, Math.round(row.amount || 1)),
+    })
+  }
+
+  return {
+    payload: {
+      blockDate: source.dayId,
+      startMinutes: source.startMinutes,
+      endMinutes: source.endMinutes,
+      title: source.title.trim() || 'Neuer Block',
+      blockType: source.type,
+      workgroupId: source.workgroupId && isUnsignedBigIntId(source.workgroupId) ? source.workgroupId : null,
+      recipeId,
+      notesHtml: source.notesHtml ?? null,
+      preferredCol: source.preferredCol ?? null,
+      revision: options.includeRevision ? source.revision : undefined,
+      peopleUserIds,
+      materials,
+    },
+    skippedUnlinkedMaterials,
+  }
+}
+
+const pendingDrawerUpdates = new Map<string, PlanerDrawerBlock>()
+const activeDrawerUpdateIds = new Set<string>()
+let unlinkedMaterialWarned = false
+
+async function flushDrawerUpdateQueue(blockId: string) {
+  if (activeDrawerUpdateIds.has(blockId)) return
+  activeDrawerUpdateIds.add(blockId)
+  try {
+    while (pendingDrawerUpdates.has(blockId)) {
+      const nextPayload = pendingDrawerUpdates.get(blockId)!
+      pendingDrawerUpdates.delete(blockId)
+      const current = events.value.find(ev => ev.id === blockId)
+      if (!current?.revision) continue
+
+      const { payload, skippedUnlinkedMaterials } = buildWritePayload(
+        {
+          ...nextPayload,
+          workgroupId: nextPayload.workgroupId ?? current.workgroupId,
+          preferredCol: nextPayload.preferredCol ?? current.preferredCol,
+          revision: current.revision,
+        },
+        { includeRevision: true },
+      )
+
+      if (skippedUnlinkedMaterials > 0 && !unlinkedMaterialWarned) {
+        unlinkedMaterialWarned = true
+        toast.info('Nur Materialien aus dem Bestand werden im Backend gespeichert.')
+      }
+      else if (skippedUnlinkedMaterials === 0) {
+        unlinkedMaterialWarned = false
+      }
+
+      const outcome = await updateBlock(blockId, payload)
+      if (outcome.status === 'error') {
+        toast.error(outcome.error ?? 'Block konnte nicht gespeichert werden.')
+        await reloadPlanner()
+        break
+      }
+    }
+  }
+  finally {
+    activeDrawerUpdateIds.delete(blockId)
+  }
+}
+
+function loadLivePlannerData() {
+  if (!isLiveMode.value) return
+  void reloadPlanner()
+  void loadPeople()
+  void loadAvailability()
+}
+
+watch(contextKey, () => {
+  loadLivePlannerData()
+}, { immediate: true })
+
+watch(
+  [() => days.value.length, () => isPlannerLoading.value],
+  async ([count, loading]) => {
+    if (count > 0 && !loading) {
+      await nextTick()
+      if (isMobileViewport.value) {
+        scrollMobileToFirstBlock()
+      }
+      else {
+        setupDesktopObserver()
+      }
+    }
+  },
+)
 
 const effectiveDayStartMinutes = computed(() => DAY_START_MINUTES)
 const totalMinutes = computed(() => DAY_END_MINUTES - effectiveDayStartMinutes.value)
@@ -187,8 +371,8 @@ const visibleStartIndex = ref(0)
 let resizeObserver: ResizeObserver | null = null
 let wasTimelineVisible = false
 
-const hasOverflowDays = computed(() => days.length > VISIBLE_DAYS)
-const maxStartIndex = computed(() => Math.max(0, days.length - VISIBLE_DAYS))
+const hasOverflowDays = computed(() => days.value.length > VISIBLE_DAYS)
+const maxStartIndex = computed(() => Math.max(0, days.value.length - VISIBLE_DAYS))
 
 const dayJumpPopoverOpen = ref(false)
 
@@ -197,10 +381,10 @@ function isDayVisible(index: number) {
 }
 
 const visibleRangeLabel = computed(() => {
-  if (!days.length) return ''
-  const first = days[visibleStartIndex.value] ?? days[0]!
-  const endIndex = Math.min(days.length - 1, visibleStartIndex.value + VISIBLE_DAYS - 1)
-  const last = days[endIndex] ?? first
+  if (!days.value.length) return ''
+  const first = days.value[visibleStartIndex.value] ?? days.value[0]!
+  const endIndex = Math.min(days.value.length - 1, visibleStartIndex.value + VISIBLE_DAYS - 1)
+  const last = days.value[endIndex] ?? first
 
   return first.dayNumber === last.dayNumber
     ? `Tag ${first.dayNumber}`
@@ -410,7 +594,7 @@ function refreshCachedDayRects() {
     cachedBodyRect = null
   }
   cachedDayRects.clear()
-  for (const day of days) {
+  for (const day of days.value) {
     const el = dayColumnRefs.get(day.id)
     if (!el) continue
     const rect = el.getBoundingClientRect()
@@ -512,12 +696,16 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
     endMinutes: ev.endMinutes,
     type: ev.type,
     people: [...ev.people],
+    peopleUserIds: ev.peopleUserIds ? [...ev.peopleUserIds] : [],
+    workgroupId: ev.workgroupId,
     recipeId: ev.recipeId,
     recipeName: ev.recipeName,
     recipeIds: ev.recipeIds ? [...ev.recipeIds] : (ev.recipeId ? [ev.recipeId] : undefined),
     notesHtml: ev.notesHtml ?? '',
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : [],
     materials: ev.materials ? ev.materials.map(m => ({ ...m })) : [],
+    preferredCol: ev.preferredCol,
+    revision: ev.revision,
   }
 })
 
@@ -581,6 +769,9 @@ function handleRecreateFromDeletedBlock(payload: PlanerDrawerBlock) {
 function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null) {
   editDrawerBlockId.value = ev.id
   editDrawerOpen.value = true
+  if (isLiveMode.value && isUnsignedBigIntId(ev.id)) {
+    void loadAvailability({ excludeBlockId: ev.id })
+  }
 }
 
 function handleActivateBlock(ev: PlanerEvent) {
@@ -589,6 +780,12 @@ function handleActivateBlock(ev: PlanerEvent) {
 }
 
 function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
+  if (isLiveMode.value) {
+    pendingDrawerUpdates.set(payload.id, payload)
+    void flushDrawerUpdateQueue(payload.id)
+    return
+  }
+
   events.value = events.value.map(ev => (
     ev.id === payload.id
       ? {
@@ -599,6 +796,7 @@ function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
           endMinutes: payload.endMinutes,
           type: payload.type,
           people: [...payload.people],
+          peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : undefined,
           recipeId: payload.recipeId,
           recipeName: payload.recipeName,
           recipeIds: payload.recipeIds ? [...payload.recipeIds] : undefined,
@@ -620,14 +818,30 @@ function openCreateDrawer(dayId: string, startMinutes: number, endMinutes: numbe
     endMinutes,
     type: 'Programm',
     people: [],
+    peopleUserIds: [],
     notesHtml: '',
     attachments: [],
     materials: [],
   }
   editDrawerOpen.value = true
+  if (isLiveMode.value) {
+    void loadAvailability()
+  }
 }
 
-function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
+async function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
+  if (isLiveMode.value) {
+    const { payload: writePayload, skippedUnlinkedMaterials } = buildWritePayload(payload)
+    if (skippedUnlinkedMaterials > 0) {
+      toast.info('Nur Materialien aus dem Bestand werden im Backend gespeichert.')
+    }
+    const outcome = await createBlock(writePayload)
+    if (outcome.status === 'error') {
+      toast.error(outcome.error ?? 'Block konnte nicht erstellt werden.')
+    }
+    return
+  }
+
   commitEvents([
     ...events.value,
     {
@@ -638,6 +852,7 @@ function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
       endMinutes: payload.endMinutes,
       type: payload.type,
       people: [...payload.people],
+      peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : undefined,
       recipeId: payload.recipeId,
       recipeName: payload.recipeName,
       recipeIds: payload.recipeIds ? [...payload.recipeIds] : undefined,
@@ -649,7 +864,8 @@ function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
 }
 
 function openCreateModal(event: MouseEvent) {
-  const defaultDayId = days[visibleStartIndex.value]?.id ?? days[0]!.id
+  const defaultDayId = days.value[visibleStartIndex.value]?.id ?? days.value[0]?.id
+  if (!defaultDayId) return
   if (isMobileViewport.value) {
     openCreateDrawer(defaultDayId, 10 * 60, 11 * 60 + 30)
     return
@@ -662,6 +878,7 @@ function openCreateModal(event: MouseEvent) {
     endMinutes: 11 * 60 + 30,
     type: 'Programm',
     people: [],
+    peopleUserIds: [],
   }
   editModalOpen.value = true
 }
@@ -684,6 +901,7 @@ function openCreateModalAt(
     endMinutes,
     type: 'Programm',
     people: [],
+    peopleUserIds: [],
   }
   editModalOpen.value = true
 }
@@ -752,7 +970,51 @@ async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
   openCreateModalAt(dayId, startMinutes, endMinutes, draftEl)
 }
 
-function handleSaveModalBlock(payload: PlanerModalBlock) {
+async function handleSaveModalBlock(payload: PlanerModalBlock) {
+  if (isLiveMode.value) {
+    if (payload.id) {
+      const current = events.value.find(ev => ev.id === payload.id)
+      if (!current?.revision) return
+      const { payload: writePayload } = buildWritePayload(
+        {
+          ...current,
+          dayId: payload.dayId,
+          title: payload.title,
+          startMinutes: payload.startMinutes,
+          endMinutes: payload.endMinutes,
+          type: payload.type,
+          people: payload.people,
+          peopleUserIds: payload.peopleUserIds,
+          recipeId: payload.recipeId,
+          recipeIds: payload.recipeId ? [payload.recipeId] : [],
+        },
+        { includeRevision: true },
+      )
+      const outcome = await updateBlock(payload.id, writePayload)
+      if (outcome.status === 'error') {
+        toast.error(outcome.error ?? 'Block konnte nicht gespeichert werden.')
+      }
+      return
+    }
+
+    const { payload: writePayload } = buildWritePayload({
+      dayId: payload.dayId,
+      title: payload.title,
+      startMinutes: payload.startMinutes,
+      endMinutes: payload.endMinutes,
+      type: payload.type,
+      people: payload.people,
+      peopleUserIds: payload.peopleUserIds,
+      recipeId: payload.recipeId,
+      recipeIds: payload.recipeId ? [payload.recipeId] : [],
+    })
+    const outcome = await createBlock(writePayload)
+    if (outcome.status === 'error') {
+      toast.error(outcome.error ?? 'Block konnte nicht erstellt werden.')
+    }
+    return
+  }
+
   if (payload.id) {
     commitEvents(events.value.map(ev => (
       ev.id === payload.id
@@ -764,6 +1026,7 @@ function handleSaveModalBlock(payload: PlanerModalBlock) {
             endMinutes: payload.endMinutes,
             type: payload.type,
             people: payload.people,
+            peopleUserIds: payload.peopleUserIds,
             recipeId: payload.recipeId,
             recipeName: payload.recipeName,
           }
@@ -782,13 +1045,47 @@ function handleSaveModalBlock(payload: PlanerModalBlock) {
       endMinutes: payload.endMinutes,
       type: payload.type,
       people: payload.people,
+      peopleUserIds: payload.peopleUserIds,
       recipeId: payload.recipeId,
       recipeName: payload.recipeName,
     },
   ])
 }
 
-function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
+async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
+  if (isLiveMode.value) {
+    draftCreateBlock.value = null
+    if (payload.id) {
+      await handleSaveModalBlock(payload)
+      editDrawerBlockId.value = payload.id
+      editDrawerOpen.value = true
+      if (isUnsignedBigIntId(payload.id)) {
+        void loadAvailability({ excludeBlockId: payload.id })
+      }
+      return
+    }
+    editDrawerBlockId.value = null
+    editDrawerCreateBlock.value = {
+      id: '__create_drawer__',
+      dayId: payload.dayId,
+      title: payload.title,
+      startMinutes: payload.startMinutes,
+      endMinutes: payload.endMinutes,
+      type: payload.type,
+      people: [...payload.people],
+      peopleUserIds: payload.peopleUserIds ? [...payload.peopleUserIds] : [],
+      recipeId: payload.recipeId,
+      recipeName: payload.recipeName,
+      recipeIds: payload.recipeId ? [payload.recipeId] : [],
+      notesHtml: '',
+      attachments: [],
+      materials: [],
+    }
+    editDrawerOpen.value = true
+    void loadAvailability()
+    return
+  }
+
   let targetId = payload.id
   if (targetId) {
     commitEvents(events.value.map(ev => (
@@ -801,6 +1098,7 @@ function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
             endMinutes: payload.endMinutes,
             type: payload.type,
             people: payload.people,
+            peopleUserIds: payload.peopleUserIds,
             recipeId: payload.recipeId,
             recipeName: payload.recipeName,
           }
@@ -819,6 +1117,7 @@ function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
         endMinutes: payload.endMinutes,
         type: payload.type,
         people: payload.people,
+        peopleUserIds: payload.peopleUserIds,
         recipeId: payload.recipeId,
         recipeName: payload.recipeName,
       },
@@ -830,15 +1129,58 @@ function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
   editDrawerOpen.value = true
 }
 
-function handleDeleteModalBlock(id: string) {
-  commitEvents(events.value.filter(ev => ev.id !== id))
-  selectedIds.value = selectedIds.value.filter(selectedId => selectedId !== id)
+async function deleteEventsByIds(ids: string[]) {
+  const idSet = new Set(ids)
+  if (idSet.size === 0) return
+
+  if (isLiveMode.value) {
+    const targets = events.value.filter(ev => idSet.has(ev.id))
+    let failed = false
+    for (const target of targets) {
+      if (!target.revision) continue
+      const outcome = await archiveBlock(target.id, target.revision)
+      if (outcome.status === 'error') {
+        failed = true
+        toast.error(outcome.error ?? 'Block konnte nicht gelöscht werden.')
+      }
+    }
+    if (failed) {
+      await reloadPlanner()
+    }
+    selectedIds.value = selectedIds.value.filter(id => !idSet.has(id))
+    return
+  }
+
+  commitEvents(events.value.filter(ev => !idSet.has(ev.id)))
+  selectedIds.value = selectedIds.value.filter(id => !idSet.has(id))
 }
 
-function duplicateEventsByIds(ids: string[]) {
+function handleDeleteModalBlock(id: string) {
+  void deleteEventsByIds([id])
+}
+
+async function duplicateEventsByIds(ids: string[]) {
   const idSet = new Set(ids)
   const sources = events.value.filter(ev => idSet.has(ev.id))
   if (sources.length === 0) return
+
+  if (isLiveMode.value) {
+    const createdIds: string[] = []
+    for (const ev of sources) {
+      const { payload } = buildWritePayload({ ...ev, preferredCol: undefined })
+      const outcome = await createBlock(payload)
+      if (outcome.status === 'success' && outcome.data) {
+        createdIds.push(outcome.data.id)
+      }
+      else if (outcome.status === 'error') {
+        toast.error(outcome.error ?? 'Block konnte nicht dupliziert werden.')
+      }
+    }
+    if (createdIds.length > 0) {
+      selectedIds.value = createdIds
+    }
+    return
+  }
 
   const baseTs = Date.now()
   const copies: PlanerEvent[] = sources.map((ev, index) => ({
@@ -869,9 +1211,7 @@ function openEditModalFromMenu(ev: PlanerEvent) {
 }
 
 function handleContextDelete(itemId: string) {
-  const deleteSet = new Set(resolveContextIds(itemId))
-  commitEvents(events.value.filter(ev => !deleteSet.has(ev.id)))
-  selectedIds.value = selectedIds.value.filter(id => !deleteSet.has(id))
+  void deleteEventsByIds(resolveContextIds(itemId))
 }
 
 function handleKeyChange(event: KeyboardEvent) {
@@ -925,9 +1265,7 @@ function handleKeyChange(event: KeyboardEvent) {
 
   if ((event.key === 'Backspace' || event.key === 'Delete') && selectedIds.value.length > 0) {
     event.preventDefault()
-    const deleteSet = new Set(selectedIds.value)
-    commitEvents(events.value.filter(ev => !deleteSet.has(ev.id)))
-    selectedIds.value = []
+    void deleteEventsByIds([...selectedIds.value])
   }
 }
 
@@ -953,7 +1291,7 @@ const mobileDayPickerOpen = ref(false)
 const mobilePaginationRefs = new Map<number, HTMLElement>()
 let mobileScrollRafId: number | null = null
 
-const activeMobileDay = computed(() => days[mobileDayIndex.value] ?? days[0]!)
+const activeMobileDay = computed(() => days.value[mobileDayIndex.value] ?? days.value[0] ?? null)
 
 function selectMobileDayFromPicker(index: number) {
   mobileDayPickerOpen.value = false
@@ -988,7 +1326,7 @@ function handleMobileDayScroll() {
     const pager = mobileDayPagerRef.value
     if (!pager || pager.clientWidth <= 0) return
 
-    const nextIndex = Math.max(0, Math.min(days.length - 1, Math.round(pager.scrollLeft / pager.clientWidth)))
+    const nextIndex = Math.max(0, Math.min(days.value.length - 1, Math.round(pager.scrollLeft / pager.clientWidth)))
     if (nextIndex !== mobileDayIndex.value) {
       mobileDayIndex.value = nextIndex
       nextTick(() => centerMobilePaginationPill(nextIndex))
@@ -997,7 +1335,7 @@ function handleMobileDayScroll() {
 }
 
 function scrollToMobileDay(index: number, behavior: ScrollBehavior = 'smooth') {
-  const clamped = Math.max(0, Math.min(days.length - 1, index))
+  const clamped = Math.max(0, Math.min(days.value.length - 1, index))
   mobileDayIndex.value = clamped
 
   const pager = mobileDayPagerRef.value
@@ -1014,7 +1352,7 @@ function scrollMobileToFirstBlock(dayIndex = mobileDayIndex.value, behavior: Scr
   const container = mobileVerticalScrollRef.value
   if (!container) return
 
-  const day = days[dayIndex]
+  const day = days.value[dayIndex]
   const dayEvents = day ? events.value.filter(ev => ev.dayId === day.id) : []
   const sourceEvents = dayEvents.length > 0 ? dayEvents : events.value
   const targetMinutes = sourceEvents.length > 0
@@ -1097,7 +1435,7 @@ const activeFloatingLayout = computed(() => {
       if (!found) return null
       const nextStart = origin.startMinutes + drag.previewDeltaMinutes
       const nextEnd = origin.endMinutes + drag.previewDeltaMinutes
-      const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+      const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
       const lookupId = drag.duplicateOnDrop ? `__dup_preview_${origin.id}` : origin.id
       const targetPos = nextDay
         ? positionedByDay.value[nextDay.id]?.find(p => p.id === lookupId)
@@ -1168,7 +1506,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
   if (drag && drag.hasMoved && drag.mode === 'move' && drag.duplicateOnDrop) {
     for (const origin of drag.multiOrigins) {
       const original = events.value.find(ev => ev.id === origin.id)
-      const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+      const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
       if (!original || !nextDay || nextDay.id !== dayId) continue
       duplicatePreviews.push({
         ...original,
@@ -1192,7 +1530,7 @@ function layoutDayEvents(dayId: string): PositionedEvent[] {
           if (!drag.duplicateOnDrop) {
             const origin = drag.multiOrigins.find(o => o.id === ev.id)
             if (origin) {
-              const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+              const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
               return {
                 ...ev,
                 dayId: nextDay?.id ?? ev.dayId,
@@ -1398,7 +1736,7 @@ const positionedByDay = computed<Record<string, PositionedEvent[]>>(() => {
         if (!drag.duplicateOnDrop) {
           affectedDayIds.add(origin.dayId)
         }
-        const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+        const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
         if (nextDay) {
           affectedDayIds.add(nextDay.id)
         }
@@ -1419,7 +1757,7 @@ const positionedByDay = computed<Record<string, PositionedEvent[]>>(() => {
     && prevDragDuplicate === dragDuplicate
 
   const result: Record<string, PositionedEvent[]> = {}
-  for (const day of days) {
+  for (const day of days.value) {
     const shouldRecompute =
       !canReuseCache
       || affectedDayIds.has(day.id)
@@ -1483,7 +1821,7 @@ function getDayAtClientX(clientX: number, fallbackDayId: string): string {
     )
   }
 
-  for (const day of days) {
+  for (const day of days.value) {
     const rect = cachedDayRects.get(day.id)
     if (!rect) continue
     if (effectiveX >= rect.left && effectiveX <= rect.right) {
@@ -1494,7 +1832,7 @@ function getDayAtClientX(clientX: number, fallbackDayId: string): string {
 }
 
 function getDayIndex(dayId: string): number {
-  return Math.max(0, days.findIndex(d => d.id === dayId))
+  return Math.max(0, days.value.findIndex(d => d.id === dayId))
 }
 
 function buildOriginsForIds(ids: string[]): DragItemOrigin[] {
@@ -1536,7 +1874,7 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
   const maxEnd = Math.max(...multiOrigins.map(o => o.endMinutes))
 
   const dayInnerWidthByDayId: Record<string, number> = {}
-  for (const day of days) {
+  for (const day of days.value) {
     const el = dayColumnRefs.get(day.id)
     if (el) {
       dayInnerWidthByDayId[day.id] = Math.max(80, el.clientWidth - 24)
@@ -1561,7 +1899,7 @@ function startMove(ev: PositionedEvent, pointerEvent: PointerEvent) {
     previewDeltaDay: 0,
     previewDeltaMinutes: 0,
     minDeltaDay: -minDayIndex,
-    maxDeltaDay: (days.length - 1) - maxDayIndex,
+    maxDeltaDay: Math.max(0, days.value.length - 1) - maxDayIndex,
     minDeltaMinutes: effectiveDayStartMinutes.value - minStart,
     maxDeltaMinutes: DAY_END_MINUTES - maxEnd,
     multiOrigins,
@@ -1784,7 +2122,7 @@ function updateMovePreview(clientX: number, clientY: number) {
 
   drag.previewDeltaDay = nextDeltaDay
   drag.previewDeltaMinutes = nextDeltaMinutes
-  drag.previewDayId = days[drag.originDayIndex + drag.previewDeltaDay]?.id ?? targetDayId
+  drag.previewDayId = days.value[drag.originDayIndex + drag.previewDeltaDay]?.id ?? targetDayId
   drag.previewStart = drag.originStart + drag.previewDeltaMinutes
   drag.previewEnd = drag.originEnd + drag.previewDeltaMinutes
 }
@@ -1861,7 +2199,7 @@ function handlePointerMove(pointerEvent: PointerEvent) {
   }
 }
 
-function handlePointerUp(pointerEvent: PointerEvent) {
+async function handlePointerUp(pointerEvent: PointerEvent) {
   if (moveRafId !== null) {
     cancelAnimationFrame(moveRafId)
     flushMoveFrame()
@@ -1892,12 +2230,40 @@ function handlePointerUp(pointerEvent: PointerEvent) {
 
   if (drag && drag.hasMoved) {
     if (drag.mode === 'move' && drag.duplicateOnDrop) {
+      if (isLiveMode.value) {
+        const createdIds: string[] = []
+        for (const origin of drag.multiOrigins) {
+          const source = events.value.find(ev => ev.id === origin.id)
+          if (!source) continue
+          const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
+          const { payload } = buildWritePayload({
+            ...source,
+            dayId: nextDay?.id ?? source.dayId,
+            startMinutes: origin.startMinutes + drag.previewDeltaMinutes,
+            endMinutes: origin.endMinutes + drag.previewDeltaMinutes,
+            preferredCol: undefined,
+          })
+          const outcome = await createBlock(payload)
+          if (outcome.status === 'success' && outcome.data) {
+            createdIds.push(outcome.data.id)
+          }
+          else if (outcome.status === 'error') {
+            toast.error(outcome.error ?? 'Block konnte nicht dupliziert werden.')
+          }
+        }
+        if (createdIds.length > 0) {
+          selectedIds.value = createdIds
+        }
+        activeDrag.value = null
+        return
+      }
+
       const baseTs = Date.now()
       const newCopies: PlanerEvent[] = []
       drag.multiOrigins.forEach((origin, index) => {
         const source = events.value.find(ev => ev.id === origin.id)
         if (!source) return
-        const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+        const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
         newCopies.push({
           ...source,
           id: `block-${baseTs}-${index}`,
@@ -1923,11 +2289,11 @@ function handlePointerUp(pointerEvent: PointerEvent) {
         : (drag.previewDeltaMinutes !== 0)
 
     if (didChange) {
-      commitEvents(events.value.map((ev) => {
+      const nextEvents = events.value.map((ev) => {
         if (drag.mode === 'move') {
           const origin = drag.multiOrigins.find(o => o.id === ev.id)
           if (origin) {
-            const nextDay = days[origin.dayIndex + drag.previewDeltaDay]
+            const nextDay = days.value[origin.dayIndex + drag.previewDeltaDay]
             return {
               ...ev,
               dayId: nextDay?.id ?? ev.dayId,
@@ -1963,7 +2329,43 @@ function handlePointerUp(pointerEvent: PointerEvent) {
           }
         }
         return ev
-      }))
+      })
+
+      if (isLiveMode.value) {
+        const previousById = new Map(events.value.map(ev => [ev.id, ev]))
+        const changedEvents = nextEvents.filter((ev) => {
+          const prev = previousById.get(ev.id)
+          return prev && (
+            prev.dayId !== ev.dayId
+            || prev.startMinutes !== ev.startMinutes
+            || prev.endMinutes !== ev.endMinutes
+          )
+        })
+        events.value = nextEvents
+        activeDrag.value = null
+
+        let failed = false
+        for (const ev of changedEvents) {
+          if (!ev.revision) continue
+          const outcome = await moveBlock(ev.id, {
+            blockDate: ev.dayId,
+            startMinutes: ev.startMinutes,
+            endMinutes: ev.endMinutes,
+            preferredCol: ev.preferredCol ?? null,
+            revision: ev.revision,
+          })
+          if (outcome.status === 'error') {
+            failed = true
+            toast.error(outcome.error ?? 'Block konnte nicht verschoben werden.')
+          }
+        }
+        if (failed) {
+          await reloadPlanner()
+        }
+        return
+      }
+
+      commitEvents(nextEvents)
     }
   }
 
@@ -2097,7 +2499,47 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0 md:gap-4">
+  <div
+    v-if="isPlannerLoading"
+    class="flex min-h-[260px] flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
+    role="status"
+    aria-live="polite"
+  >
+    <LoaderCircle class="size-5 animate-spin" aria-hidden="true" />
+    <span>Planer wird geladen …</span>
+  </div>
+
+  <div
+    v-else-if="isPlannerError"
+    class="flex min-h-[260px] flex-1 items-center justify-center py-8"
+  >
+    <EmptyState
+      title="Planer konnte nicht geladen werden"
+      :description="plannerState.error || 'Bitte versuche es erneut.'"
+    >
+      <template #actions>
+        <Button variant="outline" size="sm" @click="loadLivePlannerData">
+          <RefreshCw class="size-4" />
+          Erneut laden
+        </Button>
+      </template>
+    </EmptyState>
+  </div>
+
+  <div
+    v-else-if="days.length === 0"
+    class="flex min-h-[260px] flex-1 items-center justify-center py-8"
+  >
+    <EmptyState
+      title="Kein Aktionszeitraum hinterlegt"
+      description="Lege zuerst ein Start- und Enddatum für diese Aktion fest, um Blöcke im Planer anzulegen."
+    />
+  </div>
+
+  <div
+    v-else
+    class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-0 md:gap-4"
+  >
     <!-- Kopf der Wochenplanung (Desktop) -->
     <div
       class="hidden shrink-0 flex-wrap items-center justify-between gap-4 md:flex"
@@ -2239,7 +2681,10 @@ onBeforeUnmount(() => {
       class="-mx-5 flex min-h-0 flex-1 flex-col bg-background md:hidden"
     >
       <!-- Gepinnter Tageskopf (kompakt direkt unter der fixierten TabNav) -->
-      <div class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-background px-5">
+      <div
+        v-if="activeMobileDay"
+        class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-background px-5"
+      >
         <span class="text-sm font-semibold leading-5 text-foreground">
           {{ activeMobileDay.label }}
         </span>
@@ -2350,6 +2795,7 @@ onBeforeUnmount(() => {
         @fab-click="openCreateModal"
       >
         <Button
+          v-if="activeMobileDay"
           type="button"
           variant="ghost"
           roundness="rounded"
@@ -2669,6 +3115,7 @@ onBeforeUnmount(() => {
       :block="editModalBlock"
       :anchor-rect="editAnchorRect"
       :days="days"
+      :people="mappedPeopleOptions"
       @save="handleSaveModalBlock"
       @delete="handleDeleteModalBlock"
       @more-options="handleMoreOptionsFromModal"
@@ -2678,6 +3125,12 @@ onBeforeUnmount(() => {
       v-model:open="editDrawerOpen"
       :block="editDrawerBlock"
       :days="days"
+      :people="mappedPeopleOptions"
+      :material-catalog="materialCatalog"
+      :current-user-name="currentUserName"
+      :live="isLiveMode"
+      :action-date-range="drawerActionDateRange"
+      :participant-count="defaultPortions"
       :mode="isDrawerCreateMode ? 'create' : 'edit'"
       :remote-conflict="!isDrawerCreateMode && remoteConflict?.blockId === editDrawerBlockId ? { kind: remoteConflict.kind } : null"
       @create="handleCreateDrawerBlock"

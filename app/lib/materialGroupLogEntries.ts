@@ -1,6 +1,7 @@
 import type { MaterialLogEntry } from '@/components/material/materialConfig'
 import { materialGroupsPath } from '@/lib/materialGroups'
 import {
+  InvalidMaterialLogResponse,
   formatWallClockDateDe,
   isMaterialLogRevisionConflict,
   mapComposerTypeToEntryType,
@@ -63,7 +64,7 @@ const wallClockRegex = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?$/
 const uint64Regex = /^[1-9][0-9]{0,19}$/
 
 function invalidResponse(): never {
-  throw new Error('Die API hat ungültige Gruppen-Logbuchdaten geliefert.')
+  throw new InvalidMaterialLogResponse('Die API hat ungültige Gruppen-Logbuchdaten geliefert.')
 }
 
 function asObject(value: unknown): Record<string, unknown> {
@@ -160,9 +161,9 @@ export function mapMaterialGroupLogFeed(
 
 const entryTypeToTimeline = {
   note: { type: 'note' as const, title: 'Notiz' },
-  info: { type: 'info' as const, title: 'Hinweis' },
-  check: { type: 'check' as const, title: 'Prüfung' },
-  issue: { type: 'damage' as const, title: 'Problem / Mangel' },
+  info: { type: 'note' as const, title: 'Hinweis' },
+  check: { type: 'checked' as const, title: 'Geprüft & OK' },
+  issue: { type: 'damage' as const, title: 'Mangel' },
 }
 
 export function toGroupTimelineEntry(record: MaterialGroupLogEntryRecord): MaterialLogEntry {

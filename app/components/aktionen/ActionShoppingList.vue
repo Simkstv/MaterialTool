@@ -96,7 +96,7 @@ const detailOpen = computed({
 const dayGroups = computed<ShoppingDayGroup[]>(() => {
   const groups: ShoppingDayGroup[] = []
 
-  for (const day of days) {
+  for (const day of days.value) {
     const dayEvents = events.value
       .filter(ev => ev.dayId === day.id)
       .sort((a, b) => a.startMinutes - b.startMinutes)

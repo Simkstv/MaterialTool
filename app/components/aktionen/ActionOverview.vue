@@ -8,6 +8,7 @@ import {
   MapPin,
   MoreHorizontal,
   Pencil,
+  Pin,
   Plus,
   Search,
   Trash2,
@@ -63,38 +64,103 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { Textarea } from '@/components/ui/textarea'
 import { formatFileSize } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const props = withDefaults(defineProps<{
-  actionTitle: string
-  initialLocation?: string
-}>(), {
-  initialLocation: 'Westerwald',
-})
-
-const emit = defineEmits<{
-  navigateTab: [tab: string]
-}>()
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-interface ActionTodoItem {
+export interface ActionOverviewTodo {
   id: string
   title: string
   done: boolean
   isModule?: boolean
   targetTab?: string
   targetLabel?: string
+  dueDate?: string | null
 }
+
+export interface ActionOverviewNote {
+  id: string
+  title: string
+  body: string
+  authorName: string
+  isPinned: boolean
+}
+
+const props = withDefaults(defineProps<{
+  actionTitle: string
+  initialLocation?: string
+  live?: boolean
+  dateLabel?: string
+  scopeLabel?: string
+  locationName?: string
+  locationAddress?: string
+  locationLat?: number | null
+  locationLon?: number | null
+  attachments?: PlanerAttachment[]
+  acceptedAttachments?: string
+  maxAttachmentBytes?: number
+  isUploadingAttachment?: boolean
+  todos?: ActionOverviewTodo[]
+  notes?: ActionOverviewNote[]
+  isMutating?: boolean
+}>(), {
+  initialLocation: 'Westerwald',
+  live: false,
+  dateLabel: '',
+  scopeLabel: '',
+  locationName: '',
+  locationAddress: '',
+  locationLat: null,
+  locationLon: null,
+  attachments: undefined,
+  acceptedAttachments: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
+  maxAttachmentBytes: 15 * 1024 * 1024,
+  isUploadingAttachment: false,
+  todos: undefined,
+  notes: undefined,
+  isMutating: false,
+})
+
+const emit = defineEmits<{
+  navigateTab: [tab: string]
+  updateLocation: [payload: { name: string, address: string, lat: number | null, lon: number | null }]
+  createWorkgroup: [payload: { name: string, icon: AkIconKey }]
+  updateWorkgroup: [payload: { groupId: string, name: string, icon: AkIconKey }]
+  deleteWorkgroup: [groupId: string]
+  toggleWorkgroupMember: [payload: { groupId: string, personId: string }]
+  removePersonFromWorkgroup: [payload: { groupId: string, personId: string }]
+  removePersonFromAction: [personId: string]
+  movePersonBetweenWorkgroups: [payload: { personId: string, sourceGroupId: string, targetGroupId: string }]
+  uploadFiles: [files: File[]]
+  filesRejected: [files: File[]]
+  removeAttachment: [attachmentId: string]
+  createTodo: [title: string]
+  toggleTodo: [payload: { id: string, done: boolean }]
+  removeTodo: [id: string]
+  createNote: [payload: { title: string, body: string }]
+  togglePinNote: [noteId: string]
+  removeNote: [noteId: string]
+}>()
 
 // ---------------------------------------------------------------------------
 // Ort (Inline-Editor mit Autocomplete)
 // ---------------------------------------------------------------------------
-const locationName = ref('Zeltplatz Fuchsbau')
-const locationAddress = ref(props.initialLocation ? `Waldstraße 12, 56457 ${props.initialLocation}` : 'Waldstraße 12, 56457 Westerwald')
-const locationCoords = ref<{ lat: number, lon: number } | null>(null)
+const mockLocationName = ref('Zeltplatz Fuchsbau')
+const mockLocationAddress = ref(props.initialLocation ? `Waldstraße 12, 56457 ${props.initialLocation}` : 'Waldstraße 12, 56457 Westerwald')
+const mockLocationCoords = ref<{ lat: number, lon: number } | null>(null)
+
+const displayedLocationName = computed(() => (props.live ? props.locationName : mockLocationName.value))
+const displayedLocationAddress = computed(() => (props.live ? props.locationAddress : mockLocationAddress.value))
+const displayedLocationCoords = computed<{ lat: number, lon: number } | null>(() => {
+  if (props.live) {
+    return props.locationLat !== null && props.locationLon !== null
+      ? { lat: props.locationLat, lon: props.locationLon }
+      : null
+  }
+  return mockLocationCoords.value
+})
+const hasLocation = computed(() => Boolean(displayedLocationName.value.trim() || displayedLocationAddress.value.trim()))
+
 const isEditingLocation = ref(false)
 const locationQuery = ref('')
 const isLocationDropdownOpen = ref(false)
@@ -141,8 +207,8 @@ watch(
 watch(
   () => props.initialLocation,
   (nextLocation) => {
-    if (nextLocation) {
-      locationAddress.value = `Waldstraße 12, 56457 ${nextLocation}`
+    if (!props.live && nextLocation) {
+      mockLocationAddress.value = `Waldstraße 12, 56457 ${nextLocation}`
     }
   },
 )
@@ -156,7 +222,7 @@ function focusInputRef(target: { $el?: HTMLInputElement } | HTMLInputElement | n
 }
 
 async function startLocationEdit() {
-  locationQuery.value = locationName.value
+  locationQuery.value = displayedLocationName.value
   isLocationDropdownOpen.value = false
   clearLocationSuggestions()
   isEditingLocation.value = true
@@ -177,23 +243,43 @@ function handleLocationQueryInput(value: string | number) {
 }
 
 function selectLocationSuggestion(suggestion: LocationSuggestion) {
-  locationName.value = suggestion.name
-  locationAddress.value = suggestion.address
-  locationCoords.value = { lat: suggestion.lat, lon: suggestion.lon }
+  if (props.live) {
+    emit('updateLocation', {
+      name: suggestion.name,
+      address: suggestion.address,
+      lat: suggestion.lat,
+      lon: suggestion.lon,
+    })
+  }
+  else {
+    mockLocationName.value = suggestion.name
+    mockLocationAddress.value = suggestion.address
+    mockLocationCoords.value = { lat: suggestion.lat, lon: suggestion.lon }
+    toast.success('Ort aktualisiert')
+  }
   cancelLocationEdit()
-  toast.success('Ort aktualisiert')
 }
 
 function saveLocationFromQuery() {
   const trimmed = locationQuery.value.trim()
   if (!trimmed) return
-  if (trimmed !== locationName.value) {
-    locationName.value = trimmed
-    locationAddress.value = ''
-    locationCoords.value = null
+  if (trimmed !== displayedLocationName.value) {
+    if (props.live) {
+      emit('updateLocation', {
+        name: trimmed,
+        address: '',
+        lat: null,
+        lon: null,
+      })
+    }
+    else {
+      mockLocationName.value = trimmed
+      mockLocationAddress.value = ''
+      mockLocationCoords.value = null
+      toast.success('Ort aktualisiert')
+    }
   }
   cancelLocationEdit()
-  toast.success('Ort aktualisiert')
 }
 
 function handleLocationSearchKeydown(event: KeyboardEvent) {
@@ -210,10 +296,11 @@ function handleLocationSearchKeydown(event: KeyboardEvent) {
 }
 
 const mapsUrl = computed(() => {
-  if (locationCoords.value) {
-    return `https://www.google.com/maps/search/?api=1&query=${locationCoords.value.lat},${locationCoords.value.lon}`
+  if (displayedLocationCoords.value) {
+    return `https://www.google.com/maps/search/?api=1&query=${displayedLocationCoords.value.lat},${displayedLocationCoords.value.lon}`
   }
-  const query = [locationName.value, locationAddress.value].filter(Boolean).join(', ')
+  const query = [displayedLocationName.value, displayedLocationAddress.value].filter(Boolean).join(', ')
+  if (!query) return null
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
 })
 
@@ -256,12 +343,20 @@ function closePersonMenu() {
 // Personen aus AK entfernen (sofort, ohne Modal-Reibung) oder per Menü aus gesamter Aktion
 function executeRemovePersonFromAction(personId: string, personName: string) {
   closePersonMenu()
+  if (props.live) {
+    emit('removePersonFromAction', personId)
+    return
+  }
   removePersonFromAction(personId)
   toast.success(`${personName} wurde aus der Aktion entfernt`)
 }
 
 function executeRemovePersonFromWorkgroup(personId: string, groupId: string) {
   closePersonMenu()
+  if (props.live) {
+    emit('removePersonFromWorkgroup', { groupId, personId })
+    return
+  }
   removePersonFromWorkgroup(personId, groupId)
 }
 
@@ -276,14 +371,22 @@ function getAkNameValue(group: ActionWorkgroup) {
 }
 
 function handleCreateAk(payload: { name: string, icon: AkIconKey }) {
-  createWorkgroup(payload.name, payload.icon)
   createAkPopoverOpen.value = false
+  if (props.live) {
+    emit('createWorkgroup', payload)
+    return
+  }
+  createWorkgroup(payload.name, payload.icon)
   toast.success(`${payload.name} angelegt`)
 }
 
 function handleSelectAkIcon(group: ActionWorkgroup, icon: AkIconKey) {
-  updateWorkgroup(group.id, group.name, icon)
   iconPickerAkId.value = null
+  if (props.live) {
+    emit('updateWorkgroup', { groupId: group.id, name: group.name, icon })
+    return
+  }
+  updateWorkgroup(group.id, group.name, icon)
 }
 
 function handleAkNameFocus(group: ActionWorkgroup) {
@@ -303,6 +406,10 @@ function commitEditAkName(group: ActionWorkgroup) {
   const trimmed = editingAkNameDraft.value.trim()
   editingAkNameId.value = null
   if (trimmed && trimmed !== group.name) {
+    if (props.live) {
+      emit('updateWorkgroup', { groupId: group.id, name: trimmed, icon: group.icon })
+      return
+    }
     updateWorkgroup(group.id, trimmed, group.icon)
   }
 }
@@ -320,9 +427,13 @@ function cancelEditAkName(event: KeyboardEvent) {
   }
 }
 
-// AK löschen (sofort, ohne Dialog, mit Rückgängig-Toast)
+// AK löschen (sofort, ohne Dialog, mit Rückgängig-Toast im Mock-Modus)
 function requestDeleteAk(group: ActionWorkgroup) {
   if (group.isProtected) return
+  if (props.live) {
+    emit('deleteWorkgroup', group.id)
+    return
+  }
   const snapshot = deleteWorkgroup(group.id)
   if (!snapshot) return
   toast.success(`${snapshot.group.name} gelöscht`, {
@@ -331,6 +442,14 @@ function requestDeleteAk(group: ActionWorkgroup) {
       onClick: () => restoreWorkgroup(snapshot),
     },
   })
+}
+
+function handleTogglePerson(personId: string, groupId: string) {
+  if (props.live) {
+    emit('toggleWorkgroupMember', { groupId, personId })
+    return
+  }
+  togglePersonInWorkgroup(personId, groupId)
 }
 
 // Inline Person hinzufügen Popover pro AK (exakt wie im PlanerBlockDrawer via usePlanerPeoplePicker)
@@ -358,7 +477,7 @@ const {
       : false,
   onToggle: (person) => {
     if (openPersonPopoverAkId.value) {
-      togglePersonInWorkgroup(person.id, openPersonPopoverAkId.value)
+      handleTogglePerson(person.id, openPersonPopoverAkId.value)
     }
   },
 })
@@ -560,8 +679,9 @@ function handleWindowPointerUp(event: PointerEvent) {
   const targetGroup = workgroups.value.find(group => group.id === targetGroupId)
   if (!sourceGroup || !targetGroup) return
 
-  // Umsortieren innerhalb desselben AKs
+  // Umsortieren innerhalb desselben AKs (im Live-Modus ohne Positionsspalte keine Änderung)
   if (targetGroupId === active.sourceGroupId) {
+    if (props.live) return
     const fromIndex = sourceGroup.memberIds.indexOf(active.person.id)
     if (fromIndex < 0) return
     const adjustedIndex = insertAt > fromIndex ? insertAt - 1 : insertAt
@@ -574,6 +694,15 @@ function handleWindowPointerUp(event: PointerEvent) {
   // Kein Duplikat anlegen, wenn Person bereits im Ziel-AK ist
   if (targetGroup.memberIds.includes(active.person.id)) {
     toast.info(`${active.person.name} ist bereits in ${targetGroup.name}.`)
+    return
+  }
+
+  if (props.live) {
+    emit('movePersonBetweenWorkgroups', {
+      personId: active.person.id,
+      sourceGroupId: active.sourceGroupId,
+      targetGroupId,
+    })
     return
   }
 
@@ -603,7 +732,7 @@ onBeforeUnmount(() => {
 // ---------------------------------------------------------------------------
 // Anhänge (bestehende PlanerAttachments-Komponente)
 // ---------------------------------------------------------------------------
-const attachments = ref<PlanerAttachment[]>([
+const mockAttachments = ref<PlanerAttachment[]>([
   {
     id: 'att-vertrag',
     name: 'Mietvertrag.pdf',
@@ -632,11 +761,19 @@ const attachments = ref<PlanerAttachment[]>([
   },
 ])
 
+const displayedAttachments = computed<PlanerAttachment[]>(() =>
+  props.live ? (props.attachments ?? []) : mockAttachments.value,
+)
+
 function handleAddFiles(files: File[]) {
+  if (props.live) {
+    emit('uploadFiles', files)
+    return
+  }
   for (const file of files) {
     const ext = file.name.split('.').pop()?.toLowerCase() || 'file'
     const isPreviewable = ext === 'pdf' || ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)
-    attachments.value.push({
+    mockAttachments.value.push({
       id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name: file.name,
       ext,
@@ -648,22 +785,98 @@ function handleAddFiles(files: File[]) {
   }
 }
 
+function handleFilesRejected(files: File[]) {
+  if (props.live) {
+    emit('filesRejected', files)
+    return
+  }
+  toast.error(`${files[0]?.name || 'Datei'} ist größer als ${formatFileSize(props.maxAttachmentBytes)}.`)
+}
+
 function handleAddLink(attachment: PlanerAttachment) {
-  attachments.value.push(attachment)
+  if (props.live) return
+  mockAttachments.value.push(attachment)
 }
 
 function handleRemoveAttachment(id: string) {
-  const target = attachments.value.find(item => item.id === id)
+  if (props.live) {
+    emit('removeAttachment', id)
+    return
+  }
+  const target = mockAttachments.value.find(item => item.id === id)
   if (target?.isObjectUrl && target.url) {
     URL.revokeObjectURL(target.url)
   }
-  attachments.value = attachments.value.filter(item => item.id !== id)
+  mockAttachments.value = mockAttachments.value.filter(item => item.id !== id)
+}
+
+// ---------------------------------------------------------------------------
+// Notizen
+// ---------------------------------------------------------------------------
+const mockNotes = ref<ActionOverviewNote[]>([])
+const displayedNotes = computed<ActionOverviewNote[]>(() =>
+  props.live ? (props.notes ?? []) : mockNotes.value,
+)
+
+const isAddingNote = ref(false)
+const newNoteTitleDraft = ref('')
+const newNoteBodyDraft = ref('')
+
+function startAddNote() {
+  newNoteTitleDraft.value = ''
+  newNoteBodyDraft.value = ''
+  isAddingNote.value = true
+}
+
+function cancelAddNote() {
+  newNoteTitleDraft.value = ''
+  newNoteBodyDraft.value = ''
+  isAddingNote.value = false
+}
+
+function submitNewNote() {
+  const body = newNoteBodyDraft.value.trim()
+  if (!body) return
+  const title = newNoteTitleDraft.value.trim()
+  if (props.live) {
+    emit('createNote', { title, body })
+  }
+  else {
+    mockNotes.value.unshift({
+      id: `note-${Date.now()}`,
+      title,
+      body,
+      authorName: 'Du',
+      isPinned: false,
+    })
+    toast.success('Notiz gespeichert')
+  }
+  cancelAddNote()
+}
+
+function handleTogglePinNote(noteId: string) {
+  if (props.live) {
+    emit('togglePinNote', noteId)
+    return
+  }
+  const target = mockNotes.value.find(item => item.id === noteId)
+  if (!target) return
+  target.isPinned = !target.isPinned
+  mockNotes.value.sort((a, b) => Number(b.isPinned) - Number(a.isPinned))
+}
+
+function handleRemoveNote(noteId: string) {
+  if (props.live) {
+    emit('removeNote', noteId)
+    return
+  }
+  mockNotes.value = mockNotes.value.filter(item => item.id !== noteId)
 }
 
 // ---------------------------------------------------------------------------
 // ToDos (selbst abhakbare Modul-ToDos + eigene ToDos ohne Tab-Link)
 // ---------------------------------------------------------------------------
-const todos = ref<ActionTodoItem[]>([
+const mockTodos = ref<ActionOverviewTodo[]>([
   {
     id: 'todo-location',
     title: 'Zeltplatz oder Ort gebucht',
@@ -710,9 +923,13 @@ const todos = ref<ActionTodoItem[]>([
   },
 ])
 
-const completedTodoCount = computed(() => todos.value.filter(item => item.done).length)
+const displayedTodos = computed<ActionOverviewTodo[]>(() =>
+  props.live ? (props.todos ?? []) : mockTodos.value,
+)
+
+const completedTodoCount = computed(() => displayedTodos.value.filter(item => item.done).length)
 const todoProgressPercent = computed(() =>
-  todos.value.length === 0 ? 0 : Math.round((completedTodoCount.value / todos.value.length) * 100),
+  displayedTodos.value.length === 0 ? 0 : Math.round((completedTodoCount.value / displayedTodos.value.length) * 100),
 )
 
 const isAddingTodo = ref(false)
@@ -734,12 +951,17 @@ function submitNewTodo() {
     isAddingTodo.value = false
     return
   }
-  todos.value.push({
-    id: `todo-${Date.now()}`,
-    title: trimmed,
-    done: false,
-    isModule: false,
-  })
+  if (props.live) {
+    emit('createTodo', trimmed)
+  }
+  else {
+    mockTodos.value.push({
+      id: `todo-${Date.now()}`,
+      title: trimmed,
+      done: false,
+      isModule: false,
+    })
+  }
   newTodoDraft.value = ''
   isAddingTodo.value = false
 }
@@ -750,13 +972,22 @@ function cancelAddTodo() {
 }
 
 function removeTodo(id: string) {
-  todos.value = todos.value.filter(item => item.id !== id)
+  if (props.live) {
+    emit('removeTodo', id)
+    return
+  }
+  mockTodos.value = mockTodos.value.filter(item => item.id !== id)
 }
 
 function toggleTodo(id: string, checked: boolean | 'indeterminate') {
-  const target = todos.value.find(item => item.id === id)
+  const done = checked === true
+  if (props.live) {
+    emit('toggleTodo', { id, done })
+    return
+  }
+  const target = mockTodos.value.find(item => item.id === id)
   if (!target) return
-  target.done = checked === true
+  target.done = done
 }
 </script>
 
@@ -810,7 +1041,16 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           </div>
 
           <!-- Ruhige AK-Blöcke: Heading oben, Chips mit voller Breite darunter -->
-          <div class="flex flex-col divide-y divide-border/70 border-t border-border/70">
+          <div
+            v-if="visibleWorkgroups.length === 0"
+            class="border-t border-border/70 py-6 text-center text-xs text-muted-foreground"
+          >
+            Noch keine Arbeitskreise angelegt.
+          </div>
+          <div
+            v-else
+            class="flex flex-col divide-y divide-border/70 border-t border-border/70"
+          >
             <div
               v-for="group in visibleWorkgroups"
               :key="group.id"
@@ -935,7 +1175,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                         variant="sheet"
                         :people="filteredPeople"
                         :selected="getSelectedNamesForGroup(group)"
-                        @toggle="(person) => togglePersonInWorkgroup(person.id, group.id)"
+                        @toggle="(person) => handleTogglePerson(person.id, group.id)"
                       />
                       <div
                         v-else
@@ -958,7 +1198,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                           :highlighted-index="highlightedPersonIndex"
                           max-height="220px"
                           @highlight="highlightedPersonIndex = $event"
-                          @toggle="(person) => togglePersonInWorkgroup(person.id, group.id)"
+                          @toggle="(person) => handleTogglePerson(person.id, group.id)"
                         />
                       </div>
                     </template>
@@ -1104,13 +1344,156 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           <!-- 3. Anhänge (bestehende PlanerAttachments-Komponente) -->
           <div :class="cn(dragState && 'pointer-events-none select-none')">
             <PlanerAttachments
-              :attachments="attachments"
+              :attachments="displayedAttachments"
+              :accepted-files="props.acceptedAttachments"
+              :max-file-size-bytes="props.maxAttachmentBytes"
+              :show-link-action="!props.live"
+              :is-uploading="props.isUploadingAttachment"
               :columns="3"
               @add-files="handleAddFiles"
+              @files-rejected="handleFilesRejected"
               @add-link="handleAddLink"
               @remove="handleRemoveAttachment"
             />
           </div>
+
+          <!-- 4. Notizen -->
+          <section :class="cn('flex flex-col gap-3', dragState && 'pointer-events-none select-none')">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+                  Notizen
+                </h2>
+                <Badge
+                  v-if="displayedNotes.length > 0"
+                  variant="secondary"
+                  size="sm"
+                  class="text-muted-foreground tabular-nums"
+                >
+                  {{ displayedNotes.length }}
+                </Badge>
+              </div>
+
+              <Button
+                v-if="!isAddingNote"
+                type="button"
+                variant="ghost"
+                size="sm"
+                @click="startAddNote"
+              >
+                <Plus class="size-3.5" />
+                Notiz
+              </Button>
+            </div>
+
+            <Card
+              v-if="isAddingNote"
+              variant="tonal"
+              class="gap-2.5 p-3.5"
+            >
+              <form
+                class="flex flex-col gap-2.5"
+                @submit.prevent="submitNewNote"
+              >
+                <Input
+                  v-model="newNoteTitleDraft"
+                  placeholder="Titel (optional)"
+                  aria-label="Notiztitel"
+                  maxlength="150"
+                />
+                <Textarea
+                  v-model="newNoteBodyDraft"
+                  placeholder="Wichtige Infos, Absprachen oder Hinweise …"
+                  aria-label="Notiztext"
+                  rows="3"
+                />
+                <div class="flex items-center justify-end gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    @click="cancelAddNote"
+                  >
+                    Abbrechen
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    :disabled="!newNoteBodyDraft.trim() || props.isMutating"
+                  >
+                    Speichern
+                  </Button>
+                </div>
+              </form>
+            </Card>
+
+            <div
+              v-if="displayedNotes.length > 0"
+              class="flex flex-col gap-2.5"
+            >
+              <Card
+                v-for="note in displayedNotes"
+                :key="note.id"
+                variant="tonal"
+                class="group/note gap-1.5 p-3.5"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <p
+                      v-if="note.title"
+                      class="truncate text-sm font-semibold leading-5 text-foreground"
+                    >
+                      {{ note.title }}
+                    </p>
+                    <p class="text-xs leading-4 text-muted-foreground">
+                      {{ note.authorName }}
+                    </p>
+                  </div>
+
+                  <div class="flex shrink-0 items-center gap-0.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      :aria-label="note.isPinned ? 'Notiz lösen' : 'Notiz anheften'"
+                      :class="cn(
+                        note.isPinned
+                          ? 'text-primary opacity-100'
+                          : 'text-muted-foreground opacity-100 transition-opacity sm:opacity-0 sm:group-hover/note:opacity-100 sm:group-focus-within/note:opacity-100',
+                      )"
+                      @click="handleTogglePinNote(note.id)"
+                    >
+                      <Pin :class="cn('size-3.5', note.isPinned && 'fill-current')" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      class="text-muted-foreground opacity-100 transition-opacity hover:text-destructive sm:opacity-0 sm:group-hover/note:opacity-100 sm:group-focus-within/note:opacity-100"
+                      aria-label="Notiz löschen"
+                      @click="handleRemoveNote(note.id)"
+                    >
+                      <Trash2 class="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+
+                <p class="whitespace-pre-wrap text-sm leading-5 text-foreground">
+                  {{ note.body }}
+                </p>
+              </Card>
+            </div>
+
+            <button
+              v-else-if="!isAddingNote"
+              type="button"
+              class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-4 text-center text-sm text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+              @click="startAddNote"
+            >
+              <Plus class="size-4 shrink-0" />
+              Notiz hinzufügen
+            </button>
+          </section>
           </div>
       </div>
 
@@ -1213,7 +1596,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           </Combobox>
 
           <div
-            v-if="locationQuery.trim() && locationQuery.trim() !== locationName"
+            v-if="locationQuery.trim() && locationQuery.trim() !== displayedLocationName"
             class="flex items-center justify-end pt-0.5"
           >
             <Button
@@ -1233,9 +1616,17 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           class="flex items-center justify-between gap-3"
         >
           <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-              Ort
-            </h2>
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+                Ort
+              </h2>
+              <span
+                v-if="props.dateLabel || props.scopeLabel"
+                class="truncate text-xs leading-4 text-muted-foreground/80"
+              >
+                {{ [props.dateLabel, props.scopeLabel].filter(Boolean).join(' · ') }}
+              </span>
+            </div>
             <button
               type="button"
               aria-label="Ort bearbeiten"
@@ -1243,14 +1634,25 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               @click="startLocationEdit"
             >
               <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span class="truncate text-sm font-semibold leading-5 text-foreground">
-                  {{ locationName }}
+                <span
+                  :class="cn(
+                    'truncate text-sm font-semibold leading-5',
+                    hasLocation ? 'text-foreground' : 'text-muted-foreground',
+                  )"
+                >
+                  {{ displayedLocationName || 'Ort festlegen' }}
                 </span>
                 <span
-                  v-if="locationAddress"
+                  v-if="displayedLocationAddress"
                   class="truncate text-xs leading-4 text-muted-foreground"
                 >
-                  {{ locationAddress }}
+                  {{ displayedLocationAddress }}
+                </span>
+                <span
+                  v-else-if="!hasLocation"
+                  class="truncate text-xs leading-4 text-muted-foreground/80"
+                >
+                  Klicken, um einen Ort zu suchen
                 </span>
               </span>
               <Pencil
@@ -1261,12 +1663,15 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           </div>
 
           <!-- Kompaktes abstraktes Karten-Thumbnail (Link zu Google Maps) -->
-          <a
-            :href="mapsUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            :aria-label="`Route zu ${locationName} auf Karte öffnen`"
+          <component
+            :is="mapsUrl ? 'a' : 'button'"
+            :href="mapsUrl || undefined"
+            :target="mapsUrl ? '_blank' : undefined"
+            :rel="mapsUrl ? 'noopener noreferrer' : undefined"
+            :type="mapsUrl ? undefined : 'button'"
+            :aria-label="mapsUrl ? `Route zu ${displayedLocationName} auf Karte öffnen` : 'Ort festlegen'"
             class="group relative flex size-18 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-background/80 transition-colors hover:bg-background"
+            @click="!mapsUrl && startLocationEdit()"
           >
             <span
               aria-hidden="true"
@@ -1276,10 +1681,15 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
               aria-hidden="true"
               class="pointer-events-none absolute size-9 rounded-full border border-border bg-background/60 transition-transform duration-200 group-hover:scale-105"
             />
-            <span class="relative flex size-7 items-center justify-center rounded-full bg-foreground text-background shadow-xs transition-transform duration-200 group-hover:scale-105">
+            <span
+              :class="cn(
+                'relative flex size-7 items-center justify-center rounded-full shadow-xs transition-transform duration-200 group-hover:scale-105',
+                mapsUrl ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
+              )"
+            >
               <MapPin class="size-3.5" />
             </span>
-          </a>
+          </component>
         </div>
         </section>
       </Card>
@@ -1300,20 +1710,26 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
             variant="success"
             size="xs"
             class="min-w-0 flex-1"
-            :aria-label="`${completedTodoCount} von ${todos.length} ToDos erledigt`"
+            :aria-label="`${completedTodoCount} von ${displayedTodos.length} ToDos erledigt`"
           />
 
           <span class="shrink-0 text-xs font-medium leading-4 text-muted-foreground tabular-nums">
-            {{ completedTodoCount }}/{{ todos.length }}
+            {{ completedTodoCount }}/{{ displayedTodos.length }}
           </span>
         </div>
 
         <div class="flex flex-col">
           <div class="flex flex-col divide-y divide-border/70">
             <div
-              v-for="todo in todos"
+              v-if="displayedTodos.length === 0 && !isAddingTodo"
+              class="py-3 text-center text-xs text-muted-foreground"
+            >
+              Noch keine Aufgaben angelegt.
+            </div>
+            <div
+              v-for="todo in displayedTodos"
               :key="todo.id"
-              class="group/todo flex h-10 items-center justify-between gap-3"
+              class="group/todo flex min-h-10 items-center justify-between gap-3 py-1.5"
             >
               <label
                 :for="`overview-todo-${todo.id}`"
@@ -1324,13 +1740,21 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                   :model-value="todo.done"
                   @update:model-value="(val) => toggleTodo(todo.id, val)"
                 />
-                <span
-                  :class="cn(
-                    'truncate text-[13px] font-medium leading-4.5',
-                    todo.done ? 'text-muted-foreground line-through' : 'text-foreground',
-                  )"
-                >
-                  {{ todo.title }}
+                <span class="flex min-w-0 flex-1 flex-col">
+                  <span
+                    :class="cn(
+                      'truncate text-[13px] font-medium leading-4.5',
+                      todo.done ? 'text-muted-foreground line-through' : 'text-foreground',
+                    )"
+                  >
+                    {{ todo.title }}
+                  </span>
+                  <span
+                    v-if="todo.dueDate"
+                    class="text-[11px] leading-3.5 text-muted-foreground tabular-nums"
+                  >
+                    Fällig: {{ todo.dueDate }}
+                  </span>
                 </span>
               </label>
 

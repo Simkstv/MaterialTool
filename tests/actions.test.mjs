@@ -24,12 +24,16 @@ runInNewContext(outputText, { module, exports: module.exports, AbortController }
 
 const {
   MAX_ACTION_ATTACHMENT_BYTES,
+  MAX_ACTION_STICKERS,
   actionsBasePath,
   actionDetailPath,
   actionAttachmentPath,
   isPositiveBigIntId,
   isValidIsoDate,
   buildPreselectedMonthDates,
+  buildActionStickersUpdatePayload,
+  normalizeActionStickersForApi,
+  validateActionStickers,
   mapActionList,
   mapActionDetail,
   toActionItem,
@@ -315,4 +319,54 @@ test('detail read session aborts on invalidate and ignores late response', async
 
   assert.equal(states.at(-1).status, 'idle')
   assert.equal(states.at(-1).item, null)
+})
+
+test('stickers are mapped, normalized, validated, and preserve action detail fields on save', () => {
+  const rawStickers = [
+    { id: 'st-2', emoji: '🔥', x: 72.3456, y: 18.9876, rotate: 12.345, scale: 1.1234, z: 9 },
+    { id: 'st-1', emoji: 'custom:epic', x: 24.5, y: 65.2, rotate: -8.5, scale: 0.95, z: 2 },
+  ]
+  const list = mapActionList([actionSummary(ORG_A, { stickers: rawStickers })], ORG_A)
+  const item = toActionItem(list[0])
+  assert.equal(item.stickers.length, 2)
+  assert.equal(item.stickers[0].id, 'st-2')
+
+  const normalized = JSON.parse(JSON.stringify(normalizeActionStickersForApi(rawStickers)))
+  assert.deepEqual(normalized, [
+    { id: 'st-1', emoji: 'custom:epic', x: 24.5, y: 65.2, rotate: -8.5, scale: 0.95, z: 0 },
+    { id: 'st-2', emoji: '🔥', x: 72.35, y: 18.99, rotate: 12.35, scale: 1.123, z: 1 },
+  ])
+  assert.equal(validateActionStickers(normalized), null)
+
+  // Validation mirrors backend limits
+  assert.match(validateActionStickers(Array.from({ length: MAX_ACTION_STICKERS + 1 }, (_, i) => ({
+    id: `s-${i}`,
+    emoji: '🔥',
+    x: 50,
+    y: 50,
+    rotate: 0,
+    scale: 1,
+    z: i,
+  }))), /Maximal 32 Sticker/)
+  assert.match(validateActionStickers([
+    { id: 'dup', emoji: '🔥', x: 50, y: 50, rotate: 0, scale: 1, z: 0 },
+    { id: 'dup', emoji: '✨', x: 60, y: 60, rotate: 0, scale: 1, z: 1 },
+  ]), /Doppelte/)
+  assert.match(validateActionStickers([
+    { id: 'bad', emoji: '🔥', x: 150, y: 50, rotate: 0, scale: 1, z: 0 },
+  ]), /Position/)
+
+  // Payload preserves participantMembers, revision, and all other action fields
+  const detail = mapActionDetail(actionDetail(ORG_A, ACTION_1, { revision: 4 }), ORG_A, ACTION_1)
+  const payload = buildActionStickersUpdatePayload(detail, rawStickers)
+  assert.equal(payload.revision, 4)
+  assert.equal(payload.title, detail.title)
+  assert.equal(payload.locationName, detail.locationName)
+  assert.equal(payload.participantsCount, detail.participantsCount)
+  assert.equal(payload.helpersCount, detail.helpersCount)
+  assert.equal(payload.participantMembers.length, 1)
+  assert.equal(payload.participantMembers[0].userId, '101')
+  assert.equal(payload.stickers.length, 2)
+  assert.equal(payload.stickers[0].z, 0)
+  assert.equal(validateActionWritePayload(payload, true), null)
 })

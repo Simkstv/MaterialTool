@@ -4,13 +4,16 @@ import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { actionApi } from '@/services/actionApi'
 import {
+  buildActionStickersUpdatePayload,
   createActionListReadSession,
   emptyActionListState,
   formatActionApiError,
+  mapActionDetail,
   mapActionSummary,
   toActionItem,
   validateActionWritePayload,
   type ActionDetailApiDto,
+  type ActionStickerApiDto,
   type ActionSummaryApiDto,
   type ActionWritePayload,
 } from '@/lib/actionsApiModel'
@@ -212,6 +215,43 @@ export function useActions() {
     }
   }
 
+  async function saveActionStickers(
+    actionId: string,
+    stickers: readonly ActionStickerApiDto[],
+  ): Promise<ActionMutationResult<ActionDetailApiDto>> {
+    const active = context.value
+    if (!active) return { status: 'stale' }
+
+    const capturedKey = contextKey.value
+    saving.value = true
+    try {
+      const rawDetail = await actionApi.getById(active.organizationId, actionId)
+      if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
+      const detail = mapActionDetail(rawDetail, active.organizationId, actionId)
+      const payload = buildActionStickersUpdatePayload(detail, stickers)
+      const validationError = validateActionWritePayload(payload, true)
+      if (validationError) return { status: 'error', error: validationError }
+
+      const updated = await actionApi.update(active.organizationId, actionId, payload)
+      if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
+      const summary = toSummary(updated)
+      state.value = {
+        ...state.value,
+        items: state.value.items
+          .map(item => (item.id === actionId ? summary : item))
+          .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+      }
+      return { status: 'success', data: updated }
+    }
+    catch (error) {
+      if (!mounted || contextKey.value !== capturedKey) return { status: 'stale' }
+      return { status: 'error', error: formatActionApiError(error, 'Die Sticker konnten nicht gespeichert werden.') }
+    }
+    finally {
+      if (contextKey.value === capturedKey) saving.value = false
+    }
+  }
+
   return {
     frontendOnly,
     context,
@@ -224,5 +264,6 @@ export function useActions() {
     createAction,
     updateAction,
     archiveAction,
+    saveActionStickers,
   }
 }

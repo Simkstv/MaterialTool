@@ -91,11 +91,10 @@ import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vu
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
-import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   PLANER_BLOCK_TYPES,
-  resolvePlanerPerson,
+  resolvePersonFromOptions,
   usePlanerRecipes,
   type PersonOption,
   type PlanerDayOption,
@@ -121,15 +120,19 @@ export interface PlanerDrawerBlock {
   endMinutes: number
   type: PlanerBlockType
   people: string[]
+  peopleUserIds?: string[]
+  workgroupId?: string | null
   recipeId?: string
   recipeName?: string
   recipeIds?: string[]
   notesHtml?: string
   attachments?: PlanerAttachment[]
   materials?: PlanerBlockMaterial[]
+  preferredCol?: number
+  revision?: number
 }
 
-interface MaterialCatalogItem {
+export interface PlanerMaterialCatalogItem {
   id: string
   name: string
   unit: string
@@ -140,30 +143,29 @@ interface MaterialCatalogItem {
   blocked?: boolean
 }
 
-export interface MaterialAvailabilityQuery {
-  actionStartDate: string
-  actionEndDate: string
-  excludeActionId?: string
-}
-
 const props = withDefaults(defineProps<{
   block: PlanerDrawerBlock | null
   days: PlanerDayOption[]
+  people?: PersonOption[]
+  materialCatalog?: PlanerMaterialCatalogItem[]
+  currentUserName?: string
+  live?: boolean
   mode?: 'edit' | 'create'
   subtitle?: string
   /**
    * Gesamter Zeitraum der Aktion (ISO-Daten `YYYY-MM-DD`).
-   * Wird für die Material-Verfügbarkeitsprüfung genutzt, damit Belegungen
-   * über die gesamte Aktion hinweg (nicht nur am Tag des Blocks) erkannt werden.
    */
   actionDateRange?: { start: string; end: string }
   actionId?: string
   /** Teilnehmeranzahl der Aktion, auf die Rezepte automatisch skaliert werden. */
-  // TODO(backend): Teilnehmeranzahl aus Aktionsdaten übergeben (später aus Anmeldungen berechnet)
   participantCount?: number
   /** Konflikt-Hinweis bei paralleler Bearbeitung durch andere Nutzende. */
   remoteConflict?: { kind: 'updated' | 'deleted' } | null
 }>(), {
+  people: () => [],
+  materialCatalog: () => [],
+  currentUserName: '',
+  live: false,
   mode: 'edit',
   remoteConflict: null,
 })
@@ -185,32 +187,6 @@ const isCreateMode = computed(() => props.mode === 'create')
 
 const ACCEPTED_FILES = '.pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt'
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024
-
-// TODO(backend): Platzhalter-Materialliste inkl. Verfügbarkeit später über Lager-/Buchungs-API laden
-// TODO(backend): Durch API-Abfrage gegen den gesamten Aktionszeitraum ersetzen:
-// `materialAvailabilityQuery` (actionStartDate..actionEndDate, excludeActionId).
-// Belegungen durch andere Aktionen in diesem Zeitraum setzen `blocked: true`
-// und reduzieren `available`. Buchungen innerhalb derselben Aktion dürfen nur
-// gegen die Gesamtmenge gegengerechnet werden (nicht pauschal blockieren).
-const materialAvailabilityQuery = computed<MaterialAvailabilityQuery | null>(() => {
-  if (!props.actionDateRange?.start || !props.actionDateRange?.end) return null
-  return {
-    actionStartDate: props.actionDateRange.start,
-    actionEndDate: props.actionDateRange.end,
-    excludeActionId: props.actionId,
-  }
-})
-
-const materialCatalog: MaterialCatalogItem[] = [
-  { id: 'seil-sisal', name: 'Seile (10m) — Sisal', unit: 'Stk.', category: 'Zelte', available: 12 },
-  { id: 'heringe-stahl', name: 'Heringe (Stahl)', unit: 'Stk.', category: 'Zelte', available: 24 },
-  { id: 'erste-hilfe', name: 'Erste-Hilfe-Set', unit: 'Stk.', category: 'Orga', available: 1 },
-  { id: 'jurtenstangen', name: 'Jurtenstangen', unit: 'Stk.', category: 'Zelte', available: 0, blocked: true },
-  { id: 'abspannseil', name: 'Abspannseil Kothe', unit: 'Stk.', category: 'Zelte', available: 20 },
-  { id: 'jurtenplane', name: 'Jurtenplane', unit: 'Stk.', category: 'Zelte', available: 4 },
-  { id: 'flatterband', name: 'Flatterband rot', unit: 'Roll.', category: 'Orga', available: 6 },
-  { id: 'walkie-talkies', name: 'Walkie-Talkies', unit: 'Stk.', category: 'Technik', available: 6 },
-]
 
 const materialCategories = [
   { label: 'Zelte', icon: Tent },
@@ -470,6 +446,7 @@ watch(
     draft.value = {
       ...props.block,
       people: [...props.block.people],
+      peopleUserIds: props.block.peopleUserIds ? [...props.block.peopleUserIds] : [],
       recipeIds: props.block.recipeIds?.length
         ? [...props.block.recipeIds]
         : (props.block.recipeId ? [props.block.recipeId] : []),
@@ -512,6 +489,7 @@ function emitUpdate() {
   emit('update', {
     ...draft.value,
     people: [...draft.value.people],
+    peopleUserIds: draft.value.peopleUserIds ? [...draft.value.peopleUserIds] : [],
     attachments: [...(draft.value.attachments ?? [])],
     materials: (draft.value.materials ?? []).map(m => ({ ...m })),
   })
@@ -531,6 +509,7 @@ function handleRecreateFromDeleted() {
   emit('recreateFromDeleted', {
     ...draft.value,
     people: [...draft.value.people],
+    peopleUserIds: draft.value.peopleUserIds ? [...draft.value.peopleUserIds] : [],
     attachments: [...(draft.value.attachments ?? [])],
     materials: (draft.value.materials ?? []).map(m => ({ ...m })),
   })
@@ -544,6 +523,7 @@ function handleCreate() {
     ...draft.value,
     title: draft.value.title.trim() || 'Neuer Block',
     people: [...draft.value.people],
+    peopleUserIds: draft.value.peopleUserIds ? [...draft.value.peopleUserIds] : [],
     attachments: [...(draft.value.attachments ?? [])],
     materials: (draft.value.materials ?? []).map(m => ({ ...m })),
   })
@@ -586,27 +566,36 @@ function handleTitleInput(event: Event) {
 // ── People helpers ──────────────────────────────────────
 function isPersonSelected(person: PersonOption): boolean {
   if (!draft.value) return false
-  return draft.value.people.includes(person.shortName) || draft.value.people.includes(person.name)
+  return Boolean(draft.value.peopleUserIds?.includes(person.id))
+    || draft.value.people.includes(person.shortName)
+    || draft.value.people.includes(person.name)
 }
 
 function togglePerson(person: PersonOption) {
   if (!draft.value) return
+  const currentIds = draft.value.peopleUserIds ?? []
   if (isPersonSelected(person)) {
-    draft.value.people = draft.value.people.filter(e => e !== person.shortName && e !== person.name)
+    draft.value.people = draft.value.people.filter(e => e !== person.shortName && e !== person.name && e !== person.id)
+    draft.value.peopleUserIds = currentIds.filter(id => id !== person.id)
   }
   else {
-    draft.value.people = [...draft.value.people, person.shortName]
+    draft.value.people = [...draft.value.people, person.name]
+    draft.value.peopleUserIds = currentIds.includes(person.id)
+      ? currentIds
+      : [...currentIds, person.id]
   }
   emitUpdate()
 }
 
 function removePerson(label: string) {
   if (!draft.value) return
+  const match = resolvePersonFromOptions(label, props.people)
   draft.value.people = draft.value.people.filter(e => e !== label)
+  if (match && draft.value.peopleUserIds) {
+    draft.value.peopleUserIds = draft.value.peopleUserIds.filter(id => id !== match.id)
+  }
   emitUpdate()
 }
-
-const { actionPeople } = useActionWorkgroups()
 
 const {
   query: personQuery,
@@ -617,7 +606,7 @@ const {
   reset: resetPeoplePicker,
 } = usePlanerPeoplePicker({
   open: peopleOpen,
-  people: actionPeople,
+  people: computed(() => props.people),
   isSelected: isPersonSelected,
   onToggle: togglePerson,
   blurOnEmptyEnter: true,
@@ -626,6 +615,10 @@ const {
 // ── Attachments helpers ─────────────────────────────────
 async function addFiles(files: File[]) {
   if (!draft.value) return
+  if (props.live) {
+    toast.info('Block-Anhänge werden im Backend noch nicht gespeichert.')
+    return
+  }
   const next = [...(draft.value.attachments ?? [])]
   for (const rawFile of files) {
     const file = await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
@@ -638,7 +631,7 @@ async function addFiles(files: File[]) {
       name: file.name,
       ext,
       sizeLabel: formatFileSize(file.size),
-      uploadedBy: 'Benjamin',
+      uploadedBy: props.currentUserName,
       url,
       isObjectUrl: true,
     })
@@ -649,6 +642,10 @@ async function addFiles(files: File[]) {
 
 function addLinkAttachment(attachment: PlanerAttachment) {
   if (!draft.value) return
+  if (props.live) {
+    toast.info('Block-Anhänge werden im Backend noch nicht gespeichert.')
+    return
+  }
   draft.value.attachments = [...(draft.value.attachments ?? []), attachment]
   emitUpdate()
 }
@@ -671,8 +668,8 @@ const activeMaterialRow = computed(() =>
 
 const filteredCatalog = computed(() => {
   const q = (activeMaterialRow.value?.name ?? '').trim().toLowerCase()
-  if (!q) return materialCatalog
-  return materialCatalog.filter(item =>
+  if (!q) return props.materialCatalog
+  return props.materialCatalog.filter(item =>
     item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q),
   )
 })
@@ -701,7 +698,7 @@ function focusMaterialName(rowId: string) {
   })
 }
 
-function selectCatalogMaterialForRow(row: PlanerBlockMaterial, item: MaterialCatalogItem) {
+function selectCatalogMaterialForRow(row: PlanerBlockMaterial, item: PlanerMaterialCatalogItem) {
   if (item.blocked) return
   row.name = item.name
   row.category = item.category
@@ -715,7 +712,7 @@ function selectCatalogMaterialForRow(row: PlanerBlockMaterial, item: MaterialCat
 
 function handleMaterialNameInput(row: PlanerBlockMaterial) {
   if (row.catalogId) {
-    const cat = materialCatalog.find(c => c.id === row.catalogId)
+    const cat = props.materialCatalog.find(c => c.id === row.catalogId)
     if (!cat || cat.name !== row.name) {
       row.catalogId = undefined
       row.maxAvailable = undefined
@@ -861,7 +858,9 @@ const selectedRecipes = computed<RecipeOption[]>(() =>
     .filter((r): r is RecipeOption => Boolean(r)),
 )
 
-const targetPortions = computed(() => props.participantCount ?? 42)
+const targetPortions = computed(() => (
+  props.participantCount && props.participantCount > 0 ? props.participantCount : 0
+))
 
 function getRecipeTags(recipe: RecipeOption): string[] {
   return (recipe.diet ?? '')
@@ -872,7 +871,7 @@ function getRecipeTags(recipe: RecipeOption): string[] {
 
 function getScaledRecipeIngredients(recipe: RecipeOption) {
   const base = recipe.portions
-  if (!base || base <= 0 || base === targetPortions.value) return recipe.ingredients
+  if (targetPortions.value <= 0 || !base || base <= 0 || base === targetPortions.value) return recipe.ingredients
   const factor = targetPortions.value / base
   return recipe.ingredients.map(item => ({
     ...item,
@@ -882,7 +881,7 @@ function getScaledRecipeIngredients(recipe: RecipeOption) {
 
 function getRecipeScalingTitle(recipe: RecipeOption): string | undefined {
   const base = recipe.portions
-  if (!base || base <= 0) return undefined
+  if (targetPortions.value <= 0 || !base || base <= 0) return undefined
   const factor = targetPortions.value / base
   const formatted = factor.toLocaleString('de-DE', {
     minimumFractionDigits: factor % 1 === 0 ? 0 : 1,
@@ -1328,9 +1327,9 @@ function confirmDelete() {
                   v-for="label in draft.people"
                   :key="label"
                   :name="label"
-                  :avatar="resolvePlanerPerson(label)?.avatar"
-                  :initials="resolvePlanerPerson(label)?.initials"
-                  :avatar-class="resolvePlanerPerson(label)?.avatarClass"
+                  :avatar="resolvePersonFromOptions(label, props.people)?.avatar"
+                  :initials="resolvePersonFromOptions(label, props.people)?.initials"
+                  :avatar-class="resolvePersonFromOptions(label, props.people)?.avatarClass"
                   variant="outline"
                   removable
                   @remove="removePerson(label)"
@@ -1484,6 +1483,7 @@ function confirmDelete() {
                 :attachments="draft.attachments ?? []"
                 :accepted-files="ACCEPTED_FILES"
                 :max-file-size-bytes="MAX_FILE_SIZE_BYTES"
+                :uploaded-by="props.currentUserName"
                 @add-files="addFiles"
                 @add-link="addLinkAttachment"
                 @remove="removeAttachment"
@@ -1594,6 +1594,12 @@ function confirmDelete() {
                             {{ catItem.available }} frei
                           </span>
                         </button>
+                        <p
+                          v-if="filteredCatalog.length === 0"
+                          class="px-2 py-3 text-center text-xs text-muted-foreground"
+                        >
+                          {{ props.materialCatalog.length === 0 ? 'Kein Material verfügbar' : 'Kein Material gefunden' }}
+                        </p>
                       </MenuScrollContainer>
                     </PopoverContent>
                   </Popover>
@@ -1776,7 +1782,7 @@ function confirmDelete() {
                           </span>
                         </span>
 
-                        <Tooltip>
+                        <Tooltip v-if="targetPortions > 0">
                           <TooltipTrigger as-child>
                             <span
                               class="flex shrink-0 items-center gap-1 tabular-nums text-muted-foreground"
@@ -1844,7 +1850,7 @@ function confirmDelete() {
           v-if="recipeDetailModalOpen"
           v-model:open="recipeDetailModalOpen"
           :recipe="detailRecipe"
-          :initial-portions="targetPortions"
+          :initial-portions="targetPortions > 0 ? targetPortions : undefined"
           :show-edit="false"
         />
       </template>

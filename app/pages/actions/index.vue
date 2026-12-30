@@ -77,6 +77,7 @@ const {
   saving: isCreatingAction,
   reload: reloadActions,
   createAction,
+  saveActionStickers,
 } = useActions()
 
 const demoCreatedActions = ref<ActionItem[]>([])
@@ -604,7 +605,7 @@ async function handleCreateSubmit() {
       />
 
       <template v-else>
-        <!-- Content: Yearly Calendar View with Month Stacks (Prototyp E10 + E11) -->
+        <!-- Content: Yearly Calendar View with Month Stacks -->
         <TabsContent value="cards" class="m-0">
           <EmptyState
             v-if="filteredAllActions.length === 0 && (activeFilterCount > 0 || searchQuery)"
@@ -619,11 +620,12 @@ async function handleCreateSubmit() {
             :actions="filteredAllActions"
             :years="availableYears"
             :skip-initial-scroll="restoredCardsScroll"
+            :save-stickers="saveActionStickers"
             @add-in-month="handleAddInMonth"
           />
         </TabsContent>
 
-        <!-- Content: Continuous Multi-Year Agenda View (Prototyp D14) -->
+        <!-- Content: Continuous Multi-Year Agenda View -->
         <TabsContent value="agenda" class="m-0">
           <EmptyState
             v-if="filteredAllActions.length === 0"

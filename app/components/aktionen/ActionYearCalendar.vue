@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ExternalLink, Plus, Sticker, X } from '@lucide/vue'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
@@ -18,6 +18,7 @@ import {
   getActionYear,
   type ActionItem,
 } from '@/lib/actionsData'
+import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
 
 interface CalendarMonthCell {
@@ -39,6 +40,7 @@ const props = defineProps<{
   actions: ActionItem[]
   years: number[]
   skipInitialScroll?: boolean
+  saveStickers?: (actionId: string, stickers: ActionSticker[]) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
 }>()
 
 const emit = defineEmits<{
@@ -49,10 +51,22 @@ const activeYear = defineModel<number>('year', { required: true })
 
 // Sticker editor modal state (opened via right-click context menu on ActionCard)
 const stickerModalOpen = ref(false)
-const stickerModalAction = ref<ActionItem | null>(null)
+const stickerModalActionId = ref<string | null>(null)
+const stickerModalAction = computed(() =>
+  stickerModalActionId.value
+    ? props.actions.find(action => action.id === stickerModalActionId.value) ?? null
+    : null,
+)
+
+watch(stickerModalAction, (action) => {
+  if (stickerModalOpen.value && !action) {
+    stickerModalOpen.value = false
+    stickerModalActionId.value = null
+  }
+})
 
 function openStickerModal(action: ActionItem) {
-  stickerModalAction.value = action
+  stickerModalActionId.value = action.id
   stickerModalOpen.value = true
 }
 
@@ -734,6 +748,7 @@ function getStackLayerClass(index: number, total: number): string {
     <ActionStickerModal
       v-model:open="stickerModalOpen"
       :action="stickerModalAction"
+      :save-stickers="props.saveStickers"
     />
   </div>
 </template>

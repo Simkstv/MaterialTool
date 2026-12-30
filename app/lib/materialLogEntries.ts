@@ -266,10 +266,15 @@ export function toTimelineLogEntry(
 export function isMaterialLogRevisionConflict(error: unknown): boolean {
   const failure = error as { statusCode?: number; status?: number; data?: { errorCode?: string } } | null
   const code = failure?.statusCode ?? failure?.status
-  return code === 409 && failure?.data?.errorCode === 'MATERIAL_LOG_REVISION_CONFLICT'
+  const errorCode = failure?.data?.errorCode
+  return code === 409
+    && (errorCode === 'MATERIAL_LOG_REVISION_CONFLICT' || errorCode === 'MATERIAL_GROUP_LOG_REVISION_CONFLICT')
 }
 
-export function materialLogErrorMessage(error: unknown): string {
+export function materialLogErrorMessage(
+  error: unknown,
+  fallback = 'Das Logbuch konnte nicht verarbeitet werden. Bitte versuche es erneut.',
+): string {
   if (error instanceof InvalidMaterialLogResponse) return error.message
   const failure = error as { statusCode?: number; status?: number; data?: { errorCode?: string } } | null
   switch (failure?.statusCode ?? failure?.status) {
@@ -278,11 +283,14 @@ export function materialLogErrorMessage(error: unknown): string {
     case 403: return 'Du hast keine Berechtigung für diese Logbuch-Aktion.'
     case 404: return 'Der Eintrag oder das Material ist nicht mehr verfügbar.'
     case 409:
-      if (failure?.data?.errorCode === 'MATERIAL_LOG_REVISION_CONFLICT') {
+      if (
+        failure?.data?.errorCode === 'MATERIAL_LOG_REVISION_CONFLICT'
+        || failure?.data?.errorCode === 'MATERIAL_GROUP_LOG_REVISION_CONFLICT'
+      ) {
         return 'Der Logbucheintrag wurde zwischenzeitlich geändert. Das Logbuch wurde aktualisiert.'
       }
       return 'Konflikt beim Speichern des Logbucheintrags. Bitte lade das Logbuch neu.'
-    default: return 'Das Logbuch konnte nicht verarbeitet werden. Bitte versuche es erneut.'
+    default: return fallback
   }
 }
 

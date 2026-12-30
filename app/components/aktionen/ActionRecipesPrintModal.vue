@@ -105,7 +105,7 @@ let activePrintCleanup: (() => void) | null = null
 const occurrences = computed<PrintableOccurrence[]>(() => {
   const result: PrintableOccurrence[] = []
 
-  for (const day of days) {
+  for (const day of days.value) {
     const dayEvents = events.value
       .filter(ev => ev.dayId === day.id)
       .sort((a, b) => a.startMinutes - b.startMinutes)

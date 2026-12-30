@@ -53,15 +53,20 @@ const props = withDefaults(defineProps<{
   maxFileSizeBytes?: number
   uploadedBy?: string
   columns?: 2 | 3
+  showLinkAction?: boolean
+  isUploading?: boolean
 }>(), {
   acceptedFiles: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
   maxFileSizeBytes: 15 * 1024 * 1024,
-  uploadedBy: 'Benjamin',
+  uploadedBy: '',
   columns: 2,
+  showLinkAction: true,
+  isUploading: false,
 })
 
 const emit = defineEmits<{
   addFiles: [files: File[]]
+  filesRejected: [files: File[]]
   addLink: [attachment: PlanerAttachment]
   remove: [id: string]
 }>()
@@ -291,8 +296,11 @@ function handleFileDrop(event: DragEvent) {
 }
 
 function emitValidFiles(files: FileList | File[]) {
-  const valid = Array.from(files).filter(f => f.size <= props.maxFileSizeBytes)
+  const all = Array.from(files)
+  const valid = all.filter(f => f.size <= props.maxFileSizeBytes)
+  const rejected = all.filter(f => f.size > props.maxFileSizeBytes)
   if (valid.length) emit('addFiles', valid)
+  if (rejected.length) emit('filesRejected', rejected)
 }
 
 function resetLinkForm() {
@@ -503,6 +511,7 @@ function maxFileSizeLabel(): string {
 
       <div class="flex items-center gap-1">
         <ResponsivePopover
+          v-if="props.showLinkAction"
           v-model:open="linkPopoverOpen"
           title="Link hinzufügen"
           align="end"
@@ -573,6 +582,7 @@ function maxFileSizeLabel(): string {
         </ResponsivePopover>
 
         <Separator
+          v-if="props.showLinkAction"
           orientation="vertical"
           class="mx-1 data-[orientation=vertical]:h-4"
         />
@@ -581,9 +591,17 @@ function maxFileSizeLabel(): string {
           type="button"
           variant="ghost"
           size="sm"
+          :disabled="props.isUploading"
           @click="fileInputRef?.click()"
         >
-          <Plus class="size-3.5" />
+          <Loader2
+            v-if="props.isUploading"
+            class="size-3.5 animate-spin"
+          />
+          <Plus
+            v-else
+            class="size-3.5"
+          />
           Datei
         </Button>
       </div>
@@ -738,13 +756,24 @@ function maxFileSizeLabel(): string {
     <button
       v-else
       type="button"
-      class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-4 text-center text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground active:bg-muted/60 active:text-foreground"
+      :disabled="props.isUploading"
+      class="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-transparent px-4 py-4 text-center text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground active:bg-muted/60 active:text-foreground disabled:pointer-events-none disabled:opacity-60"
       @click="fileInputRef?.click()"
     >
-      <Upload class="size-4 shrink-0" />
+      <Loader2
+        v-if="props.isUploading"
+        class="size-4 shrink-0 animate-spin"
+      />
+      <Upload
+        v-else
+        class="size-4 shrink-0"
+      />
       <span class="whitespace-nowrap text-sm">
-        Datei auswählen
-        <span class="text-xs text-muted-foreground/80">
+        {{ props.isUploading ? 'Wird hochgeladen …' : 'Datei auswählen' }}
+        <span
+          v-if="!props.isUploading"
+          class="text-xs text-muted-foreground/80"
+        >
           (max. {{ maxFileSizeLabel().replace(',0 ', ' ') }})
         </span>
       </span>
