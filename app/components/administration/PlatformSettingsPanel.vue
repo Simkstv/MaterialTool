@@ -120,9 +120,9 @@ onBeforeUnmount(reset)
             <Switch id="platform-organization-signup-enabled" v-model="organizationSignupEnabled" :disabled="!canEdit || saving" />
           </div>
           <div class="flex flex-col gap-2">
-            <Label for="platform-signup-notice">Öffentlicher Registrierungshinweis</Label>
+            <Label for="platform-signup-notice">Öffentlicher Hinweis</Label>
             <Input id="platform-signup-notice" v-model="signupNotice" :disabled="!canEdit || saving" maxlength="500" placeholder="Optionaler Hinweis" />
-            <p class="text-xs text-muted-foreground">Wird auch nicht angemeldeten Besuchern angezeigt. Keine vertraulichen Informationen eintragen. {{ signupNotice.length }}/500 Zeichen.</p>
+            <p class="text-xs text-muted-foreground">Erscheint als Banner im Login und in den Formularen „Account anfragen“ und „Organisation anfragen“, auch wenn die Anfragen deaktiviert sind. Jeder kann ihn ohne Anmeldung lesen. Keine vertraulichen Informationen eintragen. {{ signupNotice.length }}/500 Zeichen.</p>
             <p v-if="!valid" role="alert" class="text-sm text-destructive">Der Hinweis enthält ungültige Zeichen oder ist zu lang.</p>
           </div>
           <p v-if="stored.updatedAt" class="text-xs text-muted-foreground">Zuletzt gespeichert: {{ formatDateDe(stored.updatedAt, { dateStyle: 'short', timeStyle: 'medium' }) }}</p>

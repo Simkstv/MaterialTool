@@ -4,6 +4,7 @@ import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { cn } from '@/lib/utils'
 import { Info, LoaderCircle, RefreshCw } from '@lucide/vue'
 import AuthFooter from '@/components/auth/AuthFooter.vue'
+import AuthNoticeBanner from '@/components/auth/AuthNoticeBanner.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
 import {
   PASSWORD_MAX_LENGTH,
@@ -218,7 +219,9 @@ async function handleSignup() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card>
+    <Card class="overflow-hidden">
+      <AuthNoticeBanner :notice="signupNotice" />
+
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">
         <CardTitle class="text-2xl font-semibold">
@@ -235,9 +238,6 @@ async function handleSignup() {
       <CardContent>
         <form @submit.prevent="handleSignup">
           <FieldGroup class="gap-5">
-            <Alert v-if="signupNotice" role="status">
-              <AlertDescription>{{ signupNotice }}</AlertDescription>
-            </Alert>
             <!-- Name -->
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field class="gap-2">

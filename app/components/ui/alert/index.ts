@@ -15,6 +15,9 @@ export const alertVariants = cva(
           "border-destructive/30 bg-destructive/10 text-destructive [&>svg]:text-current *:data-[slot=alert-description]:text-destructive",
         success:
           "border-brand-mint-ring bg-brand-mint text-brand-mint-foreground [&>svg]:text-current *:data-[slot=alert-description]:text-brand-mint-foreground",
+        // Randloser Hinweisstreifen über die volle Breite eines Containers
+        banner:
+          "rounded-none border-0 bg-brand-amber px-6 text-brand-amber-foreground *:data-[slot=alert-description]:text-brand-amber-foreground",
       },
     },
     defaultVariants: {
