@@ -1,17 +1,28 @@
+<script setup lang="ts">
+import { Building2, Users } from '@lucide/vue'
+import AdministrationSections from '@/components/common/AdministrationSections.vue'
+import PageHeader from '@/components/common/PageHeader.vue'
+
+const { activeOrganization } = useCurrentUser()
+
+const sections = [
+  {
+    title: 'Organisationsübersicht',
+    description: 'Stammdaten und freigeschaltete Module deiner aktiven Organisation ansehen.',
+    path: '/admin/OrganisationsManagement',
+    icon: Building2,
+  },
+  {
+    title: 'Benutzerverwaltung',
+    description: 'Mitglieder verwalten und Organisationsadministratorrechte zuweisen.',
+    path: '/admin/UserManagement',
+    icon: Users,
+  },
+] as const
+</script>
+
 <template>
-  <div class="flex flex-col gap-4">
-
-    <h1 class="text-2xl font-bold">
-      Administration
-    </h1>
-
-    <div class="grid auto-rows-min gap-4 md:grid-cols-3">
-      <div class="bg-muted/50 aspect-video rounded-xl" />
-      <div class="bg-muted/50 aspect-video rounded-xl" />
-      <div class="bg-muted/50 aspect-video rounded-xl" />
-    </div>
-
-    <div class="bg-muted/50 min-h-96 rounded-xl" />
-
-  </div>
+  <PageHeader title="Stammesverwaltung" :meta="activeOrganization?.name ?? 'Keine Organisation ausgewählt'">
+    <AdministrationSections :sections="sections" />
+  </PageHeader>
 </template>

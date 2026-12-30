@@ -112,13 +112,13 @@
 - [x] Demo-Daten und Simulationsfunktionen aus dem Produktivmodus entfernen
 
 ## P3 – Administration und Stammdaten
-- [ ] Organisationsdaten nachträglich bearbeiten
-- [ ] Organisationen archivieren bzw. sperren
+- [x] Organisationsdaten nachträglich bearbeiten (Plattformadministration: Name, Slug, Beschreibung und Logo; Laufzeitprüfung noch offen)
+- [x] Organisationen archivieren bzw. sperren (reversible Statuswechsel mit serverseitiger Autorisierung und Audit-Einträgen; Laufzeitprüfung noch offen)
 - [ ] Individuelle Organisationsrollen verwalten
 - [ ] Rollenberechtigungen verwalten
 - [ ] Globale Systemeinstellungen speichern
 - [ ] Audit-Log im Frontend anzeigen
-- [ ] Organisationsadministrations-Startseite fertigstellen
+- [x] Organisationsadministrations-Startseite fertigstellen (Stammesverwaltung mit Organisationsübersicht, Modulstatus und Verlinkung der Mitgliederverwaltung; Browserprüfung noch offen)
 - [ ] Stammdatenverwaltung fertigstellen
 
 ## P3 – Inventur und Dashboard

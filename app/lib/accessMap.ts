@@ -70,16 +70,16 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/inventur': { scope: 'organization', permissions: ['Inventory.view'] },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 
-  '/admin': organizationAdminRule,
-  '/admin/OrganisationsManagement': organizationAdminRule,
-  '/admin/UserManagement': {
+  '/admin': {
     ...organizationAdminRule,
     navigation: {
-      title: 'Stammes-Benutzerverwaltung',
+      title: 'Stammesverwaltung',
       group: 'Verwaltung',
       icon: Users,
     },
   },
+  '/admin/OrganisationsManagement': organizationAdminRule,
+  '/admin/UserManagement': organizationAdminRule,
 
   // Tool-Verwaltung (in der Sidebar als ein Eintrag zusammengefasst)
 
