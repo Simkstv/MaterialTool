@@ -97,6 +97,8 @@ const timeTicks = [
   '24:00',
 ]
 
+const route = useRoute()
+const router = useRouter()
 const { user } = useCurrentUser()
 const {
   days,
@@ -1146,6 +1148,33 @@ function handleActivateBlock(ev: PlanerEvent, initialTab?: PlanerBlockIndicatorT
   selectedIds.value = [ev.id]
   openEditModal(ev, undefined, initialTab)
 }
+
+let deepLinkDrawerTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  [() => route.query.block, () => route.query.drawerTab, () => events.value.length],
+  () => {
+    const rawBlockId = route.query.block
+    if (typeof rawBlockId !== 'string' || !rawBlockId.trim()) return
+    const target = events.value.find(ev => ev.id === rawBlockId)
+    if (!target) return
+    const rawTab = route.query.drawerTab
+    const validTab: PlanerBlockIndicatorTab | undefined
+      = rawTab === 'material' || rawTab === 'overview' || rawTab === 'recipe'
+        ? rawTab
+        : undefined
+    if (deepLinkDrawerTimer) clearTimeout(deepLinkDrawerTimer)
+    const nextQuery = { ...route.query }
+    delete nextQuery.block
+    delete nextQuery.drawerTab
+    router.replace({ query: nextQuery })
+    deepLinkDrawerTimer = setTimeout(() => {
+      deepLinkDrawerTimer = null
+      openEditModal(target, undefined, validTab)
+    }, 220)
+  },
+  { immediate: true, flush: 'post' },
+)
 
 function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
   if (isLiveMode.value) {
@@ -2957,6 +2986,10 @@ function cleanupDragListeners() {
 }
 
 onBeforeUnmount(() => {
+  if (deepLinkDrawerTimer) {
+    clearTimeout(deepLinkDrawerTimer)
+    deepLinkDrawerTimer = null
+  }
   clearDrawerSaveFeedbackTimer()
   cleanupDragListeners()
   cleanupMarqueeListeners()

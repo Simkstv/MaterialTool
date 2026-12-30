@@ -8,6 +8,7 @@ const props = withDefaults(defineProps<{
   placeholder?: string
   ariaLabel?: string
   variant?: 'default' | 'subtle'
+  size?: 'default' | 'sm'
   type?: 'text' | 'search'
   enterkeyhint?: 'search' | 'enter' | 'done' | 'go' | 'next' | 'previous' | 'send'
   clearable?: boolean
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<{
   placeholder: 'Suchen …',
   ariaLabel: 'Suchen',
   variant: 'default',
+  size: 'default',
   type: 'text',
   enterkeyhint: undefined,
   clearable: false,
@@ -136,6 +138,7 @@ defineExpose({
       :disabled="props.disabled"
       :class="cn(
         'pl-8',
+        props.size === 'sm' && 'h-8 text-sm',
         props.clearable && 'pr-10 [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden',
         props.inputClass,
       )"

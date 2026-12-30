@@ -104,6 +104,7 @@ const ActionOverview = defineAsyncComponent(() => import('@/components/aktionen/
 const ActionPlaner = defineAsyncComponent(() => import('@/components/aktionen/ActionPlaner.vue'))
 const ActionRecipesPrintModal = defineAsyncComponent(() => import('@/components/aktionen/ActionRecipesPrintModal.vue'))
 const ActionShoppingList = defineAsyncComponent(() => import('@/components/aktionen/ActionShoppingList.vue'))
+const ActionMaterialList = defineAsyncComponent(() => import('@/components/aktionen/ActionMaterialList.vue'))
 
 definePageMeta({
   hideMobileBottomNav: true,
@@ -997,41 +998,46 @@ const availableGroups = computed(() =>
   materialGroups.state.value.status === 'ready' ? materialGroups.state.value.groups : [],
 )
 
-const materialKind = ref<'material' | 'group'>('material')
-const selectedMaterialRef = ref('')
-const materialQuantity = ref('1')
-const materialNote = ref('')
+const actionMaterialCatalogOptions = computed(() => [
+  ...availableGroups.value.map(g => ({
+    key: `group:${g.id}`,
+    kind: 'group' as const,
+    refId: g.id,
+    name: g.name,
+    subtitle: 'Komplette Gruppe',
+  })),
+  ...availableMaterials.value.map(m => ({
+    key: `material:${m.id}`,
+    kind: 'material' as const,
+    refId: m.id,
+    name: m.name,
+    category: m.category,
+    subtitle: m.category || 'Einzelmaterial',
+  })),
+])
 
-async function handleAddMaterialItem() {
+async function handleCreateMaterialItemPayload(payload: {
+  materialId: number | null
+  groupId: number | null
+  quantity: number
+  note?: string
+}) {
   const ctx = detailContext.value
   const current = detail.value
   if (!ctx || !current) return
-  const refId = Number(selectedMaterialRef.value)
-  const quantity = Number(materialQuantity.value)
-  if (!Number.isInteger(refId) || refId <= 0) {
-    toast.error(materialKind.value === 'material' ? 'Bitte wähle ein Material.' : 'Bitte wähle eine Materialgruppe.')
-    return
-  }
-  if (!Number.isInteger(quantity) || quantity <= 0) {
-    toast.error('Bitte gib eine gültige Menge (mind. 1) ein.')
-    return
-  }
   isMutatingChild.value = true
   try {
     const created = await actionApi.createMaterialItem(ctx.organizationId, ctx.actionId, {
-      materialId: materialKind.value === 'material' ? refId : null,
-      groupId: materialKind.value === 'group' ? refId : null,
-      quantity,
-      note: materialNote.value.trim(),
+      materialId: payload.materialId,
+      groupId: payload.groupId,
+      quantity: payload.quantity,
+      note: payload.note ?? '',
     })
     liveDetailState.value = {
       status: 'ready',
       item: { ...current, hasContent: true, materialItems: [...current.materialItems, created] },
       error: '',
     }
-    selectedMaterialRef.value = ''
-    materialQuantity.value = '1'
-    materialNote.value = ''
     toast.success('Material hinzugefügt')
   }
   catch (error) {
@@ -1040,6 +1046,48 @@ async function handleAddMaterialItem() {
   finally {
     isMutatingChild.value = false
   }
+}
+
+async function handleUpdateMaterialItemQuantity(item: ActionMaterialItemApiDto, quantity: number, position?: number) {
+  const ctx = detailContext.value
+  const current = detail.value
+  if (!ctx || !current) return
+  isMutatingChild.value = true
+  try {
+    const updated = await actionApi.updateMaterialItem(ctx.organizationId, ctx.actionId, item.id, {
+      materialId: item.materialId,
+      groupId: item.groupId,
+      quantity,
+      note: item.note,
+      position: position ?? item.position,
+      revision: item.revision,
+    })
+    liveDetailState.value = {
+      status: 'ready',
+      item: {
+        ...current,
+        materialItems: current.materialItems.map(i => (i.id === item.id ? updated : i)),
+      },
+      error: '',
+    }
+  }
+  catch (error) {
+    toast.error(formatActionApiError(error, 'Menge konnte nicht aktualisiert werden.'))
+  }
+  finally {
+    isMutatingChild.value = false
+  }
+}
+
+function handleOpenPlanerBlock(blockId: string) {
+  router.replace({
+    query: {
+      ...route.query,
+      tab: 'calendar',
+      block: blockId,
+      drawerTab: 'material',
+    },
+  })
 }
 
 async function handleDeleteMaterialItem(item: ActionMaterialItemApiDto) {
@@ -1715,113 +1763,20 @@ watch(activeTab, (tab) => {
         </TabsContent>
 
         <!-- Materialliste -->
-        <TabsContent value="materiallist" class="m-0 min-h-0 flex-1 overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:pt-4 md:pb-4">
-          <div v-if="frontendOnly">
-            Materialliste
-          </div>
-          <div v-else-if="detail" class="flex flex-col gap-4">
-            <Card class="flex flex-col gap-3 p-4">
-              <h2 class="text-sm font-semibold text-foreground">
-                Material oder Materialgruppe zuordnen
-              </h2>
-              <form class="grid grid-cols-1 gap-2 sm:grid-cols-12" @submit.prevent="handleAddMaterialItem">
-                <Select v-model="materialKind">
-                  <SelectTrigger class="sm:col-span-2" aria-label="Art wählen">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="material">Material</SelectItem>
-                    <SelectItem value="group">Gruppe</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select v-model="selectedMaterialRef">
-                  <SelectTrigger class="sm:col-span-4" aria-label="Material oder Gruppe wählen">
-                    <SelectValue :placeholder="materialKind === 'material' ? 'Material wählen …' : 'Gruppe wählen …'" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <template v-if="materialKind === 'material'">
-                      <SelectItem v-for="m in availableMaterials" :key="m.id" :value="String(m.id)">
-                        {{ m.name }}
-                      </SelectItem>
-                    </template>
-                    <template v-else>
-                      <SelectItem v-for="g in availableGroups" :key="g.id" :value="String(g.id)">
-                        {{ g.name }}
-                      </SelectItem>
-                    </template>
-                  </SelectContent>
-                </Select>
-                <Input
-                  v-model="materialQuantity"
-                  type="number"
-                  min="1"
-                  max="100000"
-                  aria-label="Menge"
-                  class="sm:col-span-2"
-                />
-                <Input
-                  v-model="materialNote"
-                  placeholder="Notiz (optional)"
-                  aria-label="Notiz"
-                  maxlength="500"
-                  class="sm:col-span-2"
-                />
-                <Button type="submit" size="sm" class="sm:col-span-2" :disabled="!selectedMaterialRef || isMutatingChild">
-                  <Plus class="size-4" />
-                  Hinzufügen
-                </Button>
-              </form>
-            </Card>
-
-            <Card class="flex flex-col gap-3 p-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-foreground">
-                  Zugeordnetes Material
-                </h2>
-                <Badge variant="secondary" class="tabular-nums">
-                  {{ detail.materialItems.length }}
-                </Badge>
-              </div>
-              <div v-if="detail.materialItems.length === 0" class="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                Noch kein Material mit dieser Aktion verknüpft.
-              </div>
-              <ul v-else class="flex flex-col gap-2">
-                <li
-                  v-for="item in detail.materialItems"
-                  :key="item.id"
-                  class="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5"
-                >
-                  <Package class="size-4 shrink-0 text-muted-foreground" />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2">
-                      <span class="truncate text-sm font-medium text-foreground">{{ item.name }}</span>
-                      <Badge variant="outline" size="sm">
-                        {{ item.kind === 'group' ? 'Gruppe' : 'Material' }}
-                      </Badge>
-                      <Badge v-if="item.isArchived" variant="destructive" size="sm">
-                        Archiviert
-                      </Badge>
-                    </div>
-                    <p v-if="item.note" class="text-xs text-muted-foreground">
-                      {{ item.note }}
-                    </p>
-                  </div>
-                  <span class="text-sm font-medium tabular-nums text-foreground">
-                    {{ item.quantity }}×
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    class="text-muted-foreground hover:text-destructive"
-                    :aria-label="`${item.name} entfernen`"
-                    @click="handleDeleteMaterialItem(item)"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </Button>
-                </li>
-              </ul>
-            </Card>
-          </div>
+        <TabsContent value="materiallist" class="m-0 -mx-4 min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:-mx-4 md:px-4 md:pb-4">
+          <ActionMaterialList
+            :action-id="actionId"
+            :action-title="actionTitle"
+            :action-date-range="actionDateRange"
+            :live="!frontendOnly"
+            :remote-items="detail?.materialItems ?? []"
+            :catalog-options="actionMaterialCatalogOptions"
+            :busy="isMutatingChild"
+            @open-planer-block="handleOpenPlanerBlock"
+            @create-remote-item="handleCreateMaterialItemPayload"
+            @update-remote-item="handleUpdateMaterialItemQuantity"
+            @delete-remote-item="handleDeleteMaterialItem"
+          />
         </TabsContent>
 
         <!-- Teilnehmende & Arbeitskreise -->
