@@ -589,9 +589,7 @@ function getStackLayerClass(index: number, total: number): string {
                   'text-[11px] font-semibold leading-4 tracking-[0.06em]',
                   cell.isCurrent
                     ? 'text-foreground'
-                    : cell.actions.length > 0
-                      ? 'text-muted-foreground'
-                      : 'text-muted-foreground/60',
+                    : 'text-muted-foreground',
                 )"
               >
                 {{ cell.label }}
@@ -660,7 +658,7 @@ function getStackLayerClass(index: number, total: number): string {
             :aria-label="`${cell.fullName} ${cell.year}: ${cell.actions.length} Aktionen anzeigen`"
             @click="openMonthOverlay(cell.key)"
           >
-            <div class="relative aspect-[1.68/1] w-full">
+            <div class="relative aspect-[1.68/1] w-full" inert>
               <div
                 v-for="(item, idx) in cell.stackPreview"
                 :key="item.id"

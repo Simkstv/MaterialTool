@@ -5,7 +5,6 @@ import 'vue-sonner/style.css'
 import { Toaster } from '@/components/ui/sonner'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
-import { MOCK_ACTIONS } from '@/lib/actionsData'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
 
 useColorMode({
@@ -78,17 +77,11 @@ onMounted(() => {
 
     if (goingIn) {
       const targetId = extractActionId(to.path)
-      const fallbackColor = targetId
-        ? MOCK_ACTIONS.find(action => action.id === targetId)?.color ?? null
-        : null
-      setTransitionActionId(targetId, transitionActionColor.value ?? fallbackColor)
+      setTransitionActionId(targetId, transitionActionColor.value ?? null)
     }
     else if (goingOut) {
       const sourceId = extractActionId(from.path)
-      const fallbackColor = sourceId
-        ? MOCK_ACTIONS.find(action => action.id === sourceId)?.color ?? null
-        : null
-      setTransitionActionId(sourceId, transitionActionColor.value ?? fallbackColor)
+      setTransitionActionId(sourceId, transitionActionColor.value ?? null)
     }
 
     if (isMobile) {

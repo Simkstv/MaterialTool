@@ -332,13 +332,6 @@
       }
     }
   }
-
-  .scrollbar-hide-x {
-    &::-webkit-scrollbar:horizontal {
-      height: 0;
-      display: none;
-    }
-  }
 }
 
 /* Pure GPU-composited sheet & overlay transitions (no filter: blur from tw-animate-css) */

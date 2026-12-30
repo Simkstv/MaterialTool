@@ -68,7 +68,7 @@ async function changeOrganization(id: string) {
               size="lg"
               :tooltip="activeOrganization?.name ?? 'Keine Organisation'"
               class="h-10 min-w-0 flex-1 gap-2.5 rounded-lg px-1.5 hover:bg-muted/70 data-[state=open]:bg-muted/70 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:p-0!"
-              aria-label="Stamm wechseln"
+              title="Stamm wechseln"
               :disabled="switchingOrganization"
             >
               <div
