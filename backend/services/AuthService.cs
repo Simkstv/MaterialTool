@@ -193,7 +193,9 @@ public sealed class AuthService(
 
     var newHash = passwordHasher.HashPassword(user, request.NewPassword!);
     await users.ChangeOwnPasswordAsync(user.Id, newHash, ct);
-    user.PasswordHash = newHash;
-    return user;
+
+    // Neu laden: Der Passwortwechsel erhöht auch die Sitzungsversion.
+    return await users.FindByIdAsync(user.Id, ct)
+      ?? throw new AppException(401, "UNAUTHORIZED", "Deine Sitzung ist abgelaufen.");
   }
 }

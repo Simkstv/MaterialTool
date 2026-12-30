@@ -320,6 +320,16 @@ export function canTransitionRepairStatus(
   return permissions.canEdit || permissions.canResolve || (permissions.isOwner && permissions.canEditOwn)
 }
 
+/** Muss zur Prüfung in UpdateDamageStatusAsync (Backend) passen. */
+export function canUpdateDamageMaterialStatus(
+  nextRepairStatus: RepairStatus,
+  nextMaterialStatus: string | undefined,
+  canEditMaterial: boolean,
+): boolean {
+  if (canEditMaterial) return true
+  return nextRepairStatus === 'resolved' && (nextMaterialStatus ?? 'Im Lager') === 'Im Lager'
+}
+
 function asObject(value: unknown, message: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(message)
   return value as Record<string, unknown>
