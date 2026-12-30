@@ -102,6 +102,7 @@ const {
   events,
   defaultPortions,
   isLiveMode,
+  liveContext,
   contextKey,
   plannerState,
   actionDateRange,
@@ -3589,6 +3590,7 @@ onBeforeUnmount(() => {
       :material-catalog="materialCatalog"
       :current-user-name="currentUserName"
       :live="isLiveMode"
+      :attachment-context="liveContext"
       :action-date-range="drawerActionDateRange"
       :participant-count="defaultPortions"
       :mode="isDrawerCreateMode ? 'create' : 'edit'"

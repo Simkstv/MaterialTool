@@ -23,6 +23,7 @@ import {
   type ActionWritePayload,
 } from '@/lib/actionsApiModel'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
+import { assertUnsignedBigIntId } from '@/lib/actionPlannerModel'
 
 const options = {
   credentials: 'same-origin',
@@ -197,20 +198,32 @@ export const actionApi = {
     })
   },
 
+  async getBlockAttachments(organizationId: string, actionId: string, blockId: string): Promise<ActionAttachmentMetaApiDto[]> {
+    const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/attachments`, {
+      ...options,
+      query: { blockId: assertUnsignedBigIntId(blockId, 'Planerblock-ID') },
+    })
+    if (!Array.isArray(raw)) throw new Error('Ungültige Anhangsdaten.')
+    return raw.map(item => mapActionAttachmentMeta(item, organizationId, actionId))
+  },
+
   async uploadAttachment(
     organizationId: string,
     actionId: string,
     payload: ActionAttachmentUploadPayload,
+    blockId?: string,
   ): Promise<ActionAttachmentMetaApiDto> {
     const raw = await $fetch(`${actionDetailPath(organizationId, actionId)}/attachments`, {
       ...mutationOptions(),
       method: 'POST',
       body: payload,
+      query: blockId ? { blockId: assertUnsignedBigIntId(blockId, 'Planerblock-ID') } : undefined,
       timeout: 60_000,
     })
     return mapActionAttachmentMeta(raw, organizationId, actionId)
   },
 
+<<<<<<< HEAD
   async createLinkAttachment(
     organizationId: string,
     actionId: string,
@@ -226,6 +239,11 @@ export const actionApi = {
 
   attachmentDownloadUrl(organizationId: string, actionId: string, attachmentId: string): string {
     return actionAttachmentPath(organizationId, actionId, attachmentId)
+=======
+  attachmentDownloadUrl(organizationId: string, actionId: string, attachmentId: string, blockId?: string): string {
+    const path = actionAttachmentPath(organizationId, actionId, attachmentId)
+    return blockId ? `${path}?blockId=${assertUnsignedBigIntId(blockId, 'Planerblock-ID')}` : path
+>>>>>>> a248ebe0c57ca2ff56207c6fc5abb0e51f072546
   },
 
   async archiveAttachment(
@@ -233,11 +251,12 @@ export const actionApi = {
     actionId: string,
     attachmentId: string,
     revision: number,
+    blockId?: string,
   ): Promise<void> {
     await $fetch(actionAttachmentPath(organizationId, actionId, attachmentId), {
       ...mutationOptions(),
       method: 'DELETE',
-      query: { revision },
+      query: { revision, ...(blockId ? { blockId: assertUnsignedBigIntId(blockId, 'Planerblock-ID') } : {}) },
     })
   },
 

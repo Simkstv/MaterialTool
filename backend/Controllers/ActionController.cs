@@ -347,19 +347,30 @@ public sealed class ActionController(
   // Attachments (strict 5 MB limit, allowlist, inline PDF/image preview + external links)
   // --------------------------------------------------
 
+  [HttpGet("{actionId}/attachments")]
+  public async Task<IActionResult> GetAttachments(ulong organizationId, ulong actionId, [FromQuery] ulong? blockId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (blockId == 0) return BadRequest();
+    return Ok(await actionRepository.GetAttachmentsAsync(userId, organizationId, actionId, blockId, ct));
+  }
+
   [HttpPost("{actionId}/attachments")]
   [RequestSizeLimit(8_000_000)]
   public async Task<IActionResult> UploadAttachment(
     ulong organizationId,
     ulong actionId,
     [FromBody] ActionAttachmentUploadRequest request,
+    [FromQuery] ulong? blockId,
     CancellationToken ct
   )
   {
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (blockId == 0) return BadRequest();
     var values = request.Validate();
-    var created = await actionRepository.CreateAttachmentAsync(userId, organizationId, actionId, values, ct);
+    var created = await actionRepository.CreateAttachmentAsync(userId, organizationId, actionId, values, ct, blockId);
     PublishActionDetailChanged("action.attachment.changed", organizationId, actionId, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
@@ -386,14 +397,20 @@ public sealed class ActionController(
     ulong organizationId,
     ulong actionId,
     ulong attachmentId,
+    [FromQuery] ulong? blockId,
     CancellationToken ct
   )
   {
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId, actionId);
+<<<<<<< HEAD
     if (attachmentId == 0) return BadRequest();
     var file = await actionRepository.DownloadAttachmentAsync(userId, organizationId, actionId, attachmentId, ct);
     var isInline = InlineAttachmentContentTypes.Contains(file.ContentType);
+=======
+    if (attachmentId == 0 || blockId == 0) return BadRequest();
+    var file = await actionRepository.DownloadAttachmentAsync(userId, organizationId, actionId, attachmentId, ct, blockId);
+>>>>>>> a248ebe0c57ca2ff56207c6fc5abb0e51f072546
     Response.Headers["X-Content-Type-Options"] = "nosniff";
     if (!isInline)
     {
@@ -411,13 +428,15 @@ public sealed class ActionController(
     ulong actionId,
     ulong attachmentId,
     [FromQuery] uint revision,
+    [FromQuery] ulong? blockId,
     CancellationToken ct
   )
   {
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (blockId == 0) return BadRequest();
     ActionValidation.RequireEntityRevision(attachmentId, revision, "INVALID_ATTACHMENT_REVISION");
-    await actionRepository.ArchiveAttachmentAsync(userId, organizationId, actionId, attachmentId, revision, ct);
+    await actionRepository.ArchiveAttachmentAsync(userId, organizationId, actionId, attachmentId, revision, ct, blockId);
     PublishActionDetailChanged("action.attachment.changed", organizationId, actionId, attachmentId.ToString(), revision + 1, userId);
     return NoContent();
   }

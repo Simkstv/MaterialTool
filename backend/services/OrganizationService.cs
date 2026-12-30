@@ -14,9 +14,45 @@ public sealed class OrganizationService(UserRepository users)
     CancellationToken ct = default
   )
   {
-    var name = request.Name?.Trim() ?? string.Empty;
-    var slug = request.Slug?.Trim() ?? string.Empty;
-    var description = request.Description?.Trim();
+    var (name, slug, description) = ValidateDetails(request.Name, request.Slug, request.Description);
+
+    // Reject non-admin callers before processing image data; the repository
+    // repeats authorization inside the actual write transaction.
+    await users.ValidateAdminScopeAsync(actorId, null, ct);
+    var logo = OrganizationLogo.Decode(request.LogoPngBase64);
+    return await users.CreateOrganizationAsync(actorId, name, slug,
+      description, logo, ct);
+  }
+
+  public Task<CreatedOrganizationDto[]> ListAsync(ulong actorId, CancellationToken ct) =>
+    users.ListPlatformOrganizationsAsync(actorId, ct);
+
+  public Task<CreatedOrganizationDto> UpdateStatusAsync(ulong actorId, ulong organizationId,
+    UpdateOrganizationStatusRequest request, CancellationToken ct)
+  {
+    if (request.Status is not ("active" or "suspended" or "archived") ||
+        request.ExpectedStatus is not ("active" or "suspended" or "archived"))
+      throw Invalid("Ungültiger Organisationsstatus.");
+    return users.UpdateOrganizationStatusAsync(actorId, organizationId,
+      request.Status, request.ExpectedStatus, ct);
+  }
+
+  public Task<CreatedOrganizationDto> GetDetailsAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
+    users.GetOrganizationDetailsAsync(actorId, organizationId, ct);
+
+  public Task<CreatedOrganizationDto> UpdateDetailsAsync(ulong actorId, ulong organizationId,
+    UpdateOrganizationDetailsRequest request, CancellationToken ct)
+  {
+    var (name, slug, description) = ValidateDetails(request.Name, request.Slug, request.Description);
+    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, ct);
+  }
+
+  private static (string Name, string Slug, string? Description) ValidateDetails(
+    string? rawName, string? rawSlug, string? rawDescription)
+  {
+    var name = rawName?.Trim() ?? string.Empty;
+    var slug = rawSlug?.Trim() ?? string.Empty;
+    var description = rawDescription?.Trim();
 
     if (name.Length is < 1 or > 150 || name.Any(char.IsControl))
       throw Invalid("Bitte gib einen gültigen Organisationsnamen ein.");
@@ -28,12 +64,7 @@ public sealed class OrganizationService(UserRepository users)
     if (description?.Length > 2000)
       throw Invalid("Die Beschreibung darf höchstens 2000 Zeichen enthalten.");
 
-    // Reject non-admin callers before processing image data; the repository
-    // repeats authorization inside the actual write transaction.
-    await users.ValidateAdminScopeAsync(actorId, null, ct);
-    var logo = OrganizationLogo.Decode(request.LogoPngBase64);
-    return await users.CreateOrganizationAsync(actorId, name, slug,
-      string.IsNullOrEmpty(description) ? null : description, logo, ct);
+    return (name, slug, string.IsNullOrEmpty(description) ? null : description);
   }
 
   public async Task<string> UpdateLogoAsync(ulong actorId, ulong organizationId,

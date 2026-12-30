@@ -328,6 +328,7 @@ function handleFileDrop(event: DragEvent) {
 }
 
 function emitValidFiles(files: FileList | File[]) {
+  if (props.isUploading) return
   const all = Array.from(files)
   const valid = all.filter(f => f.size <= props.maxFileSizeBytes)
   const rejected = all.filter(f => f.size > props.maxFileSizeBytes)
@@ -685,6 +686,7 @@ function maxFileSizeLabel(): string {
               size="icon-xs"
               class="text-muted-foreground hover:text-destructive"
               :aria-label="`${att.name} löschen`"
+              :disabled="props.isUploading"
               @click="emit('remove', att.id)"
             >
               <Trash2 class="size-3.5" />

@@ -65,6 +65,10 @@ public sealed class RealtimeEventsController(
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+          // Close stale subscriptions after a status change, including the
+          // small race between initial authorization and broker subscription.
+          try { await EnsureAuthorizedAsync(userId, organizationId, actionId.HasValue, ct); }
+          catch (AppException) { break; }
           await Response.WriteAsync(": ping\n\n", ct);
           await Response.Body.FlushAsync(ct);
           continue;
@@ -72,8 +76,15 @@ public sealed class RealtimeEventsController(
 
         if (!hasEvent) break;
 
+        // Recheck the organization before forwarding ordinary data events.
+        // The lifecycle notification itself contains only the new status.
         while (reader.TryRead(out var evt))
         {
+          if (evt.Type != "organization.status.changed")
+          {
+            try { await EnsureAuthorizedAsync(userId, organizationId, actionId.HasValue, ct); }
+            catch (AppException) { return; }
+          }
           var json = JsonSerializer.Serialize(evt, JsonOptions);
           await Response.WriteAsync($"data: {json}\n\n", ct);
         }
