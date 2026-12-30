@@ -624,6 +624,7 @@ public sealed class ActionPlannerRepository(
     ExecuteAuthorizedAsync<IReadOnlyList<ActionPlannerPersonOptionDto>>(actorId, orgId, async (c, t) =>
     {
       await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+      var includeEmail = await ActionRepository.CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct);
 
       var people = new List<ActionPlannerPersonOptionDto>();
       await using var cmd = Command(c, t, """
@@ -650,7 +651,7 @@ public sealed class ActionPlannerRepository(
       {
         var firstname = reader.IsDBNull(1) ? "" : reader.GetString(1).Trim();
         var lastname = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
-        var email = reader.IsDBNull(3) ? "" : reader.GetString(3).Trim();
+        var email = !includeEmail || reader.IsDBNull(3) ? "" : reader.GetString(3).Trim();
         var (fullName, shortName, initials) = FormatPerson(firstname, lastname, email);
         var avatarKey = reader.IsDBNull(4) ? null : reader.GetString(4);
         var roleLabel = reader.IsDBNull(5) ? null : reader.GetString(5);

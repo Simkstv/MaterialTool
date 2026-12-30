@@ -237,6 +237,8 @@ export interface ActionDetailApiDto extends ActionSummaryApiDto {
   materialItems: ActionMaterialItemApiDto[]
   organizationMembers: ActionOrganizationMemberApiDto[]
   canArchive: boolean
+  /** AK-Leitung: darf AKs, Personen und Teilnehmendenliste verwalten; alle anderen erhalten nur einen Ausschnitt */
+  canManagePeople: boolean
 }
 
 export interface ActionWritePayload {
@@ -747,6 +749,7 @@ export function mapActionDetail(
     materialItems: row.materialItems.map(item => mapActionMaterialItem(item, organizationId, summary.id)),
     organizationMembers: row.organizationMembers.map(mapOrganizationMember),
     canArchive: row.canArchive === true,
+    canManagePeople: row.canManagePeople === true,
   }
 }
 

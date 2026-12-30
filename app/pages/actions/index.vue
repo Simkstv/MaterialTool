@@ -62,7 +62,6 @@ function readStoredViewMode(): ViewMode | null {
 }
 
 const nuxtApp = useNuxtApp()
-const router = useRouter()
 const {
   frontendOnly,
   state: actionsState,
@@ -536,7 +535,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       hasContent: result.data.hasContent,
     })
     toast.success(`„${result.data.title}“ wurde angelegt`)
-    await router.push(`/actions/${result.data.id}`)
   }
   else if (result.status === 'error') {
     createFormError.value = result.error
