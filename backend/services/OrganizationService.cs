@@ -80,15 +80,30 @@ public sealed class OrganizationService(UserRepository users)
   public Task<byte[]?> GetLogoAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
     users.GetOrganizationLogoAsync(actorId, organizationId, ct);
 
-  public Task<Dictionary<string, bool>> GetModulesAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
+  public Task<Dictionary<string, bool>> GetReleasedModulesAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
+    users.GetReleasedModulesAsync(actorId, organizationId, ct);
+
+  public Task<OrganizationModulesDto> GetModulesAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
     users.GetOrganizationModulesAsync(actorId, organizationId, ct);
 
-  public Task<Dictionary<string, bool>> UpdateModulesAsync(ulong actorId, ulong organizationId,
+  public Task<ModuleUpdate<Dictionary<string, bool>>> UpdateReleasedModulesAsync(ulong actorId, ulong organizationId,
     UpdateOrganizationModulesRequest request, CancellationToken ct)
   {
-    if (request.Settings is null || request.Expected is null) throw Invalid("Die ursprünglichen Moduleinstellungen fehlen.");
-    return users.UpdateOrganizationModulesAsync(actorId, organizationId, request.Settings, request.Expected, ct);
+    var (settings, expected) = ModuleInput(request);
+    return users.UpdateReleasedModulesAsync(actorId, organizationId, settings, expected, ct);
   }
+
+  public Task<ModuleUpdate<OrganizationModulesDto>> UpdateModulesAsync(ulong actorId, ulong organizationId,
+    UpdateOrganizationModulesRequest request, CancellationToken ct)
+  {
+    var (settings, expected) = ModuleInput(request);
+    return users.UpdateOrganizationModulesAsync(actorId, organizationId, settings, expected, ct);
+  }
+
+  private static (Dictionary<string, bool>, Dictionary<string, bool>) ModuleInput(UpdateOrganizationModulesRequest request) =>
+    request.Settings is null || request.Expected is null
+      ? throw Invalid("Die ursprünglichen Moduleinstellungen fehlen.")
+      : (request.Settings, request.Expected);
 
   private static AppException Invalid(string message) =>
     new(400, "INVALID_ORGANIZATION_INPUT", message);

@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { ArrowRight } from '@lucide/vue'
-import { Badge } from '@/components/ui/badge'
+import OrganizationModulesPanel from '@/components/administration/OrganizationModulesPanel.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { organizationModules } from '@/lib/organizationModules'
 
 const { activeOrganization, user } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
@@ -22,20 +21,7 @@ const { canAccessRoute } = usePermissions()
           </dl>
         </CardContent>
       </Card>
-      <Card variant="tonal">
-        <CardHeader><CardTitle>Module</CardTitle></CardHeader>
-        <CardContent>
-          <ul class="divide-y divide-border">
-            <li v-for="module in organizationModules" :key="module.key" class="flex items-center justify-between gap-3 py-3">
-              <div class="flex min-w-0 items-center gap-2">
-                <component :is="module.icon" class="size-4 shrink-0" aria-hidden="true" />
-                <span class="text-sm">{{ module.title }}</span>
-              </div>
-              <Badge variant="secondary">{{ activeOrganization.modules?.[module.key] === true ? 'Aktiv' : activeOrganization.modules?.[module.key] === false ? 'Deaktiviert' : 'Unbekannt' }}</Badge>
-            </li>
-          </ul>
-        </CardContent>
-      </Card>
+      <OrganizationModulesPanel :key="activeOrganization.id" :organization-id="activeOrganization.id" />
     </template>
     <p v-else class="text-sm text-muted-foreground" role="status">Wähle eine Organisation aus, um ihre Angaben und Module anzusehen.</p>
     <div v-if="user.platformRoles.includes('PlatformAdmin') && canAccessRoute('/toolverwaltung/StammAdministration')">

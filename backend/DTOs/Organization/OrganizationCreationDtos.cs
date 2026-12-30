@@ -68,6 +68,12 @@ public sealed record CreatedOrganizationDto(
   string? LogoKey
 );
 
+// Settings: own choice of the organization. Locked: true = locked by the platform.
+public sealed record OrganizationModulesDto(Dictionary<string, bool> Settings, Dictionary<string, bool> Locked);
+
+// DisabledMask is the effective mask for live event filtering, not an API field.
+public sealed record ModuleUpdate<T>(T Result, int DisabledMask);
+
 public sealed class UpdateOrganizationModulesRequest
 {
   [Required]

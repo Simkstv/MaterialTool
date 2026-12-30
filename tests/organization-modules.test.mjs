@@ -124,3 +124,14 @@ test('frontend module catalog matches persisted server flags', () => {
   const keys = [...policy.matchAll(/\["([a-zA-Z]+)"\]\s*=/g)].map(match => match[1]).sort()
   assert.deepEqual(keys, Array.from(catalog.organizationModules, item => item.key).sort())
 })
+
+test('platform locks are enforced separately from the organization choice', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const repo = read('../backend/Repositories/UserRepository.OrganizationModules.cs')
+  // Nur Plattformadministratoren (Scope null) ändern Sperren, Organisationsadministratoren nur ihre Auswahl.
+  assert.match(repo, /UpdateReleasedModulesAsync\([\s\S]*?WriteAdmin\(actorId, null,/)
+  assert.match(repo, /UpdateOrganizationModulesAsync\([\s\S]*?WriteAdmin\(actorId, organizationId,[\s\S]*?MODULE_LOCKED/)
+  assert.match(repo, /"@effective", masks\.Locked \| masks\.OrganizationDisabled/)
+  assert.match(read('../backend/sql/migrations/034_organization_module_locks.sql'),
+    /SET locked_modules = disabled_modules\s+WHERE disabled_modules <> 0 AND locked_modules = 0 AND organization_disabled_modules = 0/)
+})
