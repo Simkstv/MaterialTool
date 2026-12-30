@@ -41,7 +41,10 @@ public sealed record RecipeDto(
   IReadOnlyList<RecipeIngredientDto> Ingredients,
   IReadOnlyList<RecipeStepDto> Steps,
   string CreatedAt,
-  string UpdatedAt
+  string UpdatedAt,
+  string? CreatedByName,
+  string? PlannerSourceId,
+  bool CanEdit
 );
 
 public sealed record RecipeListDto(

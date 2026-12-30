@@ -112,7 +112,8 @@ const dayGroups = computed<ShoppingDayGroup[]>(() => {
         const recipe = findRecipe(recipeId)
         if (!recipe) continue
         entries.push({
-          key: `${ev.id}-${recipe.id}`,
+          // Schlüssel über das Original, damit bestehende Listen eine Anpassung im Planer übernehmen.
+          key: `${ev.id}-${recipe.plannerSourceId ?? recipe.id}`,
           eventId: ev.id,
           mealTitle: ev.title,
           timeLabel: `${formatMinutes(ev.startMinutes)}–${formatMinutes(ev.endMinutes)}`,

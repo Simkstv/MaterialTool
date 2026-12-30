@@ -90,13 +90,20 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   recipe?: RecipeOption | null
   showOverlay?: boolean
+  /** Anpassung für einen Termin: ohne Bildwechsel und Löschen, das Original bleibt unverändert. */
+  planner?: boolean
 }>(), {
   loading: false,
   recipe: null,
   showOverlay: true,
+  planner: false,
 })
 
 const isEditMode = computed(() => Boolean(props.recipe))
+const modalTitle = computed(() => {
+  if (!isEditMode.value) return 'Gericht erstellen'
+  return props.planner ? 'Rezept für diesen Termin anpassen' : 'Rezept bearbeiten'
+})
 
 const activeTab = ref<'ingredients' | 'instructions'>(
   'ingredients'
@@ -870,7 +877,7 @@ function handleSave() {
 <template>
   <AppModal
     v-model:open="open"
-    :title="isEditMode ? 'Rezept bearbeiten' : 'Gericht erstellen'"
+    :title="modalTitle"
     :save-label="isEditMode ? 'Änderungen speichern' : 'Speichern'"
     size="xl"
     :show-header="false"
@@ -893,7 +900,7 @@ function handleSave() {
       @back="requestClose"
     >
       <span class="block truncate text-base font-semibold leading-6 text-foreground">
-        {{ isEditMode ? 'Rezept bearbeiten' : 'Gericht erstellen' }}
+        {{ modalTitle }}
       </span>
     </MobileBackHeader>
 
@@ -910,6 +917,7 @@ function handleSave() {
 
         <!-- Rezeptbild -->
         <div
+          v-if="!props.planner || !isEditMode || imagePreview"
           class="group relative flex aspect-square w-full
                  overflow-hidden rounded-md bg-secondary"
         >
@@ -938,6 +946,7 @@ function handleSave() {
             />
 
             <div
+              v-if="!props.planner || !isEditMode"
               class="relative z-10 flex size-full items-center justify-center
                      gap-2 bg-black/35 opacity-0 transition-opacity
                      group-hover:opacity-100 group-has-[:focus-visible]:opacity-100"
@@ -1558,7 +1567,7 @@ function handleSave() {
 
     <template #footer>
       <Button
-        v-if="isEditMode"
+        v-if="isEditMode && !props.planner"
         type="button"
         variant="ghost-destructive"
         class="mr-auto rounded-lg px-2.5"

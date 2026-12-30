@@ -14,12 +14,14 @@ const props = withDefaults(defineProps<{
   usageCount?: number
   tags?: string[]
   imageUrl?: string
+  createdByName?: string
 }>(), {
   category: undefined,
   ingredientsCount: undefined,
   usageCount: 0,
   tags: () => [],
   imageUrl: undefined,
+  createdByName: undefined,
 })
 
 const emit = defineEmits<{
@@ -102,6 +104,12 @@ const metaItems = computed(() => {
           <span>{{ item.label }}</span>
         </span>
       </div>
+      <p
+        v-if="props.createdByName"
+        class="w-full truncate text-sm font-normal leading-5 text-muted-foreground md:text-xs md:leading-4"
+      >
+        Erstellt von: {{ props.createdByName }}
+      </p>
     </div>
 
     <div class="flex w-full flex-wrap items-center gap-1.5">

@@ -17,56 +17,71 @@ public sealed class CookbookRepository(
 
   private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+  // Originals are shared with every organization. Planner copies stay inside their
+  // organization and are listed while a block uses them, plus one day so that undo works.
+  private const string VisibleRecipesFilter = """
+    ((r.planner_source_id IS NULL AND r.archived_at IS NULL)
+      OR (r.planner_source_id IS NOT NULL AND r.organization_id = @org
+        AND (r.created_at > NOW(6) - INTERVAL 1 DAY OR EXISTS (
+          SELECT 1 FROM action_planner_block_recipes pbr
+          WHERE pbr.organization_id = r.organization_id AND pbr.recipe_id = r.id))))
+    """;
+
+  // Only the creator may change an original. Recipes whose creator was deleted or is no
+  // longer an active member fall back to everyone with the edit or delete permission.
+  private const string RecipeEditorFilter = """
+    (r.planner_source_id IS NULL AND r.organization_id = @org AND (r.created_by = @actor OR NOT EXISTS (
+      SELECT 1 FROM organization_members cm
+      JOIN users cu ON cu.id = cm.user_id AND cu.is_active = 1 AND cu.deleted_at IS NULL
+      WHERE cm.organization_id = r.organization_id AND cm.user_id = r.created_by AND cm.status = 'active')))
+    """;
+
   public Task<RecipeListDto> GetRecipesAsync(
     ulong actorId,
     ulong orgId,
     CancellationToken ct = default
   ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, granted) =>
     {
       var org = orgId.ToString(CultureInfo.InvariantCulture);
+      var mayEdit = MayEditRecipes(granted);
+      // Recipes are shared: every organization with cookbook access reads all of them.
+      // Writes stay limited to the creator (see LockRecipeAsync).
       var recipes = new List<RecipeBuilder>();
-      await using (var cmd = Command(c, t, """
-        SELECT id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_at, updated_at
-        FROM recipes
-        WHERE organization_id = @org AND archived_at IS NULL
-        ORDER BY updated_at DESC, id DESC;
-        """, ("@org", orgId)))
+      await using (var cmd = Command(c, t, $"""
+        SELECT r.id, r.organization_id, r.name, r.category, r.diet_form, r.tags_json, r.portions, r.image_data_url,
+               r.revision, r.created_at, r.updated_at, NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.lastname)), ''),
+               r.planner_source_id, {RecipeEditorFilter}
+        FROM recipes r
+        LEFT JOIN users u ON u.id = r.created_by AND u.deleted_at IS NULL
+        WHERE {VisibleRecipesFilter}
+        ORDER BY r.updated_at DESC, r.id DESC;
+        """, ("@org", orgId), ("@actor", actorId)))
       await using (var reader = await cmd.ExecuteReaderAsync(ct))
       {
         while (await reader.ReadAsync(ct))
         {
-          recipes.Add(new RecipeBuilder(
-            reader.GetUInt64(0),
-            org,
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetString(3),
-            ReadJson<List<string>>(reader.GetString(4)) ?? [],
-            reader.GetUInt32(5),
-            reader.IsDBNull(6) ? null : reader.GetString(6),
-            reader.GetUInt32(7),
-            FormatDate(reader.GetDateTime(8)),
-            FormatDate(reader.GetDateTime(9))
-          ));
+          recipes.Add(ReadRecipeRow(reader, mayEdit));
         }
       }
 
       if (recipes.Count > 0)
       {
         var lookup = recipes.ToDictionary(r => r.Id);
-        await using (var cmd = Command(c, t, """
+        await using (var cmd = Command(c, t, $"""
           SELECT i.recipe_id, i.name, i.amount, i.category, i.ingredient_type
           FROM recipe_ingredients i
           JOIN recipes r ON r.organization_id = i.organization_id AND r.id = i.recipe_id
-          WHERE i.organization_id = @org AND r.archived_at IS NULL
+          WHERE {VisibleRecipesFilter}
           ORDER BY i.recipe_id, i.position;
           """, ("@org", orgId)))
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
           while (await reader.ReadAsync(ct))
           {
-            lookup[reader.GetUInt64(0)].Ingredients.Add(new RecipeIngredientDto(
+            // Another organization may have added a recipe since the first query.
+            if (!lookup.TryGetValue(reader.GetUInt64(0), out var recipe)) continue;
+            recipe.Ingredients.Add(new RecipeIngredientDto(
               reader.GetString(1),
               reader.GetString(2),
               reader.GetString(3),
@@ -75,19 +90,20 @@ public sealed class CookbookRepository(
           }
         }
 
-        await using (var cmd = Command(c, t, """
+        await using (var cmd = Command(c, t, $"""
           SELECT s.recipe_id, s.title, s.ingredient_count, s.lines_json
           FROM recipe_steps s
           JOIN recipes r ON r.organization_id = s.organization_id AND r.id = s.recipe_id
-          WHERE s.organization_id = @org AND r.archived_at IS NULL
+          WHERE {VisibleRecipesFilter}
           ORDER BY s.recipe_id, s.position;
           """, ("@org", orgId)))
         await using (var reader = await cmd.ExecuteReaderAsync(ct))
         {
           while (await reader.ReadAsync(ct))
           {
+            if (!lookup.TryGetValue(reader.GetUInt64(0), out var recipe)) continue;
             var lines = ReadJson<List<List<RecipeStepSegmentDto>>>(reader.GetString(3)) ?? [];
-            lookup[reader.GetUInt64(0)].Steps.Add(new RecipeStepDto(
+            recipe.Steps.Add(new RecipeStepDto(
               reader.GetString(1),
               reader.GetUInt32(2),
               lines
@@ -105,33 +121,81 @@ public sealed class CookbookRepository(
     RecipeWriteValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create"], async (c, t, _) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.create"], async (c, t, granted) =>
     {
-      await using var cmd = Command(c, t, """
-        INSERT INTO recipes
-          (organization_id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_by)
-        VALUES
-          (@org, @name, @category, @dietForm, @tags, @portions, @image, 1, @actor);
-        """,
-        ("@org", orgId),
-        ("@name", values.Name),
-        ("@category", values.Category),
-        ("@dietForm", values.DietForm),
-        ("@tags", JsonSerializer.Serialize(values.Tags, JsonOptions)),
-        ("@portions", values.Portions),
-        ("@image", (object?)values.ImageDataUrl ?? DBNull.Value),
-        ("@actor", actorId));
-      await cmd.ExecuteNonQueryAsync(ct);
-
-      var recipeId = checked((ulong)cmd.LastInsertedId);
-      await ReplaceRecipeChildrenAsync(c, t, orgId, recipeId, values, ct);
+      var recipeId = await InsertRecipeAsync(c, t, actorId, orgId, values, null, ct);
       await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.create", "recipe",
         recipeId.ToString(CultureInfo.InvariantCulture),
         new { name = values.Name, category = values.Category, ingredientCount = values.Ingredients.Count, stepCount = values.Steps.Count },
         ct);
 
-      return await ReadRecipeByIdAsync(c, t, orgId, recipeId, ct);
+      return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, MayEditRecipes(granted), ct);
     }, ct);
+
+  // Everyone who can plan with recipes may adjust them for a block. The result is always a
+  // new copy, so the original, other blocks and the planner's undo history stay untouched.
+  public Task<RecipeDto> CreatePlannerCopyAsync(
+    ulong actorId,
+    ulong orgId,
+    ulong recipeId,
+    RecipeWriteValues values,
+    CancellationToken ct = default
+  ) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, granted) =>
+    {
+      ulong sourceId;
+      await using (var cmd = Command(c, t, """
+        SELECT COALESCE(planner_source_id, id) FROM recipes
+        WHERE id = @id
+          AND ((planner_source_id IS NULL AND archived_at IS NULL)
+            OR (planner_source_id IS NOT NULL AND organization_id = @org));
+        """, ("@id", recipeId), ("@org", orgId)))
+      {
+        if (await cmd.ExecuteScalarAsync(ct) is not { } source || source is DBNull)
+          throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
+        sourceId = Convert.ToUInt64(source, CultureInfo.InvariantCulture);
+      }
+
+      // The image always comes from the original instead of being stored per copy.
+      var copyId = await InsertRecipeAsync(c, t, actorId, orgId, values with { ImageDataUrl = null }, sourceId, ct);
+      await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.planner_copy", "recipe",
+        copyId.ToString(CultureInfo.InvariantCulture),
+        new { name = values.Name, sourceId = sourceId.ToString(CultureInfo.InvariantCulture) },
+        ct);
+      return await ReadRecipeByIdAsync(c, t, actorId, orgId, copyId, MayEditRecipes(granted), ct);
+    }, ct);
+
+  private static async Task<ulong> InsertRecipeAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong actorId,
+    ulong orgId,
+    RecipeWriteValues values,
+    ulong? plannerSourceId,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO recipes
+        (organization_id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_by, planner_source_id)
+      VALUES
+        (@org, @name, @category, @dietForm, @tags, @portions, @image, 1, @actor, @source);
+      """,
+      ("@org", orgId),
+      ("@name", values.Name),
+      ("@category", values.Category),
+      ("@dietForm", values.DietForm),
+      ("@tags", JsonSerializer.Serialize(values.Tags, JsonOptions)),
+      ("@portions", values.Portions),
+      ("@image", (object?)values.ImageDataUrl ?? DBNull.Value),
+      ("@actor", actorId),
+      ("@source", (object?)plannerSourceId ?? DBNull.Value));
+    await cmd.ExecuteNonQueryAsync(ct);
+
+    var recipeId = checked((ulong)cmd.LastInsertedId);
+    await ReplaceRecipeChildrenAsync(c, t, orgId, recipeId, values, ct);
+    return recipeId;
+  }
 
   public Task<RecipeDto> UpdateRecipeAsync(
     ulong actorId,
@@ -140,9 +204,9 @@ public sealed class CookbookRepository(
     RecipeWriteValues values,
     CancellationToken ct = default
   ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, _) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.edit"], async (c, t, granted) =>
     {
-      var existingImage = await LockRecipeAsync(c, t, orgId, recipeId, values.Revision!.Value, ct);
+      var existingImage = await LockRecipeAsync(c, t, actorId, orgId, recipeId, values.Revision!.Value, ct);
       var nextImage = values.ImageDataUrl is not null
         ? values.ImageDataUrl
         : values.RemoveImage
@@ -176,7 +240,7 @@ public sealed class CookbookRepository(
         new { name = values.Name, category = values.Category, revision = values.Revision.Value + 1 },
         ct);
 
-      return await ReadRecipeByIdAsync(c, t, orgId, recipeId, ct);
+      return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, MayEditRecipes(granted), ct);
     }, ct);
 
   public Task ArchiveRecipeAsync(
@@ -188,7 +252,7 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.delete"], async (c, t, _) =>
     {
-      await LockRecipeAsync(c, t, orgId, recipeId, revision, ct);
+      await LockRecipeAsync(c, t, actorId, orgId, recipeId, revision, ct);
       await using var cmd = Command(c, t, """
         UPDATE recipes
         SET archived_at = UTC_TIMESTAMP(6), revision = revision + 1
@@ -211,7 +275,7 @@ public sealed class CookbookRepository(
   ) =>
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
     {
-      await EnsureRecipeExistsAsync(c, t, orgId, recipeId, ct);
+      await EnsureRecipeExistsAsync(c, t, recipeId, ct);
       var org = orgId.ToString(CultureInfo.InvariantCulture);
       var recId = recipeId.ToString(CultureInfo.InvariantCulture);
 
@@ -242,7 +306,8 @@ public sealed class CookbookRepository(
         FROM action_planner_blocks b
         JOIN actions a ON a.organization_id = b.organization_id AND a.id = b.action_id
         WHERE b.organization_id = @org
-          AND b.recipe_id = @recipeId
+          AND b.recipe_id IN (
+            SELECT id FROM recipes WHERE id = @recipeId OR (planner_source_id = @recipeId AND organization_id = @org))
           {archivedClause}
         ORDER BY b.id DESC
         LIMIT 50;
@@ -729,22 +794,28 @@ public sealed class CookbookRepository(
     throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für diese Aktion im Kochbuch.");
   }
 
+  private static bool MayEditRecipes(HashSet<string> granted) =>
+    granted.Contains("Cookbook.all") || granted.Contains("Cookbook.edit");
+
   private static async Task<string?> LockRecipeAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     ulong recipeId,
     uint revision,
     CancellationToken ct
   )
   {
-    await using var cmd = Command(c, t, """
-      SELECT revision, image_data_url FROM recipes
-      WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
-      """, ("@org", orgId), ("@id", recipeId));
+    await using var cmd = Command(c, t, $"""
+      SELECT r.revision, r.image_data_url, {RecipeEditorFilter} FROM recipes r
+      WHERE r.organization_id = @org AND r.id = @id AND r.planner_source_id IS NULL AND r.archived_at IS NULL FOR UPDATE;
+      """, ("@org", orgId), ("@id", recipeId), ("@actor", actorId));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
       throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
+    if (!reader.GetBoolean(2))
+      throw new AppException(403, "RECIPE_NOT_CREATOR", "Nur wer das Rezept erstellt hat, darf es bearbeiten oder löschen.");
     if (reader.GetUInt32(0) != revision)
       throw new AppException(409, "RECIPE_REVISION_CONFLICT", "Das Rezept wurde zwischenzeitlich geändert. Lade es erneut.");
     return reader.IsDBNull(1) ? null : reader.GetString(1);
@@ -753,14 +824,13 @@ public sealed class CookbookRepository(
   private static async Task EnsureRecipeExistsAsync(
     MySqlConnection c,
     MySqlTransaction t,
-    ulong orgId,
     ulong recipeId,
     CancellationToken ct
   )
   {
     await using var cmd = Command(c, t, """
-      SELECT 1 FROM recipes WHERE organization_id = @org AND id = @id;
-      """, ("@org", orgId), ("@id", recipeId));
+      SELECT 1 FROM recipes WHERE id = @id;
+      """, ("@id", recipeId));
     if (await cmd.ExecuteScalarAsync(ct) is null)
       throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
   }
@@ -822,38 +892,47 @@ public sealed class CookbookRepository(
     }
   }
 
+  private static RecipeBuilder ReadRecipeRow(MySqlDataReader reader, bool mayEdit) => new(
+    reader.GetUInt64(0),
+    reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture),
+    reader.GetString(2),
+    reader.GetString(3),
+    reader.GetString(4),
+    ReadJson<List<string>>(reader.GetString(5)) ?? [],
+    reader.GetUInt32(6),
+    reader.IsDBNull(7) ? null : reader.GetString(7),
+    reader.GetUInt32(8),
+    FormatDate(reader.GetDateTime(9)),
+    FormatDate(reader.GetDateTime(10)),
+    reader.IsDBNull(11) ? null : reader.GetString(11),
+    reader.IsDBNull(12) ? null : reader.GetUInt64(12).ToString(CultureInfo.InvariantCulture),
+    mayEdit && reader.GetBoolean(13)
+  );
+
   private static async Task<RecipeDto> ReadRecipeByIdAsync(
     MySqlConnection c,
     MySqlTransaction t,
+    ulong actorId,
     ulong orgId,
     ulong recipeId,
+    bool mayEdit,
     CancellationToken ct
   )
   {
-    var org = orgId.ToString(CultureInfo.InvariantCulture);
     RecipeBuilder builder;
-    await using (var cmd = Command(c, t, """
-      SELECT id, name, category, diet_form, tags_json, portions, image_data_url, revision, created_at, updated_at
-      FROM recipes
-      WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
-      """, ("@org", orgId), ("@id", recipeId)))
+    await using (var cmd = Command(c, t, $"""
+      SELECT r.id, r.organization_id, r.name, r.category, r.diet_form, r.tags_json, r.portions, r.image_data_url,
+             r.revision, r.created_at, r.updated_at, NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.lastname)), ''),
+             r.planner_source_id, {RecipeEditorFilter}
+      FROM recipes r
+      LEFT JOIN users u ON u.id = r.created_by AND u.deleted_at IS NULL
+      WHERE r.organization_id = @org AND r.id = @id AND r.archived_at IS NULL;
+      """, ("@org", orgId), ("@id", recipeId), ("@actor", actorId)))
     await using (var reader = await cmd.ExecuteReaderAsync(ct))
     {
       if (!await reader.ReadAsync(ct))
         throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
-      builder = new RecipeBuilder(
-        reader.GetUInt64(0),
-        org,
-        reader.GetString(1),
-        reader.GetString(2),
-        reader.GetString(3),
-        ReadJson<List<string>>(reader.GetString(4)) ?? [],
-        reader.GetUInt32(5),
-        reader.IsDBNull(6) ? null : reader.GetString(6),
-        reader.GetUInt32(7),
-        FormatDate(reader.GetDateTime(8)),
-        FormatDate(reader.GetDateTime(9))
-      );
+      builder = ReadRecipeRow(reader, mayEdit);
     }
 
     await using (var cmd = Command(c, t, """
@@ -1119,7 +1198,10 @@ public sealed class CookbookRepository(
     string? imageDataUrl,
     uint revision,
     string createdAt,
-    string updatedAt
+    string updatedAt,
+    string? createdByName,
+    string? plannerSourceId,
+    bool canEdit
   )
   {
     public ulong Id { get; } = id;
@@ -1139,7 +1221,10 @@ public sealed class CookbookRepository(
       Ingredients,
       Steps,
       createdAt,
-      updatedAt
+      updatedAt,
+      createdByName,
+      plannerSourceId,
+      canEdit
     );
   }
 

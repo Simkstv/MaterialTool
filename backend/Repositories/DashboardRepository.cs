@@ -293,7 +293,7 @@ public sealed class DashboardRepository(
         l.target_id,
         l.details,
         l.created_at,
-        u.first_name
+        u.firstname
       FROM audit_logs l
       LEFT JOIN users u ON u.id = l.actor_user_id
       WHERE l.organization_id = @org

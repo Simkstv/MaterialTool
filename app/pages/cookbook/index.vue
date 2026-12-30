@@ -260,6 +260,7 @@ function handleRecipeClick(recipe: RecipeOption) {
         :usage-count="recipe.usageHistory?.length ?? 0"
         :tags="recipe.tags"
         :image-url="recipe.imageUrl"
+        :created-by-name="recipe.createdByName"
         @click="handleRecipeClick(recipe)"
       />
     </div>

@@ -103,6 +103,25 @@ public sealed partial class RealtimeEventBroker
     }
   }
 
+  /// <summary>
+  /// Notifies every organization except the source, for data shared between
+  /// organizations. Carries no actor, so user IDs stay inside the source organization.
+  /// </summary>
+  public void PublishToOtherOrganizations(
+    string type,
+    ulong sourceOrganizationId,
+    string? entityId = null,
+    uint? revision = null,
+    int? requiredModuleFlag = null
+  )
+  {
+    foreach (var organizationId in _orgSubscriptions.Keys)
+    {
+      if (organizationId == sourceOrganizationId) continue;
+      Publish(type, organizationId, entityId: entityId, revision: revision, requiredModuleFlag: requiredModuleFlag);
+    }
+  }
+
   public void Publish(
     string type,
     ulong organizationId,

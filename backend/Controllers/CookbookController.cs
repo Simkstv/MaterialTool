@@ -38,6 +38,18 @@ public sealed class CookbookController(
       clientId: ReadClientId(),
       requiredModuleFlag: OrganizationModulePolicy.Cookbook);
 
+  // Recipes are shared across organizations, so open cookbooks everywhere must reload.
+  private void PublishRecipeChanged(ulong organizationId, string recipeId, uint revision, ulong userId)
+  {
+    PublishCookbook("cookbook.recipe.changed", organizationId, null, recipeId, revision, userId);
+    realtimeBroker.PublishToOtherOrganizations(
+      "cookbook.recipe.changed",
+      organizationId,
+      entityId: recipeId,
+      revision: revision,
+      requiredModuleFlag: OrganizationModulePolicy.Cookbook);
+  }
+
   [HttpGet("recipes")]
   public async Task<IActionResult> GetRecipes(ulong organizationId, CancellationToken ct)
   {
@@ -58,6 +70,25 @@ public sealed class CookbookController(
     CookbookValidation.RequireOrganization(organizationId);
     var values = request.Validate(updating: false);
     var created = await cookbookRepository.CreateRecipeAsync(userId, organizationId, values, ct);
+    PublishRecipeChanged(organizationId, created.Id, created.Revision, userId);
+    return StatusCode(StatusCodes.Status201Created, created);
+  }
+
+  [HttpPost("recipes/{recipeId}/planner-copies")]
+  [RequestSizeLimit(3_200_000)]
+  public async Task<IActionResult> CreatePlannerCopy(
+    ulong organizationId,
+    string recipeId,
+    [FromBody] RecipeWriteRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    CookbookValidation.RequireOrganization(organizationId);
+    var id = CookbookValidation.RequireId(recipeId, "INVALID_RECIPE", "Ungültige Rezept-ID.");
+    var values = request.Validate(updating: false);
+    var created = await cookbookRepository.CreatePlannerCopyAsync(userId, organizationId, id, values, ct);
+    // Copies are private to the planning organization, so only its clients reload.
     PublishCookbook("cookbook.recipe.changed", organizationId, null, created.Id, created.Revision, userId);
     return StatusCode(StatusCodes.Status201Created, created);
   }
@@ -76,7 +107,7 @@ public sealed class CookbookController(
     var id = CookbookValidation.RequireId(recipeId, "INVALID_RECIPE", "Ungültige Rezept-ID.");
     var values = request.Validate(updating: true);
     var updated = await cookbookRepository.UpdateRecipeAsync(userId, organizationId, id, values, ct);
-    PublishCookbook("cookbook.recipe.changed", organizationId, null, updated.Id, updated.Revision, userId);
+    PublishRecipeChanged(organizationId, updated.Id, updated.Revision, userId);
     return Ok(updated);
   }
 
@@ -94,7 +125,7 @@ public sealed class CookbookController(
     if (revision == 0)
       throw new AppException(400, "INVALID_RECIPE", "Eine gültige Rezeptversion ist erforderlich.");
     await cookbookRepository.ArchiveRecipeAsync(userId, organizationId, id, revision, ct);
-    PublishCookbook("cookbook.recipe.changed", organizationId, null, id.ToString(), revision + 1, userId);
+    PublishRecipeChanged(organizationId, id.ToString(), revision + 1, userId);
     return NoContent();
   }
 

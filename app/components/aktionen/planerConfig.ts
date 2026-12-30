@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import { Flag, Rocket, Utensils } from '@lucide/vue'
 import { isUnsignedBigIntId, type PlannerPersonOptionDto } from '@/lib/actionPlannerModel'
 import { defaultAvatar, getProfileAvatar } from '@/lib/profileImages'
+import type { RecipeOption } from '@/composables/useRecipes'
 import type { PlanerBlockType } from './PlanerBlock.vue'
 
 export {
@@ -11,6 +12,24 @@ export {
   type RecipeStepSegment,
   type RecipeStepSummary,
 } from '@/composables/useRecipes'
+
+/** Einem Termin zugeordnete Rezepte als Original-IDs, damit die Auswahl auch angepasste Kopien als gewählt zeigt. */
+export function toOriginalRecipeIds(
+  ids: string[],
+  findRecipe: (id?: string) => RecipeOption | null,
+): string[] {
+  return ids.map(id => findRecipe(id)?.plannerSourceId ?? id)
+}
+
+/** Fügt ein Rezept hinzu oder entfernt es samt einer für den Termin angepassten Kopie. */
+export function togglePlannedRecipe(
+  ids: string[],
+  recipeId: string,
+  findRecipe: (id?: string) => RecipeOption | null,
+): string[] {
+  const remaining = ids.filter(id => (findRecipe(id)?.plannerSourceId ?? id) !== recipeId)
+  return remaining.length < ids.length ? remaining : [...ids, recipeId]
+}
 
 export interface PlanerDayOption {
   id: string

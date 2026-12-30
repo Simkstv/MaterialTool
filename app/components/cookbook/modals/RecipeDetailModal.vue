@@ -52,9 +52,12 @@ const props = withDefaults(defineProps<{
   showOverlay?: boolean
   initialPortions?: number
   showEdit?: boolean
+  /** Im Planer darf jeder das Rezept für den Termin anpassen, auch ein fremdes Original. */
+  planner?: boolean
 }>(), {
   showOverlay: true,
   showEdit: true,
+  planner: false,
 })
 
 const emit = defineEmits<{
@@ -261,6 +264,9 @@ const stepsCountLabel = computed(() => {
   return `${count} ${count === 1 ? 'Schritt' : 'Schritte'}`
 })
 
+const canEdit = computed(() => props.showEdit && (props.planner || !displayedRecipe.value?.readOnly))
+const editLabel = computed(() => props.planner ? 'Für diesen Termin anpassen' : 'Rezept bearbeiten')
+
 const usageHistory = computed(() => displayedRecipe.value?.usageHistory ?? [])
 
 function copyRecipeLink() {
@@ -330,11 +336,11 @@ function openPrintView() {
             <Printer class="size-4" />
             <span>Drucken / PDF</span>
           </DropdownMenuItem>
-          <template v-if="props.showEdit && displayedRecipe">
+          <template v-if="canEdit && displayedRecipe">
             <DropdownMenuSeparator />
             <DropdownMenuItem @select="emit('edit', displayedRecipe)">
               <Pencil class="size-4" />
-              <span>Rezept bearbeiten</span>
+              <span>{{ editLabel }}</span>
             </DropdownMenuItem>
           </template>
         </DropdownMenuContent>
@@ -460,7 +466,7 @@ function openPrintView() {
               </TooltipContent>
             </Tooltip>
 
-            <template v-if="props.showEdit">
+            <template v-if="canEdit">
               <Separator
                 orientation="vertical"
                 class="mx-1 data-[orientation=vertical]:h-4"
@@ -472,14 +478,14 @@ function openPrintView() {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Rezept bearbeiten"
+                    :aria-label="editLabel"
                     @click="emit('edit', displayedRecipe)"
                   >
                     <Pencil class="size-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
-                  Rezept bearbeiten
+                  {{ editLabel }}
                 </TooltipContent>
               </Tooltip>
             </template>
@@ -596,7 +602,7 @@ function openPrintView() {
                   </TooltipContent>
                 </Tooltip>
 
-                <template v-if="props.showEdit">
+                <template v-if="canEdit">
                   <Separator
                     orientation="vertical"
                     class="mx-1 data-[orientation=vertical]:h-4"
@@ -608,14 +614,14 @@ function openPrintView() {
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        aria-label="Rezept bearbeiten"
+                        :aria-label="editLabel"
                         @click="emit('edit', displayedRecipe)"
                       >
                         <Pencil class="size-4" />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      Rezept bearbeiten
+                      {{ editLabel }}
                     </TooltipContent>
                   </Tooltip>
                 </template>
@@ -717,8 +723,8 @@ function openPrintView() {
         aria-label="Rezeptansicht"
         position="absolute"
         visibility-class="z-20 lg:hidden"
-        :fab-icon="props.showEdit && displayedRecipe ? Pencil : undefined"
-        fab-label="Rezept bearbeiten"
+        :fab-icon="canEdit && displayedRecipe ? Pencil : undefined"
+        :fab-label="editLabel"
         @fab-click="displayedRecipe && emit('edit', displayedRecipe)"
       >
         <button
