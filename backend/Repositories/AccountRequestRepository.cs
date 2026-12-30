@@ -53,8 +53,11 @@ public sealed class AccountRequestRepository(
 
     // Lock the same row as settings updates so no new request is committed after registration is disabled.
     var settings = await UserRepository.ReadPlatformSettingsRowAsync(c, t, true, ct);
-    if (!settings.SignupEnabled)
-      throw new AppException(403, "SIGNUP_DISABLED", "Öffentliche Account-Anfragen sind derzeit deaktiviert.");
+    var requestsNewOrganization = input.NewOrganizationName is not null;
+    if (!(requestsNewOrganization ? settings.OrganizationSignupEnabled : settings.SignupEnabled))
+      throw new AppException(403, "SIGNUP_DISABLED", requestsNewOrganization
+        ? "Anfragen für neue Organisationen sind derzeit deaktiviert."
+        : "Öffentliche Account-Anfragen sind derzeit deaktiviert.");
 
     // Serialize registration with suspension/archive; a plain COUNT left a status race.
     if (input.OrganizationId is { } organizationId)

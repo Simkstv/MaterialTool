@@ -21,6 +21,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     '/auth/login',
     '/auth/2fa',
     '/auth/signup',
+    '/auth/signup-organization',
     '/auth/reset-password',
     '/auth/confirm-email',
     '/rechtliches/datenschutz',
