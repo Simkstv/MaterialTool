@@ -28,6 +28,7 @@ export const REALTIME_EVENT_TYPES = [
   'organization.logo.changed',
   'organization.details.changed',
   'organization.status.changed',
+  'organization.roles.changed',
   'user.changed',
   'account_request.changed',
 ] as const

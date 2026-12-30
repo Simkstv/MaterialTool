@@ -15,7 +15,7 @@ public sealed partial class UserRepository
     await using var connection = await _databaseService.OpenConnectionAsync(ct);
     const string sql = """
       SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules,
-             r.role_key, p.permission_key
+             r.role_key, r.name AS role_name, p.permission_key
       FROM organization_members m
       JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
       JOIN organizations o ON o.id = m.organization_id AND o.status = 'active'
@@ -30,7 +30,7 @@ public sealed partial class UserRepository
     await using var command = new MySqlCommand(sql, connection);
     command.Parameters.AddWithValue("@userId", userId);
     await using var reader = await command.ExecuteReaderAsync(ct);
-    var memberships = new Dictionary<ulong, (OrganizationMembershipDto Data, SortedSet<string> Roles, SortedSet<string> Permissions)>();
+    var memberships = new Dictionary<ulong, (OrganizationMembershipDto Data, SortedSet<string> Roles, SortedSet<string> Permissions, Dictionary<string, string> RoleNames)>();
     while (await reader.ReadAsync(ct))
     {
       var id = reader.GetUInt64("id");
@@ -43,15 +43,21 @@ public sealed partial class UserRepository
           reader.IsDBNull(reader.GetOrdinal("logo_key")) ? null : reader.GetString("logo_key"),
           Array.Empty<string>(), Array.Empty<string>(),
           OrganizationModulePolicy.Decode(reader.GetInt32("disabled_modules"))
-        ), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
+        ), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal), new Dictionary<string, string>(StringComparer.Ordinal));
         memberships.Add(id, item);
       }
-      if (!reader.IsDBNull(reader.GetOrdinal("role_key"))) item.Roles.Add(reader.GetString("role_key"));
+      if (!reader.IsDBNull(reader.GetOrdinal("role_key")))
+      {
+        var key = reader.GetString("role_key");
+        item.Roles.Add(key);
+        item.RoleNames[key] = reader.GetString("role_name");
+      }
       if (!reader.IsDBNull(reader.GetOrdinal("permission_key"))) item.Permissions.Add(reader.GetString("permission_key"));
     }
     return memberships.Values.Select(item => item.Data with
     {
       Roles = item.Roles.ToArray(),
+      RoleNames = item.RoleNames,
       Permissions = item.Permissions.ToArray(),
     }).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
       .ThenBy(item => item.Id, StringComparer.Ordinal).ToArray();

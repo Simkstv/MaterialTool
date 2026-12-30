@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { Ellipsis, Plus, Users } from '@lucide/vue'
+import { Ellipsis, Plus, Shield, Users } from '@lucide/vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
+import OrganizationRolesModal from './OrganizationRolesModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -21,7 +22,7 @@ import { isValidPassword } from '@/lib/passwordPolicy'
 import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/userManagement'
 
 const props = defineProps<{ scope: 'platform' | 'organization' }>()
-const { user, activeOrganizationId } = useCurrentUser()
+const { user, activeOrganizationId, fetchUser } = useCurrentUser()
 const route = useRoute()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
@@ -36,7 +37,7 @@ const realtimeTarget = computed(() => {
 useRealtimeEvents({
   target: realtimeTarget,
   onEvent(event) {
-    if (event.type === 'user.changed' && !loading.value && !saving.value && !modalOpen.value && !confirmationOpen.value) {
+    if ((event.type === 'user.changed' || event.type === 'organization.roles.changed') && !rolesOpen.value && !loading.value && !saving.value && !modalOpen.value && !confirmationOpen.value) {
       void load()
     }
   },
@@ -65,6 +66,23 @@ const columns = [
 const blankForm = (): UserForm => ({ firstName: '', lastName: '', email: '', initialPassword: '', organizationId: '', organizationAdmin: false, platformAdmin: false })
 const form = ref<UserForm>(blankForm())
 const modalOpen = ref(false)
+const rolesOpen = ref(false)
+const rolesMember = ref<ManagedUser | null>(null)
+const rolesOrg = ref('')
+function openRoles(member?: ManagedUser) {
+  if (platform.value || !canManage.value || !organizationId.value || saving.value || loading.value) return
+  rolesOrg.value = organizationId.value
+  rolesMember.value = member ?? null
+  rolesOpen.value = true
+}
+async function onRolesChanged(org: string) {
+  if (organizationId.value !== org) return
+  if (user.value.organizations.some(item => item.id === org)) {
+    try { await fetchUser() } catch { return }
+  }
+  await load()
+}
+watch([organizationId, () => user.value.id], () => { rolesOpen.value = false; rolesMember.value = null })
 const mode = ref<'create' | 'edit' | 'add'>('create')
 const editing = ref<ManagedUser | null>(null)
 const confirmationOpen = ref(false)
@@ -177,13 +195,14 @@ async function confirm() {
     @back="navigateTo(backPath)"
   >
     <template #actions>
+      <Button v-if="canManage && !platform" variant="outline" :disabled="loading || saving" @click="openRoles()"><Shield class="size-4" aria-hidden="true" /> Rollen verwalten</Button>
       <Button v-if="canManage" :disabled="loading || saving" @click="openCreate"><Plus class="size-4" /> Benutzer anlegen</Button>
     </template>
     <div class="flex min-w-0 flex-col gap-4 py-4">
       <div class="flex flex-wrap items-end gap-3">
         <div v-if="!platform && organizations.length" class="flex min-w-48 flex-col gap-2">
           <Label for="managed-org">Organisation</Label>
-          <Select v-model="selectedOrg" :disabled="loading || saving || modalOpen || confirmationOpen">
+          <Select v-model="selectedOrg" :disabled="loading || saving || modalOpen || confirmationOpen || rolesOpen">
             <SelectTrigger id="managed-org"><SelectValue placeholder="Organisation auswählen" /></SelectTrigger>
             <SelectContent><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent>
           </Select>
@@ -207,13 +226,14 @@ async function confirm() {
         <TableBody>
           <TableRow v-for="row in rows" :key="row.id">
             <TableCell><div class="truncate font-medium">{{ row.firstName }} {{ row.lastName }}</div><div class="truncate text-xs text-muted-foreground">{{ row.email }}</div></TableCell>
-            <TableCell><div class="flex flex-col items-start gap-1"><Badge v-if="platform ? row.isPlatformAdmin : row.isOrganizationAdmin" variant="secondary">{{ platform ? 'Plattformadmin' : 'Organisationsadmin' }}</Badge><span class="truncate text-sm">{{ platform ? row.organizations || 'Keine Organisation' : row.isOrganizationAdmin ? '' : 'Mitglied' }}</span></div></TableCell>
+            <TableCell><div class="flex flex-col items-start gap-1"><Badge v-if="platform ? row.isPlatformAdmin : row.isOrganizationAdmin" variant="secondary">{{ platform ? 'Plattformadmin' : 'Organisationsadmin' }}</Badge><span class="truncate text-sm">{{ platform ? row.organizations || 'Keine Organisation' : row.organizationRoleNames || (row.isOrganizationAdmin ? '' : 'Mitglied') }}</span></div></TableCell>
             <TableCell><Badge :variant="row.isActive && (!row.membershipStatus || row.membershipStatus === 'active') ? 'secondary' : 'outline'">{{ !row.isActive ? 'Gesperrt' : row.membershipStatus === 'invited' ? 'Eingeladen' : row.membershipStatus === 'suspended' ? 'Suspendiert' : 'Aktiv' }}</Badge></TableCell>
             <TableCell>
               <DropdownMenu v-if="canManage">
                 <DropdownMenuTrigger as-child><Button size="icon" variant="ghost" :disabled="loading || saving" :aria-label="`Aktionen für ${row.firstName} ${row.lastName}`"><Ellipsis class="size-4" /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem @select="openEdit(row)">Bearbeiten</DropdownMenuItem>
+                  <DropdownMenuItem v-if="!platform && row.isActive && row.membershipStatus === 'active'" @select="openRoles(row)">Rollen zuordnen</DropdownMenuItem>
                   <DropdownMenuItem v-if="platform && organizations.length && row.isActive" @select="openAdd(row)">Organisation hinzufügen</DropdownMenuItem>
                   <DropdownMenuItem v-if="row.id !== user.id && (platform ? row.isPlatformAdmin || (row.isActive && row.hasPassword) : row.isOrganizationAdmin || (row.isActive && row.hasPassword && row.membershipStatus === 'active'))" @select="ask(row, 'admin')">{{ (platform ? row.isPlatformAdmin : row.isOrganizationAdmin) ? 'Adminrechte entziehen' : 'Zum Admin ernennen' }}</DropdownMenuItem>
                   <DropdownMenuItem v-if="platform && row.id !== user.id" @select="ask(row, 'status')">{{ row.isActive ? 'Sperren' : 'Entsperren' }}</DropdownMenuItem>
@@ -244,6 +264,9 @@ async function confirm() {
         </template>
       </div>
     </AppModal>
+    <OrganizationRolesModal v-if="rolesOrg" v-model:open="rolesOpen" :organization-id="rolesOrg"
+      :member-id="rolesMember?.id" :member-name="rolesMember ? `${rolesMember.firstName} ${rolesMember.lastName}` : undefined"
+      @changed="onRolesChanged" />
     <ConfirmDialog v-model:open="confirmationOpen" :title="confirmTitle" :description="confirmDescription" confirm-label="Bestätigen" :destructive="pending?.action !== 'admin'" @confirm="confirm" />
   </PageHeader>
 </template>

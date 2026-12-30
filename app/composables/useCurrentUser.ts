@@ -87,7 +87,7 @@ export function useCurrentUser() {
     user.value.organization = organization?.name ?? 'Keine Organisation ausgewählt'
     user.value.organizationPermissions = [...(organization?.permissions ?? [])]
     user.value.role = [...new Set([...user.value.platformRoles, ...(organization?.roles ?? [])])]
-      .map(role => roleLabels[role] ?? role)
+      .map(role => roleLabels[role] ?? organization?.roleNames?.[role] ?? role)
       .join(', ') || 'Keine Rolle'
   }
 

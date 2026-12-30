@@ -9,5 +9,6 @@ public sealed record OrganizationMembershipDto(
   string? LogoKey,
   string[] Roles,
   string[] Permissions,
-  Dictionary<string, bool> Modules
+  Dictionary<string, bool> Modules,
+  Dictionary<string, string>? RoleNames = null
 );

@@ -42,7 +42,7 @@ useRealtimeEvents({
   target: lifecycleTarget,
   ignoreSelf: true,
   onEvent(event) {
-    if (event.type === 'organization.status.changed' || event.type === 'organization.details.changed') {
+    if (event.type === 'organization.status.changed' || event.type === 'organization.details.changed' || event.type === 'organization.roles.changed') {
       void refreshOrganizationContext()
     }
   },

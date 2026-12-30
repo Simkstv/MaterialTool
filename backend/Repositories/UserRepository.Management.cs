@@ -89,6 +89,9 @@ public sealed partial class UserRepository
       EXISTS(SELECT 1 FROM organization_member_roles mr JOIN roles r ON r.id=mr.role_id AND r.organization_id=mr.organization_id WHERE mr.user_id=u.id AND mr.organization_id=@org AND r.role_key='OrganizationAdmin' AND r.is_system=1) AS is_org_admin,
       m.status AS membership_status,
       COALESCE((SELECT GROUP_CONCAT(o.name ORDER BY o.name SEPARATOR ', ') FROM organization_members om JOIN organizations o ON o.id=om.organization_id WHERE om.user_id=u.id AND (@org IS NULL OR om.organization_id=@org)), '') AS organizations,
+      COALESCE((SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ', ') FROM organization_member_roles mr
+        JOIN roles r ON r.organization_id=mr.organization_id AND r.id=mr.role_id
+        WHERE mr.organization_id=@org AND mr.user_id=u.id AND r.role_key<>'OrganizationAdmin'), '') AS organization_role_names,
       u.email_verified_at,u.last_login_at,u.created_at,u.updated_at
     FROM users u LEFT JOIN organization_members m ON m.user_id=u.id AND m.organization_id=@org
     WHERE u.deleted_at IS NULL AND (@org IS NULL OR m.user_id IS NOT NULL)
@@ -100,7 +103,7 @@ public sealed partial class UserRepository
     r.GetBoolean("is_active"),r.GetBoolean("has_password"),global && r.GetBoolean("has_platform_role"),global && r.GetBoolean("is_platform_admin"),
     r.GetBoolean("is_org_admin"),r.IsDBNull(r.GetOrdinal("membership_status")) ? null : r.GetString("membership_status"),r.GetString("organizations"),
     global ? ReadDate(r,"email_verified_at") : null,global ? ReadDate(r,"last_login_at") : null,
-    ReadDate(r,"created_at")!.Value,ReadDate(r,"updated_at")!.Value);
+    ReadDate(r,"created_at")!.Value,ReadDate(r,"updated_at")!.Value, r.GetString("organization_role_names"));
 
   public async Task<UserPageDto> GetAdminPageAsync(ulong actor, ulong? org, string? search, bool? active, ulong? cursor, int pageSize, CancellationToken ct)
   {

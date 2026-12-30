@@ -28,6 +28,7 @@ public sealed record UserManagementDto(
   string Id, string FirstName, string LastName, string Email, string? AvatarKey,
   bool IsActive, bool HasPassword, bool HasPlatformRole, bool IsPlatformAdmin,
   bool IsOrganizationAdmin, string? MembershipStatus, string Organizations,
-  DateTime? EmailVerifiedAt, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt
+  DateTime? EmailVerifiedAt, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt,
+  string OrganizationRoleNames = ""
 );
 public sealed record UserPageDto(IReadOnlyList<UserManagementDto> Items, string? NextCursor);

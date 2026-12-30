@@ -7,6 +7,7 @@ export interface OrganizationMembershipDto {
   description: string | null
   logoKey: string | null
   roles: string[]
+  roleNames?: Record<string, string> | null
   permissions: string[]
   modules: OrganizationModuleSettings
 }
