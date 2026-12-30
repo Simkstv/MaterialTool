@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Backend.Exceptions;
+using Backend.Services;
 
 namespace Backend.DTOs.Action;
 
@@ -531,7 +532,7 @@ internal static partial class ActionPlannerValidation
     if (raw.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
       throw new AppException(400, "INVALID_PLANNER_NOTES",
         "Notizen enthalten ungültige Steuerzeichen.");
-    return raw.Trim().Length == 0 ? null : raw;
+    return NotesHtmlSanitizer.Sanitize(raw);
   }
 
   internal static int? ValidatePreferredCol(int? raw)

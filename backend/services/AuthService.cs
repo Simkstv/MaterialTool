@@ -25,6 +25,7 @@ public sealed class AuthService(
 
   public async Task<AuthUser?> AuthenticateAsync(
     LoginRequest request,
+    string client,
     CancellationToken ct = default
   )
   {
@@ -43,8 +44,12 @@ public sealed class AuthService(
 
     // Begrenzung nach der kanonischen Datenbank-ID,
     // nicht nach der frei eingegebenen Schreibweise der E-Mail.
+    using var turn = user is null
+      ? null
+      : await loginLimiter.EnterLoginAsync(user.Id, client, ct);
+
     var permitted = user is null ||
-      loginLimiter.TryAcquire(user.Id);
+      (turn!.IsAcquired && loginLimiter.IsLoginAllowed(user.Id, client));
 
     var canVerify =
       permitted &&
@@ -87,6 +92,8 @@ public sealed class AuthService(
       result == PasswordVerificationResult.Failed
     )
     {
+      if (user is not null) loginLimiter.RecordLoginFailure(user.Id, client);
+
       await audit.RecordAsync(
         "Auth.login.failed",
         user?.Id,
