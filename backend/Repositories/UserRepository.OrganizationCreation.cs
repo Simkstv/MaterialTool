@@ -6,19 +6,54 @@ namespace Backend.Repositories;
 
 public sealed partial class UserRepository
 {
+  public Task<CreatedOrganizationDto[]> ListPlatformOrganizationsAsync(ulong actorId, CancellationToken ct) =>
+    WriteAdmin<CreatedOrganizationDto[]>(actorId, null, async (c, t) =>
+    {
+      await using var cmd = Cmd(c, t, """
+        SELECT id, name, slug, description, status, logo_key
+        FROM organizations ORDER BY name, id;
+        """);
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      var rows = new List<CreatedOrganizationDto>();
+      while (await reader.ReadAsync(ct)) rows.Add(ReadOrganizationRow(reader));
+      return rows.ToArray();
+    }, ct);
+
+  private static CreatedOrganizationDto ReadOrganizationRow(MySqlDataReader reader) =>
+    new(IdText(reader.GetUInt64(0)), reader.GetString(1), reader.GetString(2),
+      reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4),
+      reader.IsDBNull(5) ? null : reader.GetString(5));
+
+  public Task<CreatedOrganizationDto> UpdateOrganizationStatusAsync(
+    ulong actorId, ulong organizationId, string status, string expectedStatus, CancellationToken ct) =>
+    WriteAdmin<CreatedOrganizationDto>(actorId, null, async (c, t) =>
+    {
+      var previous = await ReadOrganizationDetailsAsync(c, t, organizationId, ct, activeOnly: false);
+      if (previous.Status != expectedStatus)
+        throw AdminError(409, "ORGANIZATION_STATUS_CONFLICT", "Der Organisationsstatus wurde zwischenzeitlich geändert. Aktualisiere die Liste.");
+      if (previous.Status == status) return previous;
+
+      await Exec(c, t, "UPDATE organizations SET status = @status WHERE id = @org;",
+        ct, ("@status", status), ("@org", organizationId));
+      await Exec(c, t, """
+        INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id)
+        VALUES (@org, @actor, @action, 'organization', @target);
+        """, ct, ("@org", organizationId), ("@actor", actorId),
+        ("@action", "Organization.status." + status), ("@target", IdText(organizationId)));
+      return await ReadOrganizationDetailsAsync(c, t, organizationId, ct, activeOnly: false);
+    }, ct);
+
   private static async Task<CreatedOrganizationDto> ReadOrganizationDetailsAsync(
-    MySqlConnection c, MySqlTransaction t, ulong organizationId, CancellationToken ct)
+    MySqlConnection c, MySqlTransaction t, ulong organizationId, CancellationToken ct, bool activeOnly = true)
   {
     await using var command = Cmd(c, t, """
       SELECT id, name, slug, description, status, logo_key
-      FROM organizations WHERE id = @org AND status = 'active' FOR UPDATE;
-      """, ("@org", organizationId));
+      FROM organizations WHERE id = @org AND (@activeOnly = 0 OR status = 'active') FOR UPDATE;
+      """, ("@org", organizationId), ("@activeOnly", activeOnly));
     await using var reader = await command.ExecuteReaderAsync(ct);
     if (!await reader.ReadAsync(ct))
-      throw AdminError(404, "ORGANIZATION_NOT_FOUND", "Die aktive Organisation wurde nicht gefunden.");
-    return new CreatedOrganizationDto(IdText(reader.GetUInt64(0)), reader.GetString(1),
-      reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
-      reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5));
+      throw AdminError(404, "ORGANIZATION_NOT_FOUND", "Die Organisation wurde nicht gefunden.");
+    return ReadOrganizationRow(reader);
   }
 
   public Task<CreatedOrganizationDto> GetOrganizationDetailsAsync(

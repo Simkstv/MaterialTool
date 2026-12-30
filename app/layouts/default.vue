@@ -15,6 +15,39 @@ import {
 } from '@/components/ui/sidebar/utils'
 
 const route = useRoute()
+const { user, activeOrganizationId, fetchUser, frontendOnly } = useCurrentUser()
+const lifecycleTarget = computed(() => !frontendOnly && activeOrganizationId.value
+  ? { organizationId: activeOrganizationId.value } : null)
+
+let refreshingOrganization = false
+async function refreshOrganizationContext() {
+  if (refreshingOrganization || !user.value.id) return
+  refreshingOrganization = true
+  const previous = activeOrganizationId.value
+  try {
+    if (!await fetchUser()) return
+    if (previous && !user.value.organizations.some(org => org.id === previous)) {
+      // Return to a neutral route rather than leave a feature view bound to an
+      // organization that is no longer available.
+      await navigateTo('/')
+    }
+  } catch {
+    // The existing authentication middleware handles expired sessions.
+  } finally {
+    refreshingOrganization = false
+  }
+}
+
+useRealtimeEvents({
+  target: lifecycleTarget,
+  ignoreSelf: true,
+  onEvent(event) {
+    if (event.type === 'organization.status.changed' || event.type === 'organization.details.changed') {
+      void refreshOrganizationContext()
+    }
+  },
+  onReconnect() { void refreshOrganizationContext() },
+})
 const showMobileBottomNav = computed(() => !route.meta.hideMobileBottomNav)
 const isFixedMobileLayout = computed(() => Boolean(route.meta.fixedMobileLayout))
 const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {

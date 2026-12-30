@@ -82,6 +82,12 @@ public sealed partial class RealtimeEventBroker
     }
   }
 
+  public void DisconnectOrganization(ulong organizationId)
+  {
+    if (!_orgSubscriptions.TryGetValue(organizationId, out var subs)) return;
+    foreach (var subscriptionId in subs.Keys) Unsubscribe(organizationId, subscriptionId);
+  }
+
   public void UpdateDisabledModules(ulong organizationId, int disabledModulesMask)
   {
     if (!_orgSubscriptions.TryGetValue(organizationId, out var subs) || subs.IsEmpty)

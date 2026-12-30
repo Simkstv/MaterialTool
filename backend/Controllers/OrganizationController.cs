@@ -32,6 +32,30 @@ public sealed class OrganizationController(
     return StatusCode(StatusCodes.Status201Created, result);
   }
 
+  [HttpGet]
+  public async Task<IActionResult> List(CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+    return Ok(await organizations.ListAsync(actorId, ct));
+  }
+
+  [HttpPut("{organizationId}/status")]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> UpdateStatus(
+    ulong organizationId, [FromBody] UpdateOrganizationStatusRequest request, CancellationToken ct)
+  {
+    if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
+      return Unauthorized();
+    if (organizationId == 0) return BadRequest();
+
+    var updated = await organizations.UpdateStatusAsync(actorId, organizationId, request, ct);
+    realtimeBroker.Publish("organization.status.changed", organizationId,
+      actorUserId: actorId, clientId: ReadClientId(), payload: new { status = updated.Status });
+    if (updated.Status != "active") realtimeBroker.DisconnectOrganization(organizationId);
+    return Ok(updated);
+  }
+
   [HttpGet("{organizationId}")]
   public async Task<IActionResult> GetDetails(ulong organizationId, CancellationToken ct)
   {

@@ -1,4 +1,4 @@
-import type { CreateOrganizationRequest, CreatedOrganization, OrganizationDetailsRequest } from '@/types/dto/organizationCreation'
+import type { CreateOrganizationRequest, CreatedOrganization, OrganizationDetailsRequest, OrganizationStatus, PlatformOrganization } from '@/types/dto/organizationCreation'
 import type { OrganizationModuleSettings } from '@/lib/organizationModules'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
@@ -8,6 +8,11 @@ export const organizationApi = {
     body: request,
     headers: realtimeClientHeaders(),
   }),
+  list: () => $fetch<PlatformOrganization[]>('/api/platform/organizations', { cache: 'no-store', retry: 0 }),
+  updateStatus: (organizationId: string, status: OrganizationStatus, expectedStatus: OrganizationStatus) =>
+    $fetch<PlatformOrganization>(`/api/platform/organizations/${encodeURIComponent(organizationId)}/status`, {
+      method: 'PUT', body: { status, expectedStatus }, headers: realtimeClientHeaders(), retry: 0,
+    }),
   getDetails: (organizationId: string) =>
     $fetch<CreatedOrganization>(`/api/platform/organizations/${encodeURIComponent(organizationId)}`, { cache: 'no-store', retry: 0 }),
   updateDetails: (organizationId: string, request: OrganizationDetailsRequest) =>

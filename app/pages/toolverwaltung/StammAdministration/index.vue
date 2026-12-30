@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ArrowRight, Building2, ImagePlus, Pencil, Plus, RefreshCw, Settings2 } from '@lucide/vue'
+import { ArrowRight, Archive, Building2, ImagePlus, Lock, Pencil, Plus, RefreshCw, Settings2, Unlock } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -17,15 +18,69 @@ import {
 } from '@/components/ui/card'
 import { getOrganizationLogo } from '@/lib/commonVariables'
 import { organizationModules, isModuleSettings, type OrganizationModuleKey, type OrganizationModuleSettings } from '@/lib/organizationModules'
-import { userManagementApi } from '@/services/userManagementApi'
 import { organizationApi } from '@/services/organizationApi'
 import type { ManagedOrganization } from '@/types/dto/userManagement'
-import type { CreatedOrganization } from '@/types/dto/organizationCreation'
+import type { CreatedOrganization, OrganizationStatus, PlatformOrganization } from '@/types/dto/organizationCreation'
 
-const { user, activeOrganizationId } = useCurrentUser()
+const { user, activeOrganizationId, fetchUser } = useCurrentUser()
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
-const organizations = ref<ManagedOrganization[]>([])
+const organizations = ref<PlatformOrganization[]>([])
 const search = ref('')
+const statusFilter = ref<'all' | OrganizationStatus>('all')
+const statusLabels: Record<OrganizationStatus, string> = {
+  active: 'Aktiv', suspended: 'Gesperrt', archived: 'Archiviert',
+}
+const statusFilters = [
+  { value: 'all', label: 'Alle' },
+  { value: 'active', label: 'Aktiv' },
+  { value: 'suspended', label: 'Gesperrt' },
+  { value: 'archived', label: 'Archiviert' },
+] as const
+const statusOpen = ref(false)
+const statusTarget = ref<PlatformOrganization | null>(null)
+const nextStatus = ref<OrganizationStatus>('active')
+const statusSaving = ref(false)
+const statusError = ref('')
+const statusNotice = ref('')
+const activeCount = computed(() => organizations.value.filter(org => org.status === 'active').length)
+const statusAction = computed(() => nextStatus.value === 'active' ? 'Reaktivieren'
+  : nextStatus.value === 'suspended' ? 'Sperren' : 'Archivieren')
+
+function openStatus(org: PlatformOrganization, status: OrganizationStatus) {
+  if (!platformAdmin.value || loading.value || saving.value || statusSaving.value || org.status === status) return
+  statusTarget.value = org
+  nextStatus.value = status
+  statusError.value = ''
+  statusNotice.value = ''
+  statusOpen.value = true
+}
+
+async function saveStatus() {
+  const org = statusTarget.value
+  const status = nextStatus.value
+  const actor = user.value.id
+  if (!org || !platformAdmin.value || statusSaving.value) return
+  statusSaving.value = true
+  statusError.value = ''
+  try {
+    const result = await organizationApi.updateStatus(org.id, status, org.status)
+    if (actor !== user.value.id || !platformAdmin.value) return
+    if (result.id !== org.id || result.status !== status) throw new Error('Unerwartete API-Antwort')
+    organizations.value = organizations.value.map(item => item.id === org.id ? result : item)
+    if (created.value?.id === org.id && status !== 'active') created.value = null
+    statusNotice.value = `Organisation „${org.name}“: ${statusLabels[status]}.`
+    // Refresh server-confirmed memberships; never grant a local membership on reactivation.
+    try { await fetchUser() } catch { statusNotice.value += ' Bitte melde dich erneut an, um den Organisationskontext zu aktualisieren.' }
+  } catch (e) {
+    if (actor !== user.value.id) return
+    const response = e as { statusCode?: number; data?: { detail?: string } }
+    statusError.value = response.data?.detail || (response.statusCode === 409
+      ? 'Der Status wurde zwischenzeitlich geändert. Aktualisiere die Liste.'
+      : 'Der Organisationsstatus konnte nicht geändert werden.')
+  } finally {
+    statusSaving.value = false
+  }
+}
 const loading = ref(false)
 const error = ref('')
 const loaded = ref(false)
@@ -263,7 +318,8 @@ async function createOrganization() {
 
 const filteredOrganizations = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('de-DE')
-  return organizations.value.filter(org => org.name.toLocaleLowerCase('de-DE').includes(query))
+  return organizations.value.filter(org => (statusFilter.value === 'all' || org.status === statusFilter.value)
+    && org.name.toLocaleLowerCase('de-DE').includes(query))
 })
 
 async function loadOrganizations() {
@@ -271,8 +327,11 @@ async function loadOrganizations() {
   loading.value = true
   error.value = ''
   try {
-    const result = await userManagementApi.organizations()
-    if (!Array.isArray(result)) throw new Error('Unerwartete API-Antwort')
+    const actor = user.value.id
+    const result = await organizationApi.list()
+    if (actor !== user.value.id || !platformAdmin.value) return
+    if (!Array.isArray(result) || !result.every(org => typeof org.id === 'string' && typeof org.name === 'string'
+      && ['active', 'suspended', 'archived'].includes(org.status))) throw new Error('Unerwartete API-Antwort')
     organizations.value = result
     loaded.value = true
   } catch {
@@ -379,18 +438,21 @@ async function saveModules() {
 <template>
   <PageHeader
     title="Organisationsverwaltung"
-    meta="Aktive Stämme und ihre Benutzerverwaltung."
+    meta="Stämme und ihre Benutzerverwaltung."
     show-back
     parent-label="Administration"
     parent-to="/toolverwaltung"
     @back="navigateTo('/toolverwaltung')"
   >
     <template #actions>
-      <Button v-if="platformAdmin" :disabled="saving || loading || detailsLoading" @click="openCreate">
+      <Button v-if="platformAdmin" :disabled="saving || loading || detailsLoading || statusSaving" @click="openCreate">
         <Plus class="size-4" aria-hidden="true" /> Organisation anlegen
       </Button>
     </template>
     <div class="flex flex-col gap-4 py-4">
+      <p v-if="statusNotice" role="status" class="text-sm text-muted-foreground">{{ statusNotice }}</p>
+      <p v-if="statusError" role="alert" class="text-sm text-destructive">{{ statusError }}</p>
+      <p v-if="statusSaving" role="status" class="text-sm text-muted-foreground">Organisationsstatus wird gespeichert …</p>
       <p v-if="detailsNotice" role="status" class="text-sm text-muted-foreground">{{ detailsNotice }}</p>
       <p v-if="detailsError" role="alert" class="text-sm text-destructive">{{ detailsError }}</p>
       <p v-if="detailsLoading" role="status" class="text-sm text-muted-foreground">Organisationsdaten werden geladen …</p>
@@ -411,9 +473,9 @@ async function saveModules() {
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex flex-col gap-1">
               <CardTitle>Organisationen</CardTitle>
-              <CardDescription>Aktive Organisationen aus der Benutzerverwaltungs-API.</CardDescription>
+              <CardDescription>Aktive, gesperrte und archivierte Organisationen.</CardDescription>
             </div>
-            <Badge v-if="loaded" variant="secondary">{{ organizations.length }} aktiv</Badge>
+            <Badge v-if="loaded" variant="secondary">{{ activeCount }} aktiv</Badge>
           </div>
         </CardHeader>
         <CardContent class="flex flex-col gap-4">
@@ -423,37 +485,60 @@ async function saveModules() {
           <template v-else>
             <div class="flex flex-wrap items-center gap-2">
               <SearchInput v-model="search" placeholder="Organisation suchen …" clearable wrapper-class="min-w-0 flex-1" />
-              <Button variant="outline" :disabled="loading || saving" @click="loadOrganizations">
+              <Button variant="outline" :disabled="loading || saving || statusSaving" @click="loadOrganizations">
                 <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
+              </Button>
+            </div>
+            <div class="flex flex-wrap gap-2" role="group" aria-label="Organisationsstatus filtern">
+              <Button v-for="filter in statusFilters" :key="filter.value" size="sm"
+                :variant="statusFilter === filter.value ? 'secondary' : 'ghost'"
+                :aria-pressed="statusFilter === filter.value" @click="statusFilter = filter.value">
+                {{ filter.label }}
               </Button>
             </div>
             <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
             <p v-else-if="loading" role="status" class="text-sm text-muted-foreground">Organisationen werden geladen …</p>
             <p v-else-if="loaded && !filteredOrganizations.length" class="text-sm text-muted-foreground">
-              {{ organizations.length ? 'Keine passenden Organisationen gefunden.' : 'Keine aktiven Organisationen vorhanden.' }}
+              {{ organizations.length ? 'Keine passenden Organisationen gefunden.' : 'Keine Organisationen vorhanden.' }}
             </p>
             <div v-if="!error && filteredOrganizations.length" class="rounded-lg border bg-background">
               <template v-for="(org, index) in filteredOrganizations" :key="org.id">
                 <Separator v-if="index > 0" />
                 <div class="flex flex-wrap items-center gap-3 p-4">
                   <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
-                    <img v-if="getOrganizationLogo(org.logoKey)" :src="getOrganizationLogo(org.logoKey) ?? undefined" alt="" class="size-full object-contain" />
+                    <img v-if="org.status === 'active' && getOrganizationLogo(org.logoKey)" :src="getOrganizationLogo(org.logoKey) ?? undefined" alt="" class="size-full object-contain" />
                     <Building2 v-else class="size-5 text-muted-foreground" aria-hidden="true" />
                   </div>
-                  <span class="min-w-0 flex-1 break-words text-sm font-medium">{{ org.name }}</span>
-                  <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading" @click="openDetails(org)">
+                  <div class="min-w-0 flex-1">
+                    <span class="break-words text-sm font-medium">{{ org.name }}</span>
+                    <div class="mt-1">
+                      <Badge :variant="org.status === 'suspended' ? 'destructive' : 'secondary'">{{ statusLabels[org.status] }}</Badge>
+                    </div>
+                  </div>
+                  <template v-if="org.status === 'active'">
+                  <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openDetails(org)">
                      <Pencil class="size-4" aria-hidden="true" /> Bearbeiten
                    </Button>
-                   <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading" @click="openLogo(org)">
+                   <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openLogo(org)">
                     <ImagePlus class="size-4" aria-hidden="true" /> {{ org.logoKey ? 'Bild ändern' : 'Bild hochladen' }}
                   </Button>
-                  <Button variant="outline" size="sm" :disabled="saving || loading || modulesSaving" @click="openModules(org)">
+                  <Button variant="outline" size="sm" :disabled="saving || loading || modulesSaving || statusSaving" @click="openModules(org)">
                     <Settings2 class="size-4" aria-hidden="true" /> Module
                   </Button>
                   <Button as-child variant="outline" size="sm">
                     <NuxtLink :to="{ path: '/admin/UserManagement', query: { organizationId: org.id } }">
                       Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
                     </NuxtLink>
+                  </Button>
+                  <Button variant="destructive" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'suspended')">
+                    <Lock class="size-4" aria-hidden="true" /> Sperren
+                  </Button>
+                  </template>
+                  <Button v-if="org.status !== 'archived'" variant="outline" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'archived')">
+                    <Archive class="size-4" aria-hidden="true" /> Archivieren
+                  </Button>
+                  <Button v-if="org.status !== 'active'" variant="outline" size="sm" :disabled="loading || saving || statusSaving" @click="openStatus(org, 'active')">
+                    <Unlock class="size-4" aria-hidden="true" /> Reaktivieren
                   </Button>
                 </div>
               </template>
@@ -463,6 +548,17 @@ async function saveModules() {
       </Card>
 
     </div>
+    <ConfirmDialog
+      v-if="platformAdmin"
+      v-model:open="statusOpen"
+      :title="`Organisation ${statusAction.toLowerCase()}?`"
+      :description="nextStatus === 'active'
+        ? `„${statusTarget?.name ?? ''}“ wird wieder für ihre aktiven Mitglieder verfügbar.`
+        : `„${statusTarget?.name ?? ''}“ wird für Mitglieder unzugänglich. Alle Daten und Mitgliedschaften bleiben erhalten. Du kannst die Organisation später reaktivieren.`"
+      :confirm-label="statusAction"
+      :destructive="nextStatus !== 'active'"
+      @confirm="saveStatus"
+    />
     <AppModal
       v-if="platformAdmin"
       v-model:open="modulesOpen"

@@ -24,6 +24,19 @@ public sealed class OrganizationService(UserRepository users)
       description, logo, ct);
   }
 
+  public Task<CreatedOrganizationDto[]> ListAsync(ulong actorId, CancellationToken ct) =>
+    users.ListPlatformOrganizationsAsync(actorId, ct);
+
+  public Task<CreatedOrganizationDto> UpdateStatusAsync(ulong actorId, ulong organizationId,
+    UpdateOrganizationStatusRequest request, CancellationToken ct)
+  {
+    if (request.Status is not ("active" or "suspended" or "archived") ||
+        request.ExpectedStatus is not ("active" or "suspended" or "archived"))
+      throw Invalid("Ungültiger Organisationsstatus.");
+    return users.UpdateOrganizationStatusAsync(actorId, organizationId,
+      request.Status, request.ExpectedStatus, ct);
+  }
+
   public Task<CreatedOrganizationDto> GetDetailsAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>
     users.GetOrganizationDetailsAsync(actorId, organizationId, ct);
 

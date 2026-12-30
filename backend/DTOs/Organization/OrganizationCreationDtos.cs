@@ -29,6 +29,15 @@ public sealed class UpdateOrganizationDetailsRequest
   public string? Description { get; init; }
 }
 
+public sealed class UpdateOrganizationStatusRequest
+{
+  [Required, StringLength(16)]
+  public string Status { get; init; } = string.Empty;
+
+  [Required, StringLength(16)]
+  public string ExpectedStatus { get; init; } = string.Empty;
+}
+
 public sealed class UpdateOrganizationLogoRequest
 {
   [Required, StringLength(400_000)]
