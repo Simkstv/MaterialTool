@@ -109,7 +109,14 @@ public sealed partial class UserRepository
   public Task<CreatedOrganizationDto> CreateOrganizationAsync(
     ulong actorId, string name, string slug, string? description, byte[]? logo,
     CancellationToken ct = default
-  ) => WriteAdmin<CreatedOrganizationDto>(actorId, null, async (c, t) =>
+  ) => WriteAdmin<CreatedOrganizationDto>(actorId, null,
+    (c, t) => InsertOrganizationAsync(c, t, actorId, name, slug, description, logo, ct), ct);
+
+  // Callers must hold the PlatformAdmin lock and have authorized the actor.
+  // Shared with the approval of requests for a new organization.
+  internal static async Task<CreatedOrganizationDto> InsertOrganizationAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId,
+    string name, string slug, string? description, byte[]? logo, CancellationToken ct)
   {
     ulong id;
     await using (var command = Cmd(c, t, """
@@ -179,5 +186,5 @@ public sealed partial class UserRepository
       """, ct, ("@org", id), ("@actor", actorId), ("@target", IdText(id)));
 
     return new CreatedOrganizationDto(IdText(id), name, slug, description, "active", logoKey);
-  }, ct);
+  }
 }

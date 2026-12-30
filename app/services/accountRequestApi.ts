@@ -65,8 +65,21 @@ export const accountRequestApi = {
     return mapAccountRequestApproval(raw, organizationId)
   },
 
+  async approveNewOrganization(
+    requestId: string,
+    organization: { name: string, slug: string },
+  ): Promise<AccountRequestApprovalResult> {
+    const raw = await $fetch<unknown>(accountRequestActionPath(null, requestId, 'approve'), {
+      ...baseOptions,
+      method: 'POST',
+      body: organization,
+      headers: realtimeClientHeaders(),
+    })
+    return mapAccountRequestApproval(raw)
+  },
+
   async reject(
-    organizationId: string,
+    organizationId: string | null,
     requestId: string,
     reason?: string,
   ): Promise<AccountRequestRecord> {

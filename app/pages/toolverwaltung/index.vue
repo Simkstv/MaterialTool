@@ -13,7 +13,7 @@ const sections = [
   },
   {
     title: 'Account-Anfragen',
-    description: 'Anfragen aus der Registrierung für alle Organisationen ansehen, genehmigen oder ablehnen.',
+    description: 'Anfragen für neue Organisationen und für Accounts aller Organisationen genehmigen oder ablehnen.',
     path: '/toolverwaltung/AccountRequests',
     icon: UserPlus,
   },

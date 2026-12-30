@@ -15,7 +15,7 @@ test('organization read permission is explicit and writes detect stale state', (
 test('registration and account review share transactional locks with administration', () => {
   const repo = read('backend/Repositories/AccountRequestRepository.cs')
   assert.match(repo, /SIGNUP_DISABLED[\s\S]*?status = 'active' FOR UPDATE/)
-  assert.equal((repo.match(/await LockAccountReviewAdminAsync\(c, t, ct\);/g) || []).length, 2)
+  assert.equal((repo.match(/await LockAccountReviewAdminAsync\(c, t, ct\);/g) || []).length, 3)
   assert.match(repo, /role_key='PlatformAdmin' AND is_system=1 FOR UPDATE/)
 })
 test('queued live events recheck module state and internal flag is not serialized', () => {

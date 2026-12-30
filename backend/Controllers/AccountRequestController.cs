@@ -38,11 +38,12 @@ public sealed class AccountRequestController(
   {
     var validated = AccountRequestValidation.ValidateCreate(request);
     await accountRequests.CreateRequestAsync(validated, ct);
-    realtimeBroker.Publish("account_request.changed", validated.OrganizationId);
+    if (validated.OrganizationId is { } organizationId)
+      realtimeBroker.Publish("account_request.changed", organizationId);
 
     return StatusCode(StatusCodes.Status202Accepted, new
     {
-      message = "Wenn deine Angaben gültig sind, wurde deine Account-Anfrage entgegengenommen und wird von deiner Organisation geprüft."
+      message = "Wenn deine Angaben gültig sind, wurde deine Account-Anfrage entgegengenommen und wird geprüft."
     });
   }
 
@@ -122,6 +123,43 @@ public sealed class AccountRequestController(
     var updated = await accountRequests.RejectAsync(actorId, orgId, reqId, reason, ct);
     realtimeBroker.Publish("account_request.changed", orgId, entityId: reqId.ToString(), actorUserId: actorId, clientId: ReadClientId());
     return Ok(updated);
+  }
+
+  // Requests for a new organization have no organization yet and are decided by platform admins only.
+  [HttpPost("/api/platform/account-requests/{requestId}/approve")]
+  [Authorize]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> ApproveNewOrganization(
+    string requestId,
+    [FromBody] ApproveOrganizationRequestDto body,
+    CancellationToken ct
+  )
+  {
+    if (!TryGetActorId(out var actorId))
+      return Unauthorized();
+
+    var reqId = ParseRouteId(requestId, "INVALID_REQUEST_ID", "Ungültige Anfrage-ID.");
+    var (name, slug, _) = OrganizationService.ValidateDetails(body.Name, body.Slug, null);
+    return Ok(await accountRequests.ApproveNewOrganizationAsync(actorId, reqId, name, slug, ct));
+  }
+
+  [HttpPost("/api/platform/account-requests/{requestId}/reject")]
+  [Authorize]
+  [RequestSizeLimit(4096)]
+  public async Task<IActionResult> RejectNewOrganization(
+    string requestId,
+    [FromBody] RejectAccountRequestDto? body,
+    CancellationToken ct
+  )
+  {
+    if (!TryGetActorId(out var actorId))
+      return Unauthorized();
+
+    var reqId = ParseRouteId(requestId, "INVALID_REQUEST_ID", "Ungültige Anfrage-ID.");
+    if (!AccountRequestValidation.IsValidRejectionReason(body?.Reason, out var reason))
+      throw new AppException(400, "INVALID_REJECTION_REASON", "Die Begründung darf maximal 255 Zeichen lang sein.");
+
+    return Ok(await accountRequests.RejectAsync(actorId, null, reqId, reason, ct));
   }
 
   private static ulong ParseRouteId(string value, string code, string message)

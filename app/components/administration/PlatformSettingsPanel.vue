@@ -99,7 +99,7 @@ onBeforeUnmount(reset)
           <div class="flex items-start justify-between gap-3">
             <div class="flex flex-col gap-1">
               <Label for="platform-signup-enabled">Öffentliche Account-Anfragen erlauben</Label>
-              <p class="text-sm text-muted-foreground">Bei Deaktivierung können keine neuen Anfragen gestellt werden. Bestehende Konten und offene Anfragen bleiben unverändert.</p>
+              <p class="text-sm text-muted-foreground">Bei Deaktivierung können keine neuen Anfragen gestellt werden, auch nicht für neue Organisationen. Bestehende Konten und offene Anfragen bleiben unverändert.</p>
             </div>
             <Switch id="platform-signup-enabled" v-model="signupEnabled" :disabled="!canEdit || saving" />
           </div>

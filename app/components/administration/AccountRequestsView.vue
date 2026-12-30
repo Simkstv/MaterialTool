@@ -21,6 +21,13 @@ import {
   isValidRejectionReason,
 } from '@/lib/accountRequests'
 import { formatDateDe } from '@/lib/format'
+import {
+  ORGANIZATION_NAME_MAX_LENGTH,
+  ORGANIZATION_SLUG_MAX_LENGTH,
+  isValidOrganizationName,
+  isValidOrganizationSlug,
+  suggestOrganizationSlug,
+} from '@/lib/organizationSlug'
 import { accountRequestApi } from '@/services/accountRequestApi'
 
 const props = defineProps<{ platform: boolean }>()
@@ -47,6 +54,12 @@ const saving = ref(false)
 const error = ref('')
 const approveOpen = ref(false)
 const rejectOpen = ref(false)
+const createOpen = ref(false)
+const organizationName = ref('')
+const organizationSlug = ref('')
+const createError = ref('')
+const validOrganization = computed(() =>
+  isValidOrganizationName(organizationName.value) && isValidOrganizationSlug(organizationSlug.value))
 const selected = ref<AccountRequestRecord | null>(null)
 const reason = ref('')
 const rejectError = ref('')
@@ -111,6 +124,13 @@ async function load() {
 
 function openApprove(row: AccountRequestRecord) {
   selected.value = row
+  if (row.organizationId === null) {
+    organizationName.value = row.organizationName
+    organizationSlug.value = suggestOrganizationSlug(row.organizationName)
+    createError.value = ''
+    createOpen.value = true
+    return
+  }
   approveOpen.value = true
 }
 
@@ -123,7 +143,7 @@ function openReject(row: AccountRequestRecord) {
 
 async function approve() {
   const row = selected.value
-  if (!row || saving.value) return
+  if (!row || row.organizationId === null || saving.value) return
   saving.value = true
   let failure = ''
   try {
@@ -136,6 +156,24 @@ async function approve() {
   saving.value = false
   await load()
   if (failure) error.value = failure
+}
+
+async function approveNewOrganization() {
+  const row = selected.value
+  if (!row || saving.value || !validOrganization.value) return
+  saving.value = true
+  createError.value = ''
+  try {
+    const name = organizationName.value.trim()
+    await accountRequestApi.approveNewOrganization(row.id, { name, slug: organizationSlug.value })
+    createOpen.value = false
+    toast.success(`${name} wurde angelegt. ${fullName(row)} kann sich jetzt anmelden.`)
+  }
+  catch (e) {
+    createError.value = accountRequestErrorMessage(e, 'Die Organisation konnte nicht angelegt werden.')
+  }
+  saving.value = false
+  await load()
 }
 
 async function reject() {
@@ -166,6 +204,7 @@ useRealtimeEvents({
 })
 watch(context, () => {
   approveOpen.value = false
+  createOpen.value = false
   rejectOpen.value = false
   selected.value = null
   rows.value = []
@@ -210,7 +249,10 @@ onBeforeUnmount(() => controller?.abort())
               <div class="truncate font-medium">{{ fullName(row) }}</div>
               <div class="truncate text-xs text-muted-foreground" :title="row.email">{{ row.email }}</div>
             </TableCell>
-            <TableCell v-if="platform" class="truncate">{{ row.organizationName }}</TableCell>
+            <TableCell v-if="platform">
+              <div class="truncate" :title="row.organizationName">{{ row.organizationName }}</div>
+              <Badge v-if="row.isNewOrganization" variant="outline" class="mt-1">Neue Organisation</Badge>
+            </TableCell>
             <TableCell>{{ formatTime(row.createdAt) }}</TableCell>
             <TableCell class="whitespace-normal">
               <Badge :variant="statusVariants[row.status]">{{ statusLabels[row.status] }}</Badge>
@@ -240,6 +282,31 @@ onBeforeUnmount(() => controller?.abort())
       :destructive="false"
       @confirm="approve"
     />
+    <AppModal
+      v-model:open="createOpen"
+      title="Neue Organisation genehmigen"
+      save-label="Genehmigen"
+      :loading="saving"
+      :disabled="!validOrganization"
+      @save="approveNewOrganization"
+    >
+      <div class="flex flex-col gap-4">
+        <p class="text-sm">
+          Die Organisation wird angelegt. {{ selectedName }} ({{ selected?.email }}) erhält ein Konto und wird Organisationsadmin.
+          Es wird keine E-Mail verschickt, sag der Person bitte selbst Bescheid.
+        </p>
+        <div class="flex flex-col gap-2">
+          <Label for="request-org-name">Name</Label>
+          <Input id="request-org-name" v-model="organizationName" :maxlength="ORGANIZATION_NAME_MAX_LENGTH" :disabled="saving" />
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="request-org-slug">Eindeutige Kennung</Label>
+          <Input id="request-org-slug" v-model="organizationSlug" :maxlength="ORGANIZATION_SLUG_MAX_LENGTH" :disabled="saving" aria-describedby="request-org-slug-hint" />
+          <p id="request-org-slug-hint" class="text-xs text-muted-foreground">Nur Kleinbuchstaben, Zahlen und einzelne Bindestriche.</p>
+        </div>
+        <p v-if="createError" role="alert" class="text-sm text-destructive">{{ createError }}</p>
+      </div>
+    </AppModal>
     <AppModal v-model:open="rejectOpen" title="Account-Anfrage ablehnen" size="sm" :loading="saving">
       <form id="reject-account-request" class="flex flex-col gap-4" @submit.prevent="reject">
         <p class="text-sm">{{ selectedName }} erhält kein Konto. Eine neue Anfrage bleibt möglich.</p>
