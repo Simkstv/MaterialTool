@@ -71,9 +71,9 @@ public sealed class MaterialGroupController(
   {
     if (!TryActor(out var id)) return Unauthorized();
     if (groupId == 0) throw Invalid();
-    await materials.UpdateGroupAsync(id, organizationId, groupId, request, ct);
-    PublishGroup(organizationId, groupId.ToString(), null, id);
-    return NoContent();
+    var updated = await materials.UpdateGroupAsync(id, organizationId, groupId, request, ct);
+    PublishGroup(organizationId, groupId.ToString(), updated.Revision, id);
+    return Ok(updated);
   }
 
   [HttpDelete("{groupId}")]

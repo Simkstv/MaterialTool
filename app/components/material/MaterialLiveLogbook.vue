@@ -28,6 +28,10 @@ import MaterialTimelineLog, { type AddLogEntryPayload, type TimelineLogEntry } f
 
 const props = defineProps<{ materialId: number }>()
 
+const emit = defineEmits<{
+  'material-status-changed': []
+}>()
+
 const { user, fullName, activeOrganization, frontendOnly } = useCurrentUser()
 const { hasPermission } = usePermissions()
 const { isModuleEnabled } = useOrganizationModules()
@@ -147,8 +151,13 @@ async function handleAddEntry(payload: AddLogEntryPayload) {
     const photo = payload.photoFile
       ? await fileToMaterialLogPhotoPayload(payload.photoFile)
       : undefined
+    const entryType = mapComposerTypeToEntryType(payload.type, payload.title)
+    const materialStatus = payload.type === 'damage'
+      ? (payload.title === 'Defekt' ? 'Defekt' : 'Beschädigt')
+      : undefined
     const raw = await materialLogApi.create(scope.organizationId, scope.materialId, {
-      entryType: mapComposerTypeToEntryType(payload.type, payload.title),
+      entryType,
+      ...(materialStatus ? { materialStatus } : {}),
       body: payload.text,
       isPinned: payload.type === 'damage',
       ...(photo ? { photo } : {}),
@@ -156,6 +165,7 @@ async function handleAddEntry(payload: AddLogEntryPayload) {
     if (!session.isCurrentKey(key)) return
     const created = mapMaterialLogEntry(raw, scope)
     session.upsert(created, key)
+    if (entryType === 'issue') emit('material-status-changed')
     toast.success('Logbucheintrag gespeichert.')
   }
   catch (error) {
@@ -191,6 +201,9 @@ async function handleUpdateNote(payload: { id: string; text: string }) {
     if (!session.isCurrentKey(key)) return
     const updated = mapMaterialLogEntry(raw, scope)
     session.upsert(updated, key)
+    if (target.entryType === 'issue' || updated.entryType === 'issue') {
+      emit('material-status-changed')
+    }
     toast.success('Logbucheintrag aktualisiert.')
   }
   catch (error) {
@@ -219,6 +232,9 @@ async function handleDeleteNote(entryId: string) {
     await materialLogApi.remove(scope.organizationId, scope.materialId, target.id, target.revision)
     if (!session.isCurrentKey(key)) return
     session.remove(target.id, key)
+    if (target.entryType === 'issue' && !target.isResolved) {
+      emit('material-status-changed')
+    }
     toast.success('Logbucheintrag gelöscht.')
   }
   catch (error) {
@@ -290,6 +306,9 @@ async function handleResolveEntry(entry: MaterialLogEntry) {
     if (!session.isCurrentKey(key)) return
     const updated = mapMaterialLogEntry(raw, scope)
     session.upsert(updated, key)
+    if (target.entryType === 'issue') {
+      emit('material-status-changed')
+    }
     toast.success('Eintrag als erledigt markiert.')
   }
   catch (error) {

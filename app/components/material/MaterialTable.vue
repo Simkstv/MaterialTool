@@ -107,6 +107,7 @@ const emit = defineEmits<{
   delete: [material: Material]
   changeStatus: [material: Material]
   reportDamage: [material: Material]
+  materialStatusChanged: []
 }>()
 
 // Categories (imported from ./materialConfig)
@@ -391,6 +392,13 @@ watch(
 const currentEmptyImage = computed(() => emptyStateImages[emptyImageIndex.value]!)
 
 const detailsTarget = ref<Material | null>(null)
+const liveDetailsTarget = computed(() => {
+  const current = detailsTarget.value
+  if (!current) return null
+  return props.readOnly
+    ? (findMaterialById(materials.value, current.id) ?? current)
+    : current
+})
 const detailsDrawerOpen = computed({
   get: () => detailsTarget.value !== null,
   set: (open: boolean) => {
@@ -836,11 +844,12 @@ function isRowExpanded(material: Material) {
 
     <MaterialDetailsDrawer
       v-model:open="detailsDrawerOpen"
-      :material="detailsTarget"
+      :material="liveDetailsTarget"
       :read-only="props.readOnly"
       @select-belongs-to="openBelongsToMaterial"
       @propose-change="material => emit('edit', material)"
       @report-damage="material => emit('reportDamage', material)"
+      @material-status-changed="emit('materialStatusChanged')"
     />
 
     <ConfirmDialog

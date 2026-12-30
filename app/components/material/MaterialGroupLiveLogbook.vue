@@ -35,10 +35,14 @@ import MaterialTimelineLog, { type AddLogEntryPayload, type TimelineLogEntry } f
 const props = withDefaults(defineProps<{
   groupId: number
   refreshKey?: number
+  logsRefreshKey?: number
+  historyRefreshKey?: number
   showPinned?: boolean
   clickableSources?: boolean
 }>(), {
   refreshKey: 0,
+  logsRefreshKey: 0,
+  historyRefreshKey: 0,
   showPinned: true,
   clickableSources: false,
 })
@@ -46,6 +50,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:pinned': [entries: MaterialLogEntry[]]
   'source-click': [materialId: number]
+  'material-status-changed': []
 }>()
 
 const { user, fullName, activeOrganization, frontendOnly } = useCurrentUser()
@@ -269,6 +274,7 @@ async function handleResolveEntry(entry: MaterialLogEntry) {
     const flags = { isResolved: true, isPinned: false }
     if (record.sourceType === 'material' && record.materialId != null) {
       await materialLogApi.updateFlags(scope.organizationId, record.materialId, record.id, record.revision, flags)
+      if (record.entryType === 'issue') emit('material-status-changed')
       toast.success(`Problem bei „${record.materialName ?? 'Material'}“ als behoben markiert.`)
     } else {
       await materialGroupLogApi.updateFlags(scope.organizationId, scope.groupId, record.id, record.revision, flags)
@@ -294,6 +300,12 @@ watch(contextKey, () => {
 }, { flush: 'sync' })
 watch(() => props.refreshKey, (next, prev) => {
   if (mounted && context.value && next !== prev) reloadAll({ silent: true })
+})
+watch(() => props.logsRefreshKey, (next, prev) => {
+  if (mounted && context.value && next !== prev) void session.reload({ silent: true })
+})
+watch(() => props.historyRefreshKey, (next, prev) => {
+  if (mounted && context.value && next !== prev) void historySession.reload({ silent: true })
 })
 onMounted(() => { mounted = true; if (context.value) reloadAll() })
 onScopeDispose(() => {

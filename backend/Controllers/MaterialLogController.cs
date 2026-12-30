@@ -24,15 +24,28 @@ public sealed class MaterialLogController(
   private string? ReadClientId() =>
     RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
 
-  private void PublishLog(ulong organizationId, uint materialId, uint? revision, ulong userId) =>
+  private void PublishLog(ulong organizationId, uint materialId, uint? revision, ulong userId, bool materialChanged = false)
+  {
+    var clientId = ReadClientId();
     realtimeBroker.Publish(
       "material.log.changed",
       organizationId,
       entityId: materialId.ToString(),
       revision: revision,
       actorUserId: userId,
-      clientId: ReadClientId(),
+      clientId: clientId,
       requiredModuleFlag: OrganizationModulePolicy.Material);
+    if (materialChanged)
+    {
+      realtimeBroker.Publish(
+        "material.changed",
+        organizationId,
+        entityId: materialId.ToString(),
+        actorUserId: userId,
+        clientId: clientId,
+        requiredModuleFlag: OrganizationModulePolicy.Material);
+    }
+  }
 
   [HttpGet]
   public async Task<IActionResult> Get(
@@ -60,9 +73,9 @@ public sealed class MaterialLogController(
     if (!TryActor(out var userId)) return Unauthorized();
     MaterialLogValidation.RequireScope(organizationId, materialId);
     var values = request.Validate();
-    var created = await logRepository.CreateAsync(userId, organizationId, materialId, values, ct);
-    PublishLog(organizationId, materialId, 1, userId);
-    return StatusCode(StatusCodes.Status201Created, created);
+    var result = await logRepository.CreateAsync(userId, organizationId, materialId, values, ct);
+    PublishLog(organizationId, materialId, 1, userId, result.MaterialStatusChanged);
+    return StatusCode(StatusCodes.Status201Created, result.Entry);
   }
 
   [HttpPut("{entryId}")]
@@ -80,9 +93,9 @@ public sealed class MaterialLogController(
     MaterialLogValidation.RequireScope(organizationId, materialId);
     MaterialLogValidation.RequireEntryRevision(entryId, revision);
     var values = request.Validate();
-    var updated = await logRepository.UpdateAsync(userId, organizationId, materialId, entryId, revision, values, ct);
-    PublishLog(organizationId, materialId, revision + 1, userId);
-    return Ok(updated);
+    var result = await logRepository.UpdateAsync(userId, organizationId, materialId, entryId, revision, values, ct);
+    PublishLog(organizationId, materialId, revision + 1, userId, result.MaterialStatusChanged);
+    return Ok(result.Entry);
   }
 
   [HttpPatch("{entryId}/flags")]
@@ -100,9 +113,9 @@ public sealed class MaterialLogController(
     MaterialLogValidation.RequireScope(organizationId, materialId);
     MaterialLogValidation.RequireEntryRevision(entryId, revision);
     var values = request.Validate();
-    var updated = await logRepository.UpdateFlagsAsync(userId, organizationId, materialId, entryId, revision, values, ct);
-    PublishLog(organizationId, materialId, revision + 1, userId);
-    return Ok(updated);
+    var result = await logRepository.UpdateFlagsAsync(userId, organizationId, materialId, entryId, revision, values, ct);
+    PublishLog(organizationId, materialId, revision + 1, userId, result.MaterialStatusChanged);
+    return Ok(result.Entry);
   }
 
   [HttpPost("{entryId}/photo")]
@@ -156,8 +169,8 @@ public sealed class MaterialLogController(
     if (!TryActor(out var userId)) return Unauthorized();
     MaterialLogValidation.RequireScope(organizationId, materialId);
     MaterialLogValidation.RequireEntryRevision(entryId, revision);
-    await logRepository.ArchiveAsync(userId, organizationId, materialId, entryId, revision, ct);
-    PublishLog(organizationId, materialId, revision + 1, userId);
+    var materialChanged = await logRepository.ArchiveAsync(userId, organizationId, materialId, entryId, revision, ct);
+    PublishLog(organizationId, materialId, revision + 1, userId, materialChanged);
     return NoContent();
   }
 }

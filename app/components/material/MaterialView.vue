@@ -526,6 +526,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
           hide-toolbar
           @edit="handleEditMaterial"
           @delete="handleDeleteMaterial"
+          @material-status-changed="reload({ silent: true })"
         />
       </div>
     </div>

@@ -30,8 +30,8 @@ export const materialGroupApi = {
   create(organizationId: string, payload: MaterialGroupWritePayload): Promise<{ id: number }> {
     return $fetch<{ id: number }>(materialGroupsPath(organizationId), { ...mutationOptions(), method: 'POST', body: payload })
   },
-  async update(organizationId: string, groupId: number, payload: MaterialGroupWritePayload): Promise<void> {
-    await $fetch(`${materialGroupsPath(organizationId)}/${groupId}`, { ...mutationOptions(), method: 'PUT', body: payload })
+  update(organizationId: string, groupId: number, payload: MaterialGroupWritePayload): Promise<unknown> {
+    return $fetch(`${materialGroupsPath(organizationId)}/${groupId}`, { ...mutationOptions(), method: 'PUT', body: payload })
   },
   async archive(organizationId: string, groupId: number, revision: number): Promise<void> {
     await $fetch(`${materialGroupsPath(organizationId)}/${groupId}`, { ...mutationOptions(), method: 'DELETE', query: { revision } })

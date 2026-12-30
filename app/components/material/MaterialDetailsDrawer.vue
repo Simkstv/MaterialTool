@@ -66,6 +66,7 @@ const emit = defineEmits<{
   selectBelongsTo: [belongsTo: string]
   proposeChange: [material: Material]
   reportDamage: [material: Material]
+  materialStatusChanged: []
 }>()
 
 const { user: currentUser } = useCurrentUser()
@@ -639,7 +640,11 @@ const belongsToIcon = computed(() => {
 
               <!-- 2. Einheitliches Logbuch -->
               <section class="pt-1">
-                <MaterialLiveLogbook v-if="readOnly && open && material" :material-id="material.id" />
+                <MaterialLiveLogbook
+                  v-if="readOnly && open && material"
+                  :material-id="material.id"
+                  @material-status-changed="emit('materialStatusChanged')"
+                />
                 <MaterialTimelineLog
                   v-else-if="!readOnly"
                   ref="timelineLogRef"

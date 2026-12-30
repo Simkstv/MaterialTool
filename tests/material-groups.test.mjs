@@ -21,7 +21,7 @@ function load(path, imports = {}) {
 }
 const write = load('../app/lib/materialWrite.ts')
 const read = load('../app/lib/materialRead.ts')
-const { materialGroupsPath, mapGroupSnapshot, groupDraft, validGroupWrite, materialGroupSummary,
+const { materialGroupsPath, mapGroupDto, upsertGroupInSnapshot, mapGroupSnapshot, groupDraft, validGroupWrite, materialGroupSummary,
   createGroupReadSession, groupWriteError } = load('../app/lib/materialGroups.ts', {
   '@/lib/materialRead': read, '@/lib/materialWrite': write,
 })
@@ -127,4 +127,24 @@ test('reused write session maps group conflict and does not retry', async () => 
   const result = await session.run(async () => { requests++; throw { statusCode: 409 } })
   assert.equal(result.status, 'error'); assert.match(result.message, /zwischenzeitlich/)
   assert.equal(requests, 1); assert.equal(reloads, 1)
+})
+test('mapGroupDto and upsertGroupInSnapshot patch a single group without replacing others', () => {
+  const original = snapshot({ groups: [group({ id: 1, name: 'Jurte 1' }), group({ id: 2, name: 'Kothe 1', items: [] })] })
+  const mapped = mapGroupDto(group({ id: 2, name: 'Kothe 1', revision: 2, items: [{ materialId: 1, amount: 2 }] }), org, new Set([1]))
+  const patched = upsertGroupInSnapshot(original, mapped)
+  assert.equal(patched.groups.length, 2)
+  assert.equal(patched.groups[0], original.groups[0])
+  assert.equal(patched.groups[1].revision, 2)
+  assert.equal(patched.groups[1].items[0].amount, 2)
+  assert.equal(original.groups[1].revision, 1)
+  assert.throws(() => mapGroupDto(group({ organizationId: '2' }), org, new Set([1])))
+  assert.throws(() => mapGroupDto(group({ items: [{ materialId: 99, amount: 1 }] }), org, new Set([1])))
+})
+test('write session can skip reload when caller patches the returned record in place', async () => {
+  let reloads = 0
+  const session = write.createMaterialWriteSession(() => '1/2', async () => { reloads++ }, () => {}, groupWriteError)
+  const ok = await session.run(async () => {}, { shouldReload: result => result.status !== 'success' })
+  assert.equal(ok.status, 'success'); assert.equal(reloads, 0)
+  const fail = await session.run(async () => { throw { statusCode: 409 } }, { shouldReload: result => result.status !== 'success' })
+  assert.equal(fail.status, 'error'); assert.equal(reloads, 1)
 })

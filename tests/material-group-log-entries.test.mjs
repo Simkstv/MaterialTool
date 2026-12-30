@@ -221,3 +221,19 @@ test('silent reload preserves entries while loading and on transient errors, cle
   assert.equal(state.status, 'error')
   assert.equal(state.entries.length, 0)
 })
+
+test('maps issue materialStatus on member material entries to Beschädigt/Defekt titles', () => {
+  const mapped = groupLog.mapMaterialGroupLogFeed({
+    organizationId: org,
+    groupId: 3,
+    entries: [
+      baseMaterialRow({ id: '1', materialStatus: 'Beschädigt' }),
+      baseMaterialRow({ id: '2', materialStatus: 'Defekt' }),
+    ],
+  }, org, 3)
+  assert.deepEqual(
+    mapped.map(entry => groupLog.toGroupTimelineEntry(entry).title),
+    ['Beschädigt', 'Defekt'],
+  )
+  assert.throws(() => groupLog.mapMaterialGroupLogEntry(baseMaterialRow({ materialStatus: 'Im Lager' }), org, 3))
+})

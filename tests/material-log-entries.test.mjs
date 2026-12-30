@@ -218,3 +218,18 @@ test('recognizes optimistic concurrency conflicts and produces German error mess
   assert.equal(isMaterialLogRevisionConflict({ statusCode: 409 }), false)
   assert.match(materialLogErrorMessage(conflict), /zwischenzeitlich geändert/i)
 })
+
+test('maps issue materialStatus to timeline title and validates allowed severities', () => {
+  const damaged = mapMaterialLogEntry(rawEntry('30', { entryType: 'issue', materialStatus: 'Beschädigt' }), scope)
+  const defect = mapMaterialLogEntry(rawEntry('31', { entryType: 'issue', materialStatus: 'Defekt' }), scope)
+  assert.equal(damaged.materialStatus, 'Beschädigt')
+  assert.equal(defect.materialStatus, 'Defekt')
+  assert.equal(toTimelineLogEntry(damaged, { canModifyBody: true }).title, 'Beschädigt')
+  assert.equal(toTimelineLogEntry(defect, { canModifyBody: true }).title, 'Defekt')
+  assert.throws(() => mapMaterialLogEntry(rawEntry('32', { entryType: 'issue', materialStatus: 'Im Lager' }), scope))
+  assert.deepEqual(
+    { ...normalizeMaterialLogCreatePayload({ entryType: 'issue', materialStatus: 'Defekt', body: 'Gerissen' }) },
+    { entryType: 'issue', materialStatus: 'Defekt', body: 'Gerissen', isPinned: false },
+  )
+  assert.throws(() => normalizeMaterialLogCreatePayload({ entryType: 'note', materialStatus: 'Defekt', body: 'Notiz' }))
+})

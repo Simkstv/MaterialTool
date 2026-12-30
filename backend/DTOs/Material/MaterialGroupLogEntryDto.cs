@@ -22,7 +22,8 @@ public sealed record MaterialGroupLogEntryDto(
   string UpdatedAt,
   string? PhotoUrl = null,
   string? PhotoName = null,
-  string? ActionId = null
+  string? ActionId = null,
+  string? MaterialStatus = null
 );
 
 public sealed record MaterialGroupLogFeedDto(

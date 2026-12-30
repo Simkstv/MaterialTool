@@ -19,7 +19,13 @@ public sealed record MaterialLogEntryDto(
   string UpdatedAt,
   string? PhotoUrl = null,
   string? PhotoName = null,
-  string? ActionId = null
+  string? ActionId = null,
+  string? MaterialStatus = null
+);
+
+public sealed record MaterialLogMutationResult(
+  MaterialLogEntryDto Entry,
+  bool MaterialStatusChanged
 );
 
 public sealed record MaterialLogPageDto(
@@ -57,14 +63,16 @@ public sealed class MaterialLogCreateRequest
   public string? EntryType { get; init; }
   public string? Body { get; init; }
   public bool? IsPinned { get; init; }
+  public string? MaterialStatus { get; init; }
   public MaterialLogPhotoUploadRequest? Photo { get; init; }
 
   public MaterialLogCreateValues Validate()
   {
     var entryType = MaterialLogValidation.ValidateEntryType(EntryType ?? "note");
     var body = MaterialLogValidation.ValidateBody(Body);
+    var materialStatus = MaterialLogValidation.ValidateIssueStatus(MaterialStatus, entryType, defaultForIssue: true);
     var photo = Photo is null ? null : MaterialLogValidation.ValidatePhoto(Photo);
-    return new MaterialLogCreateValues(entryType, body, IsPinned ?? false, photo);
+    return new MaterialLogCreateValues(entryType, body, IsPinned ?? false, photo, materialStatus);
   }
 }
 
@@ -72,12 +80,21 @@ public sealed class MaterialLogUpdateRequest
 {
   public string? EntryType { get; init; }
   public string? Body { get; init; }
+  public string? MaterialStatus { get; init; }
 
   public MaterialLogUpdateValues Validate()
   {
     var entryType = EntryType is null ? null : MaterialLogValidation.ValidateEntryType(EntryType);
     var body = MaterialLogValidation.ValidateBody(Body);
-    return new MaterialLogUpdateValues(entryType, body);
+    string? materialStatus = null;
+    if (MaterialStatus is not null)
+    {
+      materialStatus = MaterialLogValidation.ValidateIssueStatus(
+        MaterialStatus,
+        entryType ?? "issue",
+        defaultForIssue: false);
+    }
+    return new MaterialLogUpdateValues(entryType, body, materialStatus);
   }
 }
 
@@ -99,9 +116,10 @@ public sealed record MaterialLogCreateValues(
   string EntryType,
   string Body,
   bool IsPinned,
-  ValidatedMaterialLogPhoto? Photo = null
+  ValidatedMaterialLogPhoto? Photo = null,
+  string? MaterialStatus = null
 );
-public sealed record MaterialLogUpdateValues(string? EntryType, string Body);
+public sealed record MaterialLogUpdateValues(string? EntryType, string Body, string? MaterialStatus = null);
 public sealed record MaterialLogFlagsValues(bool? IsPinned, bool? IsResolved);
 
 internal static class MaterialLogValidation
@@ -112,6 +130,11 @@ internal static class MaterialLogValidation
   private static readonly HashSet<string> AllowedTypes = new(StringComparer.Ordinal)
   {
     "note", "info", "check", "issue"
+  };
+
+  private static readonly HashSet<string> AllowedIssueStatuses = new(StringComparer.Ordinal)
+  {
+    "Beschädigt", "Defekt"
   };
 
   private static readonly HashSet<string> AllowedPhotoMimeTypes = new(StringComparer.Ordinal)
@@ -126,6 +149,27 @@ internal static class MaterialLogValidation
       throw new AppException(400, "INVALID_MATERIAL_LOG_ENTRY",
         "Ungültiger Eintragstyp. Erlaubt sind: note, info, check, issue.");
     return value;
+  }
+
+  internal static string? ValidateIssueStatus(string? raw, string entryType, bool defaultForIssue)
+  {
+    var trimmed = raw?.Trim();
+    if (!string.Equals(entryType, "issue", StringComparison.Ordinal))
+    {
+      if (!string.IsNullOrEmpty(trimmed))
+        throw new AppException(400, "INVALID_MATERIAL_LOG_ENTRY",
+          "Ein Schadensstatus ist nur für Mangel-Einträge erlaubt.");
+      return null;
+    }
+
+    if (string.IsNullOrEmpty(trimmed))
+      return defaultForIssue ? "Beschädigt" : null;
+
+    if (!AllowedIssueStatuses.Contains(trimmed))
+      throw new AppException(400, "INVALID_MATERIAL_LOG_ENTRY",
+        "Ungültiger Schadensstatus. Erlaubt sind: Beschädigt, Defekt.");
+
+    return trimmed;
   }
 
   internal static string ValidateBody(string? raw)

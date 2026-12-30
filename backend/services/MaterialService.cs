@@ -72,7 +72,7 @@ public sealed class MaterialService(
   public Task<uint> CreateGroupAsync(ulong userId, ulong organizationId, MaterialGroupWriteRequest request, CancellationToken ct) =>
     materials.CreateGroupAsync(userId, organizationId, request.Validate(false), ct);
 
-  public Task UpdateGroupAsync(ulong userId, ulong organizationId, uint groupId, MaterialGroupWriteRequest request, CancellationToken ct) =>
+  public Task<MaterialGroupDto> UpdateGroupAsync(ulong userId, ulong organizationId, uint groupId, MaterialGroupWriteRequest request, CancellationToken ct) =>
     materials.UpdateGroupAsync(userId, organizationId, groupId, request.Validate(true), ct);
 
   public Task ArchiveGroupAsync(ulong userId, ulong organizationId, uint groupId, uint revision, CancellationToken ct) =>

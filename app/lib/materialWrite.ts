@@ -59,7 +59,10 @@ export function createMaterialWriteSession(
   let revision = 0
   let busy = false
   function invalidate() { revision++ }
-  async function run(operation: () => Promise<unknown>): Promise<MaterialWriteResult> {
+  async function run(
+    operation: () => Promise<unknown>,
+    options?: { shouldReload?: (result: MaterialWriteResult) => boolean },
+  ): Promise<MaterialWriteResult> {
     const key = getKey()
     if (!key || busy) return { status: 'stale' }
     const ticket = revision
@@ -75,7 +78,9 @@ export function createMaterialWriteSession(
     }
     try {
       if (!current()) return { status: 'stale' }
-      await reload()
+      if (options?.shouldReload ? options.shouldReload(result) : true) {
+        await reload()
+      }
       return current() ? result : { status: 'stale' }
     } finally {
       busy = false

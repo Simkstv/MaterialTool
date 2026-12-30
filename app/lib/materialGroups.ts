@@ -58,6 +58,38 @@ const notesControl = (value: string) => !/[\u0000-\u0008\u000b\u000c\u000e-\u001
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 function invalid(): never { throw new Error('Die Materialgruppen-Antwort ist ungültig.') }
 
+export function mapGroupDto(
+  group: unknown,
+  organizationId: string,
+  catalogIds?: ReadonlySet<number>,
+): LiveMaterialGroup {
+  if (!object(group) || group.organizationId !== organizationId || !positive(group.id)
+    || !string(group.name) || !string(group.category) || !categories.includes(group.category) || !string(group.notes)
+    || typeof group.isLocked !== 'boolean' || (group.lockReason !== null && !string(group.lockReason))
+    || !positive(group.revision) || !Array.isArray(group.items) || group.items.length > 250) invalid()
+  const seen = new Set<number>()
+  const items = group.items.map((item: unknown): GroupItem => {
+    if (!object(item) || !positive(item.materialId) || !positive(item.amount)
+      || seen.has(item.materialId) || (catalogIds && !catalogIds.has(item.materialId))) invalid()
+    seen.add(item.materialId)
+    return { materialId: item.materialId, amount: item.amount }
+  })
+  return { id: group.id, organizationId, name: group.name, category: group.category as MaterialCategory,
+    notes: group.notes, isLocked: group.isLocked, lockReason: group.lockReason, revision: group.revision, items }
+}
+
+export function upsertGroupInSnapshot(
+  snapshot: MaterialGroupSnapshot,
+  updated: LiveMaterialGroup,
+): MaterialGroupSnapshot {
+  if (snapshot.organizationId !== updated.organizationId) return snapshot
+  const exists = snapshot.groups.some(group => group.id === updated.id)
+  const groups = exists
+    ? snapshot.groups.map(group => (group.id === updated.id ? updated : group))
+    : [...snapshot.groups, updated]
+  return { ...snapshot, groups }
+}
+
 export function mapGroupSnapshot(payload: unknown, organizationId: string): MaterialGroupSnapshot {
   materialGroupsPath(organizationId)
   if (!object(payload) || payload.organizationId !== organizationId || !Array.isArray(payload.groups) || !Array.isArray(payload.catalog)) invalid()
@@ -74,21 +106,11 @@ export function mapGroupSnapshot(payload: unknown, organizationId: string): Mate
       inventoryNumber: item.inventoryNumber, isContainer: item.isContainer, archived: item.archived }
   })
   const groupIds = new Set<number>()
-  const groups = payload.groups.map((group: unknown): LiveMaterialGroup => {
-    if (!object(group) || group.organizationId !== organizationId || !positive(group.id) || groupIds.has(group.id)
-      || !string(group.name) || !string(group.category) || !categories.includes(group.category) || !string(group.notes)
-      || typeof group.isLocked !== 'boolean' || (group.lockReason !== null && !string(group.lockReason))
-      || !positive(group.revision) || !Array.isArray(group.items) || group.items.length > 250) invalid()
+  const groups = payload.groups.map((raw: unknown): LiveMaterialGroup => {
+    const group = mapGroupDto(raw, organizationId, catalogIds)
+    if (groupIds.has(group.id)) invalid()
     groupIds.add(group.id)
-    const seen = new Set<number>()
-    const items = group.items.map((item: unknown): GroupItem => {
-      if (!object(item) || !positive(item.materialId) || !positive(item.amount)
-        || seen.has(item.materialId) || !catalogIds.has(item.materialId)) invalid()
-      seen.add(item.materialId)
-      return { materialId: item.materialId, amount: item.amount }
-    })
-    return { id: group.id, organizationId, name: group.name, category: group.category as MaterialCategory,
-      notes: group.notes, isLocked: group.isLocked, lockReason: group.lockReason, revision: group.revision, items }
+    return group
   })
   return { organizationId, groups, catalog }
 }

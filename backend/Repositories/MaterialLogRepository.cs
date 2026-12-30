@@ -29,6 +29,9 @@ public sealed class MaterialLogRepository(
       var actionIdSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_log_entries", ct)
         ? "l.action_id"
         : "NULL";
+      var materialStatusSelect = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct)
+        ? "l.material_status"
+        : "NULL";
 
       await using var cmd = Command(c, t, $"""
         SELECT
@@ -45,7 +48,8 @@ public sealed class MaterialLogRepository(
           l.revision,
           l.created_at,
           l.updated_at,
-          {actionIdSelect}
+          {actionIdSelect},
+          {materialStatusSelect}
         FROM material_log_entries l
         LEFT JOIN users u ON u.id = l.author_user_id
         WHERE l.organization_id = @org
@@ -78,7 +82,7 @@ public sealed class MaterialLogRepository(
         hasMore ? entries[^1].Id : null);
     }, ct);
 
-  public Task<MaterialLogEntryDto> CreateAsync(
+  public Task<MaterialLogMutationResult> CreateAsync(
     ulong actorId,
     ulong orgId,
     uint materialId,
@@ -88,19 +92,35 @@ public sealed class MaterialLogRepository(
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t, _) =>
     {
       await EnsureMaterialExistsAsync(c, t, orgId, materialId, requireActive: true, ct);
+      var hasStatusCol = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct);
+      var insertStatus = values.EntryType == "issue" ? (values.MaterialStatus ?? "Beschädigt") : null;
 
-      await using var cmd = Command(c, t, """
-        INSERT INTO material_log_entries
-          (organization_id, material_id, author_user_id, entry_type, body, is_pinned, is_resolved, resolved_at, revision)
-        VALUES
-          (@org, @material, @actor, @type, @body, @pinned, FALSE, NULL, 1);
-        """,
-        ("@org", orgId),
-        ("@material", materialId),
-        ("@actor", actorId),
-        ("@type", values.EntryType),
-        ("@body", values.Body),
-        ("@pinned", values.IsPinned));
+      await using var cmd = hasStatusCol
+        ? Command(c, t, """
+          INSERT INTO material_log_entries
+            (organization_id, material_id, author_user_id, entry_type, material_status, body, is_pinned, is_resolved, resolved_at, revision)
+          VALUES
+            (@org, @material, @actor, @type, @materialStatus, @body, @pinned, FALSE, NULL, 1);
+          """,
+          ("@org", orgId),
+          ("@material", materialId),
+          ("@actor", actorId),
+          ("@type", values.EntryType),
+          ("@materialStatus", (object?)insertStatus ?? DBNull.Value),
+          ("@body", values.Body),
+          ("@pinned", values.IsPinned))
+        : Command(c, t, """
+          INSERT INTO material_log_entries
+            (organization_id, material_id, author_user_id, entry_type, body, is_pinned, is_resolved, resolved_at, revision)
+          VALUES
+            (@org, @material, @actor, @type, @body, @pinned, FALSE, NULL, 1);
+          """,
+          ("@org", orgId),
+          ("@material", materialId),
+          ("@actor", actorId),
+          ("@type", values.EntryType),
+          ("@body", values.Body),
+          ("@pinned", values.IsPinned));
       await cmd.ExecuteNonQueryAsync(ct);
 
       var entryId = checked((ulong)cmd.LastInsertedId);
@@ -109,13 +129,32 @@ public sealed class MaterialLogRepository(
         await InsertPhotoAsync(c, t, orgId, entryId, actorId, values.Photo, ct);
       }
 
-      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.create",
-        new { materialId, entryType = values.EntryType, isPinned = values.IsPinned, isResolved = false, hasPhoto = values.Photo is not null }, ct);
+      var statusChanged = false;
+      if (values.EntryType == "issue")
+      {
+        statusChanged = await SyncMaterialStatusFromIssuesAsync(
+          c, t, orgId, materialId, hasStatusCol, forceEscalate: true, requestedStatus: insertStatus, ct);
+      }
 
-      return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.create",
+        new
+        {
+          materialId,
+          entryType = values.EntryType,
+          materialStatus = insertStatus,
+          materialStatusChanged = statusChanged,
+          isPinned = values.IsPinned,
+          isResolved = false,
+          hasPhoto = values.Photo is not null,
+        }, ct);
+
+      var entry = await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      if (!hasStatusCol && insertStatus is not null)
+        entry = entry with { MaterialStatus = insertStatus };
+      return new MaterialLogMutationResult(entry, statusChanged);
     }, ct);
 
-  public Task<MaterialLogEntryDto> UpdateAsync(
+  public Task<MaterialLogMutationResult> UpdateAsync(
     ulong actorId,
     ulong orgId,
     uint materialId,
@@ -136,30 +175,74 @@ public sealed class MaterialLogRepository(
         throw new AppException(403, "ACCESS_DENIED", "Du darfst nur eigene Logbucheinträge bearbeiten.");
 
       var nextType = values.EntryType ?? current.EntryType;
-      await using var cmd = Command(c, t, """
-        UPDATE material_log_entries
-        SET entry_type = @type,
-            body = @body,
-            revision = revision + 1
-        WHERE organization_id = @org
-          AND material_id = @material
-          AND id = @id
-          AND archived_at IS NULL;
-        """,
-        ("@org", orgId),
-        ("@material", materialId),
-        ("@id", entryId),
-        ("@type", nextType),
-        ("@body", values.Body));
+      var hasStatusCol = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct);
+      var nextStatus = nextType == "issue"
+        ? (values.MaterialStatus ?? current.MaterialStatus ?? "Beschädigt")
+        : null;
+
+      await using var cmd = hasStatusCol
+        ? Command(c, t, """
+          UPDATE material_log_entries
+          SET entry_type = @type,
+              material_status = @materialStatus,
+              body = @body,
+              revision = revision + 1
+          WHERE organization_id = @org
+            AND material_id = @material
+            AND id = @id
+            AND archived_at IS NULL;
+          """,
+          ("@org", orgId),
+          ("@material", materialId),
+          ("@id", entryId),
+          ("@type", nextType),
+          ("@materialStatus", (object?)nextStatus ?? DBNull.Value),
+          ("@body", values.Body))
+        : Command(c, t, """
+          UPDATE material_log_entries
+          SET entry_type = @type,
+              body = @body,
+              revision = revision + 1
+          WHERE organization_id = @org
+            AND material_id = @material
+            AND id = @id
+            AND archived_at IS NULL;
+          """,
+          ("@org", orgId),
+          ("@material", materialId),
+          ("@id", entryId),
+          ("@type", nextType),
+          ("@body", values.Body));
       await cmd.ExecuteNonQueryAsync(ct);
 
-      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.edit",
-        new { materialId, entryType = nextType, isPinned = current.IsPinned, isResolved = current.IsResolved }, ct);
+      var statusChanged = false;
+      if (!current.IsResolved && (current.EntryType == "issue" || nextType == "issue"))
+      {
+        var becameIssue = current.EntryType != "issue" && nextType == "issue";
+        var upgradedToDefect = nextType == "issue" && nextStatus == "Defekt" && current.MaterialStatus != "Defekt";
+        statusChanged = await SyncMaterialStatusFromIssuesAsync(
+          c, t, orgId, materialId, hasStatusCol,
+          forceEscalate: becameIssue || upgradedToDefect,
+          requestedStatus: nextType == "issue" ? nextStatus : null,
+          ct);
+      }
 
-      return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.edit",
+        new
+        {
+          materialId,
+          entryType = nextType,
+          materialStatus = nextStatus,
+          materialStatusChanged = statusChanged,
+          isPinned = current.IsPinned,
+          isResolved = current.IsResolved,
+        }, ct);
+
+      var entry = await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      return new MaterialLogMutationResult(entry, statusChanged);
     }, ct);
 
-  public Task<MaterialLogEntryDto> UpdateFlagsAsync(
+  public Task<MaterialLogMutationResult> UpdateFlagsAsync(
     ulong actorId,
     ulong orgId,
     uint materialId,
@@ -201,10 +284,29 @@ public sealed class MaterialLogRepository(
         ("@resolved", nextResolved));
       await cmd.ExecuteNonQueryAsync(ct);
 
-      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.flags",
-        new { materialId, entryType = current.EntryType, isPinned = nextPinned, isResolved = nextResolved }, ct);
+      var statusChanged = false;
+      if (current.EntryType == "issue" && nextResolved != current.IsResolved)
+      {
+        var hasStatusCol = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct);
+        statusChanged = await SyncMaterialStatusFromIssuesAsync(
+          c, t, orgId, materialId, hasStatusCol,
+          forceEscalate: !nextResolved,
+          requestedStatus: !nextResolved ? current.MaterialStatus : null,
+          ct);
+      }
 
-      return await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.flags",
+        new
+        {
+          materialId,
+          entryType = current.EntryType,
+          isPinned = nextPinned,
+          isResolved = nextResolved,
+          materialStatusChanged = statusChanged,
+        }, ct);
+
+      var entry = await ReadEntryByIdAsync(c, t, orgId, materialId, entryId, ct);
+      return new MaterialLogMutationResult(entry, statusChanged);
     }, ct);
 
   public Task<MaterialLogEntryDto> UploadPhotoAsync(
@@ -300,7 +402,7 @@ public sealed class MaterialLogRepository(
         (byte[])reader["content"]);
     }, ct);
 
-  public Task ArchiveAsync(
+  public Task<bool> ArchiveAsync(
     ulong actorId,
     ulong orgId,
     uint materialId,
@@ -334,10 +436,18 @@ public sealed class MaterialLogRepository(
         ("@id", entryId));
       await cmd.ExecuteNonQueryAsync(ct);
 
-      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.delete",
-        new { materialId, entryType = current.EntryType }, ct);
+      var statusChanged = false;
+      if (current.EntryType == "issue" && !current.IsResolved)
+      {
+        var hasStatusCol = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct);
+        statusChanged = await SyncMaterialStatusFromIssuesAsync(
+          c, t, orgId, materialId, hasStatusCol, forceEscalate: false, requestedStatus: null, ct);
+      }
 
-      return true;
+      await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.delete",
+        new { materialId, entryType = current.EntryType, materialStatusChanged = statusChanged }, ct);
+
+      return statusChanged;
     }, ct);
 
   // All material log reads/writes take the organization row lock so module
@@ -411,6 +521,7 @@ public sealed class MaterialLogRepository(
   private sealed record LockedLogEntry(
     ulong? AuthorUserId,
     string EntryType,
+    string? MaterialStatus,
     bool IsPinned,
     bool IsResolved,
     uint Revision
@@ -426,8 +537,11 @@ public sealed class MaterialLogRepository(
     CancellationToken ct
   )
   {
-    await using var cmd = Command(c, t, """
-      SELECT author_user_id, entry_type, is_pinned, is_resolved, revision
+    var materialStatusSelect = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct)
+      ? "material_status"
+      : "NULL";
+    await using var cmd = Command(c, t, $"""
+      SELECT author_user_id, entry_type, is_pinned, is_resolved, revision, {materialStatusSelect}
       FROM material_log_entries
       WHERE organization_id = @org
         AND material_id = @material
@@ -451,9 +565,102 @@ public sealed class MaterialLogRepository(
     return new LockedLogEntry(
       reader.IsDBNull(0) ? null : reader.GetUInt64(0),
       reader.GetString(1),
+      reader.IsDBNull(5) ? null : reader.GetString(5),
       reader.GetBoolean(2),
       reader.GetBoolean(3),
       currentRevision);
+  }
+
+  private static async Task<bool> SyncMaterialStatusFromIssuesAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    uint materialId,
+    bool hasStatusCol,
+    bool forceEscalate,
+    string? requestedStatus,
+    CancellationToken ct
+  )
+  {
+    string currentStatus;
+    await using (var lockCmd = Command(c, t, """
+      SELECT status
+      FROM materials
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL
+      FOR UPDATE;
+      """, ("@org", orgId), ("@id", materialId)))
+    {
+      var scalar = await lockCmd.ExecuteScalarAsync(ct);
+      if (scalar is null || scalar is DBNull)
+        return false;
+      currentStatus = Convert.ToString(scalar, CultureInfo.InvariantCulture) ?? "Im Lager";
+    }
+
+    int openCount;
+    bool hasDefect;
+    var issueSql = hasStatusCol
+      ? """
+        SELECT COUNT(*), COALESCE(MAX(CASE WHEN material_status = 'Defekt' THEN 1 ELSE 0 END), 0)
+        FROM material_log_entries
+        WHERE organization_id = @org
+          AND material_id = @material
+          AND entry_type = 'issue'
+          AND is_resolved = FALSE
+          AND archived_at IS NULL;
+        """
+      : """
+        SELECT COUNT(*), 0
+        FROM material_log_entries
+        WHERE organization_id = @org
+          AND material_id = @material
+          AND entry_type = 'issue'
+          AND is_resolved = FALSE
+          AND archived_at IS NULL;
+        """;
+
+    await using (var issueCmd = Command(c, t, issueSql, ("@org", orgId), ("@material", materialId)))
+    await using (var reader = await issueCmd.ExecuteReaderAsync(ct))
+    {
+      await reader.ReadAsync(ct);
+      openCount = Convert.ToInt32(reader.GetValue(0), CultureInfo.InvariantCulture);
+      hasDefect = Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture) == 1;
+    }
+
+    if (requestedStatus == "Defekt")
+      hasDefect = true;
+
+    string? highestOpenStatus = openCount == 0 && requestedStatus is null
+      ? null
+      : hasDefect
+        ? "Defekt"
+        : "Beschädigt";
+
+    string nextStatus = currentStatus;
+    if (forceEscalate)
+    {
+      if (highestOpenStatus == "Defekt" && currentStatus != "Defekt")
+        nextStatus = "Defekt";
+      else if (highestOpenStatus == "Beschädigt" && currentStatus is not ("Defekt" or "Beschädigt"))
+        nextStatus = "Beschädigt";
+    }
+    else if (currentStatus is "Defekt" or "Beschädigt")
+    {
+      nextStatus = highestOpenStatus ?? "Im Lager";
+    }
+
+    if (string.Equals(nextStatus, currentStatus, StringComparison.Ordinal))
+      return false;
+
+    await using var updateCmd = Command(c, t, """
+      UPDATE materials
+      SET status = @status,
+          revision = revision + 1
+      WHERE organization_id = @org
+        AND id = @id
+        AND archived_at IS NULL;
+      """, ("@org", orgId), ("@id", materialId), ("@status", nextStatus));
+    await updateCmd.ExecuteNonQueryAsync(ct);
+    return true;
   }
 
   private static async Task<MaterialLogEntryDto> ReadEntryByIdAsync(
@@ -467,6 +674,9 @@ public sealed class MaterialLogRepository(
   {
     var actionIdSelect = await MaterialBookingLog.HasActionIdColumnAsync(c, t, "material_log_entries", ct)
       ? "l.action_id"
+      : "NULL";
+    var materialStatusSelect = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct)
+      ? "l.material_status"
       : "NULL";
     await using var cmd = Command(c, t, $"""
       SELECT
@@ -483,7 +693,8 @@ public sealed class MaterialLogRepository(
         l.revision,
         l.created_at,
         l.updated_at,
-        {actionIdSelect}
+        {actionIdSelect},
+        {materialStatusSelect}
       FROM material_log_entries l
       LEFT JOIN users u ON u.id = l.author_user_id
       WHERE l.organization_id = @org
@@ -598,7 +809,8 @@ public sealed class MaterialLogRepository(
       Revision: reader.GetUInt32(10),
       CreatedAt: FormatTimestamp(reader.GetDateTime(11)),
       UpdatedAt: FormatTimestamp(reader.GetDateTime(12)),
-      ActionId: reader.IsDBNull(13) ? null : reader.GetUInt64(13).ToString(CultureInfo.InvariantCulture));
+      ActionId: reader.IsDBNull(13) ? null : reader.GetUInt64(13).ToString(CultureInfo.InvariantCulture),
+      MaterialStatus: reader.IsDBNull(14) ? null : reader.GetString(14));
   }
 
   // DATETIME(6) has no zone. Preserve the stored wall-clock value rather than inventing an offset.

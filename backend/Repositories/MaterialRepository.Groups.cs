@@ -200,8 +200,8 @@ public sealed partial class MaterialRepository
       return id;
     }, ct, OrganizationModulePolicy.MaterialGroups);
 
-  public Task UpdateGroupAsync(ulong actorId, ulong orgId, uint groupId, MaterialGroupWriteValues values, CancellationToken ct) =>
-    WriteMaterial<bool>(actorId, orgId, "Material.edit", async (c, t, _) =>
+  public Task<MaterialGroupDto> UpdateGroupAsync(ulong actorId, ulong orgId, uint groupId, MaterialGroupWriteValues values, CancellationToken ct) =>
+    WriteMaterial<MaterialGroupDto>(actorId, orgId, "Material.edit", async (c, t, _) =>
     {
       var before = await LockGroupSnapshotAsync(c, t, orgId, groupId, values.Revision!.Value, ct);
       await ValidateGroupMaterialsAsync(c, t, orgId, groupId, values.Items, ct);
@@ -214,7 +214,16 @@ public sealed partial class MaterialRepository
       await cmd.ExecuteNonQueryAsync(ct);
       await ReplaceGroupItemsAsync(c, t, orgId, groupId, values.Items, ct);
       await AuditGroupAsync(c, t, actorId, orgId, groupId, "MaterialGroup.edit", ct, values, before);
-      return true;
+      return new MaterialGroupDto(
+        groupId,
+        orgId.ToString(CultureInfo.InvariantCulture),
+        values.Name,
+        values.Category,
+        values.Notes,
+        values.IsLocked,
+        values.LockReason,
+        checked(before.Revision!.Value + 1),
+        values.Items.ToList());
     }, ct, OrganizationModulePolicy.MaterialGroups);
 
   public Task ArchiveGroupAsync(ulong actorId, ulong orgId, uint groupId, uint revision, CancellationToken ct) =>

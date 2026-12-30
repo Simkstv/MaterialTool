@@ -3,12 +3,14 @@ import { materialGroupsPath } from '@/lib/materialGroups'
 import {
   InvalidMaterialLogResponse,
   formatWallClockDateDe,
+  isMaterialLogIssueStatus,
   isMaterialLogRevisionConflict,
   isValidMaterialLogPhotoUrl,
   mapComposerTypeToEntryType,
   materialLogErrorMessage,
   type MaterialLogEntryType,
   type MaterialLogFlagsPayload,
+  type MaterialLogIssueStatus,
   type MaterialLogUpdatePayload,
 } from '@/lib/materialLogEntries'
 
@@ -31,6 +33,7 @@ export interface MaterialGroupLogEntryRecord {
   authorUserId: string | null
   authorName: string
   entryType: MaterialLogEntryType
+  materialStatus?: MaterialLogIssueStatus | null
   body: string
   isPinned: boolean
   isResolved: boolean
@@ -137,6 +140,11 @@ export function mapMaterialGroupLogEntry(
   const actionId = row.actionId === undefined || row.actionId === null
     ? null
     : bigintText(row.actionId)
+  const materialStatus = row.materialStatus === undefined || row.materialStatus === null
+    ? null
+    : isMaterialLogIssueStatus(row.materialStatus)
+      ? row.materialStatus
+      : invalidResponse()
 
   return {
     sourceType,
@@ -149,6 +157,7 @@ export function mapMaterialGroupLogEntry(
     authorUserId: row.authorUserId == null ? null : bigintText(row.authorUserId),
     authorName: row.authorName,
     entryType,
+    materialStatus,
     body: row.body,
     isPinned: row.isPinned,
     isResolved: row.isResolved,
@@ -189,12 +198,15 @@ const entryTypeToTimeline = {
 
 export function toGroupTimelineEntry(record: MaterialGroupLogEntryRecord): MaterialLogEntry {
   const meta = entryTypeToTimeline[record.entryType]
+  const title = record.entryType === 'issue' && record.materialStatus
+    ? record.materialStatus
+    : meta.title
   return {
     id: record.timelineId,
     type: meta.type,
     date: formatWallClockDateDe(record.createdAt),
     timestamp: record.createdAt,
-    title: meta.title,
+    title,
     text: record.body,
     author: record.authorName,
     sourceLabel: record.sourceType === 'material' ? (record.materialName ?? undefined) : undefined,

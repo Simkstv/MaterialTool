@@ -10,30 +10,6 @@ export interface MaterialGroupDirectBooking {
   note: string
 }
 
-export interface MaterialGroupItemBooking {
-  source: 'action' | 'action_group' | 'planner'
-  actionId: string
-  actionTitle: string
-  blockId: string | null
-  blockTitle: string | null
-  sourceGroupName: string | null
-  startDate: string
-  endDate: string
-  startMinutes: number | null
-  endMinutes: number | null
-  quantity: number
-}
-
-export interface MaterialGroupItemAvailability {
-  materialId: number
-  stock: number
-  requiredAmount: number
-  bookedQuantity: number
-  availableQuantity: number
-  isShortage: boolean
-  bookings: MaterialGroupItemBooking[]
-}
-
 export interface MaterialGroupBookingsSnapshot {
   organizationId: string
   groupId: number
@@ -41,7 +17,6 @@ export interface MaterialGroupBookingsSnapshot {
   endDate: string
   actionsAvailable: boolean
   groupBookings: MaterialGroupDirectBooking[]
-  itemAvailability: MaterialGroupItemAvailability[]
 }
 
 export interface GroupBookingsContext {
@@ -63,12 +38,9 @@ export const emptyGroupBookingsState = (): GroupBookingsReadState => ({
 })
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-const SOURCES = new Set(['action', 'action_group', 'planner'])
 const uint = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 4294967295
 const posUint = (v: unknown): v is number => uint(v) && v > 0
 const str = (v: unknown): v is string => typeof v === 'string'
-const optStr = (v: unknown): v is string | null => v === null || typeof v === 'string'
-const optMinutes = (v: unknown): v is number | null => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1440)
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idText = (v: unknown): v is string => typeof v === 'string' && /^[1-9][0-9]{0,19}$/.test(v)
 
@@ -95,7 +67,6 @@ export function mapGroupBookingsSnapshot(
     || !str(raw.endDate) || !ISO_DATE.test(raw.endDate)
     || typeof raw.actionsAvailable !== 'boolean'
     || !Array.isArray(raw.groupBookings)
-    || !Array.isArray(raw.itemAvailability)
   ) invalid()
 
   const groupBookings = raw.groupBookings.map((item): MaterialGroupDirectBooking => {
@@ -120,62 +91,6 @@ export function mapGroupBookingsSnapshot(
     }
   })
 
-  const seenMaterials = new Set<number>()
-  const itemAvailability = raw.itemAvailability.map((item): MaterialGroupItemAvailability => {
-    if (
-      !isObj(item)
-      || !posUint(item.materialId)
-      || seenMaterials.has(item.materialId)
-      || !uint(item.stock)
-      || !posUint(item.requiredAmount)
-      || !uint(item.bookedQuantity)
-      || !uint(item.availableQuantity)
-      || typeof item.isShortage !== 'boolean'
-      || !Array.isArray(item.bookings)
-    ) invalid()
-    seenMaterials.add(item.materialId)
-
-    const bookings = item.bookings.map((b): MaterialGroupItemBooking => {
-      if (
-        !isObj(b)
-        || !str(b.source) || !SOURCES.has(b.source)
-        || !idText(b.actionId)
-        || !str(b.actionTitle)
-        || !(b.blockId === null || idText(b.blockId))
-        || !optStr(b.blockTitle)
-        || !optStr(b.sourceGroupName)
-        || !str(b.startDate) || !ISO_DATE.test(b.startDate)
-        || !str(b.endDate) || !ISO_DATE.test(b.endDate)
-        || !optMinutes(b.startMinutes)
-        || !optMinutes(b.endMinutes)
-        || !posUint(b.quantity)
-      ) invalid()
-      return {
-        source: b.source as MaterialGroupItemBooking['source'],
-        actionId: b.actionId,
-        actionTitle: b.actionTitle,
-        blockId: b.blockId,
-        blockTitle: b.blockTitle,
-        sourceGroupName: b.sourceGroupName,
-        startDate: b.startDate,
-        endDate: b.endDate,
-        startMinutes: b.startMinutes,
-        endMinutes: b.endMinutes,
-        quantity: b.quantity,
-      }
-    })
-
-    return {
-      materialId: item.materialId,
-      stock: item.stock,
-      requiredAmount: item.requiredAmount,
-      bookedQuantity: item.bookedQuantity,
-      availableQuantity: item.availableQuantity,
-      isShortage: item.isShortage,
-      bookings,
-    }
-  })
-
   return {
     organizationId,
     groupId,
@@ -183,7 +98,6 @@ export function mapGroupBookingsSnapshot(
     endDate: raw.endDate,
     actionsAvailable: raw.actionsAvailable,
     groupBookings,
-    itemAvailability,
   }
 }
 
@@ -194,13 +108,6 @@ export function formatBookingDateRange(startDate: string, endDate: string): stri
     return `${day}.${month}.${year}`
   }
   return startDate === endDate ? formatSingle(startDate) : `${formatSingle(startDate)} – ${formatSingle(endDate)}`
-}
-
-export function formatBookingMinutes(startMinutes: number | null, endMinutes: number | null): string | null {
-  if (startMinutes === null || endMinutes === null) return null
-  const fmt = (mins: number) =>
-    `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`
-  return `${fmt(startMinutes)}–${fmt(endMinutes)} Uhr`
 }
 
 export function createGroupBookingsReadSession(
@@ -260,7 +167,7 @@ export function createGroupBookingsReadSession(
           snapshot: null,
           error: code === 403
             ? 'Du hast keinen Zugriff auf die Buchungen dieser Materialgruppe.'
-            : 'Die Buchungen und Verfügbarkeiten konnten nicht geladen werden.',
+            : 'Die Buchungen konnten nicht geladen werden.',
         })
       }
     }

@@ -103,6 +103,7 @@ Nach jeder Code- oder UI-Änderung **nicht einfach aufhören**, sondern aktiv pr
 ## 6. Arbeitsweise & Schutzregeln
 
 - **Platzhalter- & Backend-Parität vorab prüfen:** Bevor ein Feature ans Backend angebunden oder als „fertig“ gemeldet wird, aktiv nach **Platzhalter-Content, Mock-Daten, UI-only-Zuständen und Demo-Fallbacks** im Frontend suchen (z. B. `frontendOnly`-Branches, `TODO`/`toast.info`-Bail-outs, lokale `blob:`-URLs, feste Limits, rein lokale Arrays/IDs, stumm verworfene Felder beim Mapping, fehlende Endpoints/Spalten oder deaktivierte Menüpunkte) — und Abweichungen zwischen Frontend-UI und Backend-Vertrag/DB-Schema **vor der Umsetzung** klar benennen.
+- **Nichts eigenmächtig erfinden oder umgestalten:** Beim Backend-Build / der Backend-Anbindung das bestehende Frontend (UI, Felder, Flows, Abläufe) **1:1 als Vorgabe** übernehmen. Keine zusätzlichen Elemente, Funktionen oder Neugestaltungen ohne Rücksprache einbauen — bei Ideen für Ergänzungen oder Anpassungen **immer vorher den User fragen**, ob sie umgesetzt werden sollen.
 - **Minimaler Scope:** Nur Dateien ändern, die für die Aufgabe nötig sind. Keine unaufgeforderten Refaktorierungen oder Formatierungsänderungen an fremden Dateien.
 - **Backend & Datenbank:** `backend/` und SQL-Dateien nur anfassen, wenn die Aufgabe das ausdrücklich verlangt.
 - **Keine Secrets committen:** `.env`-Dateien, Passwörter oder lokale Configs nicht in Git oder Code ablegen.

@@ -55,7 +55,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useMaterialGroups } from '@/composables/useMaterialGroups'
 import { usePermissions } from '@/composables/usePermissions'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
-import type { MaterialGroupBookingsSnapshot, MaterialGroupItemAvailability } from '@/lib/materialGroupBookings'
 import {
   createGroupAutosaveController,
   groupWriteFingerprint,
@@ -106,7 +105,16 @@ const activeCategoryMeta = computed(() => (activeGroup.value ? getGroupCategoryM
 const draftGroupId = ref<number | null>(null)
 const draft = ref<MaterialGroupWritePayload>(groupDraft())
 const autosaveState = ref<GroupAutosaveState>({ status: 'idle', message: '' })
+const logsRefreshKey = ref(0)
 const historyRefreshKey = ref(0)
+
+function groupItemIdsKey(items: readonly GroupItem[]): string {
+  return [...new Set(items.map(item => item.materialId))].sort((a, b) => a - b).join(',')
+}
+
+function groupLockStateKey(group: Pick<LiveMaterialGroup, 'isLocked' | 'lockReason'>): string {
+  return `${group.isLocked ? '1' : '0'}:${(group.lockReason ?? '').trim()}`
+}
 
 // Sidebar search, filter & collapsible category sections
 const search = ref('')
@@ -210,27 +218,18 @@ function listBadgeSeverity(group: LiveMaterialGroup): 'defect' | 'warning' | nul
   return info.severity === 'defect' ? 'defect' : 'warning'
 }
 
-// Bookings availability state
-const bookingsSnapshot = ref<MaterialGroupBookingsSnapshot | null>(null)
-const availabilityByMaterial = computed(() => {
-  const map = new Map<number, MaterialGroupItemAvailability>()
-  const current = bookingsSnapshot.value
-  if (!current || current.groupId !== selectedId.value) return map
-  for (const item of current.itemAvailability) map.set(item.materialId, item)
-  return map
-})
-
 // Pinned log entries & single-material deep link drawer
 const liveLogbookRef = ref<InstanceType<typeof MaterialGroupLiveLogbook> | null>(null)
 const pinnedEntries = ref<MaterialLogEntry[]>([])
 const itemDrawerOpen = ref(false)
-const drawerMaterial = ref<Material | null>(null)
-
-function openCatalogMaterialById(materialId: number) {
-  const item = lookup.value.get(materialId)
-  if (!item) return
-  const groupItem = draft.value.items.find(row => row.materialId === materialId)
-  drawerMaterial.value = {
+const drawerMaterialId = ref<number | null>(null)
+const drawerMaterial = computed<Material | null>(() => {
+  const id = drawerMaterialId.value
+  if (id === null) return null
+  const item = lookup.value.get(id)
+  if (!item) return null
+  const groupItem = draft.value.items.find(row => row.materialId === id)
+  return {
     id: item.id,
     name: item.name,
     quantity: groupItem?.amount ?? item.quantity,
@@ -242,7 +241,17 @@ function openCatalogMaterialById(materialId: number) {
     inventoryNumber: item.inventoryNumber ?? undefined,
     isContainer: item.isContainer,
   }
+})
+
+function openCatalogMaterialById(materialId: number) {
+  if (!lookup.value.has(materialId)) return
+  drawerMaterialId.value = materialId
   itemDrawerOpen.value = true
+}
+
+function handleDrawerMaterialStatusChanged() {
+  void reload({ silent: true })
+  logsRefreshKey.value++
 }
 
 // Conflict & Autosave management for inline group editing
@@ -269,6 +278,9 @@ const autosave = createGroupAutosaveController({
     if (id === null || sentRevision === undefined || !scopeKey || saving.value) {
       return { status: 'stale' }
     }
+    const previous = groups.value.find(group => group.id === id)
+    const previousItemIds = previous ? groupItemIdsKey(previous.items) : ''
+    const previousLockState = previous ? groupLockStateKey(previous) : ''
     const payload = { ...draft.value, items: draft.value.items.map(item => ({ ...item })) }
     const result = await update(id, payload)
     if (runId !== autosaveRunId || draftGroupId.value !== id || contextKey.value !== scopeKey) {
@@ -286,7 +298,10 @@ const autosave = createGroupAutosaveController({
       return { status: 'conflict', message: 'Die Gruppe wurde zwischenzeitlich geändert. Automatisches Speichern ist pausiert.' }
     }
     draft.value.revision = latest.revision
-    if (selectedId.value === id) historyRefreshKey.value++
+    if (selectedId.value === id) {
+      if (groupItemIdsKey(latest.items) !== previousItemIds) logsRefreshKey.value++
+      if (groupLockStateKey(latest) !== previousLockState) historyRefreshKey.value++
+    }
     return { status: 'success' }
   },
 })
@@ -304,8 +319,6 @@ function rowMetaTitle(materialId: number): string | undefined {
     item.location || '—',
     `Bestand: ${availableQuantity(materialId)}`,
   ]
-  const booked = availabilityByMaterial.value.get(materialId)
-  if (booked?.bookedQuantity) parts.push(`Frei: ${booked.availableQuantity}`)
   return parts.join(' · ')
 }
 
@@ -398,12 +411,11 @@ watch(contextKey, () => {
   deleteOpen.value = false
   deleteTarget.value = null
   itemDrawerOpen.value = false
-  drawerMaterial.value = null
+  drawerMaterialId.value = null
   pinnedEntries.value = []
   selectedId.value = null
   draftGroupId.value = null
   draft.value = groupDraft()
-  bookingsSnapshot.value = null
   search.value = ''
   statusFilter.value = 'all'
   addPickerOpen.value = false
@@ -1301,14 +1313,6 @@ async function confirmArchive() {
                         >
                           Fehlmenge
                         </Badge>
-                        <Badge
-                          v-else-if="availabilityByMaterial.get(item.materialId)?.isShortage"
-                          variant="secondary"
-                          size="sm"
-                          class="shrink-0"
-                        >
-                          Engpass
-                        </Badge>
                       </div>
 
                       <!-- Menge -->
@@ -1487,9 +1491,6 @@ async function confirmArchive() {
                 <section>
                   <MaterialGroupBookingsPanel
                     :group-id="activeGroup.id"
-                    :refresh-key="historyRefreshKey"
-                    :catalog-lookup="lookup"
-                    @loaded="bookingsSnapshot = $event"
                   />
                 </section>
 
@@ -1498,11 +1499,13 @@ async function confirmArchive() {
                   <MaterialGroupLiveLogbook
                     ref="liveLogbookRef"
                     :group-id="activeGroup.id"
-                    :refresh-key="historyRefreshKey"
+                    :logs-refresh-key="logsRefreshKey"
+                    :history-refresh-key="historyRefreshKey"
                     :show-pinned="false"
                     :clickable-sources="true"
                     @update:pinned="pinnedEntries = $event"
                     @source-click="openCatalogMaterialById"
+                    @material-status-changed="reload({ silent: true })"
                   />
                 </section>
               </div>
@@ -1640,6 +1643,7 @@ async function confirmArchive() {
       v-model:open="itemDrawerOpen"
       :material="drawerMaterial"
       read-only
+      @material-status-changed="handleDrawerMaterialStatusChanged"
     />
   </PageHeader>
 </template>

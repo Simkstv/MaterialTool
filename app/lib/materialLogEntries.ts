@@ -1,6 +1,7 @@
 import type { MaterialLogEntry } from '@/components/material/materialConfig'
 
 export type MaterialLogEntryType = 'note' | 'info' | 'check' | 'issue'
+export type MaterialLogIssueStatus = 'Beschädigt' | 'Defekt'
 
 export const MAX_MATERIAL_LOG_PHOTO_BYTES = 5 * 1024 * 1024 // 5 MiB
 
@@ -31,6 +32,7 @@ export interface MaterialLogEntryRecord {
   authorUserId: string | null
   authorName: string
   entryType: MaterialLogEntryType
+  materialStatus?: MaterialLogIssueStatus | null
   body: string
   isPinned: boolean
   isResolved: boolean
@@ -45,6 +47,7 @@ export interface MaterialLogEntryRecord {
 
 export interface MaterialLogCreatePayload {
   entryType: MaterialLogEntryType
+  materialStatus?: MaterialLogIssueStatus | null
   body: string
   isPinned?: boolean
   photo?: MaterialLogPhotoUploadPayload | null
@@ -52,6 +55,7 @@ export interface MaterialLogCreatePayload {
 
 export interface MaterialLogUpdatePayload {
   entryType?: MaterialLogEntryType
+  materialStatus?: MaterialLogIssueStatus | null
   body: string
 }
 
@@ -76,6 +80,7 @@ const WALL_CLOCK_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/
 const CONTROL_CHAR_PATTERN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/
 
 const ENTRY_TYPE_SET = new Set<string>(MATERIAL_LOG_ENTRY_TYPES)
+const ISSUE_STATUS_SET = new Set<string>(['Beschädigt', 'Defekt'])
 const PHOTO_MIME_SET = new Set<string>(ALLOWED_MATERIAL_LOG_PHOTO_MIME_TYPES)
 const SAFE_PHOTO_URL_PATTERN = /^\/api\/organizations\/[1-9][0-9]{0,19}\/(?:materials|material-groups)\/[1-9][0-9]{0,9}\/logs\/photos\/[1-9][0-9]{0,19}$/
 
@@ -148,6 +153,10 @@ export function isMaterialLogEntryType(value: unknown): value is MaterialLogEntr
   return typeof value === 'string' && ENTRY_TYPE_SET.has(value)
 }
 
+export function isMaterialLogIssueStatus(value: unknown): value is MaterialLogIssueStatus {
+  return typeof value === 'string' && ISSUE_STATUS_SET.has(value)
+}
+
 export function isValidMaterialLogPhotoUrl(value: unknown): value is string {
   return typeof value === 'string' && SAFE_PHOTO_URL_PATTERN.test(value)
 }
@@ -210,6 +219,12 @@ export function normalizeMaterialLogCreatePayload(payload: MaterialLogCreatePayl
     body: payload.body.trim(),
     isPinned: Boolean(payload.isPinned),
   }
+  if (payload.materialStatus !== undefined && payload.materialStatus !== null) {
+    if (payload.entryType !== 'issue' || !isMaterialLogIssueStatus(payload.materialStatus)) {
+      throw new Error('Ungültiger Schadensstatus.')
+    }
+    normalized.materialStatus = payload.materialStatus
+  }
   if (payload.photo) {
     if (!PHOTO_MIME_SET.has(payload.photo.contentType)) {
       throw new Error('Nur JPEG-, PNG- und WebP-Fotos sind erlaubt.')
@@ -233,9 +248,18 @@ export function normalizeMaterialLogUpdatePayload(payload: MaterialLogUpdatePayl
   if (!validMaterialLogBody(payload.body)) {
     throw new Error('Der Logbuchtext muss zwischen 1 und 2000 Zeichen lang sein.')
   }
-  return payload.entryType === undefined
-    ? { body: payload.body.trim() }
-    : { entryType: payload.entryType, body: payload.body.trim() }
+  if (payload.materialStatus !== undefined && payload.materialStatus !== null) {
+    if ((payload.entryType !== undefined && payload.entryType !== 'issue') || !isMaterialLogIssueStatus(payload.materialStatus)) {
+      throw new Error('Ungültiger Schadensstatus.')
+    }
+  }
+  return {
+    ...(payload.entryType !== undefined ? { entryType: payload.entryType } : {}),
+    ...(payload.materialStatus !== undefined && payload.materialStatus !== null
+      ? { materialStatus: payload.materialStatus }
+      : {}),
+    body: payload.body.trim(),
+  }
 }
 
 export function normalizeMaterialLogFlagsPayload(payload: MaterialLogFlagsPayload): MaterialLogFlagsPayload {
@@ -299,6 +323,11 @@ export function mapMaterialLogEntry(raw: unknown, context: MaterialLogContext): 
     : isBigIntId(item.actionId)
       ? item.actionId
       : invalidResponse()
+  const materialStatus = item.materialStatus === undefined || item.materialStatus === null
+    ? null
+    : isMaterialLogIssueStatus(item.materialStatus)
+      ? item.materialStatus
+      : invalidResponse()
 
   return {
     id,
@@ -307,6 +336,7 @@ export function mapMaterialLogEntry(raw: unknown, context: MaterialLogContext): 
     authorUserId,
     authorName: item.authorName || 'Unbekannt',
     entryType: item.entryType,
+    materialStatus,
     body: item.body,
     isPinned: item.isPinned,
     isResolved: item.isResolved,
@@ -352,12 +382,15 @@ export function toTimelineLogEntry(
   options: { canModifyBody: boolean },
 ): MaterialLogEntry {
   const mapped = ENTRY_TYPE_UI_MAP[entry.entryType]
+  const title = entry.entryType === 'issue' && entry.materialStatus
+    ? entry.materialStatus
+    : mapped.title
   return {
     id: entry.id,
     type: mapped.type,
     date: formatWallClockDateDe(entry.createdAt),
     timestamp: entry.createdAt,
-    title: mapped.title,
+    title,
     text: entry.body,
     author: entry.authorName,
     ...(entry.actionId ? { actionId: entry.actionId } : {}),

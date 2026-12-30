@@ -33,7 +33,6 @@ const {
   materialGroupBookingsPath,
   mapGroupBookingsSnapshot,
   formatBookingDateRange,
-  formatBookingMinutes,
   createGroupBookingsReadSession,
 } = loadTs('../app/lib/materialGroupBookings.ts', {
   '@/lib/materialGroups': {
@@ -59,31 +58,6 @@ function validPayload(overrides = {}) {
         note: 'Aufbau ab 10 Uhr',
       },
     ],
-    itemAvailability: [
-      {
-        materialId: 100,
-        stock: 4,
-        requiredAmount: 2,
-        bookedQuantity: 3,
-        availableQuantity: 1,
-        isShortage: true,
-        bookings: [
-          {
-            source: 'planner',
-            actionId: '42',
-            actionTitle: 'Winterlager',
-            blockId: '99',
-            blockTitle: 'Zeltaufbau',
-            sourceGroupName: null,
-            startDate: '2027-01-02',
-            endDate: '2027-01-02',
-            startMinutes: 600,
-            endMinutes: 720,
-            quantity: 3,
-          },
-        ],
-      },
-    ],
     ...overrides,
   }
 }
@@ -97,17 +71,14 @@ test('materialGroupBookingsPath builds exact endpoint and validates groupId', ()
 test('mapGroupBookingsSnapshot validates structure and rejects cross-org or cross-group responses', () => {
   const mapped = mapGroupBookingsSnapshot(validPayload(), '10', 5)
   assert.equal(mapped.groupBookings.length, 1)
-  assert.equal(mapped.itemAvailability[0].isShortage, true)
   assert.throws(() => mapGroupBookingsSnapshot(validPayload({ organizationId: '20' }), '10', 5))
   assert.throws(() => mapGroupBookingsSnapshot(validPayload({ groupId: 6 }), '10', 5))
   assert.throws(() => mapGroupBookingsSnapshot(validPayload({ startDate: 'invalid' }), '10', 5))
 })
 
-test('format helpers format German dates and minute windows', () => {
+test('format helpers format German dates', () => {
   assert.equal(formatBookingDateRange('2027-01-02', '2027-01-02'), '02.01.2027')
   assert.equal(formatBookingDateRange('2027-01-02', '2027-01-05'), '02.01.2027 – 05.01.2027')
-  assert.equal(formatBookingMinutes(600, 720), '10:00–12:00 Uhr')
-  assert.equal(formatBookingMinutes(null, null), null)
 })
 
 test('createGroupBookingsReadSession discards stale responses on group switch', async () => {

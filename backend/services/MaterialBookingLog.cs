@@ -98,10 +98,18 @@ internal static class MaterialBookingLog
     return Task.CompletedTask;
   }
 
-  internal static async Task<bool> HasActionIdColumnAsync(
+  internal static Task<bool> HasActionIdColumnAsync(
     MySqlConnection c,
     MySqlTransaction t,
     string tableName,
+    CancellationToken ct
+  ) => HasColumnAsync(c, t, tableName, "action_id", ct);
+
+  internal static async Task<bool> HasColumnAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    string tableName,
+    string columnName,
     CancellationToken ct
   )
   {
@@ -109,10 +117,11 @@ internal static class MaterialBookingLog
       SELECT 1 FROM information_schema.columns
       WHERE table_schema = DATABASE()
         AND table_name = @table
-        AND column_name = 'action_id'
+        AND column_name = @column
       LIMIT 1;
       """, c, t);
     cmd.Parameters.AddWithValue("@table", tableName);
+    cmd.Parameters.AddWithValue("@column", columnName);
     return await cmd.ExecuteScalarAsync(ct) is not null;
   }
 
