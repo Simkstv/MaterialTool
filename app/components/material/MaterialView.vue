@@ -7,6 +7,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
+import { useMaterialPresets } from '@/composables/useMaterialPresets'
 import { usePermissions } from '@/composables/usePermissions'
 import { isMaterialRevision, validMaterialWrite } from '@/lib/materialWrite'
 import { validMaterialPreset, type MaterialPresetWritePayload } from '@/lib/materialPreset'
@@ -86,6 +87,7 @@ const editingMaterial = ref<Material | null>(null)
 const presetModalOpen = ref(false)
 const materialTableRef = ref<InstanceType<typeof MaterialTable> | null>(null)
 const { state: inventory, reload, frontendOnly, saving, create, update, remove, createFromPreset } = useMaterialInventory()
+const { state: presetState, reload: reloadPresets } = useMaterialPresets({ enabled: () => props.mode === 'items' })
 const { hasPermission } = usePermissions()
 const canCreate = computed(() => frontendOnly || hasPermission('Material.create'))
 const canEdit = computed(() => frontendOnly || hasPermission('Material.edit'))
@@ -510,10 +512,14 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     <MaterialPresetModal
       v-if="mode === 'items'"
       v-model:open="presetModalOpen"
+      :presets="frontendOnly ? undefined : presetState.presets"
+      :presets-loading="!frontendOnly && (presetState.status === 'idle' || presetState.status === 'loading')"
+      :presets-error="!frontendOnly && presetState.status === 'error' ? presetState.error : ''"
       :controlled-save="!frontendOnly"
       :loading="saving"
       :allow-create-groups="false"
       :default-location="defaultCreateLocation"
+      @retry-presets="reloadPresets"
       @save="handleCreateFromPreset"
     />
   </PageHeader>

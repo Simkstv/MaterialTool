@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
+import { computed, onMounted, onScopeDispose, ref } from 'vue'
 import { cn } from '@/lib/utils'
-import { Info, LoaderCircle } from '@lucide/vue'
+import { Info, LoaderCircle, RefreshCw } from '@lucide/vue'
 import AuthFooter from '@/components/auth/AuthFooter.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
 import {
@@ -9,6 +10,17 @@ import {
   PASSWORD_MIN_LENGTH,
   isValidPassword,
 } from '@/lib/passwordPolicy'
+import {
+  ACCOUNT_REQUEST_ACCEPTED_MESSAGE,
+  ACCOUNT_REQUEST_MAX_NAME_LENGTH,
+  type RegistrationOrganization,
+  accountRequestErrorMessage,
+  isOrganizationId,
+  isValidEmail,
+  isValidPersonName,
+  validateSignupRequest,
+} from '@/lib/accountRequests'
+import { accountRequestApi } from '@/services/accountRequestApi'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -49,84 +61,124 @@ const props = defineProps<{
 }>()
 
 // Registration data
+const firstName = ref('')
+const lastName = ref('')
 const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
-const group = ref('don-bosco')
+const organizationId = ref('')
 
-// States
+// Organizations state
+const organizations = ref<RegistrationOrganization[]>([])
+const orgsLoading = ref(true)
+const orgsError = ref('')
+let orgLoadController: AbortController | undefined
+
+// Submission states
 const loading = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
 
-// Password requirements
 const minPasswordLength = PASSWORD_MIN_LENGTH
 
-// Groups
-const groups = [
-  {
-    id: 'don-bosco',
-    name: 'Stamm Don Bosco',
-  }
-]
-
 // Validation
-const passwordsMatch = computed(() => {
-  return password.value === confirmPassword.value
+const passwordsMatch = computed(() => password.value === confirmPassword.value)
+const passwordValid = computed(() => isValidPassword(password.value))
+const noOrganizationsAvailable = computed(
+  () => !orgsLoading.value && !orgsError.value && organizations.value.length === 0,
+)
+
+const formValid = computed(() =>
+  isValidPersonName(firstName.value)
+  && isValidPersonName(lastName.value)
+  && isValidEmail(email.value)
+  && passwordValid.value
+  && confirmPassword.value !== ''
+  && passwordsMatch.value
+  && isOrganizationId(organizationId.value)
+  && organizations.value.some(item => item.id === organizationId.value),
+)
+
+async function loadOrganizations() {
+  orgLoadController?.abort()
+  const controller = new AbortController()
+  orgLoadController = controller
+
+  orgsLoading.value = true
+  orgsError.value = ''
+
+  try {
+    const items = await accountRequestApi.getRegistrationOrganizations(controller.signal)
+    if (controller.signal.aborted) return
+
+    organizations.value = items
+    if (items.length === 1 && !organizationId.value) {
+      organizationId.value = items[0]!.id
+    }
+    else if (organizationId.value && !items.some(item => item.id === organizationId.value)) {
+      organizationId.value = ''
+    }
+  }
+  catch (error) {
+    if (controller.signal.aborted) return
+    organizations.value = []
+    organizationId.value = ''
+    orgsError.value = accountRequestErrorMessage(
+      error,
+      'Die verfügbaren Organisationen konnten nicht geladen werden.',
+    )
+  }
+  finally {
+    if (orgLoadController === controller) {
+      orgsLoading.value = false
+      orgLoadController = undefined
+    }
+  }
+}
+
+onMounted(() => {
+  void loadOrganizations()
 })
 
-const passwordValid = computed(() => {
-  return isValidPassword(password.value)
+onScopeDispose(() => {
+  orgLoadController?.abort()
 })
 
-const formValid = computed(() => {
-  return (
-    email.value.trim() !== '' &&
-    passwordValid.value &&
-    confirmPassword.value !== '' &&
-    passwordsMatch.value &&
-    group.value !== ''
-  )
-})
-
-// Registration
+// Registration submission
 async function handleSignup() {
-  if (loading.value || successMessage.value) return
+  if (loading.value || successMessage.value || orgsLoading.value || noOrganizationsAvailable.value) return
 
   errorMessage.value = ''
 
-  if (!passwordsMatch.value) {
-    errorMessage.value = 'Die Passwörter stimmen nicht überein.'
-    return
-  }
+  const validation = validateSignupRequest({
+    organizationId: organizationId.value,
+    firstName: firstName.value,
+    lastName: lastName.value,
+    email: email.value,
+    password: password.value,
+    confirmPassword: confirmPassword.value,
+  })
 
-  if (!formValid.value) {
-    errorMessage.value = 'Bitte überprüfe deine Eingaben.'
+  if (!validation.valid) {
+    errorMessage.value = validation.error
     return
   }
 
   loading.value = true
 
   try {
-    await $fetch('/api/auth/register', {
-      method: 'POST',
-      body: {
-        email: email.value.trim(),
-        password: password.value,
-        groupId: group.value,
-      },
-    })
-
-    successMessage.value =
-      'Deine Account-Anfrage wurde erfolgreich übermittelt.'
-
+    const response = await accountRequestApi.submitSignupRequest(validation.payload)
+    successMessage.value = response?.message?.trim() || ACCOUNT_REQUEST_ACCEPTED_MESSAGE
     password.value = ''
     confirmPassword.value = ''
-
-  } catch {
-    errorMessage.value =
-      'Deine Account-Anfrage konnte nicht übermittelt werden.'
-  } finally {
+  }
+  catch (error) {
+    errorMessage.value = accountRequestErrorMessage(
+      error,
+      'Deine Account-Anfrage konnte nicht übermittelt werden.',
+    )
+  }
+  finally {
     loading.value = false
   }
 }
@@ -135,7 +187,6 @@ async function handleSignup() {
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
     <Card variant="tonal">
-
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">
         <CardTitle class="text-2xl font-semibold">
@@ -143,13 +194,51 @@ async function handleSignup() {
         </CardTitle>
 
         <CardDescription>
-          Erstelle deinen Account
+          Beantrage deinen Zugang für deine Organisation
         </CardDescription>
       </CardHeader>
 
       <CardContent>
         <form @submit.prevent="handleSignup">
           <FieldGroup class="gap-5">
+            <!-- Name -->
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field class="gap-2">
+                <FieldLabel for="firstname">
+                  Vorname
+                  <span class="text-destructive">*</span>
+                </FieldLabel>
+
+                <Input
+                  id="firstname"
+                  v-model="firstName"
+                  type="text"
+                  placeholder="Max"
+                  autocomplete="given-name"
+                  :maxlength="ACCOUNT_REQUEST_MAX_NAME_LENGTH"
+                  :disabled="loading || !!successMessage"
+                  required
+                />
+              </Field>
+
+              <Field class="gap-2">
+                <FieldLabel for="lastname">
+                  Nachname
+                  <span class="text-destructive">*</span>
+                </FieldLabel>
+
+                <Input
+                  id="lastname"
+                  v-model="lastName"
+                  type="text"
+                  placeholder="Mustermann"
+                  autocomplete="family-name"
+                  :maxlength="ACCOUNT_REQUEST_MAX_NAME_LENGTH"
+                  :disabled="loading || !!successMessage"
+                  required
+                />
+              </Field>
+            </div>
 
             <!-- E-Mail -->
             <Field class="gap-2">
@@ -243,26 +332,32 @@ async function handleSignup() {
               </p>
             </Field>
 
-            <!-- Group Selection -->
+            <!-- Organization Selection -->
             <Field class="gap-2">
-              <FieldLabel for="signup-group">
-                Gruppe
+              <FieldLabel for="signup-organization">
+                Organisation
                 <span class="text-destructive">*</span>
               </FieldLabel>
 
               <Select
-                v-model="group"
-                :disabled="loading || !!successMessage"
+                v-model="organizationId"
+                :disabled="loading || orgsLoading || !!orgsError || noOrganizationsAvailable || !!successMessage"
               >
                 <SelectTrigger
-                  id="signup-group"
+                  id="signup-organization"
                   class="w-full"
                 >
-                  <SelectValue placeholder="Gruppe auswählen" />
+                  <SelectValue
+                    :placeholder="orgsLoading
+                      ? 'Organisationen werden geladen...'
+                      : noOrganizationsAvailable
+                        ? 'Keine Organisationen verfügbar'
+                        : 'Organisation auswählen'"
+                  />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem
-                    v-for="item in groups"
+                    v-for="item in organizations"
                     :key="item.id"
                     :value="item.id"
                   >
@@ -270,6 +365,34 @@ async function handleSignup() {
                   </SelectItem>
                 </SelectContent>
               </Select>
+
+              <div
+                v-if="orgsError"
+                class="flex flex-col gap-2"
+              >
+                <Alert variant="destructive">
+                  <AlertDescription>{{ orgsError }}</AlertDescription>
+                </Alert>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="self-start"
+                  :disabled="orgsLoading"
+                  @click="loadOrganizations"
+                >
+                  <RefreshCw class="size-3.5" />
+                  Erneut laden
+                </Button>
+              </div>
+
+              <p
+                v-else-if="noOrganizationsAvailable"
+                role="status"
+                class="text-xs text-muted-foreground"
+              >
+                Derzeit sind keine Organisationen für die Registrierung verfügbar.
+              </p>
             </Field>
 
             <!-- Error Message -->
@@ -295,7 +418,7 @@ async function handleSignup() {
                 type="submit"
                 size="lg"
                 class="w-full"
-                :disabled="loading || !formValid || !!successMessage"
+                :disabled="loading || orgsLoading || noOrganizationsAvailable || !!orgsError || !formValid || !!successMessage"
               >
                 <LoaderCircle
                   v-if="loading"
@@ -321,7 +444,6 @@ async function handleSignup() {
                 Zurück zum Login
               </NuxtLink>
             </FieldDescription>
-
           </FieldGroup>
         </form>
       </CardContent>

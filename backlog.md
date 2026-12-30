@@ -26,14 +26,14 @@
 
 ## P1 – Benutzerprofil und Authentifizierung
 - [x] Vor- und Nachname dauerhaft speichern
-- [ ] E-Mail-Adresse ändern und verifizieren
+- [x] E-Mail-Adresse ändern und verifizieren
 - [x] Ausgewählten Avatar dauerhaft speichern
 - [x] Passwortänderung implementieren
-- [ ] Passwort-zurücksetzen-Funktion inklusive E-Mail-Versand implementieren
-- [ ] Account-Anfragen bzw. Registrierung implementieren
-- [ ] Registrierung mit tatsächlichen Organisationen verbinden
-- [ ] Zwei-Faktor-Authentifizierung implementieren
-- [ ] Recovery-Codes implementieren
+- [x] Passwort-zurücksetzen-Funktion inklusive E-Mail-Versand implementieren
+- [x] Account-Anfragen bzw. Registrierung implementieren
+- [x] Registrierung mit tatsächlichen Organisationen verbinden
+- [ ] Zwei-Faktor-Authentifizierung implementieren (Code & Migration `011` vorhanden, bewusst per `Auth:EnableTwoFactor=false` auf inaktiv gestellt)
+- [ ] Recovery-Codes implementieren (zusammen mit 2FA aktuell per `Auth:EnableTwoFactor=false` auf inaktiv gestellt)
 - [x] Passwortanforderungen im Frontend und Backend vereinheitlichen
 
 ## P1 – Materialverwaltung
@@ -43,12 +43,12 @@
 - [x] Material löschen
 - [x] Materialstatus und Lagerbestand speichern
 - [ ] Materialcontainer und verschachtelte Materialien anbinden (DB/API-Basis vorhanden; in der Materialliste bewusst auf Einzelmaterial beschränkt, Gruppen nur auf `/material/gruppen`)
-- [ ] Materialvorlagen aus der Datenbank laden
+- [x] Materialvorlagen aus der Datenbank laden
 - [x] Materialien aus Vorlagen dauerhaft erstellen
 - [x] Materiallogbuch aus der API laden (automatische Audit-Historie)
-- [ ] Logbucheinträge erstellen, bearbeiten und löschen
-- [ ] Angeheftete Notizen und erledigte Einträge speichern
-- [ ] Letzten Inventur- und Prüfzeitpunkt aus der Datenbank laden
+- [x] Logbucheinträge erstellen, bearbeiten und löschen
+- [x] Angeheftete Notizen und erledigte Einträge speichern
+- [ ] Letzten Inventur- und Prüfzeitpunkt aus der Datenbank laden (UI zeigt im Live-Modus jetzt ehrlichen Leerzustand / vorbereitetes `lastChecked`-Prop; vollständige Abfrage über alle Seiten & Inventur folgt mit P3)
 
 ## P1 – Materialgruppen
 - [x] Materialkatalog aus der API laden
@@ -57,8 +57,8 @@
 - [x] Materialzuordnungen und Mengen speichern
 - [x] Sperrstatus und Sperrgrund speichern
 - [ ] Buchungen und Materialverfügbarkeit anbinden
-- [ ] Gruppenlogbuch dauerhaft speichern
-- [ ] Automatisches Speichern an die API anbinden
+- [x] Gruppenlogbuch dauerhaft speichern
+- [x] Automatisches Speichern an die API anbinden
 
 ## P2 – Aktionen
 - [ ] Aktionsliste aus der API laden

@@ -38,7 +38,7 @@ import DataTable, { type DataTableColumn } from '@/components/common/DataTable.v
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useMaterialReturn } from '@/composables/useMaterialReturn'
-import MaterialAuditHistory from './MaterialAuditHistory.vue'
+import MaterialLiveLogbook from './MaterialLiveLogbook.vue'
 import MaterialIconWrapper from './MaterialIconWrapper.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import MaterialTimelineLog, { type AddLogEntryPayload } from './MaterialTimelineLog.vue'
@@ -56,6 +56,7 @@ import {
 const props = defineProps<{
   material: Material | null
   readOnly?: boolean
+  lastChecked?: { date: string; by?: string | null } | null
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -96,10 +97,12 @@ const inventoryNumber = computed(() =>
 )
 
 const lastCheckedText = computed(() => {
-  const checked = props.material?.lastChecked
-  if (checked) return `${checked.date} · ${checked.by}`
-  // TODO(backend): Echten letzten Inventur-/Prüfzeitpunkt liefern
-  return props.readOnly ? 'Nicht verfügbar' : '12. Mai · Benjamin'
+  const checked = props.lastChecked ?? props.material?.lastChecked
+  if (checked) {
+    const by = checked.by?.trim()
+    return by ? `${checked.date} · ${by}` : checked.date
+  }
+  return props.readOnly ? 'Noch keine Prüfung protokolliert' : '12. Mai · Benjamin'
 })
 
 function buildFallbackLog(material: Material): MaterialLogEntry[] {
@@ -629,7 +632,7 @@ const belongsToIcon = computed(() => {
 
               <!-- 2. Einheitliches Logbuch -->
               <section class="pt-1">
-                <MaterialAuditHistory v-if="readOnly && open && material" :material-id="material.id" />
+                <MaterialLiveLogbook v-if="readOnly && open && material" :material-id="material.id" />
                 <MaterialTimelineLog
                   v-else-if="!readOnly"
                   ref="timelineLogRef"

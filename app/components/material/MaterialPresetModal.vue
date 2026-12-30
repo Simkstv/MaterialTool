@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { validMaterialPreset, materialPresetRecordCount } from '@/lib/materialPreset'
-import { Layers, X } from '@lucide/vue'
+import { AlertCircle, Layers, Loader2, X } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import QuantityStepper from '@/components/common/QuantityStepper.vue'
@@ -38,12 +38,16 @@ export interface MaterialPresetCreatePayload {
 const props = withDefaults(defineProps<{
   defaultLocation?: string
   presets?: MaterialSetPreset[]
+  presetsLoading?: boolean
+  presetsError?: string
   controlledSave?: boolean
   loading?: boolean
   allowCreateGroups?: boolean
 }>(), {
   defaultLocation: 'Materialkeller / vorne',
   presets: () => INITIAL_MATERIAL_PRESETS,
+  presetsLoading: false,
+  presetsError: '',
   allowCreateGroups: true,
 })
 
@@ -51,6 +55,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const emit = defineEmits<{
   save: [payload: MaterialPresetCreatePayload]
+  retryPresets: []
 }>()
 
 const selectedPresetId = ref<string>('')
@@ -81,7 +86,9 @@ const payload = computed<MaterialPresetCreatePayload | null>(() => {
 const writePayload = computed(() => payload.value ? {
   ...payload.value, name: payload.value.preset.name, category: payload.value.preset.category,
 } : null)
-const canSave = computed(() => !!writePayload.value && validMaterialPreset(writePayload.value))
+const canSave = computed(() =>
+  !props.presetsLoading && !props.presetsError && !!writePayload.value && validMaterialPreset(writePayload.value),
+)
 const recordCount = computed(() => writePayload.value && canSave.value ? materialPresetRecordCount(writePayload.value) : null)
 
 function syncAmountsFromPreset(preset: MaterialSetPreset | null) {
@@ -103,6 +110,13 @@ watch(open, (isOpen) => {
 
 watch(activePreset, (preset) => {
   syncAmountsFromPreset(preset)
+})
+
+watch(() => props.presets, (presets) => {
+  if (selectedPresetId.value && !presets.some(p => p.id === selectedPresetId.value)) {
+    selectedPresetId.value = ''
+    syncAmountsFromPreset(null)
+  }
 })
 
 function updateItemAmount(itemId: string, val: number) {
@@ -137,7 +151,10 @@ function handleSave() {
     >
       <!-- Kompakter Header: Vorlagen-Picker links + Schließen rechts -->
       <div class="flex items-center justify-between gap-2.5 border-b border-border px-5 py-4 md:p-4">
-        <Select v-model="selectedPresetId">
+        <Select
+          v-model="selectedPresetId"
+          :disabled="loading || presetsLoading || !!presetsError || presets.length === 0"
+        >
           <SelectTrigger
             id="preset-select"
             aria-label="Vorlage wählen"
@@ -180,7 +197,53 @@ function handleSave() {
 
       <!-- Inhalt & Gruppen-Option -->
       <div class="flex flex-col gap-5 px-5 py-5 md:px-4">
-        <template v-if="activePreset">
+        <div
+          v-if="presetsLoading"
+          role="status"
+          class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
+        >
+          <Loader2 class="size-4 animate-spin" />
+          <span>Vorlagen werden geladen …</span>
+        </div>
+
+        <EmptyState
+          v-else-if="presetsError"
+          role="alert"
+          compact
+          title="Vorlagen konnten nicht geladen werden"
+          :description="presetsError"
+        >
+          <template #media>
+            <div class="flex size-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+              <AlertCircle class="size-5" />
+            </div>
+          </template>
+          <template #actions>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              @click="emit('retryPresets')"
+            >
+              Erneut versuchen
+            </Button>
+          </template>
+        </EmptyState>
+
+        <EmptyState
+          v-else-if="presets.length === 0"
+          compact
+          title="Keine Materialvorlagen vorhanden"
+          description="Für diese Organisation sind noch keine Materialvorlagen in der Datenbank hinterlegt."
+        >
+          <template #media>
+            <div class="flex size-10 items-center justify-center rounded-lg bg-muted text-foreground">
+              <Layers class="size-5" />
+            </div>
+          </template>
+        </EmptyState>
+
+        <template v-else-if="activePreset">
           <div v-if="controlledSave" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="flex flex-col gap-2">
               <Label for="preset-location">Lagerort</Label>

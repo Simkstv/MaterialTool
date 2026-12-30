@@ -30,8 +30,8 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
+import ChangeEmailModal from '@/components/user/modals/auth/ChangeEmailModal.vue'
 import ChangePasswordModal from '@/components/user/modals/auth/ChangePasswordModal.vue'
-import TwoFactorModal from '@/components/user/modals/auth/TwoFactorModal.vue'
 
 import type { SettingsSectionId } from '@/composables/useSettingsModal'
 import {
@@ -85,7 +85,6 @@ const {
   logout,
   updateUser,
   setAvatar,
-  setTwoFactorEnabled,
 } = useCurrentUser()
 
 const colorMode = useColorMode({
@@ -250,8 +249,8 @@ onBeforeUnmount(() => {
 // Modals (Passwort & 2FA)
 // --------------------------------------------------
 
+const emailModalOpen = ref(false)
 const passwordModalOpen = ref(false)
-const twoFactorModalOpen = ref(false)
 
 async function savePassword(data: PasswordData) {
   if (frontendOnly) {
@@ -269,10 +268,6 @@ async function savePassword(data: PasswordData) {
   } finally {
     passwordSaving.value = false
   }
-}
-
-function onTwoFactorEnabled() {
-  setTwoFactorEnabled(true)
 }
 
 // --------------------------------------------------
@@ -744,7 +739,19 @@ async function handleLogout() {
               </div>
 
               <div class="flex flex-col gap-2">
-                <Label for="profile-email">E-Mail-Adresse</Label>
+                <div class="flex items-center justify-between gap-2">
+                  <Label for="profile-email">E-Mail-Adresse</Label>
+                  <Button
+                    v-if="!frontendOnly"
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    class="h-auto p-0 text-xs"
+                    @click="emailModalOpen = true"
+                  >
+                    E-Mail ändern
+                  </Button>
+                </div>
                 <Input
                   id="profile-email"
                   v-model="profileForm.email"
@@ -765,7 +772,7 @@ async function handleLogout() {
                 >
                   {{ frontendOnly
                     ? 'Wird für die Anmeldung und Benachrichtigungen verwendet.'
-                    : 'Wird für die Anmeldung verwendet. Änderungen mit Verifizierung folgen separat.' }}
+                    : 'Änderungen werden erst nach E-Mail-Bestätigung übernommen.' }}
                 </p>
               </div>
             </div>
@@ -877,40 +884,17 @@ async function handleLogout() {
                       2-Faktor-Authentifizierung
                     </span>
                     <Badge
-                      v-if="user.twoFactorEnabled"
-                      role="status"
-                      variant="success"
-                      size="sm"
-                    >
-                      Aktiv
-                    </Badge>
-                    <Badge
-                      v-else
                       variant="outline"
                       size="sm"
                     >
-                      Empfohlen
+                      Inaktiv
                     </Badge>
                   </div>
                   <p class="text-sm text-muted-foreground">
-                    {{ user.twoFactorEnabled
-                      ? 'Dein Konto ist durch 2FA zusätzlich geschützt.'
-                      : 'Schütze dein Konto zusätzlich mit einer Authenticator-App.'
-                    }}
+                    Die 2-Faktor-Authentifizierung ist derzeit deaktiviert und wird erst zu einem späteren Zeitpunkt freigeschaltet.
                   </p>
                 </div>
               </div>
-
-              <Button
-                v-if="!user.twoFactorEnabled"
-                type="button"
-                variant="outline"
-                size="sm"
-                class="w-fit shrink-0"
-                @click="twoFactorModalOpen = true"
-              >
-                Einrichten
-              </Button>
             </Card>
           </div>
         </template>
@@ -1012,15 +996,14 @@ async function handleLogout() {
     <!-- Sicherheits-Modals                         -->
     <!-- ========================================== -->
 
+    <ChangeEmailModal
+      v-model:open="emailModalOpen"
+    />
+
     <ChangePasswordModal
       v-model:open="passwordModalOpen"
       :loading="passwordSaving"
       @save="savePassword"
-    />
-
-    <TwoFactorModal
-      v-model:open="twoFactorModalOpen"
-      @enabled="onTwoFactorEnabled"
     />
   </div>
 </template>

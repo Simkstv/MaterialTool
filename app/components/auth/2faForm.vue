@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
-import { cn } from '@/lib/utils'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { LoaderCircle } from '@lucide/vue'
+import { cn } from '@/lib/utils'
+import {
+  TOTP_CODE_LENGTH,
+  isValidRecoveryCode,
+  isValidTotpCode,
+  normalizeRecoveryCode,
+  normalizeTotpCode,
+  twoFactorErrorMessage,
+} from '@/lib/twoFactor'
+import { twoFactorApi } from '@/services/twoFactorApi'
 import AuthFooter from '@/components/auth/AuthFooter.vue'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -33,23 +43,26 @@ const props = defineProps<{
   class?: HTMLAttributes['class']
 }>()
 
-// Verification data
+const { fetchUser } = useCurrentUser()
+
 const code = ref('')
 const recoveryCode = ref('')
 
-// States
 const loading = ref(false)
 const useRecoveryCode = ref(false)
 const errorMessage = ref('')
+let request: AbortController | null = null
 
-// Validation
-const isValid = computed(() => {
-  return useRecoveryCode.value
-    ? recoveryCode.value.trim().length > 0
-    : /^[0-9]{6}$/.test(code.value)
-})
+const isValid = computed(() =>
+  useRecoveryCode.value
+    ? isValidRecoveryCode(recoveryCode.value)
+    : isValidTotpCode(code.value),
+)
 
-// Switch verification method
+function clearError() {
+  if (errorMessage.value) errorMessage.value = ''
+}
+
 function toggleVerificationMethod() {
   useRecoveryCode.value = !useRecoveryCode.value
   code.value = ''
@@ -57,33 +70,58 @@ function toggleVerificationMethod() {
   errorMessage.value = ''
 }
 
-// Verify 2FA
+function onOtpUpdate(value: string) {
+  code.value = value
+  clearError()
+}
+
+function onRecoveryUpdate(value: string | number) {
+  recoveryCode.value = String(value)
+  clearError()
+}
+
+onBeforeUnmount(() => {
+  request?.abort()
+  request = null
+  code.value = ''
+  recoveryCode.value = ''
+})
+
 async function handleVerification() {
   if (loading.value || !isValid.value) return
 
+  const controller = new AbortController()
+  request = controller
   loading.value = true
   errorMessage.value = ''
 
   try {
-    await $fetch('/api/auth/2fa/verify', {
-      method: 'POST',
-      body: {
-        code: useRecoveryCode.value
-          ? recoveryCode.value.trim()
-          : code.value,
-        method: useRecoveryCode.value
-          ? 'recovery'
-          : 'totp',
-      },
-    })
+    const method = useRecoveryCode.value ? 'recovery' : 'totp'
+    const normalized = useRecoveryCode.value
+      ? normalizeRecoveryCode(recoveryCode.value)
+      : normalizeTotpCode(code.value)
 
+    await twoFactorApi.verify(normalized, method, controller.signal)
+    if (controller.signal.aborted) return
+
+    code.value = ''
+    recoveryCode.value = ''
+    await fetchUser()
     await navigateTo('/dashboard')
-  } catch {
-    errorMessage.value = useRecoveryCode.value
-      ? 'Der Wiederherstellungscode ist ungültig.'
-      : 'Der Bestätigungscode ist ungültig oder abgelaufen.'
+  } catch (e: unknown) {
+    if (controller.signal.aborted) return
+    errorMessage.value = twoFactorErrorMessage(
+      e,
+      useRecoveryCode.value
+        ? 'Der Wiederherstellungscode ist ungültig oder wurde bereits verwendet.'
+        : 'Der Bestätigungscode ist ungültig oder abgelaufen.',
+      'verify',
+    )
   } finally {
-    loading.value = false
+    if (request === controller) {
+      request = null
+      loading.value = false
+    }
   }
 }
 </script>
@@ -91,8 +129,6 @@ async function handleVerification() {
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
     <Card variant="tonal">
-
-      <!-- Header -->
       <CardHeader class="space-y-2 text-center">
         <CardTitle class="text-2xl font-semibold">
           Zwei-Faktor-Authentifizierung
@@ -106,7 +142,6 @@ async function handleVerification() {
       <CardContent>
         <form @submit.prevent="handleVerification">
           <FieldGroup class="gap-5">
-
             <!-- Authenticator code -->
             <Field v-if="!useRecoveryCode">
               <FieldLabel for="otp">
@@ -115,16 +150,15 @@ async function handleVerification() {
 
               <InputOTP
                 id="otp"
-                v-model="code"
-                :maxlength="6"
-                pattern="[0-9]*"
+                :model-value="code"
+                :maxlength="TOTP_CODE_LENGTH"
+                pattern="^[0-9]*$"
                 inputmode="numeric"
                 autocomplete="one-time-code"
                 :disabled="loading"
+                @update:model-value="onOtpUpdate"
               >
-                <InputOTPGroup
-                  class="grid w-full grid-cols-6 gap-2"
-                >
+                <InputOTPGroup class="grid w-full grid-cols-6 gap-2">
                   <InputOTPSlot
                     v-for="index in 6"
                     :key="index"
@@ -135,8 +169,7 @@ async function handleVerification() {
               </InputOTP>
 
               <FieldDescription>
-                Gib den 6-stelligen Code aus deiner
-                Authenticator-App ein.
+                Gib den 6-stelligen Code aus deiner Authenticator-App ein.
               </FieldDescription>
             </Field>
 
@@ -148,21 +181,21 @@ async function handleVerification() {
 
               <Input
                 id="recovery-code"
-                v-model="recoveryCode"
+                :model-value="recoveryCode"
                 type="text"
-                placeholder="Wiederherstellungscode"
+                placeholder="XXXX-XXXX-XXXX"
                 autocomplete="off"
+                class="font-mono"
                 :disabled="loading"
                 required
+                @update:model-value="onRecoveryUpdate"
               />
 
               <FieldDescription>
-                Verwende einen deiner gespeicherten
-                Wiederherstellungscodes.
+                Verwende einen deiner gespeicherten Wiederherstellungscodes.
               </FieldDescription>
             </Field>
 
-            <!-- Error message -->
             <Alert
               v-if="errorMessage"
               variant="destructive"
@@ -170,7 +203,6 @@ async function handleVerification() {
               <AlertDescription>{{ errorMessage }}</AlertDescription>
             </Alert>
 
-            <!-- Verify button -->
             <Field>
               <Button
                 type="submit"
@@ -181,18 +213,17 @@ async function handleVerification() {
                 <LoaderCircle
                   v-if="loading"
                   class="mr-2 size-4 animate-spin"
+                  aria-hidden="true"
                 />
 
-                {{ loading ? 'Verifizieren...' : 'Bestätigen' }}
+                {{ loading ? 'Verifizieren ...' : 'Bestätigen' }}
               </Button>
             </Field>
 
-            <!-- Alternative verification -->
             <div class="flex flex-col items-center gap-3 text-sm">
               <button
                 type="button"
-                class="underline underline-offset-4
-                       hover:text-muted-foreground"
+                class="underline underline-offset-4 hover:text-muted-foreground disabled:opacity-50"
                 :disabled="loading"
                 @click="toggleVerificationMethod"
               >
@@ -205,19 +236,16 @@ async function handleVerification() {
 
               <NuxtLink
                 to="/auth/login"
-                class="underline underline-offset-4
-                       hover:text-muted-foreground"
+                class="underline underline-offset-4 hover:text-muted-foreground"
               >
                 Zurück zum Login
               </NuxtLink>
             </div>
-
           </FieldGroup>
         </form>
       </CardContent>
     </Card>
 
-    <!-- Footer -->
     <AuthFooter />
   </div>
 </template>

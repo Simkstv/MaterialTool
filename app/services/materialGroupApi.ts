@@ -5,6 +5,12 @@ export const materialGroupApi = {
   getAll(organizationId: string, signal: AbortSignal): Promise<unknown> {
     return $fetch(materialGroupsPath(organizationId), { ...options, signal })
   },
+  getHistory(organizationId: string, groupId: number, beforeId: string | null, signal?: AbortSignal): Promise<unknown> {
+    if (!Number.isInteger(groupId) || groupId < 1 || groupId > 4294967295) throw new Error('Ungültige Gruppen-ID.')
+    return $fetch(`${materialGroupsPath(organizationId)}/${groupId}/history`, {
+      ...options, signal, query: beforeId ? { beforeId } : undefined,
+    })
+  },
   create(organizationId: string, payload: MaterialGroupWritePayload): Promise<{ id: number }> {
     return $fetch<{ id: number }>(materialGroupsPath(organizationId), { ...options, method: 'POST', body: payload })
   },

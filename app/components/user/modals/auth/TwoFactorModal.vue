@@ -1,127 +1,236 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from 'vue'
-import { Copy, Check, ShieldCheck } from '@lucide/vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  KeyRound,
+  LoaderCircle,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+} from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import PasswordInput from '@/components/auth/PasswordInput.vue'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
+import {
+  RECOVERY_CODE_COUNT,
+  TOTP_CODE_LENGTH,
+  formatManualEntryKey,
+  formatRecoveryCode,
+  isValidOtpauthUri,
+  isValidRecoveryCode,
+  isValidTotpCode,
+  normalizeRecoveryCode,
+  normalizeTotpCode,
+  twoFactorErrorMessage,
+} from '@/lib/twoFactor'
+import { twoFactorApi, type TwoFactorSetupResponse } from '@/services/twoFactorApi'
 
-// API contract: implement these endpoints in ASP.NET Core before enabling 2FA.
-interface SetupResponse {
-  enrollmentId: string
-  secret: string
-  qrCode: string // server-generated data:image/png;base64,...
-}
-interface VerifyResponse {
-  enabled: boolean
-  recoveryCodes: string[]
-}
+type ModalView =
+  | 'loading'
+  | 'setup-password'
+  | 'setup-verify'
+  | 'recovery-codes'
+  | 'manage-overview'
+  | 'manage-regenerate'
+  | 'manage-disable'
 
 const open = defineModel<boolean>('open', { required: true })
-const emit = defineEmits<{ enabled: [] }>()
+const emit = defineEmits<{
+  enabled: []
+  disabled: []
+}>()
 
-const step = ref<1 | 2 | 3>(1)
+const { user, frontendOnly, fetchUser } = useCurrentUser()
+
+const view = ref<ModalView>('setup-password')
 const loading = ref(false)
 const error = ref('')
+
+// Form & ephemeral secret state (always cleared on close/unmount)
 const password = ref('')
 const verificationCode = ref('')
-const setup = ref<SetupResponse | null>(null)
+const recoveryInput = ref('')
+const useRecoveryForDisable = ref(false)
+const setup = ref<TwoFactorSetupResponse | null>(null)
 const recoveryCodes = ref<string[]>([])
-const copied = ref<'secret' | 'codes' | null>(null)
+const recoveryCodesTitle = ref('2FA erfolgreich aktiviert')
+const recoveryCodesSubtitle = ref('Dein Benutzerkonto ist jetzt zusätzlich geschützt.')
+const confirmedSaved = ref(false)
+const recoveryCodesRemaining = ref(0)
+
+const copied = ref<'secret' | 'otpauth' | 'codes' | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 let request: AbortController | null = null
 
-const description = computed(() => ({
-  1: 'Bestätige deine Identität, um 2FA einzurichten.',
-  2: 'Verbinde dein Konto mit einer Authenticator-App.',
-  3: 'Sichere deine Wiederherstellungscodes.',
-})[step.value])
+const isSetupStep = computed(() =>
+  view.value === 'setup-password'
+  || view.value === 'setup-verify'
+  || (view.value === 'recovery-codes' && recoveryCodesTitle.value === '2FA erfolgreich aktiviert'),
+)
 
-const saveLabel = computed(() => ({ 1: 'Weiter', 2: '2FA aktivieren', 3: 'Fertig' })[step.value])
-const canContinue = computed(() => !loading.value && (
-  step.value === 1 ? password.value.length > 0 :
-  step.value === 2 ? Boolean(setup.value && /^\d{6}$/.test(verificationCode.value)) : true
-))
+const setupStepNumber = computed(() => {
+  if (view.value === 'setup-password') return 1
+  if (view.value === 'setup-verify') return 2
+  return 3
+})
 
-// Do not accidentally dismiss the one-time recovery codes via Escape or backdrop.
+const modalTitle = computed(() => {
+  switch (view.value) {
+    case 'manage-overview':
+      return '2-Faktor-Authentifizierung verwalten'
+    case 'manage-regenerate':
+      return 'Wiederherstellungscodes erneuern'
+    case 'manage-disable':
+      return '2-Faktor-Authentifizierung deaktivieren'
+    case 'recovery-codes':
+      return recoveryCodesTitle.value
+    default:
+      return '2-Faktor-Authentifizierung einrichten'
+  }
+})
+
+const modalDescription = computed(() => {
+  switch (view.value) {
+    case 'loading':
+      return 'Aktueller Sicherheitsstatus wird geladen.'
+    case 'setup-password':
+      return 'Bestätige deine Identität, um 2FA einzurichten.'
+    case 'setup-verify':
+      return 'Verbinde dein Konto mit einer Authenticator-App.'
+    case 'recovery-codes':
+      return 'Sichere deine Wiederherstellungscodes — sie werden nur einmal angezeigt.'
+    case 'manage-overview':
+      return 'Übersicht über deinen 2FA-Schutz und deine Wiederherstellungscodes.'
+    case 'manage-regenerate':
+      return 'Alle bisherigen Wiederherstellungscodes werden ungültig.'
+    case 'manage-disable':
+      return 'Bestätige dein Passwort und einen aktuellen Code, um 2FA zu deaktivieren.'
+    default:
+      return ''
+  }
+})
+
+const formattedManualKey = computed(() =>
+  setup.value ? formatManualEntryKey(setup.value.manualEntryKey) : '',
+)
+
+const safeOtpauthUri = computed(() =>
+  setup.value && isValidOtpauthUri(setup.value.otpauthUri) ? setup.value.otpauthUri : '',
+)
+
+const mustConfirmCodes = computed(() =>
+  view.value === 'recovery-codes' && recoveryCodes.value.length > 0 && !confirmedSaved.value,
+)
+
+const saveLabel = computed(() => {
+  switch (view.value) {
+    case 'setup-password':
+      return 'Weiter'
+    case 'setup-verify':
+      return '2FA aktivieren'
+    case 'recovery-codes':
+      return 'Fertig'
+    case 'manage-regenerate':
+      return 'Neue Codes erzeugen'
+    case 'manage-disable':
+      return '2FA deaktivieren'
+    default:
+      return 'Schließen'
+  }
+})
+
+const canContinue = computed(() => {
+  if (loading.value || frontendOnly) return false
+
+  switch (view.value) {
+    case 'setup-password':
+      return password.value.length > 0
+    case 'setup-verify':
+      return Boolean(setup.value && isValidTotpCode(verificationCode.value))
+    case 'recovery-codes':
+      return !mustConfirmCodes.value
+    case 'manage-regenerate':
+      return password.value.length > 0 && isValidTotpCode(verificationCode.value)
+    case 'manage-disable':
+      return password.value.length > 0 && (
+        useRecoveryForDisable.value
+          ? isValidRecoveryCode(recoveryInput.value)
+          : isValidTotpCode(verificationCode.value)
+      )
+    default:
+      return true
+  }
+})
+
 const modalOpen = computed({
   get: () => open.value,
   set: (value: boolean) => {
-    if (!loading.value && (value || step.value !== 3)) open.value = value
+    if (!loading.value && (value || !mustConfirmCodes.value)) {
+      open.value = value
+    }
   },
 })
+
+function clearSensitiveInputs() {
+  password.value = ''
+  verificationCode.value = ''
+  recoveryInput.value = ''
+}
 
 function reset() {
   request?.abort()
   request = null
   clearTimeout(copyTimer)
-  step.value = 1
+  view.value = user.value.twoFactorEnabled ? 'manage-overview' : 'setup-password'
   loading.value = false
   error.value = ''
-  password.value = ''
-  verificationCode.value = ''
+  clearSensitiveInputs()
+  useRecoveryForDisable.value = false
   setup.value = null
   recoveryCodes.value = []
+  recoveryCodesTitle.value = '2FA erfolgreich aktiviert'
+  recoveryCodesSubtitle.value = 'Dein Benutzerkonto ist jetzt zusätzlich geschützt.'
+  confirmedSaved.value = false
+  recoveryCodesRemaining.value = 0
   copied.value = null
 }
-watch(open, (isOpen) => { if (!isOpen) reset() })
-onBeforeUnmount(reset)
 
-async function nextStep() {
-  if (!canContinue.value) return
-  if (step.value === 3) {
-    open.value = false
+async function loadStatus() {
+  if (frontendOnly) {
+    view.value = user.value.twoFactorEnabled ? 'manage-overview' : 'setup-password'
     return
   }
+
   const controller = new AbortController()
   request = controller
+  view.value = 'loading'
   loading.value = true
   error.value = ''
+
   try {
-    if (step.value === 1) {
-      const response = await $fetch<SetupResponse>('/api/auth/2fa/setup', {
-        method: 'POST', body: { password: password.value }, signal: controller.signal,
-      })
-      if (controller.signal.aborted) return
-      if (!response.enrollmentId || !response.secret || !response.qrCode?.startsWith('data:image/png;base64,')) {
-        throw new Error('Invalid enrollment response')
-      }
-      setup.value = response
-      password.value = ''
-      step.value = 2
-    } else if (step.value === 2 && setup.value) {
-      const response = await $fetch<VerifyResponse>('/api/auth/2fa/verify', {
-        method: 'POST', signal: controller.signal,
-        body: { enrollmentId: setup.value.enrollmentId, code: verificationCode.value },
-      })
-      if (controller.signal.aborted) return
-      if (response.enabled !== true) {
-        error.value = 'Der Bestätigungscode konnte nicht verifiziert werden.'
-        return
-      }
-      recoveryCodes.value = Array.isArray(response.recoveryCodes) ? response.recoveryCodes : []
-      setup.value = null
-      verificationCode.value = ''
-      copied.value = null
-      step.value = 3
-      emit('enabled')
-    }
+    const status = await twoFactorApi.getStatus(controller.signal)
+    if (controller.signal.aborted) return
+    recoveryCodesRemaining.value = status.recoveryCodesRemaining
+    view.value = status.enabled ? 'manage-overview' : 'setup-password'
   } catch (e: unknown) {
     if (controller.signal.aborted) return
-    const status = (e as { statusCode?: number; status?: number } | null)?.statusCode ??
-      (e as { status?: number } | null)?.status
-    if (status === 404 || status === 501) {
-      error.value = 'Die 2FA-Schnittstelle ist noch nicht verfügbar.'
-    } else if (status === 429) {
-      error.value = 'Zu viele Versuche. Bitte versuche es später erneut.'
-    } else {
-      error.value = step.value === 1
-        ? 'Die Einrichtung konnte nicht gestartet werden. Überprüfe dein Passwort und versuche es erneut.'
-        : 'Der Code konnte nicht bestätigt werden. Prüfe den Code und versuche es erneut.'
-    }
+    view.value = user.value.twoFactorEnabled ? 'manage-overview' : 'setup-password'
+    error.value = twoFactorErrorMessage(
+      e,
+      'Der 2FA-Status konnte nicht abgerufen werden.',
+      'status',
+    )
   } finally {
     if (request === controller) {
       request = null
@@ -130,9 +239,157 @@ async function nextStep() {
   }
 }
 
-async function copyText(kind: 'secret' | 'codes') {
-  const value = kind === 'secret' ? setup.value?.secret : recoveryCodes.value.join('\n')
+watch(open, (isOpen) => {
+  if (isOpen) {
+    void loadStatus()
+  } else {
+    reset()
+  }
+})
+
+onBeforeUnmount(reset)
+
+function goToManageView(target: 'manage-overview' | 'manage-regenerate' | 'manage-disable') {
+  clearSensitiveInputs()
+  useRecoveryForDisable.value = false
+  error.value = ''
+  view.value = target
+}
+
+function toggleDisableMethod() {
+  useRecoveryForDisable.value = !useRecoveryForDisable.value
+  verificationCode.value = ''
+  recoveryInput.value = ''
+  error.value = ''
+}
+
+function handleRecoveryInputUpdate(value: string | number) {
+  recoveryInput.value = String(value)
+  error.value = ''
+}
+
+async function handlePrimaryAction() {
+  if (view.value === 'manage-overview') {
+    open.value = false
+    return
+  }
+  if (view.value === 'recovery-codes') {
+    if (!mustConfirmCodes.value) {
+      open.value = false
+    }
+    return
+  }
+  if (!canContinue.value) return
+
+  const controller = new AbortController()
+  request = controller
+  loading.value = true
+  error.value = ''
+
+  try {
+    if (view.value === 'setup-password') {
+      const response = await twoFactorApi.setup(password.value, controller.signal)
+      if (controller.signal.aborted) return
+      if (!response.manualEntryKey || !isValidOtpauthUri(response.otpauthUri)) {
+        throw new Error('Invalid 2FA setup response')
+      }
+      setup.value = response
+      password.value = ''
+      verificationCode.value = ''
+      view.value = 'setup-verify'
+    } else if (view.value === 'setup-verify' && setup.value) {
+      const response = await twoFactorApi.enable(
+        normalizeTotpCode(verificationCode.value),
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      if (response.enabled !== true) {
+        error.value = 'Der Bestätigungscode konnte nicht verifiziert werden.'
+        return
+      }
+      recoveryCodes.value = Array.isArray(response.recoveryCodes)
+        ? response.recoveryCodes.map(formatRecoveryCode)
+        : []
+      recoveryCodesRemaining.value = recoveryCodes.value.length
+      recoveryCodesTitle.value = '2FA erfolgreich aktiviert'
+      recoveryCodesSubtitle.value = 'Dein Benutzerkonto ist jetzt zusätzlich geschützt.'
+      setup.value = null
+      clearSensitiveInputs()
+      confirmedSaved.value = false
+      copied.value = null
+      view.value = 'recovery-codes'
+      emit('enabled')
+      void fetchUser().catch(() => {})
+    } else if (view.value === 'manage-regenerate') {
+      const response = await twoFactorApi.regenerateRecoveryCodes(
+        password.value,
+        normalizeTotpCode(verificationCode.value),
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      recoveryCodes.value = Array.isArray(response.recoveryCodes)
+        ? response.recoveryCodes.map(formatRecoveryCode)
+        : []
+      recoveryCodesRemaining.value = recoveryCodes.value.length
+      recoveryCodesTitle.value = 'Neue Wiederherstellungscodes erstellt'
+      recoveryCodesSubtitle.value = 'Alle bisherigen Wiederherstellungscodes sind ab sofort ungültig.'
+      clearSensitiveInputs()
+      confirmedSaved.value = false
+      copied.value = null
+      view.value = 'recovery-codes'
+    } else if (view.value === 'manage-disable') {
+      const code = useRecoveryForDisable.value
+        ? normalizeRecoveryCode(recoveryInput.value)
+        : normalizeTotpCode(verificationCode.value)
+      const method = useRecoveryForDisable.value ? 'recovery' : 'totp'
+      const response = await twoFactorApi.disable(
+        password.value,
+        code,
+        method,
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      if (response.enabled) {
+        error.value = 'Die Zwei-Faktor-Authentifizierung konnte nicht deaktiviert werden.'
+        return
+      }
+      clearSensitiveInputs()
+      emit('disabled')
+      void fetchUser().catch(() => {})
+      open.value = false
+    }
+  } catch (e: unknown) {
+    if (controller.signal.aborted) return
+    const context =
+      view.value === 'setup-password'
+        ? 'setup'
+        : view.value === 'setup-verify'
+          ? 'enable'
+          : view.value === 'manage-regenerate'
+            ? 'regenerate'
+            : 'disable'
+    error.value = twoFactorErrorMessage(
+      e,
+      'Die Aktion konnte nicht abgeschlossen werden. Bitte versuche es erneut.',
+      context,
+    )
+  } finally {
+    if (request === controller) {
+      request = null
+      loading.value = false
+    }
+  }
+}
+
+async function copyText(kind: 'secret' | 'otpauth' | 'codes') {
+  const value =
+    kind === 'secret'
+      ? setup.value?.manualEntryKey
+      : kind === 'otpauth'
+        ? safeOtpauthUri.value
+        : recoveryCodes.value.join('\n')
   if (!value) return
+
   try {
     await navigator.clipboard.writeText(value)
     if (!open.value) return
@@ -146,11 +403,21 @@ async function copyText(kind: 'secret' | 'codes') {
 
 function downloadRecoveryCodes() {
   if (!recoveryCodes.value.length) return
-  const blob = new Blob(['MaterialTool – Wiederherstellungscodes\n\n', recoveryCodes.value.join('\n')], { type: 'text/plain;charset=utf-8' })
+  const content = [
+    'VatiPlani – Wiederherstellungscodes',
+    '',
+    'Jeder Code kann nur einmal verwendet werden.',
+    'Bewahre diese Datei sicher auf.',
+    '',
+    ...recoveryCodes.value,
+    '',
+  ].join('\n')
+
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'MaterialTool-Recovery-Codes.txt'
+  link.download = 'VatiPlani-Recovery-Codes.txt'
   document.body.appendChild(link)
   link.click()
   link.remove()
@@ -161,31 +428,65 @@ function downloadRecoveryCodes() {
 <template>
   <AppModal
     v-model:open="modalOpen"
-    title="2-Faktor-Authentifizierung einrichten"
-    :description="description" :save-label="saveLabel"
-    :loading="loading" :disabled="!canContinue"
-    :show-close-button="!loading && step !== 3"
-    :prevent-close="loading || step === 3"
-    @save="nextStep"
+    :title="modalTitle"
+    :description="modalDescription"
+    :save-label="saveLabel"
+    :loading="loading"
+    :disabled="!canContinue"
+    :show-close-button="!loading && !mustConfirmCodes"
+    :prevent-close="loading || mustConfirmCodes"
+    @save="handlePrimaryAction"
   >
     <div class="flex flex-col gap-4">
-      <!-- Identical progress layout across the three Figma frames. -->
-      <div class="flex flex-col gap-4" aria-label="Einrichtungsfortschritt">
-        <div class="grid grid-cols-3 gap-1" aria-hidden="true">
-          <div v-for="n in 3" :key="n" class="h-1 rounded-full"
-            :class="n <= step ? 'bg-primary' : 'bg-border'" />
+      <Alert v-if="frontendOnly">
+        <AlertDescription>
+          Im Frontend-Only-Modus ist die Zwei-Faktor-Authentifizierung nicht verfügbar, da sie eine sichere Server-Verifizierung benötigt.
+        </AlertDescription>
+      </Alert>
+
+      <!-- Setup progress indicator -->
+      <div
+        v-if="isSetupStep && !frontendOnly"
+        class="flex flex-col gap-2"
+        aria-label="Einrichtungsfortschritt"
+      >
+        <div class="grid grid-cols-3 gap-1.5" aria-hidden="true">
+          <div
+            v-for="n in 3"
+            :key="n"
+            class="h-1 rounded-full transition-colors"
+            :class="n <= setupStepNumber ? 'bg-primary' : 'bg-border'"
+          />
         </div>
-        <p class="text-xs text-muted-foreground" aria-live="polite">Schritt {{ step }} von 3</p>
+        <p class="text-xs text-muted-foreground" aria-live="polite">
+          Schritt {{ setupStepNumber }} von 3
+        </p>
       </div>
 
-      <!-- Step 1: Confirm identity -->
-      <form v-if="step === 1" class="flex flex-col gap-4" @submit.prevent="nextStep">
+      <!-- Loading status -->
+      <div
+        v-if="view === 'loading'"
+        class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
+      >
+        <LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
+        <span>Status wird geladen ...</span>
+      </div>
+
+      <!-- Setup step 1: Confirm password -->
+      <form
+        v-else-if="view === 'setup-password'"
+        class="flex flex-col gap-4"
+        @submit.prevent="handlePrimaryAction"
+      >
         <div class="flex flex-col gap-1.5">
-          <h3 class="text-sm font-medium">Identität bestätigen</h3>
+          <h3 class="text-sm font-medium text-foreground">
+            Identität bestätigen
+          </h3>
           <p class="text-sm leading-5 text-muted-foreground">
-            Bestätige dein aktuelles Passwort, um die Einrichtung zu starten.
+            Bestätige dein aktuelles Passwort, um einen geheimen Schlüssel für deine Authenticator-App zu erzeugen.
           </p>
         </div>
+
         <div class="grid gap-1.5">
           <Label for="two-factor-password">Aktuelles Passwort</Label>
           <PasswordInput
@@ -193,94 +494,393 @@ function downloadRecoveryCodes() {
             v-model="password"
             placeholder="Aktuelles Passwort eingeben"
             autocomplete="current-password"
-            input-class="md:h-9 md:rounded-[10px]"
-            :disabled="loading"
+            :disabled="loading || frontendOnly"
             required
           />
         </div>
       </form>
 
-      <!-- Step 2: Scan QR and enter a six-digit TOTP -->
-      <form v-else-if="step === 2 && setup" class="flex flex-col gap-4" @submit.prevent="nextStep">
+      <!-- Setup step 2: Manual secret + otpauth URI + TOTP verification -->
+      <form
+        v-else-if="view === 'setup-verify' && setup"
+        class="flex flex-col gap-4"
+        @submit.prevent="handlePrimaryAction"
+      >
         <div class="flex flex-col gap-1.5">
-          <h3 class="text-sm font-medium">Authenticator-App verbinden</h3>
+          <h3 class="text-sm font-medium text-foreground">
+            Authenticator-App verbinden
+          </h3>
           <p class="text-sm leading-5 text-muted-foreground">
-            Scanne den QR-Code mit deiner Authenticator-App.
+            Füge den Einrichtungsschlüssel oder die otpauth-URI in deiner Authenticator-App (z. B. 1Password, Bitwarden, Aegis, Google Authenticator) hinzu.
           </p>
         </div>
-        <div class="flex justify-center">
-          <div class="flex size-[200px] items-center justify-center rounded-[10px] border bg-white p-3">
-            <img :src="setup.qrCode" alt="QR-Code für deine Authenticator-App" class="size-full object-contain" />
-          </div>
-        </div>
+
         <div class="grid gap-1.5">
           <Label for="two-factor-secret">Manueller Einrichtungsschlüssel</Label>
-          <div class="relative">
-            <Input id="two-factor-secret" :model-value="setup.secret" readonly class="pr-12 font-mono text-xs md:h-9 md:rounded-[10px] md:pr-10" />
-            <Button type="button" variant="ghost" size="icon"
-              class="absolute inset-y-0 right-0 size-12 md:size-9" aria-label="Einrichtungsschlüssel kopieren"
-              @click="copyText('secret')">
-              <Check v-if="copied === 'secret'" class="size-4 text-status-in-stock-foreground" />
-              <Copy v-else class="size-4" />
+          <div class="flex items-center gap-2">
+            <Input
+              id="two-factor-secret"
+              :model-value="formattedManualKey"
+              readonly
+              class="font-mono text-xs tracking-wider"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              class="shrink-0"
+              aria-label="Einrichtungsschlüssel kopieren"
+              @click="copyText('secret')"
+            >
+              <Check v-if="copied === 'secret'" class="size-4 text-status-in-stock-foreground" aria-hidden="true" />
+              <Copy v-else class="size-4" aria-hidden="true" />
             </Button>
           </div>
-          <p class="text-xs text-muted-foreground">Alternativ kannst du diesen Schlüssel manuell eingeben.</p>
+          <p class="text-xs text-muted-foreground">
+            Verwende typbasiert (TOTP), 6 Stellen, 30 Sekunden Intervall (SHA-1).
+          </p>
         </div>
-        <div class="flex flex-col gap-2.5">
+
+        <div v-if="safeOtpauthUri" class="grid gap-1.5">
+          <Label for="two-factor-otpauth">otpauth-URI</Label>
+          <div class="flex items-center gap-2">
+            <Input
+              id="two-factor-otpauth"
+              :model-value="safeOtpauthUri"
+              readonly
+              class="font-mono text-xs"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              class="shrink-0"
+              aria-label="otpauth-URI kopieren"
+              @click="copyText('otpauth')"
+            >
+              <Check v-if="copied === 'otpauth'" class="size-4 text-status-in-stock-foreground" aria-hidden="true" />
+              <Copy v-else class="size-4" aria-hidden="true" />
+            </Button>
+            <Button
+              as="a"
+              :href="safeOtpauthUri"
+              variant="outline"
+              size="icon"
+              class="shrink-0"
+              aria-label="In Authenticator-App öffnen"
+            >
+              <ExternalLink class="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
           <Label for="two-factor-code">Bestätigungscode</Label>
           <div class="flex justify-center">
-            <InputOTP id="two-factor-code" v-model="verificationCode" :max-length="6"
-              pattern="^[0-9]*$" inputmode="numeric" autocomplete="one-time-code"
-              :disabled="loading" class="gap-3" aria-label="Sechsstelliger Bestätigungscode">
-              <InputOTPGroup><InputOTPSlot v-for="n in 3" :key="n" :index="n - 1" /></InputOTPGroup>
-              <InputOTPGroup><InputOTPSlot v-for="n in 3" :key="n" :index="n + 2" /></InputOTPGroup>
+            <InputOTP
+              id="two-factor-code"
+              v-model="verificationCode"
+              :maxlength="TOTP_CODE_LENGTH"
+              pattern="^[0-9]*$"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :disabled="loading"
+              aria-label="Sechsstelliger Bestätigungscode"
+            >
+              <InputOTPGroup>
+                <InputOTPSlot v-for="n in 3" :key="n" :index="n - 1" />
+              </InputOTPGroup>
+              <InputOTPGroup>
+                <InputOTPSlot v-for="n in 3" :key="n" :index="n + 2" />
+              </InputOTPGroup>
             </InputOTP>
           </div>
-          <p class="text-xs text-muted-foreground">Gib den sechsstelligen Code aus deiner Authenticator-App ein.</p>
+          <p class="text-xs text-muted-foreground">
+            Gib den sechsstelligen Code aus deiner Authenticator-App ein, um die Einrichtung abzuschließen.
+          </p>
         </div>
       </form>
 
-      <!-- Step 3: The server has confirmed activation. -->
-      <div v-else-if="step === 3" class="flex flex-col gap-4">
+      <!-- One-time recovery codes display (setup step 3 & regeneration result) -->
+      <div v-else-if="view === 'recovery-codes'" class="flex flex-col gap-4">
         <div class="flex flex-col items-center gap-2 text-center">
-          <div class="flex size-14 items-center justify-center rounded-full bg-brand-mint">
-            <ShieldCheck class="size-7 text-brand-mint-foreground" />
+          <div class="flex size-12 items-center justify-center rounded-full bg-brand-mint text-brand-mint-foreground">
+            <ShieldCheck class="size-6" aria-hidden="true" />
           </div>
-          <h3 class="text-lg font-semibold leading-[27px]">2FA erfolgreich aktiviert</h3>
-          <p class="text-sm text-muted-foreground">Dein Benutzerkonto ist jetzt zusätzlich geschützt.</p>
+          <h3 class="text-base font-semibold text-foreground">
+            {{ recoveryCodesTitle }}
+          </h3>
+          <p class="text-sm text-muted-foreground">
+            {{ recoveryCodesSubtitle }}
+          </p>
         </div>
+
+        <Alert>
+          <AlertTriangle class="size-4" aria-hidden="true" />
+          <AlertDescription>
+            Diese Wiederherstellungscodes werden nur <strong>einmal</strong> angezeigt. Speichere sie an einem sicheren Ort, bevor du dieses Fenster schließt.
+          </AlertDescription>
+        </Alert>
+
+        <template v-if="recoveryCodes.length">
+          <div class="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/50 p-4 sm:grid-cols-2">
+            <span
+              v-for="code in recoveryCodes"
+              :key="code"
+              class="select-all text-center font-mono text-sm tracking-wide text-foreground"
+            >
+              {{ code }}
+            </span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" class="gap-1.5" @click="copyText('codes')">
+              <Check v-if="copied === 'codes'" class="size-4 text-status-in-stock-foreground" aria-hidden="true" />
+              <Copy v-else class="size-4" aria-hidden="true" />
+              {{ copied === 'codes' ? 'Kopiert' : 'Codes kopieren' }}
+            </Button>
+            <Button type="button" variant="outline" size="sm" class="gap-1.5" @click="downloadRecoveryCodes">
+              <Download class="size-4" aria-hidden="true" />
+              Codes herunterladen
+            </Button>
+          </div>
+
+          <div class="flex items-start gap-2.5 rounded-lg border border-border bg-background p-3">
+            <Checkbox
+              id="two-factor-codes-confirmed"
+              :model-value="confirmedSaved"
+              class="mt-0.5"
+              @update:model-value="confirmedSaved = $event === true"
+            />
+            <Label
+              for="two-factor-codes-confirmed"
+              class="cursor-pointer text-sm font-normal leading-5 text-foreground"
+            >
+              Ich habe meine Wiederherstellungscodes sicher gespeichert und weiß, dass jeder Code nur einmal verwendet werden kann.
+            </Label>
+          </div>
+        </template>
+
+        <p v-else role="alert" class="text-sm text-destructive">
+          Der Server hat keine Wiederherstellungscodes geliefert. Wende dich an die Administration, bevor du den Zugang zu deiner App verlierst.
+        </p>
+      </div>
+
+      <!-- Manage overview (when 2FA is already enabled) -->
+      <div v-else-if="view === 'manage-overview'" class="flex flex-col gap-4">
+        <div class="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/40 p-4">
+          <div class="flex items-start gap-3">
+            <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-mint text-brand-mint-foreground">
+              <ShieldCheck class="size-4" aria-hidden="true" />
+            </div>
+            <div class="flex flex-col gap-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-foreground">Status</span>
+                <Badge variant="success" size="sm">Aktiv</Badge>
+              </div>
+              <p class="text-sm text-muted-foreground">
+                Verbleibende Wiederherstellungscodes:
+                <strong
+                  :class="recoveryCodesRemaining <= 2 ? 'text-destructive' : 'text-foreground'"
+                >
+                  {{ recoveryCodesRemaining }} von {{ RECOVERY_CODE_COUNT }}
+                </strong>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <Alert v-if="!frontendOnly && recoveryCodesRemaining <= 2" variant="destructive">
+          <AlertTriangle class="size-4" aria-hidden="true" />
+          <AlertDescription>
+            Dir stehen nur noch wenige Wiederherstellungscodes zur Verfügung. Erzeuge rechtzeitig neue Codes.
+          </AlertDescription>
+        </Alert>
+
         <div class="flex flex-col gap-2">
-          <h3 class="text-sm font-medium">Wiederherstellungscodes</h3>
-          <p class="text-sm leading-5 text-muted-foreground">
-            Bewahre die Codes sicher auf, falls du keinen Zugriff mehr auf deine Authenticator-App hast.
-          </p>
-          <template v-if="recoveryCodes.length">
-            <div class="grid grid-cols-2 gap-2 rounded-[10px] border bg-muted/50 p-4">
-              <span v-for="code in recoveryCodes" :key="code" class="break-all text-center font-mono text-sm select-all">{{ code }}</span>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" class="rounded-[10px]" @click="copyText('codes')">
-                {{ copied === 'codes' ? 'Kopiert' : 'Codes kopieren' }}
-              </Button>
-              <Button type="button" variant="outline" class="rounded-[10px]" @click="downloadRecoveryCodes">Codes herunterladen</Button>
-            </div>
-            <p class="text-xs text-muted-foreground">Jeder Wiederherstellungscode kann nur einmal verwendet werden.</p>
-          </template>
-          <p v-else role="alert" class="text-sm text-destructive">
-            Der Server hat keine Wiederherstellungscodes geliefert. Wende dich an die Administration, bevor du den Zugang zu deiner App verlierst.
-          </p>
+          <Button
+            type="button"
+            variant="outline"
+            class="justify-start gap-2"
+            :disabled="frontendOnly"
+            @click="goToManageView('manage-regenerate')"
+          >
+            <RefreshCw class="size-4" aria-hidden="true" />
+            Wiederherstellungscodes neu generieren
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            class="justify-start gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            :disabled="frontendOnly"
+            @click="goToManageView('manage-disable')"
+          >
+            <ShieldOff class="size-4" aria-hidden="true" />
+            2-Faktor-Authentifizierung deaktivieren
+          </Button>
         </div>
       </div>
-      <Alert
-        v-if="error"
-        variant="destructive"
+
+      <!-- Manage: Regenerate recovery codes -->
+      <form
+        v-else-if="view === 'manage-regenerate'"
+        class="flex flex-col gap-4"
+        @submit.prevent="handlePrimaryAction"
       >
+        <div class="flex flex-col gap-1">
+          <p class="text-sm leading-5 text-muted-foreground">
+            Bestätige dein Passwort und einen aktuellen 6-stelligen Code aus deiner Authenticator-App. Bisherige Wiederherstellungscodes werden sofort ungültig.
+          </p>
+        </div>
+
+        <div class="grid gap-1.5">
+          <Label for="two-factor-regen-password">Aktuelles Passwort</Label>
+          <PasswordInput
+            id="two-factor-regen-password"
+            v-model="password"
+            placeholder="Aktuelles Passwort eingeben"
+            autocomplete="current-password"
+            :disabled="loading"
+            required
+          />
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <Label for="two-factor-regen-code">Authenticator-Code</Label>
+          <div class="flex justify-center">
+            <InputOTP
+              id="two-factor-regen-code"
+              v-model="verificationCode"
+              :maxlength="TOTP_CODE_LENGTH"
+              pattern="^[0-9]*$"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :disabled="loading"
+              aria-label="Sechsstelliger Bestätigungscode"
+            >
+              <InputOTPGroup>
+                <InputOTPSlot v-for="n in 3" :key="n" :index="n - 1" />
+              </InputOTPGroup>
+              <InputOTPGroup>
+                <InputOTPSlot v-for="n in 3" :key="n" :index="n + 2" />
+              </InputOTPGroup>
+            </InputOTP>
+          </div>
+        </div>
+      </form>
+
+      <!-- Manage: Disable 2FA -->
+      <form
+        v-else-if="view === 'manage-disable'"
+        class="flex flex-col gap-4"
+        @submit.prevent="handlePrimaryAction"
+      >
+        <Alert variant="destructive">
+          <AlertTriangle class="size-4" aria-hidden="true" />
+          <AlertDescription>
+            Wenn du 2FA deaktivierst, ist dein Konto nur noch durch dein Passwort geschützt. Alle Wiederherstellungscodes werden gelöscht.
+          </AlertDescription>
+        </Alert>
+
+        <div class="grid gap-1.5">
+          <Label for="two-factor-disable-password">Aktuelles Passwort</Label>
+          <PasswordInput
+            id="two-factor-disable-password"
+            v-model="password"
+            placeholder="Aktuelles Passwort eingeben"
+            autocomplete="current-password"
+            :disabled="loading"
+            required
+          />
+        </div>
+
+        <div v-if="!useRecoveryForDisable" class="flex flex-col gap-2">
+          <Label for="two-factor-disable-code">Authenticator-Code</Label>
+          <div class="flex justify-center">
+            <InputOTP
+              id="two-factor-disable-code"
+              v-model="verificationCode"
+              :maxlength="TOTP_CODE_LENGTH"
+              pattern="^[0-9]*$"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :disabled="loading"
+              aria-label="Sechsstelliger Bestätigungscode"
+            >
+              <InputOTPGroup>
+                <InputOTPSlot v-for="n in 3" :key="n" :index="n - 1" />
+              </InputOTPGroup>
+              <InputOTPGroup>
+                <InputOTPSlot v-for="n in 3" :key="n" :index="n + 2" />
+              </InputOTPGroup>
+            </InputOTP>
+          </div>
+        </div>
+
+        <div v-else class="grid gap-1.5">
+          <Label for="two-factor-disable-recovery">Wiederherstellungscode</Label>
+          <Input
+            id="two-factor-disable-recovery"
+            :model-value="recoveryInput"
+            placeholder="XXXX-XXXX-XXXX"
+            autocomplete="off"
+            class="font-mono"
+            :disabled="loading"
+            required
+            @update:model-value="handleRecoveryInputUpdate"
+          />
+        </div>
+
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          class="w-fit gap-1.5 px-0 text-muted-foreground"
+          :disabled="loading"
+          @click="toggleDisableMethod"
+        >
+          <KeyRound class="size-3.5" aria-hidden="true" />
+          {{ useRecoveryForDisable ? 'Authenticator-App verwenden' : 'Stattdessen Wiederherstellungscode verwenden' }}
+        </Button>
+      </form>
+
+      <Alert v-if="error" variant="destructive">
         <AlertDescription>{{ error }}</AlertDescription>
       </Alert>
     </div>
+
     <template #footer>
-      <Button v-if="step !== 3" type="button" variant="outline" class="rounded-[10px]" :disabled="loading" @click="modalOpen = false">Abbrechen</Button>
-      <Button type="button" class="rounded-[10px]" :disabled="!canContinue" @click="nextStep">
+      <template v-if="view === 'manage-regenerate' || view === 'manage-disable'">
+        <Button
+          type="button"
+          variant="outline"
+          class="mr-auto gap-1.5 rounded-lg"
+          :disabled="loading"
+          @click="goToManageView('manage-overview')"
+        >
+          <ArrowLeft class="size-4" aria-hidden="true" />
+          Zurück
+        </Button>
+      </template>
+
+      <Button
+        v-else-if="view !== 'recovery-codes' && view !== 'manage-overview'"
+        type="button"
+        variant="outline"
+        class="rounded-lg"
+        :disabled="loading"
+        @click="modalOpen = false"
+      >
+        Abbrechen
+      </Button>
+
+      <Button
+        type="button"
+        class="rounded-lg"
+        :variant="view === 'manage-disable' ? 'destructive' : 'default'"
+        :disabled="view === 'manage-overview' ? false : !canContinue"
+        @click="handlePrimaryAction"
+      >
         {{ loading ? 'Wird verarbeitet ...' : saveLabel }}
       </Button>
     </template>

@@ -128,12 +128,54 @@ public sealed partial class MaterialRepository
     }
   }
 
-  private static async Task AuditGroupAsync(MySqlConnection c, MySqlTransaction t, ulong actorId,
-    ulong orgId, uint groupId, string action, CancellationToken ct, MaterialGroupWriteValues? values = null)
+  private static async Task<MaterialGroupWriteValues> LockGroupSnapshotAsync(MySqlConnection c, MySqlTransaction t,
+    ulong orgId, uint groupId, uint revision, CancellationToken ct)
   {
-    var details = values is null ? null : JsonSerializer.Serialize(new {
-      name = values.Name, isLocked = values.IsLocked, itemCount = values.Items.Count
-    });
+    string name, category, notes;
+    bool isLocked;
+    string? lockReason;
+    await using (var cmd = Command(c, t, """
+      SELECT name, category, notes, is_locked, lock_reason, revision FROM material_groups
+      WHERE organization_id = @org AND id = @id AND archived_at IS NULL FOR UPDATE;
+      """, ("@org", orgId), ("@id", groupId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct))
+        throw new AppException(404, "MATERIAL_GROUP_NOT_FOUND", "Die Materialgruppe wurde nicht gefunden.");
+      if (reader.GetUInt32(5) != revision)
+        throw new AppException(409, "MATERIAL_GROUP_CONFLICT", "Die Gruppe wurde zwischenzeitlich geändert. Lade sie erneut.");
+      name = reader.GetString(0);
+      category = reader.GetString(1);
+      notes = reader.GetString(2);
+      isLocked = reader.GetBoolean(3);
+      lockReason = reader.IsDBNull(4) ? null : reader.GetString(4);
+    }
+    var items = new List<MaterialGroupItemDto>();
+    await using (var cmd = Command(c, t, """
+      SELECT material_id, amount FROM material_group_items
+      WHERE organization_id = @org AND group_id = @group ORDER BY position;
+      """, ("@org", orgId), ("@group", groupId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+        items.Add(new MaterialGroupItemDto(reader.GetUInt32(0), reader.GetUInt32(1)));
+    }
+    return new MaterialGroupWriteValues(name, category, notes, isLocked, lockReason, revision, items);
+  }
+
+  private static async Task AuditGroupAsync(MySqlConnection c, MySqlTransaction t, ulong actorId,
+    ulong orgId, uint groupId, string action, CancellationToken ct,
+    MaterialGroupWriteValues? values = null, MaterialGroupWriteValues? before = null)
+  {
+    object? payload = values is null ? null : before is null
+      ? new { name = values.Name, isLocked = values.IsLocked, itemCount = values.Items.Count }
+      : new {
+        name = values.Name,
+        isLocked = values.IsLocked,
+        itemCount = values.Items.Count,
+        changes = MaterialGroupHistoryDetails.Between(before, values)
+      };
+    var details = payload is null ? null : JsonSerializer.Serialize(payload);
     await using var cmd = Command(c, t, """
       INSERT INTO audit_logs (organization_id, actor_user_id, action, target_type, target_id, details)
       VALUES (@org, @actor, @action, 'material_group', @id, @details);
@@ -161,7 +203,7 @@ public sealed partial class MaterialRepository
   public Task UpdateGroupAsync(ulong actorId, ulong orgId, uint groupId, MaterialGroupWriteValues values, CancellationToken ct) =>
     WriteMaterial<bool>(actorId, orgId, "Material.edit", async (c, t, _) =>
     {
-      await LockGroupAsync(c, t, orgId, groupId, values.Revision!.Value, ct);
+      var before = await LockGroupSnapshotAsync(c, t, orgId, groupId, values.Revision!.Value, ct);
       await ValidateGroupMaterialsAsync(c, t, orgId, groupId, values.Items, ct);
       await using var cmd = Command(c, t, """
         UPDATE material_groups SET name = @name, category = @category, notes = @notes,
@@ -171,7 +213,7 @@ public sealed partial class MaterialRepository
         ("@notes", values.Notes), ("@locked", values.IsLocked), ("@reason", (object?)values.LockReason ?? DBNull.Value));
       await cmd.ExecuteNonQueryAsync(ct);
       await ReplaceGroupItemsAsync(c, t, orgId, groupId, values.Items, ct);
-      await AuditGroupAsync(c, t, actorId, orgId, groupId, "MaterialGroup.edit", ct, values);
+      await AuditGroupAsync(c, t, actorId, orgId, groupId, "MaterialGroup.edit", ct, values, before);
       return true;
     }, ct, OrganizationModulePolicy.MaterialGroups);
 

@@ -1,0 +1,71 @@
+import {
+  type AccountRequestApprovalResult,
+  type AccountRequestRecord,
+  type AccountRequestStatus,
+  type RegistrationOrganization,
+  type SignupRequestPayload,
+  accountRequestActionPath,
+  accountRequestsPath,
+  isValidRejectionReason,
+  mapAccountRequest,
+  mapAccountRequestApproval,
+  mapAccountRequestList,
+  mapRegistrationOrganizations,
+} from '@/lib/accountRequests'
+
+const baseOptions = { credentials: 'same-origin' as const }
+
+export const accountRequestApi = {
+  async getRegistrationOrganizations(signal?: AbortSignal): Promise<RegistrationOrganization[]> {
+    const raw = await $fetch<unknown>('/api/auth/registration-organizations', {
+      ...baseOptions,
+      signal,
+    })
+    return mapRegistrationOrganizations(raw)
+  },
+
+  async submitSignupRequest(payload: SignupRequestPayload): Promise<{ message: string }> {
+    return await $fetch<{ message: string }>('/api/auth/signup-requests', {
+      ...baseOptions,
+      method: 'POST',
+      body: payload,
+    })
+  },
+
+  async list(
+    organizationId: string,
+    status?: AccountRequestStatus,
+    signal?: AbortSignal,
+  ): Promise<AccountRequestRecord[]> {
+    const raw = await $fetch<unknown>(accountRequestsPath(organizationId), {
+      ...baseOptions,
+      query: status ? { status } : undefined,
+      signal,
+    })
+    return mapAccountRequestList(raw, organizationId)
+  },
+
+  async approve(organizationId: string, requestId: string): Promise<AccountRequestApprovalResult> {
+    const raw = await $fetch<unknown>(accountRequestActionPath(organizationId, requestId, 'approve'), {
+      ...baseOptions,
+      method: 'POST',
+    })
+    return mapAccountRequestApproval(raw, organizationId)
+  },
+
+  async reject(
+    organizationId: string,
+    requestId: string,
+    reason?: string,
+  ): Promise<AccountRequestRecord> {
+    if (!isValidRejectionReason(reason)) {
+      throw new Error('Die Begründung darf maximal 255 Zeichen lang sein.')
+    }
+    const raw = await $fetch<unknown>(accountRequestActionPath(organizationId, requestId, 'reject'), {
+      ...baseOptions,
+      method: 'POST',
+      body: { reason: reason?.trim() || null },
+    })
+    return mapAccountRequest(raw)
+  },
+}

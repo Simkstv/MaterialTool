@@ -23,9 +23,14 @@ namespace Backend.Controllers;
 public sealed class AuthController(
   AuthService auth,
   UserRepository users,
-  AuthAuditService audit
+  AuthAuditService audit,
+  TwoFactorRepository twoFactor,
+  TwoFactorPendingCookie pendingCookie,
+  IConfiguration configuration
 ) : ControllerBase
 {
+  private bool IsTwoFactorFeatureEnabled() =>
+    configuration.GetValue<bool>("Auth:EnableTwoFactor");
   // --------------------------------------------------
   // Login
   // POST /api/auth/login
@@ -46,6 +51,16 @@ public sealed class AuthController(
       return Unauthorized(new
       {
         message = "E-Mail-Adresse oder Passwort ist ungültig."
+      });
+    }
+
+    if (IsTwoFactorFeatureEnabled() && await twoFactor.IsEnabledAsync(user.Id, ct))
+    {
+      pendingCookie.Issue(HttpContext, user.Id, user.PasswordHash!);
+      return Ok(new
+      {
+        authenticated = false,
+        requiresTwoFactor = true
       });
     }
 
@@ -134,6 +149,16 @@ public sealed class AuthController(
   {
     if (!TryGetUserId(out var userId)) return Unauthorized();
     var user = await auth.ChangePasswordAsync(userId, request, ct);
+    if (IsTwoFactorFeatureEnabled() && await twoFactor.IsEnabledAsync(user.Id, ct))
+    {
+      pendingCookie.Issue(HttpContext, user.Id, user.PasswordHash!);
+      return Ok(new
+      {
+        authenticated = false,
+        requiresTwoFactor = true
+      });
+    }
+
     await SignInUserAsync(user);
     return NoContent();
   }
@@ -207,8 +232,7 @@ public sealed class AuthController(
 
         status = "Aktiv",
 
-        // TODO: 2FA implementieren
-        twoFactorEnabled = false,
+        twoFactorEnabled = IsTwoFactorFeatureEnabled() && await twoFactor.IsEnabledAsync(id, ct),
 
         // Rollen
         platformRoles =

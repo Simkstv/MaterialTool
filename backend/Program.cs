@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 // --------------------------------------------------
 // Application Builder
@@ -31,8 +32,14 @@ builder.Services.AddSingleton<DatabaseService>();
 // Repositories
 // --------------------------------------------------
 
+builder.Services.AddDataProtection();
 builder.Services.AddScoped<UserRepository>();
+builder.Services.AddScoped<TwoFactorRepository>();
+builder.Services.AddScoped<UserActionTokenRepository>();
+builder.Services.AddScoped<AccountRequestRepository>();
 builder.Services.AddScoped<MaterialRepository>();
+builder.Services.AddScoped<MaterialPresetRepository>();
+builder.Services.AddScoped<MaterialLogRepository>();
 builder.Services.AddScoped<AuditLogRepository>();
 
 // --------------------------------------------------
@@ -40,6 +47,22 @@ builder.Services.AddScoped<AuditLogRepository>();
 // --------------------------------------------------
 
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<AccountTokenService>();
+builder.Services.AddSingleton<TotpService>();
+builder.Services.AddSingleton<TwoFactorPendingCookie>();
+builder.Services.Configure<EmailOptions>(
+  builder.Configuration.GetSection(EmailOptions.SectionName)
+);
+builder.Services.AddSingleton<IEmailSender>(sp =>
+{
+  var options = sp.GetRequiredService<IOptions<EmailOptions>>();
+  var env = sp.GetRequiredService<IHostEnvironment>();
+  if (options.Value.IsConfigured)
+    return new SmtpEmailSender(options, sp.GetRequiredService<ILogger<SmtpEmailSender>>());
+  return env.IsDevelopment()
+    ? new DevelopmentEmailSender(sp.GetRequiredService<ILogger<DevelopmentEmailSender>>())
+    : new UnconfiguredEmailSender(sp.GetRequiredService<ILogger<UnconfiguredEmailSender>>());
+});
 builder.Services.AddScoped<MaterialService>();
 builder.Services.AddScoped<PermissionService>();
 builder.Services.AddScoped<AuthAuditService>();

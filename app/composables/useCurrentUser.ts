@@ -232,9 +232,11 @@ export function useCurrentUser() {
   }
 
   // 2FA darf erst nach serverseitiger Bestätigung
-  // als aktiviert angezeigt werden.
-  function setTwoFactorEnabled(_enabled: boolean) {
-    // TODO: 2FA-Backend implementieren
+  // als aktiviert oder deaktiviert angezeigt werden.
+  function setTwoFactorEnabled(enabled: boolean) {
+    if (!authenticated.value) return
+
+    user.value.twoFactorEnabled = enabled
   }
 
 return {
