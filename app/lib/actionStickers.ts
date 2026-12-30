@@ -1,5 +1,9 @@
 import { ref } from 'vue'
+import donBoscoPfadfinderUrl from '@/assets/img/stickers/don-bosco-pfadfinder.png'
 import jupfiKopfUrl from '@/assets/img/stickers/jupfi-kopf.png'
+import pfadiHandUrl from '@/assets/img/stickers/pfadi-hand.png'
+import regenbogenLilieUrl from '@/assets/img/stickers/regenbogen-lilie.svg'
+import roverLogoUrl from '@/assets/img/stickers/rover-logo.png'
 import woelfiKopfUrl from '@/assets/img/stickers/woelfi-kopf.png'
 
 export interface ActionSticker {
@@ -219,6 +223,26 @@ export const CUSTOM_STICKERS: readonly CustomStickerDef[] = [
     label: 'Wölfi-Kopf',
     imageUrl: woelfiKopfUrl,
   },
+  {
+    id: 'custom:regenbogen-lilie',
+    label: 'Regenbogen-Lilie',
+    imageUrl: regenbogenLilieUrl,
+  },
+  {
+    id: 'custom:rover-logo',
+    label: 'Rover-Logo',
+    imageUrl: roverLogoUrl,
+  },
+  {
+    id: 'custom:pfadi-hand',
+    label: 'Pfadi-Hand',
+    imageUrl: pfadiHandUrl,
+  },
+  {
+    id: 'custom:don-bosco-pfadfinder',
+    label: 'Don Bosco Pfadfinder',
+    imageUrl: donBoscoPfadfinderUrl,
+  },
 ]
 
 const CUSTOM_STICKER_MAP = new Map<string, CustomStickerDef>(
@@ -377,8 +401,13 @@ function buildStickerLayers(emojiOrId: string, borderPx: number) {
     const img = getLoadedCustomImage(customDef.imageUrl)
     if (!img) return null
     const pad = 22
-    const drawSize = size - pad * 2
-    actx.drawImage(img, pad, pad, drawSize, drawSize)
+    const maxDrawSize = size - pad * 2
+    const naturalW = img.naturalWidth || maxDrawSize
+    const naturalH = img.naturalHeight || maxDrawSize
+    const scale = Math.min(maxDrawSize / naturalW, maxDrawSize / naturalH)
+    const drawW = naturalW * scale
+    const drawH = naturalH * scale
+    actx.drawImage(img, (size - drawW) / 2, (size - drawH) / 2, drawW, drawH)
   }
   else if (customDef?.draw) {
     customDef.draw(actx, size)
