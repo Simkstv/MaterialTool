@@ -186,7 +186,7 @@ async function handleSignup() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card variant="tonal">
+    <Card>
       <!-- Header -->
       <CardHeader class="space-y-2 text-center">
         <CardTitle class="text-2xl font-semibold">

@@ -90,7 +90,7 @@ const emit = defineEmits<{
   toggleWorkgroupMember: [payload: { groupId: string, personId: string }]
   removePersonFromWorkgroup: [payload: { groupId: string, personId: string }]
   removePersonFromAction: [personId: string]
-  movePersonBetweenWorkgroups: [payload: { personId: string, sourceGroupId: string, targetGroupId: string }]
+  movePersonBetweenWorkgroups: [payload: { personId: string, sourceGroupId: string, targetGroupId: string, insertIndex?: number }]
   uploadFiles: [files: File[]]
   filesRejected: [files: File[]]
   addLink: [attachment: PlanerAttachment]
@@ -498,6 +498,7 @@ function handleWindowPointerUp(event: PointerEvent) {
       personId: active.person.id,
       sourceGroupId: active.sourceGroupId,
       targetGroupId,
+      insertIndex: insertAt,
     })
     return
   }
@@ -1112,12 +1113,6 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
 
         <div class="flex flex-col">
           <div class="flex flex-col divide-y divide-border/70">
-            <div
-              v-if="displayedTodos.length === 0 && !isAddingTodo"
-              class="py-3 text-center text-xs text-muted-foreground"
-            >
-              Noch keine Aufgaben angelegt.
-            </div>
             <div
               v-for="todo in displayedTodos"
               :key="todo.id"

@@ -128,7 +128,7 @@ async function handleVerification() {
 
 <template>
   <div :class="cn('flex flex-col gap-6', props.class)">
-    <Card variant="tonal">
+    <Card>
       <CardHeader class="space-y-2 text-center">
         <CardTitle class="text-2xl font-semibold">
           Zwei-Faktor-Authentifizierung
