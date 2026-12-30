@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { RefreshCw, Server } from '@lucide/vue'
 
 import PageHeader from '@/components/common/PageHeader.vue'
+import PlatformSettingsPanel from '@/components/administration/PlatformSettingsPanel.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -88,17 +89,7 @@ onMounted(checkHealth)
           <p class="text-xs text-muted-foreground">Die Prüfung bestätigt nur die API-Erreichbarkeit, nicht den Zustand der Datenbank oder einzelner Dienste.</p>
         </CardContent>
       </Card>
-      <Card variant="tonal">
-        <CardHeader>
-          <CardTitle>Globale Einstellungen</CardTitle>
-          <CardDescription>Plattformweite Konfiguration.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p class="text-sm text-muted-foreground">
-            Für globale Einstellungen steht noch keine Speicher-API zur Verfügung. Dieser Bereich enthält daher keine veränderbaren Systemparameter.
-          </p>
-        </CardContent>
-      </Card>
+      <PlatformSettingsPanel />
     </div>
   </PageHeader>
 </template>

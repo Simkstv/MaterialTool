@@ -147,3 +147,11 @@ test('audit read rights are independent of administration and tenant scoped', ()
   access.currentUser.activeOrganization.value = member('Material.all')
   assert.equal(access.canAccessRoute('/admin/AuditLog'), false)
 })
+
+test('global settings route requires platform read permission, not organization settings or edit alone', () => {
+  assert.equal(context({ organization: admin('Settings.all') }).canAccessRoute('/toolverwaltung/ToolAdministration'), false)
+  assert.equal(context({ platformPermissions: ['Platform.settings.edit'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), false)
+  assert.equal(context({ platformPermissions: ['Platform.settings.view'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), true)
+  assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), true)
+  assert.equal(context({ signedIn: false, platformPermissions: ['Platform.all'] }).canAccessRoute('/toolverwaltung/ToolAdministration'), false)
+})

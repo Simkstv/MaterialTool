@@ -116,7 +116,7 @@
 - [x] Organisationen archivieren bzw. sperren (reversible Statuswechsel mit serverseitiger Autorisierung und Audit-Einträgen; Laufzeitprüfung noch offen)
 - [x] Individuelle Organisationsrollen verwalten (Liste, Neuanlage, Umbenennen, Löschen unzugewiesener Rollen und Mitgliederzuweisung/-entzug; Standard-/Systemrollen geschützt, Audit-Einträge; Laufzeitprüfung noch offen)
 - [x] Rollenberechtigungen verwalten (gruppierter Organisationskatalog, direkte Rechte und .all-Hinweise, geschützte Standard-/Systemrollen, transaktionaler Konfliktschutz, Audit-Differenz und Live-Aktualisierung; Laufzeitprüfung und vollständige Durchsetzung aller Katalogrechte in noch offenen Modulen ausstehend)
-- [ ] Globale Systemeinstellungen speichern
+- [x] Globale Systemeinstellungen speichern (Migration 025, öffentliche Account-Anfragen und Registrierungshinweis mit tatsächlicher Anwendung, getrennte Plattform-Lese-/Schreibrechte, Versionskonfliktschutz und Audit-Log; Laufzeitprüfung noch offen, weitere Betriebsparameter separat spezifizieren)
 - [x] Audit-Log im Frontend anzeigen (Plattform-/Organisationsansicht, dedizierte Leserechte, Organisations-/Aktions-/Datumsfilter, Suche, Cursor-Pagination, datensparsame Details; Laufzeitprüfung und historische Zeitzonenbereinigung offen)
 - [x] Organisationsadministrations-Startseite fertigstellen (Stammesverwaltung mit Organisationsübersicht, Modulstatus und Verlinkung der Mitgliederverwaltung; Browserprüfung noch offen)
 - [ ] Stammdatenverwaltung fertigstellen

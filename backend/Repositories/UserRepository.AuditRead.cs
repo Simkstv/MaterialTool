@@ -132,7 +132,7 @@ public sealed partial class UserRepository
       await using var cmd = Cmd(c, t, AuditSelect + """
         , a.details IS NOT NULL AS has_details,
         CASE WHEN OCTET_LENGTH(a.details) <= 32768
-          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update')
+          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update', 'Platform.settings.update')
           THEN a.details ELSE NULL END AS safe_candidate
         """ + "\n" + AuditFrom + "\nWHERE " + AuditScope + " AND a.id = @id;",
         ("@platform", platform), ("@org", org), ("@id", id));
@@ -177,6 +177,12 @@ public sealed partial class UserRepository
             || !ulong.TryParse(member.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             || id == 0) return null;
         result["memberId"] = IdText(id);
+      }
+      else if (action == "Platform.settings.update")
+      {
+        foreach (var key in new[] { "signupEnabledBefore", "signupEnabledAfter", "signupNoticeChanged" })
+          if (root.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            result[key] = value.GetBoolean();
       }
       else if (action == "Organization.modules.update")
       {

@@ -19,7 +19,7 @@ const sections = [
   },
   {
     title: 'Tool-Verwaltung',
-    description: 'Systeminformationen und die Erreichbarkeit der Backend-API überprüfen.',
+    description: 'Globale Registrierungseinstellungen speichern und die Erreichbarkeit der Backend-API überprüfen.',
     path: '/toolverwaltung/ToolAdministration',
     icon: Settings,
   },

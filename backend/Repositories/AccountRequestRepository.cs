@@ -27,6 +27,7 @@ public sealed class AccountRequestRepository(
       SELECT id, name
       FROM organizations
       WHERE status = 'active'
+        AND EXISTS (SELECT 1 FROM platform_settings WHERE id = 1 AND signup_enabled = 1)
       ORDER BY name, id;
       """);
 
@@ -49,6 +50,11 @@ public sealed class AccountRequestRepository(
 
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+    // Lock the same row as settings updates so no new request is committed after registration is disabled.
+    var settings = await UserRepository.ReadPlatformSettingsRowAsync(c, t, true, ct);
+    if (!settings.SignupEnabled)
+      throw new AppException(403, "SIGNUP_DISABLED", "Öffentliche Account-Anfragen sind derzeit deaktiviert.");
 
     var orgActive = await ScalarLongAsync(c, t,
       "SELECT COUNT(*) FROM organizations WHERE id = @org AND status = 'active';",
