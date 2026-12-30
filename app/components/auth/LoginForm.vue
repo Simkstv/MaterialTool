@@ -36,9 +36,11 @@ const props = defineProps<{
 const { frontendOnly } = useCurrentUser()
 const { data: registration, error: registrationError } = useAsyncData(
   'registration-settings',
-  async () => frontendOnly ? { signupEnabled: true } : platformSettingsApi.registration(),
+  async () => frontendOnly ? { signupEnabled: true, organizationSignupEnabled: true } : platformSettingsApi.registration(),
 )
 const showSignup = computed(() => registration.value?.signupEnabled ?? !!registrationError.value)
+const showOrganizationSignup = computed(() =>
+  registration.value?.organizationSignupEnabled ?? !!registrationError.value)
 
 // Login data
 const email = ref('')
@@ -191,15 +193,27 @@ async function handleLogin() {
             </Field>
 
             <!-- Registration -->
-            <FieldDescription v-if="showSignup" class="text-center">
-              Du hast noch keinen Account?
+            <FieldDescription v-if="showSignup || showOrganizationSignup" class="text-center">
+              <span v-if="showSignup" class="block">
+                Du hast noch keinen Account?
 
-              <NuxtLink
-                to="/auth/signup"
-                class="font-medium underline-offset-4 hover:underline"
-              >
-                Account anfragen
-              </NuxtLink>
+                <NuxtLink
+                  to="/auth/signup"
+                  class="font-medium underline-offset-4 hover:underline"
+                >
+                  Account anfragen
+                </NuxtLink>
+              </span>
+              <span v-if="showOrganizationSignup" class="block">
+                Neue Organisation?
+
+                <NuxtLink
+                  to="/auth/signup-organization"
+                  class="font-medium underline-offset-4 hover:underline"
+                >
+                  Organisation anfragen
+                </NuxtLink>
+              </span>
             </FieldDescription>
 
           </FieldGroup>

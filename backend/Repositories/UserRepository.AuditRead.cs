@@ -187,7 +187,8 @@ public sealed partial class UserRepository
       }
       else if (action == "Platform.settings.update")
       {
-        foreach (var key in new[] { "signupEnabledBefore", "signupEnabledAfter", "signupNoticeChanged" })
+        foreach (var key in new[] { "signupEnabledBefore", "signupEnabledAfter",
+          "organizationSignupEnabledBefore", "organizationSignupEnabledAfter", "signupNoticeChanged" })
           if (root.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False)
             result[key] = value.GetBoolean();
       }
