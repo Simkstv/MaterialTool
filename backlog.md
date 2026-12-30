@@ -2,7 +2,7 @@
 1. Berechtigungssystem und Organisationskontext
    Grundlage für die sichere Nutzung durch mehrere Stämme.
 2. Benutzerprofil und Kontosicherheit
-   Passwortänderung, Avatar, Profildaten und Wiederherstellung.
+   Passwortänderung, Avatar und Profildaten; E-Mail-Themen und 2FA sind zurückgestellt.
 3. Materialverwaltung und Materialgruppen
    Die zentrale fachliche Datenbasis des Tools.
 4. Aktionen und Aktionsplaner
@@ -32,9 +32,11 @@
 - [x] Passwort-zurücksetzen-Funktion inklusive E-Mail-Versand implementieren
 - [x] Account-Anfragen bzw. Registrierung implementieren
 - [x] Registrierung mit tatsächlichen Organisationen verbinden
-- [ ] Zwei-Faktor-Authentifizierung implementieren (Code & Migration `011` vorhanden, bewusst per `Auth:EnableTwoFactor=false` auf inaktiv gestellt)
-- [ ] Recovery-Codes implementieren (zusammen mit 2FA aktuell per `Auth:EnableTwoFactor=false` auf inaktiv gestellt)
 - [x] Passwortanforderungen im Frontend und Backend vereinheitlichen
+
+### Zurückgestellt – nicht weiter bearbeiten
+- Zwei-Faktor-Authentifizierung und Recovery-Codes: Code und Migration `011` vorhanden; `Auth:EnableTwoFactor=false` bleibt unverändert. Nicht als erledigt gewertet.
+- E-Mail-Änderung/-Verifizierung, E-Mail-Versand/SMTP und Passwort-Wiederherstellung per E-Mail: vorhandene Implementierungen unverändert lassen; keine weitere Entwicklung, Aktivierung oder Konfigurationsänderung ohne ausdrückliche Freigabe.
 
 ## P1 – Materialverwaltung
 - [x] Materialliste aus MariaDB laden
