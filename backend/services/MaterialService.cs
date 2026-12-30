@@ -65,6 +65,10 @@ public sealed class MaterialService(
   public Task<MaterialGroupsDto> GetGroupsAsync(ulong userId, ulong organizationId, CancellationToken ct) =>
     materials.GetGroupsAsync(userId, organizationId, ct);
 
+  public Task<MaterialGroupBookingsDto> GetGroupBookingsAsync(ulong userId, ulong organizationId,
+    uint groupId, DateOnly? from, DateOnly? to, CancellationToken ct) =>
+    materials.GetGroupBookingsAsync(userId, organizationId, groupId, from, to, ct);
+
   public Task<uint> CreateGroupAsync(ulong userId, ulong organizationId, MaterialGroupWriteRequest request, CancellationToken ct) =>
     materials.CreateGroupAsync(userId, organizationId, request.Validate(false), ct);
 

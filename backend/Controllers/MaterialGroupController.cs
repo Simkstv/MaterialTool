@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Backend.DTOs.Material;
 using Backend.Exceptions;
@@ -20,6 +21,21 @@ public sealed class MaterialGroupController(MaterialService materials) : Control
   {
     if (!TryActor(out var id)) return Unauthorized();
     return Ok(await materials.GetGroupsAsync(id, organizationId, ct));
+  }
+
+  [HttpGet("{groupId}/bookings")]
+  public async Task<IActionResult> GetBookings(
+    ulong organizationId,
+    uint groupId,
+    [FromQuery] string? from,
+    [FromQuery] string? to,
+    CancellationToken ct)
+  {
+    if (!TryActor(out var id)) return Unauthorized();
+    if (groupId == 0) throw Invalid();
+    var start = ParseOptionalDate(from);
+    var end = ParseOptionalDate(to);
+    return Ok(await materials.GetGroupBookingsAsync(id, organizationId, groupId, start, end, ct));
   }
 
   [HttpPost]
@@ -48,6 +64,14 @@ public sealed class MaterialGroupController(MaterialService materials) : Control
     if (groupId == 0 || revision == 0) throw Invalid();
     await materials.ArchiveGroupAsync(id, organizationId, groupId, revision, ct);
     return NoContent();
+  }
+
+  private static DateOnly? ParseOptionalDate(string? value)
+  {
+    if (string.IsNullOrWhiteSpace(value)) return null;
+    if (!DateOnly.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+      throw new AppException(400, "INVALID_BOOKING_RANGE", "Ungültiges Datumsformat (erwartet: YYYY-MM-DD).");
+    return parsed;
   }
 
   private static AppException Invalid() => new(400, "INVALID_MATERIAL_GROUP", "Ungültige Gruppen-ID oder Version.");

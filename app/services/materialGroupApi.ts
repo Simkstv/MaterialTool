@@ -1,9 +1,21 @@
 import { materialGroupsPath, type MaterialGroupWritePayload } from '@/lib/materialGroups'
+import { materialGroupBookingsPath } from '@/lib/materialGroupBookings'
 
 const options = { credentials: 'same-origin', cache: 'no-store', retry: 0, timeout: 30_000 } as const
 export const materialGroupApi = {
   getAll(organizationId: string, signal: AbortSignal): Promise<unknown> {
     return $fetch(materialGroupsPath(organizationId), { ...options, signal })
+  },
+  getBookings(
+    organizationId: string,
+    groupId: number,
+    signal?: AbortSignal,
+    range?: { from?: string; to?: string },
+  ): Promise<unknown> {
+    const query = range?.from || range?.to
+      ? { ...(range.from ? { from: range.from } : {}), ...(range.to ? { to: range.to } : {}) }
+      : undefined
+    return $fetch(materialGroupBookingsPath(organizationId, groupId), { ...options, signal, query })
   },
   getHistory(organizationId: string, groupId: number, beforeId: string | null, signal?: AbortSignal): Promise<unknown> {
     if (!Number.isInteger(groupId) || groupId < 1 || groupId > 4294967295) throw new Error('Ungültige Gruppen-ID.')

@@ -64,7 +64,7 @@ export interface Material {
   location: string
   status: MaterialStatus
   nextBooking?: MaterialBooking
-  lastChecked?: { date: string; by: string }
+  lastChecked?: { date: string; by?: string | null; source?: 'log' | 'return' }
   logEntries?: MaterialLogEntry[]
   organization?: string
   damageLock?: string

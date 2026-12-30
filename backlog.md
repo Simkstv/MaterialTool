@@ -48,7 +48,7 @@
 - [x] Materiallogbuch aus der API laden (automatische Audit-Historie)
 - [x] Logbucheinträge erstellen, bearbeiten und löschen
 - [x] Angeheftete Notizen und erledigte Einträge speichern
-- [ ] Letzten Inventur- und Prüfzeitpunkt aus der Datenbank laden (UI zeigt im Live-Modus jetzt ehrlichen Leerzustand / vorbereitetes `lastChecked`-Prop; vollständige Abfrage über alle Seiten & Inventur folgt mit P3)
+- [x] Letzten Inventur- und Prüfzeitpunkt aus der Datenbank laden (lädt den neuesten Prüf-/Rückgabezeitpunkt aus `material_log_entries` (`entry_type = 'check'`) und `material_returns` inkl. Person; formale Inventur-Sitzungen folgen mit P3)
 
 ## P1 – Materialgruppen
 - [x] Materialkatalog aus der API laden
@@ -56,7 +56,7 @@
 - [x] Materialgruppen erstellen, bearbeiten und löschen
 - [x] Materialzuordnungen und Mengen speichern
 - [x] Sperrstatus und Sperrgrund speichern
-- [ ] Buchungen und Materialverfügbarkeit anbinden
+- [x] Buchungen und Materialverfügbarkeit anbinden
 - [x] Gruppenlogbuch dauerhaft speichern
 - [x] Automatisches Speichern an die API anbinden
 
@@ -95,7 +95,7 @@
 - [x] Einkaufslisten erstellen und speichern
 - [x] Portionsanpassungen und zusätzliche Einkaufsartikel speichern
 - [x] Abgehakte Einkaufsartikel organisationsweit synchronisieren
-- [ ] Einkaufs-Schnellzugriff mit echten Aktionsdaten verbinden (Backend-Endpoint `GET .../shopping-quick-access` & Client-Helper bereit; `useActiveShoppingAccess.ts` noch anzubinden)
+- [x] Einkaufs-Schnellzugriff mit echten Aktionsdaten verbinden
 
 ## P2 – QR-Scanner und Schäden
 - [x] Material über QR-Code aus der Datenbank abrufen

@@ -96,11 +96,24 @@ const inventoryNumber = computed(() =>
   props.material?.inventoryNumber ?? (props.readOnly ? '—' : 'DB-K-8059-E7C5-C200'),
 )
 
+const LAST_CHECKED_DATE_FORMATTER = new Intl.DateTimeFormat('de-DE', {
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+})
+
+function formatLastCheckedDate(raw: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(raw)) return raw
+  const parsed = new Date(raw)
+  return Number.isNaN(parsed.getTime()) ? raw : LAST_CHECKED_DATE_FORMATTER.format(parsed)
+}
+
 const lastCheckedText = computed(() => {
   const checked = props.lastChecked ?? props.material?.lastChecked
   if (checked) {
+    const formattedDate = formatLastCheckedDate(checked.date)
     const by = checked.by?.trim()
-    return by ? `${checked.date} · ${by}` : checked.date
+    return by ? `${formattedDate} · ${by}` : formattedDate
   }
   return props.readOnly ? 'Noch keine Prüfung protokolliert' : '12. Mai · Benjamin'
 })

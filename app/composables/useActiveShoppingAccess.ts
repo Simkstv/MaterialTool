@@ -1,8 +1,17 @@
-import { computed } from 'vue'
+import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { CalendarDate, getLocalTimeZone, today } from '@internationalized/date'
+import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useShoppingLists } from '@/composables/useShoppingLists'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
+import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
+import { cookbookApi } from '@/services/cookbookApi'
+import {
+  buildShoppingListUrl,
+  createShoppingQuickAccessSession,
+  emptyShoppingQuickAccessState,
+  parseIsoDateParts,
+} from '@/lib/shoppingQuickAccess'
 
 export interface ShoppingActionSummary {
   id: string
@@ -51,17 +60,98 @@ export function isWithinShoppingWindow(
 }
 
 export function useActiveShoppingAccess() {
+  const { user, activeOrganization, frontendOnly } = useCurrentUser()
   const { shoppingLists: winterLists } = useShoppingLists('winterwochenende')
   const { shoppingLists: summerLists } = useShoppingLists('sommerlager-2027')
-  const { canAccessRoute } = usePermissions()
-  const { isNavigationEnabled } = useOrganizationModules()
+  const { canAccessRoute, hasPermission } = usePermissions()
+  const { isNavigationEnabled, isModuleEnabled } = useOrganizationModules()
 
   const canOpenActions = computed(() =>
     canAccessRoute('/actions') && isNavigationEnabled('/actions'),
   )
 
-  // TODO(backend): Platzhalter-Aktionen durch echte Aktionsliste aus der API ersetzen
+  const liveContext = computed(() => {
+    const organizationId = activeOrganization.value?.id
+    if (
+      frontendOnly
+      || !user.value.id
+      || !organizationId
+      || !canOpenActions.value
+      || !isModuleEnabled('cookbook')
+      || !hasPermission('Cookbook.view')
+    ) return null
+    return { userId: user.value.id, organizationId }
+  })
+
+  const liveContextKey = computed(() =>
+    liveContext.value ? JSON.stringify(liveContext.value) : null,
+  )
+
+  const liveState = ref(emptyShoppingQuickAccessState())
+  const session = createShoppingQuickAccessSession(
+    () => liveContext.value,
+    (organizationId, signal) => cookbookApi.getShoppingQuickAccess(organizationId, signal),
+    (next) => { liveState.value = next },
+  )
+
+  let mounted = false
+  watch(liveContextKey, () => {
+    session.invalidate()
+    if (mounted && liveContext.value) void session.load()
+  }, { flush: 'sync' })
+
+  onMounted(() => {
+    mounted = true
+    if (liveContext.value) void session.load()
+  })
+
+  onScopeDispose(() => {
+    mounted = false
+    session.invalidate()
+  })
+
+  const realtimeTarget = computed(() =>
+    mounted && liveContext.value
+      ? { organizationId: liveContext.value.organizationId }
+      : null,
+  )
+
+  useRealtimeEvents({
+    target: realtimeTarget,
+    ignoreSelf: false,
+    onEvent(event) {
+      if (event.type === 'action.created' || event.type === 'action.updated' || event.type === 'action.archived') {
+        void session.load()
+      }
+    },
+    onReconnect() {
+      if (liveContext.value) void session.load()
+    },
+  })
+
   const allActions = computed<ShoppingActionSummary[]>(() => {
+    if (!frontendOnly) {
+      if (liveState.value.status !== 'ready') return []
+      const mapped: ShoppingActionSummary[] = []
+      for (const action of liveState.value.actions) {
+        const startParts = parseIsoDateParts(action.startDate)
+        const endParts = parseIsoDateParts(action.endDate)
+        if (!startParts || !endParts) continue
+        const startDate = new CalendarDate(startParts.year, startParts.month, startParts.day)
+        const endDate = new CalendarDate(endParts.year, endParts.month, endParts.day)
+        mapped.push({
+          id: action.id,
+          title: action.title,
+          startDate,
+          endDate,
+          dateLabel: formatActionDateRange(startDate, endDate),
+          url: buildShoppingListUrl(action.id),
+          openListsCount: action.openListsCount,
+        })
+      }
+      return mapped
+    }
+
     const currentDay = today(getLocalTimeZone())
     const exampleStart = currentDay.add({ days: 1 })
     const exampleEnd = currentDay.add({ days: 3 })
@@ -110,5 +200,8 @@ export function useActiveShoppingAccess() {
     activeShoppingActions,
     hasActiveShoppingActions,
     totalOpenListsCount,
+    loading: computed(() => !frontendOnly && liveState.value.status === 'loading'),
+    error: computed(() => !frontendOnly ? liveState.value.error : ''),
+    reload: session.load,
   }
 }

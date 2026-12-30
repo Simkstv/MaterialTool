@@ -99,3 +99,21 @@ test('rejects missing or invalid revisions rather than allowing unversioned writ
     assert.throws(() => mapMaterialInventory([material(10, { isContainer: true, children: [material(10, { id: 2, parentId: 1, revision })] })], '10'))
   }
 })
+
+test('maps optional lastChecked metadata and rejects invalid shapes', () => {
+  const withCheck = mapMaterialInventory([
+    material(10, { lastChecked: { date: '2026-12-29T14:30:00.000000', by: 'Anna Muster', source: 'return' } }),
+  ], '10')
+  assert.deepEqual({ ...withCheck[0].lastChecked }, {
+    date: '2026-12-29T14:30:00.000000',
+    by: 'Anna Muster',
+    source: 'return',
+  })
+
+  const withoutCheck = mapMaterialInventory([material(10, { lastChecked: null })], '10')
+  assert.equal(withoutCheck[0].lastChecked, undefined)
+
+  assert.throws(() => mapMaterialInventory([
+    material(10, { lastChecked: { date: '2026-12-29T14:30:00', by: null, source: 'unknown' } }),
+  ], '10'))
+})

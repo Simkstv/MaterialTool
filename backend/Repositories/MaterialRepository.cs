@@ -61,17 +61,108 @@ public sealed partial class MaterialRepository(
       organizationId
     );
 
-    await using var reader =
-      await command.ExecuteReaderAsync(ct);
-
     var materials = new List<Material>();
 
-    while (await reader.ReadAsync(ct))
+    await using (var reader = await command.ExecuteReaderAsync(ct))
     {
-      materials.Add(MapMaterial(reader));
+      while (await reader.ReadAsync(ct))
+      {
+        materials.Add(MapMaterial(reader));
+      }
+    }
+
+    if (materials.Count > 0)
+    {
+      await PopulateLastCheckedAsync(connection, organizationId, materials, ct);
     }
 
     return materials;
+  }
+
+  private static async Task PopulateLastCheckedAsync(
+    MySqlConnection connection,
+    ulong organizationId,
+    List<Material> materials,
+    CancellationToken ct
+  )
+  {
+    var latest = new Dictionary<uint, (DateTime Timestamp, string? By, string Source)>();
+    var materialIds = new HashSet<uint>(materials.Select(m => m.Id));
+
+    async Task MergeSourceAsync(string tableName, string sql, string source)
+    {
+      await using (var checkCmd = new MySqlCommand("""
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = DATABASE() AND table_name = @table
+        LIMIT 1;
+        """, connection))
+      {
+        checkCmd.Parameters.AddWithValue("@table", tableName);
+        if (await checkCmd.ExecuteScalarAsync(ct) is null) return;
+      }
+
+      await using var cmd = new MySqlCommand(sql, connection);
+      cmd.Parameters.AddWithValue("@organizationId", organizationId);
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      while (await reader.ReadAsync(ct))
+      {
+        var materialId = reader.GetUInt32(0);
+        if (!materialIds.Contains(materialId)) continue;
+        var timestamp = reader.GetDateTime(1);
+        if (latest.TryGetValue(materialId, out var existing) && existing.Timestamp >= timestamp) continue;
+        var firstname = reader.IsDBNull(2) ? "" : reader.GetString(2).Trim();
+        var lastname = reader.IsDBNull(3) ? "" : reader.GetString(3).Trim();
+        var fullName = string.Join(' ', new[] { firstname, lastname }.Where(part => part.Length > 0));
+        latest[materialId] = (timestamp, fullName.Length > 0 ? fullName : null, source);
+      }
+    }
+
+    await MergeSourceAsync("material_log_entries", """
+      SELECT ranked.material_id, ranked.created_at, ranked.firstname, ranked.lastname
+      FROM (
+        SELECT
+          e.material_id,
+          e.created_at,
+          u.firstname,
+          u.lastname,
+          ROW_NUMBER() OVER (PARTITION BY e.material_id ORDER BY e.created_at DESC, e.id DESC) AS rn
+        FROM material_log_entries e
+        LEFT JOIN users u ON u.id = e.author_user_id
+        WHERE e.organization_id = @organizationId
+          AND e.entry_type = 'check'
+          AND e.archived_at IS NULL
+      ) ranked
+      WHERE ranked.rn = 1;
+      """, "log");
+
+    await MergeSourceAsync("material_returns", """
+      SELECT ranked.material_id, ranked.returned_at, ranked.firstname, ranked.lastname
+      FROM (
+        SELECT
+          r.material_id,
+          r.returned_at,
+          u.firstname,
+          u.lastname,
+          ROW_NUMBER() OVER (PARTITION BY r.material_id ORDER BY r.returned_at DESC, r.id DESC) AS rn
+        FROM material_returns r
+        LEFT JOIN users u ON u.id = r.returned_by_user_id
+        WHERE r.organization_id = @organizationId
+          AND r.archived_at IS NULL
+          AND r.corrected_by_return_id IS NULL
+      ) ranked
+      WHERE ranked.rn = 1;
+      """, "return");
+
+    foreach (var material in materials)
+    {
+      if (latest.TryGetValue(material.Id, out var entry))
+      {
+        material.LastChecked = new MaterialLastChecked(
+          entry.Timestamp.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff", CultureInfo.InvariantCulture),
+          entry.By,
+          entry.Source);
+      }
+    }
   }
 
   // All material writes for an organization take the same organization lock.

@@ -77,6 +77,15 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
     const status = text(item.status) as MaterialStatus
     if (!categories.has(category) || !statuses.has(status) || typeof item.isContainer !== 'boolean') invalidResponse()
     if (item.archivedAt != null || !Array.isArray(item.children)) invalidResponse()
+    let lastChecked: Material['lastChecked']
+    if (item.lastChecked != null) {
+      const checked = asObject(item.lastChecked)
+      const date = text(checked.date)
+      const by = checked.by == null ? null : text(checked.by)
+      const source = checked.source == null ? undefined : text(checked.source)
+      if (source !== undefined && source !== 'log' && source !== 'return') invalidResponse()
+      lastChecked = { date, by, ...(source ? { source } : {}) }
+    }
     return {
       id,
       revision,
@@ -91,6 +100,7 @@ export function mapMaterialInventory(payload: unknown, organizationId: string): 
       status,
       inventoryNumber: optionalText(item.inventoryNumber),
       isContainer: item.isContainer,
+      ...(lastChecked ? { lastChecked } : {}),
       children: item.children.map(child => map(child, id, name)),
     }
   }

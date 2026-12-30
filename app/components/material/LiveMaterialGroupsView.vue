@@ -18,9 +18,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useMaterialGroups } from '@/composables/useMaterialGroups'
 import { usePermissions } from '@/composables/usePermissions'
 import { groupDraft, groupItemUnavailable, materialGroupSummary, validGroupWrite, type LiveMaterialGroup, type MaterialGroupWritePayload } from '@/lib/materialGroups'
+import type { MaterialGroupBookingsSnapshot, MaterialGroupItemAvailability } from '@/lib/materialGroupBookings'
 import { createGroupAutosaveController, groupWriteFingerprint, type GroupAutosaveState } from '@/lib/materialGroupHistory'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { cn } from '@/lib/utils'
+import MaterialGroupBookingsPanel from './MaterialGroupBookingsPanel.vue'
 import MaterialGroupLiveLogbook from './MaterialGroupLiveLogbook.vue'
 import MaterialStatusBadge from './MaterialStatusBadge.vue'
 import { MATERIAL_GROUP_CATEGORIES, getGroupCategoryMeta } from './materialGroupsConfig'
@@ -50,6 +52,14 @@ const selectedMaterial = ref('')
 const editorError = ref('')
 const manualSaving = ref(false)
 const historyRefreshKey = ref(0)
+const bookingsSnapshot = ref<MaterialGroupBookingsSnapshot | null>(null)
+const availabilityByMaterial = computed(() => {
+  const map = new Map<number, MaterialGroupItemAvailability>()
+  const current = bookingsSnapshot.value
+  if (!current || current.groupId !== selectedId.value) return map
+  for (const item of current.itemAvailability) map.set(item.materialId, item)
+  return map
+})
 const autosaveState = ref<GroupAutosaveState>({ status: 'idle', message: '' })
 const deleteOpen = ref(false)
 const deleteTarget = ref<{ id: number; revision: number; name: string } | null>(null)
@@ -136,6 +146,7 @@ watch(contextKey, () => {
   cancelAutosave()
   editorOpen.value = false; deleteOpen.value = false; deleteTarget.value = null
   selectedId.value = null; editId.value = null; draft.value = groupDraft()
+  bookingsSnapshot.value = null
   editorError.value = ''; catalogSearch.value = ''; selectedMaterial.value = ''; search.value = ''
 }, { flush: 'sync' })
 watch(catalogSearch, () => { selectedMaterial.value = '' })
@@ -302,10 +313,19 @@ function rowShortage(id: number, amount: number) {
                 <p class="break-words text-sm font-medium">{{ lookup.get(item.materialId)?.name }}</p>
                 <p class="break-words text-xs text-muted-foreground">{{ lookup.get(item.materialId)?.inventoryNumber ?? 'Keine Inventarnummer' }} · {{ lookup.get(item.materialId)?.location }}</p>
               </div>
-              <div class="text-sm tabular-nums"><span class="font-medium">{{ item.amount }} Stk.</span><p class="text-xs text-muted-foreground">Bestand: {{ availableQuantity(item.materialId) }}</p></div>
+              <div class="text-sm tabular-nums">
+                <span class="font-medium">{{ item.amount }} Stk.</span>
+                <p class="text-xs text-muted-foreground">
+                  Bestand: {{ availableQuantity(item.materialId) }}
+                  <template v-if="availabilityByMaterial.get(item.materialId)?.bookedQuantity">
+                    · Frei: {{ availabilityByMaterial.get(item.materialId)!.availableQuantity }}
+                  </template>
+                </p>
+              </div>
               <Badge v-if="lookup.get(item.materialId)?.archived" variant="secondary">Archiviert</Badge>
               <MaterialStatusBadge v-else-if="lookup.get(item.materialId)" :status="lookup.get(item.materialId)!.status" />
               <Badge v-if="rowShortage(item.materialId, item.amount)" variant="secondary">Fehlmenge / nicht verfügbar</Badge>
+              <Badge v-else-if="availabilityByMaterial.get(item.materialId)?.isShortage" variant="secondary">Buchungsengpass</Badge>
             </div>
           </div>
           <EmptyState v-else compact title="Noch keine Materialien" description="Füge bestehende Materialien über Bearbeiten hinzu." />
@@ -315,8 +335,13 @@ function rowShortage(id: number, amount: number) {
           <h3 class="text-sm font-medium text-muted-foreground">Gruppennotizen</h3>
           <p class="whitespace-pre-wrap break-words text-sm">{{ activeGroup.notes }}</p>
         </div>
+        <MaterialGroupBookingsPanel
+          :group-id="activeGroup.id"
+          :refresh-key="historyRefreshKey"
+          :catalog-lookup="lookup"
+          @loaded="bookingsSnapshot = $event"
+        />
         <MaterialGroupLiveLogbook :group-id="activeGroup.id" :refresh-key="historyRefreshKey" />
-        <p class="text-xs text-muted-foreground">Buchungen sind noch nicht angebunden.</p>
       </section>
       <div v-else class="flex flex-1 items-center justify-center"><EmptyState title="Keine Gruppe ausgewählt" description="Wähle eine Materialgruppe aus der Liste." /></div>
     </div>
