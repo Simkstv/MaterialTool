@@ -10,11 +10,14 @@ const props = withDefaults(defineProps<{
   rowLabel?: string
   gapClass?: string
   disabled?: boolean
+  /** `hover`: Griff links außerhalb, erscheint bei Hover (Desktop). `longpress`: ohne Griff, Zeile gedrückt halten und ziehen (Mobile). */
+  handleMode?: 'hover' | 'longpress'
 }>(), {
   gridClass: 'grid items-center gap-2',
   rowLabel: 'Zeile verschieben',
   gapClass: 'gap-2.5',
   disabled: false,
+  handleMode: 'hover',
 })
 
 const emit = defineEmits<{
@@ -29,6 +32,7 @@ const dragPosition = ref<{ x: number; y: number } | null>(null)
 const dragOffset = ref({ x: 0, y: 0 })
 const dragRowWidth = ref(0)
 const dragRowHeight = ref(40)
+const ghostPadding = computed(() => props.handleMode === 'longpress' ? 0 : 8)
 const dragWiggle = useDragWiggle()
 let lastSwapTime = 0
 
@@ -74,6 +78,7 @@ function updateDragOver() {
 
 function onPointerMove(event: PointerEvent) {
   if (draggingIndex.value === null) return
+  dragClientY = event.clientY
   dragPosition.value = {
     x: event.clientX - dragOffset.value.x,
     y: event.clientY - dragOffset.value.y,
@@ -84,6 +89,7 @@ function onPointerMove(event: PointerEvent) {
 
 function endDrag() {
   if (draggingIndex.value === null) return
+  stopAutoScroll()
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', endDrag)
   window.removeEventListener('pointercancel', endDrag)
@@ -93,12 +99,17 @@ function endDrag() {
   dragPosition.value = null
   dragWiggle.reset()
   emit('dragEnd')
+  // Der Klick zum Loslassen folgt direkt, spätere Klicks (z. B. per Tastatur) zählen wieder
+  setTimeout(() => { suppressClick = false }, 50)
 }
 
 function startDrag(index: number, event: PointerEvent) {
   if (event.button !== 0 || props.disabled || props.items.length <= 1) return
   const rowEl = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-draggable-row]')
-  if (!rowEl) return
+  if (rowEl) beginDrag(index, event, rowEl)
+}
+
+function beginDrag(index: number, event: PointerEvent, rowEl: HTMLElement) {
   const rect = rowEl.getBoundingClientRect()
   draggingIndex.value = index
   dragRowWidth.value = rect.width
@@ -115,16 +126,99 @@ function startDrag(index: number, event: PointerEvent) {
   window.addEventListener('pointercancel', endDrag)
 }
 
-function handleOverlayWheel(event: WheelEvent) {
+const LONG_PRESS_MS = 400
+const LONG_PRESS_TOLERANCE = 8
+const AUTO_SCROLL_EDGE = 96
+const AUTO_SCROLL_SPEED = 8
+
+let longPressTimer: ReturnType<typeof setTimeout> | undefined
+let longPressStart: { x: number; y: number } | null = null
+let suppressClick = false
+let dragClientY = 0
+let autoScrollFrame: number | null = null
+
+function cancelLongPress() {
+  clearTimeout(longPressTimer)
+  longPressStart = null
+  window.removeEventListener('pointermove', onLongPressMove)
+  window.removeEventListener('pointerup', cancelLongPress)
+  window.removeEventListener('pointercancel', cancelLongPress)
+}
+
+function onLongPressMove(event: PointerEvent) {
+  if (!longPressStart) return
+  if (Math.hypot(event.clientX - longPressStart.x, event.clientY - longPressStart.y) > LONG_PRESS_TOLERANCE) cancelLongPress()
+}
+
+function onRowPointerDown(index: number, event: PointerEvent) {
+  if (props.handleMode !== 'longpress') return
+  suppressClick = false
+  cancelLongPress()
+  if (event.button !== 0 || !event.isPrimary || props.disabled || props.items.length <= 1) return
+  const rowEl = event.currentTarget as HTMLElement
+  longPressStart = { x: event.clientX, y: event.clientY }
+  window.addEventListener('pointermove', onLongPressMove)
+  window.addEventListener('pointerup', cancelLongPress)
+  window.addEventListener('pointercancel', cancelLongPress)
+  longPressTimer = setTimeout(() => {
+    cancelLongPress()
+    suppressClick = true
+    dragClientY = event.clientY
+    beginDrag(index, event, rowEl)
+    navigator.vibrate?.(10)
+    autoScrollFrame = requestAnimationFrame(autoScroll)
+  }, LONG_PRESS_MS)
+}
+
+// Während des Ziehens darf der Browser die Geste nicht als Scrollen übernehmen
+function onRowTouchMove(event: TouchEvent) {
+  if (draggingIndex.value !== null && event.cancelable) event.preventDefault()
+}
+
+function onRowContextMenu(event: Event) {
+  if (props.handleMode === 'longpress') event.preventDefault()
+}
+
+// Loslassen nach dem Ziehen soll die Zeile nicht zusätzlich antippen
+function onRowClickCapture(event: MouseEvent) {
+  if (!suppressClick) return
+  suppressClick = false
+  event.preventDefault()
+  event.stopPropagation()
+}
+
+function getScrollParent() {
   const rawList = listRef.value
   const listEl = rawList instanceof HTMLElement ? rawList : rawList?.$el
-  const scrollParent = listEl?.closest<HTMLElement>('.overflow-y-auto, [data-scroll-container]')
+  return listEl?.closest<HTMLElement>('.overflow-y-auto, [data-scroll-container]') ?? null
+}
+
+function autoScroll() {
+  const scrollParent = getScrollParent()
+  if (scrollParent) {
+    const rect = scrollParent.getBoundingClientRect()
+    const before = scrollParent.scrollTop
+    if (dragClientY < rect.top + AUTO_SCROLL_EDGE) scrollParent.scrollTop -= AUTO_SCROLL_SPEED
+    else if (dragClientY > rect.bottom - AUTO_SCROLL_EDGE) scrollParent.scrollTop += AUTO_SCROLL_SPEED
+    if (scrollParent.scrollTop !== before) updateDragOver()
+  }
+  autoScrollFrame = requestAnimationFrame(autoScroll)
+}
+
+function stopAutoScroll() {
+  if (autoScrollFrame !== null) cancelAnimationFrame(autoScrollFrame)
+  autoScrollFrame = null
+}
+
+function handleOverlayWheel(event: WheelEvent) {
+  const scrollParent = getScrollParent()
   if (!scrollParent) return
   scrollParent.scrollTop += event.deltaY
   scrollParent.scrollLeft += event.deltaX
 }
 
 onBeforeUnmount(() => {
+  cancelLongPress()
   endDrag()
 })
 
@@ -147,7 +241,14 @@ defineExpose({
         v-for="(item, index) in props.items"
         :key="item.id"
         data-draggable-row
-        class="group relative [contain:layout_style]"
+        :class="cn(
+          'group relative [contain:layout_style]',
+          props.handleMode === 'longpress' && 'select-none [-webkit-touch-callout:none]',
+        )"
+        @pointerdown="onRowPointerDown(index, $event)"
+        @touchmove="onRowTouchMove"
+        @contextmenu="onRowContextMenu"
+        @click.capture="onRowClickCapture"
       >
         <div
           v-if="draggingIndex === index"
@@ -163,7 +264,7 @@ defineExpose({
           )"
         >
           <button
-            v-if="!props.disabled && props.items.length > 1"
+            v-if="props.handleMode === 'hover' && !props.disabled && props.items.length > 1"
             type="button"
             :aria-label="props.rowLabel"
             class="absolute inset-y-0 -left-4 flex w-4 cursor-grab items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 active:cursor-grabbing"
@@ -200,15 +301,18 @@ defineExpose({
         v-if="draggedItem && dragPosition"
         aria-hidden="true"
         :class="cn(
-          'pointer-events-none fixed z-[100] rounded-2xl border border-border/80 bg-background p-2 shadow-md',
+          'pointer-events-none fixed z-[100] bg-background',
+          props.handleMode === 'longpress'
+            ? 'overflow-hidden rounded-lg shadow-lg'
+            : 'rounded-2xl border border-border/80 p-2 shadow-md',
           props.gridClass,
           dragWiggle.transitionClass.value,
         )"
         :style="{
-          top: `${dragPosition.y - 8}px`,
-          left: `${dragPosition.x - 8}px`,
-          width: `${dragRowWidth + 16}px`,
-          ...dragWiggle.getWiggleStyle(dragPosition.x - 8, dragPosition.y - 8, dragRowHeight + 16, dragRowWidth + 16),
+          top: `${dragPosition.y - ghostPadding}px`,
+          left: `${dragPosition.x - ghostPadding}px`,
+          width: `${dragRowWidth + ghostPadding * 2}px`,
+          ...dragWiggle.getWiggleStyle(dragPosition.x - ghostPadding, dragPosition.y - ghostPadding, dragRowHeight + ghostPadding * 2, dragRowWidth + ghostPadding * 2),
         }"
       >
         <slot

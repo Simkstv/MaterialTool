@@ -334,6 +334,46 @@
   }
 }
 
+/*
+ * Einheitlicher Fokus-Zustand aller Eingabefelder (Figma: 2px Kontur, ring 40 %).
+ * Immer mit State-Variant nutzen: focus-visible:field-focus / focus-within:field-focus.
+ * Liegt innen auf der Feldkante, damit overflow-hidden-Container nichts abschneiden.
+ * Rahmenlose Felder in einem bereits fokussierten Container: [--field-focus-width:0px].
+ */
+@utility field-focus {
+  border-color: transparent;
+  outline: var(--field-focus-width, 2px) solid color-mix(in oklab, var(--ring) 40%, transparent);
+  outline-offset: calc(var(--field-focus-width, 2px) * -1);
+
+  &[aria-invalid="true"],
+  &:has([aria-invalid="true"]) {
+    outline-color: var(--destructive);
+  }
+}
+
+/*
+ * Menüs, Popover & Dialoge: animate-in/-out von tw-animate-css ohne filter: blur(),
+ * sonst läuft die Animation auf dem Main-Thread statt auf der GPU (ruckelt mobil).
+ */
+@theme inline {
+  --animate-in: overlay-enter var(--tw-animation-duration, var(--tw-duration, 150ms)) var(--tw-ease, ease) var(--tw-animation-delay, 0s) var(--tw-animation-iteration-count, 1) var(--tw-animation-direction, normal) var(--tw-animation-fill-mode, none);
+  --animate-out: overlay-exit var(--tw-animation-duration, var(--tw-duration, 150ms)) var(--tw-ease, ease) var(--tw-animation-delay, 0s) var(--tw-animation-iteration-count, 1) var(--tw-animation-direction, normal) var(--tw-animation-fill-mode, none);
+}
+
+@keyframes overlay-enter {
+  from {
+    opacity: var(--tw-enter-opacity, 1);
+    transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), var(--tw-enter-scale, 1)) rotate(var(--tw-enter-rotate, 0));
+  }
+}
+
+@keyframes overlay-exit {
+  to {
+    opacity: var(--tw-exit-opacity, 1);
+    transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0) scale3d(var(--tw-exit-scale, 1), var(--tw-exit-scale, 1), var(--tw-exit-scale, 1)) rotate(var(--tw-exit-rotate, 0));
+  }
+}
+
 /* Pure GPU-composited sheet & overlay transitions (no filter: blur from tw-animate-css) */
 @keyframes sheet-overlay-in {
   from {

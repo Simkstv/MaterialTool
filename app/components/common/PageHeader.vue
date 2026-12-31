@@ -41,6 +41,8 @@ const props = withDefaults(defineProps<{
   parentLabel?: string
   parentTo?: string
   titleTransitionName?: string
+  /** `tonal` = Mobile-Kopf nach Figma (MobileAppBar RootAdd): 22-px-Titel, 16-px-Rand, keine Trennlinie. */
+  mobileVariant?: 'default' | 'tonal'
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
@@ -54,6 +56,7 @@ const props = withDefaults(defineProps<{
   parentLabel: undefined,
   parentTo: undefined,
   titleTransitionName: undefined,
+  mobileVariant: 'default',
 })
 
 const emit = defineEmits<{
@@ -179,11 +182,12 @@ onBeforeUnmount(() => {
       :class="cn(
         'sticky -top-5 z-30 -mx-5 -mt-5 flex shrink-0 items-center justify-between gap-3 border-b bg-background px-5 transition-[border-color] duration-150 ease-out md:static md:mx-0 md:mt-0 md:min-h-8 md:border-b-0 md:bg-transparent md:p-0 md:pb-0 dark:bg-card md:dark:bg-transparent',
         props.stickyTabNav
-          ? 'min-h-[calc(max(0.75rem,env(safe-area-inset-top))+3.5rem+1px)] pt-[max(0.75rem,env(safe-area-inset-top))] pb-2'
-          : 'min-h-[calc(max(1.25rem,env(safe-area-inset-top))+3.75rem+1px)] pt-[max(1.25rem,env(safe-area-inset-top))] pb-3',
+          ? 'min-h-[calc(env(safe-area-inset-top)+4rem)] pt-[env(safe-area-inset-top)] pb-0'
+          : 'min-h-[calc(env(safe-area-inset-top)+4rem)] pt-[env(safe-area-inset-top)] pb-0',
         isStickyVisible
           ? 'border-border'
           : 'border-transparent',
+        props.mobileVariant === 'tonal' && 'dark:bg-background',
       )"
     >
 
@@ -262,7 +266,12 @@ onBeforeUnmount(() => {
           <div class="flex min-w-0 flex-1 items-center gap-x-2">
             <div class="flex min-w-0 items-baseline gap-x-2.5">
               <slot name="title">
-                <h1 class="truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8">
+                <h1
+                  :class="cn(
+                    'truncate text-xl font-semibold leading-7 text-foreground md:text-2xl md:leading-8',
+                    props.mobileVariant === 'tonal' && 'text-[22px]',
+                  )"
+                >
                   {{ title }}
                 </h1>
               </slot>
@@ -283,7 +292,11 @@ onBeforeUnmount(() => {
         <!-- Primary actions -->
         <div
           v-if="$slots.actions"
-          :class="cn('flex shrink-0 items-center gap-2', mobileActionsResetClass)"
+          :class="cn(
+            'flex shrink-0 items-center gap-2',
+            props.mobileVariant === 'tonal' && '-mr-2 md:mr-0',
+            mobileActionsResetClass,
+          )"
         >
           <slot name="actions" />
         </div>
@@ -295,15 +308,16 @@ onBeforeUnmount(() => {
       :class="cn(
         'flex shrink-0 flex-col bg-background md:gap-4 md:pt-4',
         props.stickyTabNav
-          ? 'sticky top-[var(--page-header-sticky-offset,3.0625rem)] z-20 gap-2 pt-0.5 md:static md:top-auto'
-          : 'gap-5 pt-2',
+          ? 'sticky top-[var(--page-header-sticky-offset,4rem)] z-20 gap-0 pt-0 md:static md:top-auto'
+          : 'gap-0 pt-0',
         props.showBorder
           ? cn(
               '-mx-5 w-[calc(100%+2.5rem)] border-b border-border px-5 md:mx-0 md:w-full md:px-0',
               hasTabNavRow ? 'md:pb-3' : 'md:pb-0',
-              props.stickyTabNav ? 'pb-2' : 'pb-4',
+              props.stickyTabNav ? 'pb-0' : 'pb-0',
             )
           : 'w-full',
+        props.mobileVariant === 'tonal' && 'border-b-0 md:border-b',
         props.class
       )"
     >
@@ -326,14 +340,15 @@ onBeforeUnmount(() => {
             ref="tabScrollRef"
             :class="cn(
               'min-w-0 overflow-x-auto overflow-y-hidden px-5 scrollbar-hidden md:px-0 md:py-0',
-              props.stickyTabNav ? 'py-0.5' : 'py-1.5',
+              props.stickyTabNav ? 'py-2' : 'py-2',
+              props.mobileVariant === 'tonal' && 'px-4 pt-0',
             )"
             @scroll="updateTabScrollFades"
           >
             <div class="relative z-10 flex w-max items-center gap-1">
               <TabsList
                 variant="nav"
-                class="gap-1 md:gap-0"
+                :class="cn('gap-1 md:gap-0', props.mobileVariant === 'tonal' && 'gap-2')"
               >
                 <template
                   v-for="tab in tabs"

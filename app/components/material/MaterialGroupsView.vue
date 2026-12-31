@@ -1025,7 +1025,7 @@ function moveItemRow(fromIndex: number, toIndex: number) {
                   :model-value="activeGroup.name"
                   aria-label="Gruppenname"
                   placeholder="Gruppenname …"
-                  class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-lg font-semibold leading-7 tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:h-8 md:text-lg dark:bg-transparent dark:focus-visible:bg-input/30"
+                  class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-lg font-semibold leading-7 tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:bg-background focus-visible:shadow-xs md:h-8 md:text-lg dark:bg-transparent dark:focus-visible:bg-input/30"
                   @input="handleGroupNameInput"
                 />
               </div>

@@ -121,7 +121,7 @@ watch(open, async (next, prev) => {
           <!-- Left rounded cap (fixed 24px, slides strictly on GPU translateX) -->
           <div
             :class="cn(
-              'absolute inset-y-0 left-0 w-6 rounded-l-xl border-y-[1.5px] border-l-[1.5px] border-foreground/30 bg-background will-change-transform transition-transform motion-reduce:transition-none dark:bg-card',
+              'absolute inset-y-0 left-0 w-6 rounded-l-xl border-y-2 border-l-2 border-ring/40 bg-background will-change-transform transition-transform motion-reduce:transition-none dark:bg-card',
               open
                 ? 'translate-x-0 duration-280 ease-[cubic-bezier(0.32,0.72,0,1)]'
                 : 'translate-x-[calc(100cqw-3rem)] duration-240 ease-[cubic-bezier(0.32,0.72,0,1)]',
@@ -130,14 +130,14 @@ watch(open, async (next, prev) => {
           <!-- Middle straight strip (top+bottom borders only: scaleX never distorts corners or stroke width) -->
           <div
             :class="cn(
-              'absolute inset-y-0 right-6 left-6 origin-right border-y-[1.5px] border-foreground/30 bg-background will-change-transform transition-transform motion-reduce:transition-none dark:bg-card',
+              'absolute inset-y-0 right-6 left-6 origin-right border-y-2 border-ring/40 bg-background will-change-transform transition-transform motion-reduce:transition-none dark:bg-card',
               open
                 ? 'scale-x-100 duration-280 ease-[cubic-bezier(0.32,0.72,0,1)]'
                 : 'scale-x-0 duration-240 ease-[cubic-bezier(0.32,0.72,0,1)]',
             )"
           />
           <!-- Right rounded cap (fixed 24px, stationary) -->
-          <div class="absolute inset-y-0 right-0 w-6 rounded-r-xl border-y-[1.5px] border-r-[1.5px] border-foreground/30 bg-background dark:bg-card" />
+          <div class="absolute inset-y-0 right-0 w-6 rounded-r-xl border-y-2 border-r-2 border-ring/40 bg-background dark:bg-card" />
         </div>
 
         <!-- Single Search icon (exact same translateX as Left Cap — rides pixel-locked on GPU) -->

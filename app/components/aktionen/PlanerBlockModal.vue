@@ -386,7 +386,7 @@ function removeBlock() {
           <PopoverAnchor as-child>
             <div
               ref="peopleAnchorRef"
-              class="flex min-h-10 w-full cursor-text items-center gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50"
+              class="flex min-h-10 w-full cursor-text items-center gap-2 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-xs focus-within:field-focus"
               @click="focusPeopleInput"
             >
               <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">

@@ -227,7 +227,7 @@ function handleSave() {
           v-model="name"
           aria-label="Materialname"
           placeholder="Materialname …"
-          class="-ml-1 h-9 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-2 text-lg font-semibold leading-7 shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-lg dark:bg-transparent dark:focus-visible:bg-input/30"
+          class="-ml-1 h-9 min-w-0 flex-1 rounded-md border-transparent bg-transparent px-2 text-lg font-semibold leading-7 shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:bg-background focus-visible:shadow-xs md:text-lg dark:bg-transparent dark:focus-visible:bg-input/30"
         />
 
         <Button

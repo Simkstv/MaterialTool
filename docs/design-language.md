@@ -47,10 +47,12 @@ Diese Dokumentation fasst die **aktuelle visuelle und funktionale Stilrichtung**
 - **Input-Felder, Tabellen-Container, Planer-Blöcke, kompakte Cards, Modal-Buttons:** `rounded-lg` (`10px`)
 - **Modals (`AppModal`, `PlanerBlockModal`), Auth-Cards, Sidebar-Logo-Box:** `rounded-xl` (`14px`)
 - **Status-Punkte & Zähler-Badges:** `rounded-full`
+- **Konzentrische Rundungen (Nested Radii):** Liegt ein gerundetes Element (z. B. Button, Tab-Pill, Badge, Bild) innerhalb einer gerundeten Karte/Toolbar, gilt immer **`äußerer Radius = innerer Radius + Padding`** (damit die Kurven sauber parallel laufen; bei vollen Stadium-Pills `rounded-full` / `9999 px`).
 
 ### Rahmen & Elevation
 - **In der App:** Ruhige **Tonal-Surface-Karten** (`<Card variant="tonal">`, d. h. `bg-muted/60 border border-border/10 shadow-none`) für Karten auf weißem Hintergrund (`bg-background`), mit nur hauchdünner Outline (analog Figma-Node `951:171683`). Container wie `DataTable` nutzen weiterhin `border border-border`.
 - **Überlagernde Flächen:** `shadow-lg` für Modals (`AppModal`), `shadow-xl` nur für freistehende Auth-Cards (`LoginForm`).
+- **Fokus von Eingabefeldern (Code & Figma identisch):** Alle Inputs, Textareas, Selects und Suchfelder zeigen im Active-/Fokuszustand dieselbe weiche Kontur: 2 px `ring` mit 40 % Deckkraft, innen auf der Feldkante. Im Code ausschließlich über die Utility `field-focus` (`focus-visible:field-focus` bzw. `focus-within:field-focus`), keine eigenen `ring-*`-/`border-*`-Fokusstile. Fehlerhafte Felder zeigen die Kontur in `destructive`. Buttons, Checkboxen und Switches behalten ihren eigenen Fokusring.
 - **Trennlinien:** `Separator` oder `border-b` / `border-t border-border` sparsam einsetzen. In verschachtelten Tabellen (`DataTable`) eingerückte Trennlinien für Baum-Hierarchien.
 - **Keine verschachtelten Linien/Rahmen:** Innerhalb bereits umrahmter Container (z. B. Modals, Drawers, Cards) keine weiteren Box-Rahmen mit inneren Trennlinien (`border` + `border-b` + `divide-y`) verschachteln. Gruppen und Listen stattdessen über **Weißraum**, **Einrückung** und ruhige **Tonal-Flächen** (`hover:bg-muted/50`) strukturieren.
 

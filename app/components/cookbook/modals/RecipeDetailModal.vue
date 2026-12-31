@@ -2,34 +2,39 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import {
-  BookOpenText,
-  Carrot,
   Check,
   History,
   Link2,
   MoreVertical,
   Pencil,
   Printer,
+  Trash2,
   UtensilsCrossed,
   X,
 } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
 import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
+import MobileAppBar from '@/components/common/MobileAppBar.vue'
 import MobileBackButton from '@/components/common/MobileBackButton.vue'
+import MobileBadge from '@/components/common/MobileBadge.vue'
+import MobileListItem from '@/components/common/MobileListItem.vue'
+import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
+import MobileMenu from '@/components/common/MobileMenu.vue'
+import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
+import MobileMenuSeparator from '@/components/common/MobileMenuSeparator.vue'
+import MobileStepper from '@/components/common/MobileStepper.vue'
 import RecipeArchiveList from '@/components/cookbook/RecipeArchiveList.vue'
 import RecipeArchivePopover from '@/components/cookbook/RecipeArchivePopover.vue'
 import RecipeDietBadge from '@/components/cookbook/RecipeDietBadge.vue'
 import RecipeIngredientsList from '@/components/cookbook/RecipeIngredientsList.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
+import RecipeDeleteDialog from '@/components/cookbook/modals/RecipeDeleteDialog.vue'
 import RecipePrintModal from '@/components/cookbook/modals/RecipePrintModal.vue'
 import RecipeStepsList from '@/components/cookbook/RecipeStepsList.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -40,6 +45,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { scaleIngredientAmount } from '@/lib/recipeFormatting'
 import type { RecipeOption } from '@/composables/useRecipes'
 
@@ -52,13 +58,16 @@ const props = withDefaults(defineProps<{
   showOverlay?: boolean
   initialPortions?: number
   showEdit?: boolean
+  showDelete?: boolean
 }>(), {
   showOverlay: true,
   showEdit: true,
+  showDelete: false,
 })
 
 const emit = defineEmits<{
   edit: [recipe: RecipeOption]
+  delete: [recipe: RecipeOption]
 }>()
 
 const STICKY_HEADER_HEIGHT = 64
@@ -71,6 +80,7 @@ const portions = ref(10)
 const copiedLink = ref(false)
 const archiveModalOpen = ref(false)
 const printModalOpen = ref(false)
+const confirmDeleteOpen = ref(false)
 const isHeaderScrolled = ref(false)
 const isOverImage = ref(true)
 const headerTitleProgress = ref(0)
@@ -81,9 +91,7 @@ const modalBodyRef = ref<HTMLElement | null>(null)
 const heroRef = ref<HTMLElement | null>(null)
 const titleBlockRef = ref<HTMLElement | null>(null)
 
-const [DefineMobileActionsMenu, ReuseMobileActionsMenu] = createReusableTemplate<{
-  overImage: boolean
-}>()
+const [DefineMobileActionsMenu, ReuseMobileActionsMenu] = createReusableTemplate()
 
 let scrollViewport: HTMLElement | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -262,6 +270,7 @@ const stepsCountLabel = computed(() => {
 })
 
 const canEdit = computed(() => props.showEdit && !displayedRecipe.value?.readOnly)
+const canDelete = computed(() => props.showDelete && !displayedRecipe.value?.readOnly)
 
 const usageHistory = computed(() => displayedRecipe.value?.usageHistory ?? [])
 
@@ -272,6 +281,10 @@ function copyRecipeLink() {
   window.setTimeout(() => {
     copiedLink.value = false
   }, 1600)
+}
+
+function confirmDelete() {
+  if (displayedRecipe.value) emit('delete', displayedRecipe.value)
 }
 
 function openPrintView() {
@@ -294,52 +307,49 @@ function openPrintView() {
     dialog-class="md:h-[90dvh] md:w-[calc(100%_-_3rem)]"
     content-class="flex min-h-0 flex-1 flex-col overflow-hidden p-0 md:p-0"
   >
-    <DefineMobileActionsMenu v-slot="{ overImage }">
+    <DefineMobileActionsMenu>
       <DropdownMenu>
         <DropdownMenuTrigger as-child>
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
-            :class="cn(
-              'transition-colors duration-200',
-              overImage && 'text-white drop-shadow-xs hover:bg-white/15 hover:text-white active:bg-white/25 dark:hover:bg-white/15',
-            )"
+            size="icon"
+            class="size-11 rounded-xl text-foreground"
             aria-label="Weitere Aktionen"
           >
-            <MoreVertical class="size-4" />
+            <MoreVertical class="size-5" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem @select="archiveModalOpen = true">
-            <History class="size-4" />
+        <MobileMenu align="end">
+          <MobileMenuItem @select="archiveModalOpen = true">
+            <History />
             <span>
               {{ usageHistory.length > 0 ? `Archiv (${usageHistory.length}× gekocht)` : 'Archiv' }}
             </span>
-          </DropdownMenuItem>
-          <DropdownMenuItem @select="copyRecipeLink">
+          </MobileMenuItem>
+          <MobileMenuItem @select="copyRecipeLink">
             <Check
               v-if="copiedLink"
-              class="size-4 text-brand-mint-solid"
+              class="text-brand-mint-solid"
             />
-            <Link2
-              v-else
-              class="size-4"
-            />
+            <Link2 v-else />
             <span>{{ copiedLink ? 'Link kopiert' : 'Teilen' }}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem @select="openPrintView">
-            <Printer class="size-4" />
+          </MobileMenuItem>
+          <MobileMenuItem @select="openPrintView">
+            <Printer />
             <span>Drucken / PDF</span>
-          </DropdownMenuItem>
-          <template v-if="canEdit && displayedRecipe">
-            <DropdownMenuSeparator />
-            <DropdownMenuItem @select="emit('edit', displayedRecipe)">
-              <Pencil class="size-4" />
-              <span>Rezept bearbeiten</span>
-            </DropdownMenuItem>
+          </MobileMenuItem>
+          <template v-if="canDelete">
+            <MobileMenuSeparator />
+            <MobileMenuItem
+              state="destructive"
+              @select="confirmDeleteOpen = true"
+            >
+              <Trash2 />
+              <span>Rezept löschen</span>
+            </MobileMenuItem>
           </template>
-        </DropdownMenuContent>
+        </MobileMenu>
       </DropdownMenu>
     </DefineMobileActionsMenu>
 
@@ -348,10 +358,20 @@ function openPrintView() {
       ref="modalBodyRef"
       class="relative flex min-h-0 flex-1 flex-col bg-background"
     >
-      <!-- Fullscreen overlay header: white icons on subtle top gradient, solid bar + title on scroll -->
+      <MobileAppBar
+        class="md:hidden"
+        :title="displayedRecipe.name"
+        @back="open = false"
+      >
+        <template #actions>
+          <ReuseMobileActionsMenu />
+        </template>
+      </MobileAppBar>
+
+      <!-- Desktop overlay header: white icons on subtle top gradient, solid bar + title on scroll -->
       <header
         :class="cn(
-          'absolute inset-x-0 top-0 z-20 flex min-h-11 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color] duration-200 ease-out sm:px-8 md:h-16 md:py-0',
+          'absolute inset-x-0 top-0 z-20 hidden min-h-11 items-center justify-between gap-3 border-b px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 transition-[border-color] duration-200 ease-out sm:px-8 md:flex md:h-16 md:py-0',
           isHeaderScrolled
             ? 'border-border'
             : 'border-transparent',
@@ -392,7 +412,7 @@ function openPrintView() {
             </span>
             <Badge
               variant="secondary"
-              class="hidden shrink-0 sm:inline-flex"
+              class="hidden shrink-0 md:inline-flex"
             >
               {{ displayedRecipe.category }}
             </Badge>
@@ -405,7 +425,7 @@ function openPrintView() {
         <div class="relative z-10 flex shrink-0 items-center gap-2">
           <div
             :class="cn(
-              'hidden items-center gap-1.5 sm:flex',
+              'hidden items-center gap-1.5 md:flex',
               headerTitleProgress < 0.05 && 'pointer-events-none',
             )"
             :style="{
@@ -492,10 +512,6 @@ function openPrintView() {
             />
           </div>
 
-          <div class="flex sm:hidden">
-            <ReuseMobileActionsMenu :over-image="isOverImage" />
-          </div>
-
           <Button
             type="button"
             variant="ghost"
@@ -514,10 +530,10 @@ function openPrintView() {
 
       <ScrollArea class="min-h-0 flex-1 overflow-hidden">
         <div class="flex min-h-full flex-col bg-background">
-          <!-- Hero Image (full-bleed behind header with subtle top scrim for white icon legibility) -->
+          <!-- Hero Image (full-bleed on mobile below MobileAppBar, behind overlay header on desktop) -->
           <div
             ref="heroRef"
-            class="relative h-64 w-full shrink-0 overflow-hidden bg-secondary sm:h-72 lg:h-80"
+            class="relative h-[210px] w-full shrink-0 overflow-hidden bg-secondary md:h-72 lg:h-80"
           >
             <img
               v-if="displayedRecipe.imageUrl"
@@ -534,7 +550,7 @@ function openPrintView() {
             </div>
             <div
               v-if="displayedRecipe.imageUrl"
-              class="pointer-events-none absolute inset-x-0 top-0 h-28 bg-linear-to-b from-black/50 via-black/20 to-transparent"
+              class="pointer-events-none absolute inset-x-0 top-0 hidden h-28 bg-linear-to-b from-black/50 via-black/20 to-transparent md:block"
               aria-hidden="true"
             />
           </div>
@@ -542,14 +558,14 @@ function openPrintView() {
           <!-- Title, tags & metadata directly below the photo for full clarity -->
           <div
             ref="titleBlockRef"
-            class="flex flex-col gap-2.5 px-5 pb-1 pt-5 sm:px-8 sm:pt-6"
+            class="flex flex-col gap-2.5 px-4 pt-[18px] pb-0 md:px-8 md:pt-6 md:pb-1"
           >
             <div class="flex items-start justify-between gap-3 sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
-              <h2 class="text-2xl font-semibold leading-8 text-foreground">
+              <h2 class="text-[22px] font-semibold leading-[27px] text-foreground md:text-2xl md:leading-8">
                 {{ displayedRecipe.name }}
               </h2>
 
-              <div class="hidden shrink-0 items-center gap-1.5 sm:flex">
+              <div class="hidden shrink-0 items-center gap-1.5 md:flex">
                 <RecipeArchivePopover
                   :entries="usageHistory"
                   variant="outline"
@@ -624,7 +640,18 @@ function openPrintView() {
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div class="flex flex-wrap items-center gap-1.5 md:hidden">
+              <MobileBadge>{{ displayedRecipe.category }}</MobileBadge>
+              <MobileBadge>{{ displayedRecipe.dietForm }}</MobileBadge>
+              <MobileBadge
+                v-for="tag in displayedRecipe.tags"
+                :key="tag"
+              >
+                {{ tag }}
+              </MobileBadge>
+            </div>
+
+            <div class="hidden flex-wrap items-center justify-between gap-x-4 gap-y-2 md:flex">
               <div class="flex flex-wrap items-center gap-2">
                 <Badge variant="secondary">
                   {{ displayedRecipe.category }}
@@ -647,32 +674,74 @@ function openPrintView() {
           </div>
 
           <!-- Content body: 2-column desktop layout with generous gap & comfortable reading width -->
-          <div class="grid flex-1 grid-cols-1 gap-8 px-5 pt-6 pb-28 sm:px-8 sm:pt-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:py-7 lg:pr-16 xl:gap-20 xl:pr-20">
+          <div class="grid flex-1 grid-cols-1 gap-6 px-4 pt-6 pb-28 md:gap-8 md:px-8 md:pt-7 lg:grid-cols-[360px_minmax(0,1fr)] lg:items-start lg:gap-16 lg:py-7 lg:pr-16 xl:gap-20 xl:pr-20">
             <!-- Left column: Zutaten & Portionen-Skalierung (sticky on desktop below safe area) -->
             <section
               :class="cn(
-                'flex flex-col gap-4 lg:sticky lg:top-[88px]',
+                'flex flex-col gap-3 lg:sticky lg:top-[88px] lg:gap-4',
                 activeMobileTab !== 'ingredients' && 'hidden lg:flex',
               )"
             >
-              <div class="flex h-8 items-center justify-between gap-3">
-                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
-                  Zutaten
-                </h3>
+              <div class="flex items-center justify-between gap-3 lg:h-8">
+                <div class="flex flex-col gap-0.5">
+                  <h3 class="text-[17px] font-semibold leading-[21px] text-foreground lg:text-[13px] lg:font-medium lg:leading-[18px] lg:text-muted-foreground">
+                    Zutaten
+                  </h3>
+                  <span class="text-[13px] font-normal leading-4 text-muted-foreground lg:hidden">
+                    {{ scaledIngredients.length }} {{ scaledIngredients.length === 1 ? 'Zutat' : 'Zutaten' }}
+                  </span>
+                </div>
+
+                <MobileStepper
+                  v-model="portions"
+                  :min="1"
+                  :max="500"
+                  suffix="Pers."
+                  aria-label="Anzahl der Portionen"
+                  decrement-label="Portion entfernen"
+                  increment-label="Portion hinzufügen"
+                  class="md:hidden"
+                />
 
                 <RecipePortionsStepper
                   id="recipe-detail-portions"
                   v-model="portions"
                   :min="1"
                   :max="500"
+                  class="hidden md:block"
                 />
               </div>
 
-              <RecipeIngredientsList
-                v-if="scaledIngredients.length"
-                :ingredients="scaledIngredients"
-                :highlighted-names="isDesktopLayout ? activeIngredientNames : []"
-              />
+              <template v-if="scaledIngredients.length">
+                <MobileListWrapper class="md:hidden">
+                  <MobileListItem
+                    v-for="(ing, idx) in scaledIngredients"
+                    :key="`${ing.name}-${idx}`"
+                    :label="ing.name"
+                    :value="ing.amount"
+                  >
+                    <template #leading>
+                      <span
+                        class="flex shrink-0 items-center text-muted-foreground"
+                        :title="ing.category"
+                      >
+                        <component
+                          :is="resolveIngredientCategoryIcon(ing.category)"
+                          class="size-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span class="sr-only">{{ ing.category }}</span>
+                      </span>
+                    </template>
+                  </MobileListItem>
+                </MobileListWrapper>
+
+                <RecipeIngredientsList
+                  class="hidden md:block"
+                  :ingredients="scaledIngredients"
+                  :highlighted-names="isDesktopLayout ? activeIngredientNames : []"
+                />
+              </template>
               <p
                 v-else
                 class="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground"
@@ -684,15 +753,18 @@ function openPrintView() {
             <!-- Right column: Zubereitung (constrained for comfortable reading length) -->
             <section
               :class="cn(
-                'flex min-w-0 flex-col gap-4',
+                'flex min-w-0 flex-col gap-[18px] lg:gap-4',
                 activeMobileTab !== 'instructions' && 'hidden lg:flex',
               )"
               :style="isDesktopLayout && displayedRecipe.steps.length > 1 && trailingSpacePx > 0 ? { paddingBottom: `${trailingSpacePx}px` } : undefined"
             >
-              <div class="flex h-8 items-center">
-                <h3 class="text-sm font-medium leading-5 text-muted-foreground">
+              <div class="flex flex-col gap-0.5 lg:h-8 lg:justify-center">
+                <h3 class="text-[17px] font-semibold leading-[21px] text-foreground lg:text-[13px] lg:font-medium lg:leading-[18px] lg:text-muted-foreground">
                   Zubereitung
                 </h3>
+                <span class="text-[13px] font-normal leading-4 text-muted-foreground lg:hidden">
+                  {{ stepsCountLabel }}
+                </span>
               </div>
 
               <RecipeStepsList
@@ -727,30 +799,28 @@ function openPrintView() {
           type="button"
           :aria-pressed="activeMobileTab === 'ingredients'"
           :class="cn(
-            'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
+            'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             activeMobileTab === 'ingredients'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              ? 'bg-secondary font-semibold text-foreground'
+              : 'font-medium text-muted-foreground hover:text-foreground',
           )"
           @click="activeMobileTab = 'ingredients'"
         >
-          <Carrot class="size-[18px] shrink-0" />
-          <span>Zutaten</span>
+          Zutaten
         </button>
 
         <button
           type="button"
           :aria-pressed="activeMobileTab === 'instructions'"
           :class="cn(
-            'inline-flex h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100',
+            'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             activeMobileTab === 'instructions'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              ? 'bg-secondary font-semibold text-foreground'
+              : 'font-medium text-muted-foreground hover:text-foreground',
           )"
           @click="activeMobileTab = 'instructions'"
         >
-          <BookOpenText class="size-[18px] shrink-0" />
-          <span>Anleitung</span>
+          Zubereitung
         </button>
       </FloatingToolbar>
     </div>
@@ -774,5 +844,11 @@ function openPrintView() {
     v-model:open="printModalOpen"
     :recipe="displayedRecipe"
     :initial-portions="portions"
+  />
+
+  <RecipeDeleteDialog
+    v-model:open="confirmDeleteOpen"
+    :recipe-name="displayedRecipe?.name"
+    @confirm="confirmDelete"
   />
 </template>

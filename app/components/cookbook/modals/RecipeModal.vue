@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 
 import {
   ImagePlus,
@@ -16,6 +17,7 @@ import {
 
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import RecipeDeleteDialog from '@/components/cookbook/modals/RecipeDeleteDialog.vue'
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
@@ -32,7 +34,8 @@ import {
   splitAmountAndUnit,
 } from '@/lib/ingredientLineParser'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
-import RecipeStepEditor, { type RecipeStep } from './RecipeStepEditor.vue'
+import RecipeStepEditor, { type RecipeStep, type StepSegment } from './RecipeStepEditor.vue'
+import MobileRecipeEditBody from './MobileRecipeEditBody.vue'
 import RecipePortionsStepper from '@/components/cookbook/RecipePortionsStepper.vue'
 import { RECIPE_DIET_FORMS, useRecipes, type RecipeOption } from '@/composables/useRecipes'
 import {
@@ -97,6 +100,7 @@ const props = withDefaults(defineProps<{
 })
 
 const isEditMode = computed(() => Boolean(props.recipe))
+const isMobile = useMediaQuery('(max-width: 767px)')
 
 const activeTab = ref<'ingredients' | 'instructions'>(
   'ingredients'
@@ -507,6 +511,13 @@ function cancelAddTag() {
   addingTag.value = false
 }
 
+function setTags(tags: string[]) {
+  for (const tag of tags) {
+    if (!availableTags.value.includes(tag)) registerTag(tag)
+  }
+  form.tags = [...tags]
+}
+
 function addTag() {
   const tag = newTag.value.trim()
 
@@ -578,6 +589,8 @@ function handleIngredientPaste(index: number, event: ClipboardEvent) {
     replaceCurrent ? 1 : 0,
     ...parsed,
   )
+  const shift = parsed.length - (replaceCurrent ? 1 : 0)
+  remapStepIngredients(current => current > index ? current + shift : current)
 
   ;(event.target as HTMLElement | null)?.blur()
 }
@@ -595,11 +608,55 @@ function addIngredient() {
   })
 }
 
+function appendStepText(segments: StepSegment[], id: string, text: string) {
+  const prev = segments[segments.length - 1]
+  if (prev?.type !== 'text') {
+    segments.push({ id, type: 'text', text })
+    return
+  }
+  const needsSpace = !/\s$/.test(prev.text) && !/^[\s.,;:!?)]/.test(text)
+  prev.text += `${needsSpace ? ' ' : ''}${text}`
+}
+
+/**
+ * Hält die Zutaten-Verknüpfungen der Schritte nach einer Listenänderung aktuell.
+ * `null` = Zutat entfernt: Der Name bleibt als normaler Text im Satz stehen.
+ */
+function remapStepIngredients(getNextIndex: (index: number) => number | null, removedName = '') {
+  for (const step of form.steps) {
+    if (!step.segments.some(seg => seg.type === 'ingredient' && getNextIndex(seg.ingredientIndex) !== seg.ingredientIndex)) continue
+
+    const segments: StepSegment[] = []
+    let mergeNextText = false
+    for (const seg of step.segments) {
+      if (seg.type === 'text') {
+        if (mergeNextText) appendStepText(segments, seg.id, seg.text)
+        else segments.push({ ...seg })
+        mergeNextText = false
+        continue
+      }
+      const nextIndex = getNextIndex(seg.ingredientIndex)
+      if (nextIndex !== null) {
+        segments.push({ ...seg, ingredientIndex: nextIndex })
+        mergeNextText = false
+        continue
+      }
+      if (removedName) appendStepText(segments, seg.id, removedName)
+      mergeNextText = segments[segments.length - 1]?.type === 'text'
+    }
+    step.segments = segments
+  }
+}
+
 function removeIngredient(index: number) {
   if (form.ingredients.length <= 1) return
 
   const [removed] = form.ingredients.splice(index, 1)
   if (removed) {
+    remapStepIngredients(
+      current => current === index ? null : current > index ? current - 1 : current,
+      removed.name.trim(),
+    )
     perPortionAmounts.delete(removed.id)
     if (activeSuggestionRowId.value === removed.id) {
       activeSuggestionRowId.value = null
@@ -627,21 +684,12 @@ function moveIngredient(fromIndex: number, toIndex: number) {
   if (!moved) return
   form.ingredients.splice(toIndex, 0, moved)
 
-  // Remap ingredientIndex references inside instruction steps
-  for (const step of form.steps) {
-    step.segments = step.segments.map((seg) => {
-      if (seg.type !== 'ingredient') return seg
-      let nextIdx = seg.ingredientIndex
-      if (seg.ingredientIndex === fromIndex) {
-        nextIdx = toIndex
-      } else if (fromIndex < toIndex && seg.ingredientIndex > fromIndex && seg.ingredientIndex <= toIndex) {
-        nextIdx = seg.ingredientIndex - 1
-      } else if (fromIndex > toIndex && seg.ingredientIndex >= toIndex && seg.ingredientIndex < fromIndex) {
-        nextIdx = seg.ingredientIndex + 1
-      }
-      return { ...seg, ingredientIndex: nextIdx }
-    })
-  }
+  remapStepIngredients((current) => {
+    if (current === fromIndex) return toIndex
+    if (fromIndex < toIndex && current > fromIndex && current <= toIndex) return current - 1
+    if (fromIndex > toIndex && current >= toIndex && current < fromIndex) return current + 1
+    return current
+  })
 }
 
 const stepEditorRefs = ref<Record<string, { focusTitle?: () => void } | null>>({})
@@ -874,6 +922,7 @@ function handleSave() {
     :save-label="isEditMode ? 'Änderungen speichern' : 'Speichern'"
     size="xl"
     :show-header="false"
+    :show-footer="!isMobile"
     mobile-fullscreen
     :show-overlay="props.showOverlay"
     :loading="loading"
@@ -885,20 +934,48 @@ function handleSave() {
     @close-attempt="requestClose"
     @save="handleSave"
   >
-    <!-- Mobile Top Bar (Fullscreen Back Button oben links, Titel mittig) -->
-    <MobileBackHeader
-      back-label="Zurück"
-      :back-disabled="loading"
-      class="shrink-0 border-b border-border bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 md:hidden"
-      @back="requestClose"
-    >
-      <span class="block truncate text-base font-semibold leading-6 text-foreground">
-        {{ isEditMode ? 'Rezept bearbeiten' : 'Gericht erstellen' }}
-      </span>
-    </MobileBackHeader>
+    <!-- Mobile Edit Modal (Screens 07–11: Details, Zutaten, Bottom Sheets) -->
+    <MobileRecipeEditBody
+      :title="isEditMode ? 'Rezept bearbeiten' : 'Gericht erstellen'"
+      :loading="loading"
+      :valid="valid"
+      :is-edit-mode="isEditMode"
+      :image-preview="imagePreview"
+      :name="form.name"
+      :portions="form.portions"
+      :category="form.category"
+      :diet-form="form.dietForm"
+      :tags="form.tags"
+      :categories="categories"
+      :available-tags="availableTags"
+      :ingredients="form.ingredients"
+      :steps="form.steps"
+      :units="units"
+      :search-ingredients="searchIngredients"
+      @close="requestClose"
+      @save="handleSave"
+      @pick-image="fileInput?.click()"
+      @remove-image="handleRemoveImage"
+      @update:name="val => { form.name = val }"
+      @update:portions="val => { form.portions = val }"
+      @update:category="val => { form.category = val }"
+      @update:diet-form="val => { form.dietForm = val }"
+      @update:tags="setTags"
+      @add-ingredient="addIngredient"
+      @remove-ingredient="removeIngredient"
+      @move-ingredient="moveIngredient"
+      @clear-ingredient-base="clearIngredientBaseAmount"
+      @apply-suggestion="(idx, item) => { if (form.ingredients[idx]) applyIngredientSuggestion(form.ingredients[idx], item) }"
+      @paste-ingredients="handleIngredientPaste"
+      @add-step="addStep"
+      @remove-step="removeStep"
+      @update-step-title="(idx, title) => { if (form.steps[idx]) form.steps[idx].title = title }"
+      @update-step-segments="(idx, segs) => { if (form.steps[idx]) form.steps[idx].segments = segs }"
+      @request-delete="confirmDeleteOpen = true"
+    />
 
     <div
-      class="flex min-h-0 flex-1 flex-col md:flex-row"
+      class="hidden min-h-0 flex-1 flex-col md:flex md:flex-row"
     >
 
       <!-- Linke Sidebar -->
@@ -1065,7 +1142,7 @@ function handleSave() {
               type="text"
               placeholder="Tag …"
               aria-label="Neuer Tag"
-              class="h-8 w-28 rounded-full border border-ring bg-background px-3 text-sm outline-none ring-ring/50 ring-3"
+              class="h-8 w-28 rounded-full border border-input bg-background px-3 text-sm outline-none focus-visible:field-focus"
               @keydown.enter.prevent="addTag"
               @keydown.escape.prevent="cancelAddTag"
               @blur="cancelAddTag"
@@ -1103,7 +1180,7 @@ function handleSave() {
               v-model="form.name"
               aria-label="Rezeptname"
               placeholder="Name hinzufügen ..."
-              class="-mx-3 h-auto w-full max-w-[360px] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:border-ring focus-visible:bg-background focus-visible:shadow-xs md:text-xl dark:bg-transparent dark:focus-visible:bg-input/30"
+              class="-mx-3 h-auto w-full max-w-[360px] border-transparent bg-transparent px-3 py-1 font-sans text-xl leading-7 font-semibold tracking-normal shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:bg-background focus-visible:shadow-xs md:text-xl dark:bg-transparent dark:focus-visible:bg-input/30"
             />
 
             <Button
@@ -1214,7 +1291,7 @@ function handleSave() {
                     <button
                       type="button"
                       aria-label="Einheit"
-                      class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-[72px] shrink-0 items-center justify-between gap-1 rounded-xl rounded-l-none border border-l-0 bg-transparent px-2 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md md:rounded-l-none"
+                      class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-[72px] shrink-0 items-center justify-between gap-1 rounded-xl rounded-l-none border border-l-0 bg-transparent px-2 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:field-focus md:h-9 md:rounded-md md:rounded-l-none"
                       @click="openCellDropdown(index, 'unit', $event.currentTarget as HTMLElement)"
                     >
                       <span class="min-w-0 flex-1 truncate text-left">
@@ -1229,7 +1306,7 @@ function handleSave() {
                     type="button"
                     aria-label="Zutatenkategorie"
                     :title="ingredient.category || 'Kategorie wählen'"
-                    class="border-input dark:bg-input/30 hover:bg-accent/50 relative flex h-11 w-full items-center justify-between rounded-xl border bg-transparent px-2.5 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md"
+                    class="border-input dark:bg-input/30 hover:bg-accent/50 relative flex h-11 w-full items-center justify-between rounded-xl border bg-transparent px-2.5 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:field-focus md:h-9 md:rounded-md"
                     :class="ingredient.category && [getCategoryTextClass(ingredient.category), '[&_svg]:text-current!']"
                     @click="openCellDropdown(index, 'category', $event.currentTarget as HTMLElement)"
                   >
@@ -1255,7 +1332,7 @@ function handleSave() {
                   <button
                     type="button"
                     aria-label="Zutatenart"
-                    class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:h-9 md:rounded-md"
+                    class="border-input dark:bg-input/30 hover:bg-accent/50 flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-colors outline-none focus-visible:field-focus md:h-9 md:rounded-md"
                     @click="openCellDropdown(index, 'type', $event.currentTarget as HTMLElement)"
                   >
                     <span
@@ -1601,11 +1678,9 @@ function handleSave() {
     @confirm="confirmDiscardClose"
   />
 
-  <ConfirmDialog
+  <RecipeDeleteDialog
     v-model:open="confirmDeleteOpen"
-    :title="props.recipe ? `„${props.recipe.name}“ löschen?` : 'Rezept löschen?'"
-    description="Das Rezept wird dauerhaft aus dem Kochbuch entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
-    confirm-label="Rezept löschen"
+    :recipe-name="props.recipe?.name"
     @confirm="confirmDelete"
   />
 </template>

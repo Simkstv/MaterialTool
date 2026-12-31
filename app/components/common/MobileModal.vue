@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer'
+import { cn } from '@/lib/utils'
+
+const open = defineModel<boolean>('open', { required: true })
+
+withDefaults(defineProps<{
+  title: string
+  description?: string
+  showOverlay?: boolean
+  contentClass?: string
+}>(), {
+  description: undefined,
+  showOverlay: true,
+  contentClass: undefined,
+})
+
+const emit = defineEmits<{
+  openAutoFocus: [event: Event]
+}>()
+</script>
+
+<template>
+  <Drawer v-model:open="open">
+    <DrawerContent
+      :show-overlay="showOverlay"
+      :show-handle="false"
+      :class="cn('rounded-t-xl data-[swipe-direction=down]:rounded-t-xl bg-popover px-5 pt-3 outline-none pb-[max(1.75rem,env(safe-area-inset-bottom))] text-popover-foreground', contentClass)"
+      @open-auto-focus="emit('openAutoFocus', $event)"
+    >
+      <!-- Subtle muted drag handle (matches Figma MobileModal / border token) -->
+      <div
+        class="mx-auto mb-4 h-1 w-9 shrink-0 rounded-full bg-border"
+        aria-hidden="true"
+      />
+
+      <DrawerHeader class="p-0 pb-4 text-left">
+        <DrawerTitle class="text-lg font-semibold leading-6 text-foreground">
+          {{ title }}
+        </DrawerTitle>
+        <DrawerDescription class="sr-only">
+          {{ description || title }}
+        </DrawerDescription>
+      </DrawerHeader>
+
+      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <slot />
+      </div>
+
+      <DrawerFooter
+        v-if="$slots.footer"
+        class="flex-row items-center gap-2.5 p-0 pt-4"
+      >
+        <slot name="footer" />
+      </DrawerFooter>
+    </DrawerContent>
+  </Drawer>
+</template>

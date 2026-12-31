@@ -47,7 +47,7 @@ function isActive(url: string): boolean {
   <nav
     data-slot="mobile-bottom-nav"
     aria-label="Hauptnavigation"
-    class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] dark:bg-card"
+    class="fixed inset-x-0 bottom-0 z-30 bg-secondary pb-[env(safe-area-inset-bottom)] dark:bg-card"
   >
     <div class="mx-auto flex min-h-16 w-full max-w-lg items-stretch justify-around px-2">
       <NuxtLink
@@ -60,9 +60,9 @@ function isActive(url: string): boolean {
       >
         <span
           :class="cn(
-            'relative flex h-8 w-14 shrink-0 items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+            'relative flex h-8 w-16 shrink-0 items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring',
             isActive(item.url)
-              ? 'bg-secondary text-foreground'
+              ? 'bg-background text-foreground dark:bg-secondary'
               : 'text-muted-foreground group-hover:bg-muted/70 group-hover:text-foreground group-active:bg-secondary/70',
           )"
         >

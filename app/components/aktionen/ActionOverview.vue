@@ -782,7 +782,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                       size="1"
                       :aria-label="`Name für ${group.name}`"
                       placeholder="AK-Name …"
-                      class="col-start-1 row-start-1 -ml-1.5 h-7 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 text-[13px] font-medium leading-5 text-muted-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border hover:text-foreground focus-visible:border-ring focus-visible:bg-background focus-visible:text-foreground focus-visible:shadow-xs md:h-7 md:border-transparent md:text-[13px] dark:bg-transparent dark:focus-visible:bg-input/30"
+                      class="col-start-1 row-start-1 -ml-1.5 h-7 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 text-[13px] font-medium leading-5 text-muted-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border hover:text-foreground focus-visible:bg-background focus-visible:text-foreground focus-visible:shadow-xs md:h-7 md:border-transparent md:text-[13px] dark:bg-transparent dark:focus-visible:bg-input/30"
                       @focus="handleAkNameFocus(group)"
                       @update:model-value="(val) => handleAkNameInput(group, val)"
                       @blur="commitEditAkName(group)"
@@ -1110,7 +1110,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                 v-model="newTodoDraft"
                 placeholder="Aufgabe eingeben …"
                 aria-label="Neue Aufgabe"
-                class="h-full flex-1 rounded-none border-transparent bg-transparent px-0 py-0 text-[13px] font-medium shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+                class="h-full flex-1 rounded-none border-transparent bg-transparent px-0 py-0 text-[13px] font-medium shadow-none [--field-focus-width:0px] dark:bg-transparent"
                 @blur="submitNewTodo"
                 @keydown.esc.prevent="cancelAddTodo"
               />

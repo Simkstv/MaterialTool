@@ -38,6 +38,14 @@ Diese Datei definiert die verbindlichen Arbeitsregeln für alle Coding-Agents in
 - **Icons:** Ausschließlich `@lucide/vue` verwenden (keine gemischten Icon-Libraries).
 - **Figma-Abgleich:** Wenn ein Figma-Link oder Node vorhanden ist, zuerst Design-Kontext/Variablen/Screenshot über Figma MCP abrufen und gegen die bestehenden `shadcn-vue`-Komponenten und Tokens mappen.
 - **Figma-Versionierung (immer duplizieren):** Vor jeder Änderung an einem bestehenden Figma-Screen diesen zuerst **duplizieren** (`clone()`), daneben platzieren und Änderungen ausschließlich am **Duplikat** vornehmen — damit die Historie jederzeit nachvollziehbar bleibt.
+- **Figma-Aufbau & Sauberkeit (Screens & Components):**
+  - **Reihenfolge (unten → oben):** Neue Screen-Sections immer **oberhalb** der bisherigen Stände anlegen (unten = älteste Version, oben = neueste Version).
+  - **Cleane Screens:** Mobile-/Desktop-Screen-Frames **nie** mit `cornerRadius` (immer `0`) und **nie** mit Outline/`strokes` anlegen — reiner, cleaner Screen.
+  - **Kein abgeschnittener Content:** Screen-Höhe passend zum Inhalt mitwachsen lassen (`HUG`), damit nichts durch Clipping abgeschnitten wird.
+  - **Keine weißen Blöcke hinter Text:** Text-Nodes und transparente Layout-Wrapper **nie** versehentlich mit weißen `SOLID`-Fills versehen (`fills: []`), damit keine unsauberen Blöcke oder Flecken entstehen.
+  - **Components auf `HUG`:** Buttons, Badges, Chips und Pills immer auf **`HUG`** (`AUTO` auf beiden Achsen) stellen.
+  - **Konzentrische Rundungen:** Wenn ein gerundetes Element (z. B. Button, Tab-Pill, Foto) innerhalb eines gerundeten Containers/Karte liegt, gilt **`äußerer Radius = innerer Radius + Padding`** (bei vollen Stadium-Pills entsprechend `9999 px`).
+  - **Mobile-Basis wiederverwenden:** Für Mobile-Screens die Komponenten aus `Extra Components` (`06 · Mobile Komponenten (M3-Tonal)`, u. a. `MobileScreen`, `MobileAppBar`, `MobileTabNav`, `MobileFAB`, `MobileBottomNav`) und die `Mobile · Spacing`-Tokens (`mobile/padding-x = 16 px`) verwenden.
 - **Designsprache beachten:** Die abgeleitete visuelle und funktionale Stilrichtung (Layout, Abstände, Radii, Farbhierarchie, Status-/Planer-Farben, Tonalität, Do’s & Don’ts) ist in [docs/design-language.md](docs/design-language.md) dokumentiert und bei neuen Views/Komponenten verbindlich einzuhalten.
 
 ---

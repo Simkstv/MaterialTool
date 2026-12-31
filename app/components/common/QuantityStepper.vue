@@ -42,7 +42,7 @@ withDefaults(defineProps<{
   >
     <NumberFieldContent
       :class="cn(
-        'flex overflow-hidden border border-input bg-background shadow-xs',
+        'flex overflow-hidden border border-input bg-background shadow-xs has-[input:focus-visible]:field-focus',
         fullWidth
           ? 'h-9 rounded-md'
           : 'h-12 rounded-xl md:h-8 md:rounded-md',
@@ -60,7 +60,7 @@ withDefaults(defineProps<{
 
       <NumberFieldInput
         :class="cn(
-          'h-full rounded-none border-0 p-0 text-sm tabular-nums shadow-none focus-visible:ring-0',
+          'h-full rounded-none border-0 p-0 text-sm tabular-nums shadow-none [--field-focus-width:0px]',
           fullWidth ? 'min-w-0 flex-1 px-3 text-left' : 'w-[46px]',
         )"
       />

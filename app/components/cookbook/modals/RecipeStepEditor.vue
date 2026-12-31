@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Plus, Trash2 } from '@lucide/vue'
+import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
+import { ChevronDown, MoreVertical, Plus, Trash2 } from '@lucide/vue'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { RECIPE_INGREDIENT_CHIP_CLASS, splitStepTextMetrics } from '@/lib/recipeFormatting'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
+import MobileMenu from '@/components/common/MobileMenu.vue'
+import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
+import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import {
   Popover,
   PopoverAnchor,
   PopoverContent,
 } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
 
 export interface RecipeIngredientRef {
   name: string
@@ -36,10 +40,15 @@ const props = withDefaults(defineProps<{
   ingredients: RecipeIngredientRef[]
   canDelete?: boolean
   isLast?: boolean
+  /** `mobile`: Outline-Feld, ⋮-Menü, sichtbare Aktionen und Zutat-Menü ohne Mengeneingabe (Figma 12/13). */
+  variant?: 'default' | 'mobile'
 }>(), {
   canDelete: false,
   isLast: true,
+  variant: 'default',
 })
+
+const isMobileVariant = computed(() => props.variant === 'mobile')
 
 const emit = defineEmits<{
   'update:title': [title: string]
@@ -73,6 +82,12 @@ function handleRemoveClick() {
   }, 3000)
 }
 
+function handleMenuRemoveSelect(event: Event) {
+  // Erster Tipp fragt nach, das Menü bleibt dafür offen
+  if (!isEmpty.value && !confirmingDelete.value) event.preventDefault()
+  handleRemoveClick()
+}
+
 const editorRef = ref<HTMLDivElement | null>(null)
 const isFocused = ref(false)
 const popoverOpen = ref(false)
@@ -85,8 +100,14 @@ const savedRange = ref<Range | null>(null)
 const mentionRange = ref<Range | null>(null)
 const anchorStyle = ref({ top: '0px', left: '0px', width: '0px', height: '0px' })
 const hintStyle = ref({ top: '0px', left: '0px' })
+// Mobile: Menü auf voller Feldbreite (12 px Feld-Padding ausgleichen), vertikal am Chip bzw. Cursor
+const popoverAnchorStyle = computed(() => isMobileVariant.value
+  ? { ...anchorStyle.value, left: '-12px', width: 'calc(100% + 24px)' }
+  : anchorStyle.value,
+)
 const highlightedIndex = ref<number | null>(null)
 const amountInputRefs = ref<Record<number, HTMLInputElement | null>>({})
+const menuRowRefs = ref<Record<number, HTMLElement | null>>({})
 
 const validIngredients = computed(() =>
   props.ingredients
@@ -129,10 +150,14 @@ function createSegmentId() {
   return `seg-${Math.random().toString(36).slice(2, 9)}`
 }
 
+function formatAmount(amount: number) {
+  return amount.toLocaleString('de-DE', { maximumFractionDigits: 2, useGrouping: false })
+}
+
 function getIngredientLabel(ingredientIndex: number, amount: number) {
   const ing = props.ingredients[ingredientIndex]
-  if (!ing) return `${amount} Zutat`
-  return `${amount} ${ing.unit} ${ing.name}`.trim()
+  if (!ing) return `${formatAmount(amount)} Zutat`
+  return `${formatAmount(amount)} ${ing.unit} ${ing.name}`.trim()
 }
 
 function createPillElement(ingredientIndex: number, amount: number) {
@@ -142,13 +167,27 @@ function createPillElement(ingredientIndex: number, amount: number) {
   pill.dataset.ingredientIndex = String(ingredientIndex)
   pill.dataset.amount = String(amount)
   pill.className = [
-    RECIPE_INGREDIENT_CHIP_CLASS,
-    'mx-0.5 cursor-pointer select-none align-baseline transition-colors hover:bg-brand-mint-hover',
+    isMobileVariant.value
+      ? 'group/pill inline-flex max-w-full items-center gap-1 rounded-full bg-brand-mint py-[3px] pr-1.5 pl-2 align-middle text-xs font-medium leading-[17px] text-brand-mint-foreground'
+      : RECIPE_INGREDIENT_CHIP_CLASS,
+    'mx-0.5 cursor-pointer select-none transition-colors hover:bg-brand-mint-hover',
+    isMobileVariant.value ? '' : 'align-baseline',
   ].join(' ')
 
   const textSpan = document.createElement('span')
   textSpan.textContent = getIngredientLabel(ingredientIndex, amount)
   pill.appendChild(textSpan)
+
+  if (isMobileVariant.value) {
+    textSpan.className = 'min-w-0 truncate'
+    const iconSpan = document.createElement('span')
+    iconSpan.className = 'shrink-0'
+    render(h(ChevronDown, {
+      'class': 'size-3 transition-transform group-data-[open=true]/pill:rotate-180',
+      'aria-hidden': 'true',
+    }), iconSpan)
+    pill.appendChild(iconSpan)
+  }
 
   return pill
 }
@@ -222,6 +261,8 @@ function handleEditorBlur() {
   isFocused.value = false
   saveCaretRange()
   syncDomToSegments()
+  // Offenes Zutat-Menü hält Chip- und Cursor-Referenzen: Neuaufbau erst nach dem Schließen
+  if (popoverOpen.value) return
   nextTick(() => {
     renderSegmentsToDom()
   })
@@ -471,17 +512,25 @@ function openFromButton() {
   popoverOpen.value = true
 }
 
+function resolveAmount(ingredientIndex: number) {
+  const recipeAmount = props.ingredients[ingredientIndex]?.amount
+  if (!isMobileVariant.value) return draftAmounts.value[ingredientIndex] ?? recipeAmount
+
+  // Mobile ohne Mengeneingabe: am Desktop gesetzte Teilmenge des Chips behalten, sonst volle Rezeptmenge
+  const pill = editingPillEl.value
+  return pill && Number(pill.dataset.ingredientIndex) === ingredientIndex
+    ? Number(pill.dataset.amount ?? 0)
+    : recipeAmount
+}
+
 function selectIngredient(ingredientIndex: number) {
   const el = editorRef.value
   if (!el) return
 
-  const amount = Math.max(
-    0,
-    Number(draftAmounts.value[ingredientIndex] ?? props.ingredients[ingredientIndex]?.amount ?? 1),
-  )
+  const amount = Math.max(0, Number(resolveAmount(ingredientIndex) ?? 1))
 
   if (editingPillEl.value && el.contains(editingPillEl.value)) {
-    const updatedPill = createPillElement(ingredientIndex, amount, false)
+    const updatedPill = createPillElement(ingredientIndex, amount)
     editingPillEl.value.replaceWith(updatedPill)
     editingPillEl.value = null
     popoverOpen.value = false
@@ -489,7 +538,7 @@ function selectIngredient(ingredientIndex: number) {
     return
   }
 
-  const newPill = createPillElement(ingredientIndex, amount, false)
+  const newPill = createPillElement(ingredientIndex, amount)
   const spaceNode = document.createTextNode(' ')
 
   if (mentionRange.value) {
@@ -541,8 +590,8 @@ function focusMenuItem(listIndex: number) {
   highlightedIndex.value = listIndex
   nextTick(() => {
     const input = amountInputRefs.value[item.index]
-    if (input) {
-      const row = input.closest<HTMLElement>('[role="button"]') ?? input
+    const row = menuRowRefs.value[item.index]
+    if (row) {
       if (listIndex === 0) {
         row.scrollIntoView({ block: 'start' })
       } else if (listIndex === filteredIngredients.value.length - 1) {
@@ -550,8 +599,12 @@ function focusMenuItem(listIndex: number) {
       } else {
         row.scrollIntoView({ block: 'nearest' })
       }
-      input.focus()
-      input.select()
+      if (input) {
+        input.focus()
+        input.select()
+      } else {
+        row.focus()
+      }
     }
   })
 }
@@ -616,9 +669,32 @@ function handleEditorKeydown(event: KeyboardEvent) {
   }
 }
 
+// Nur die Menüliste scrollen (kein scrollIntoView), damit die Seite dahinter stehen bleibt
+function scrollToSelectedIngredient() {
+  if (selectedIngredientIndex.value === null) return
+  const row = menuRowRefs.value[selectedIngredientIndex.value]
+  const viewport = row?.parentElement
+  if (!row || !viewport) return
+  viewport.scrollTop = row.offsetTop - viewport.offsetTop - (viewport.clientHeight - row.offsetHeight) / 2
+}
+
+watch([popoverOpen, editingPillEl], async ([isOpen, pill], [, previousPill]) => {
+  if (previousPill) delete previousPill.dataset.open
+  if (pill && isOpen) pill.dataset.open = 'true'
+  else if (pill) delete pill.dataset.open
+
+  if (!pill || !isOpen) return
+  await nextTick()
+  // Menühöhe steht erst fest, nachdem das Popover positioniert ist
+  requestAnimationFrame(scrollToSelectedIngredient)
+})
+
 watch(popoverOpen, (isOpen) => {
   if (!isOpen) {
     highlightedIndex.value = null
+    nextTick(() => {
+      if (!isFocused.value) renderSegmentsToDom()
+    })
   }
 })
 
@@ -644,6 +720,13 @@ function syncPillElementsFromProps() {
 watch(
   [() => props.ingredients, () => props.step.segments],
   () => {
+    // Zutat gelöscht: Chip-Anzahl passt nicht mehr zu den Segmenten → neu aufbauen
+    const chipCount = editorRef.value?.querySelectorAll('[data-ingredient-index]').length ?? 0
+    const segmentCount = props.step.segments.filter(segment => segment.type === 'ingredient').length
+    if (chipCount !== segmentCount) {
+      renderSegmentsToDom()
+      return
+    }
     if (usedIngredientCount.value === 0) return
     syncPillElementsFromProps()
   },
@@ -704,11 +787,17 @@ defineExpose({
 </script>
 
 <template>
-  <div :class="['group/step flex min-w-0 flex-col gap-2', !isLast ? 'pb-6' : 'pb-1']">
+  <div
+    :class="cn(
+      'group/step flex min-w-0 flex-col',
+      isMobileVariant ? 'gap-2.5' : ['gap-2', !isLast ? 'pb-6' : 'pb-1'],
+    )"
+  >
     <!-- Step Header: badge + title + remove action -->
-    <div class="flex min-h-7 items-center gap-3">
+    <div :class="cn('flex min-h-7 items-center', isMobileVariant ? 'gap-2.5' : 'gap-3')">
       <span
-        class="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-foreground"
+        :class="cn(isMobileVariant ? 'size-[26px]' : 'size-7')"
+        class="flex shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold tabular-nums text-foreground"
       >
         {{ stepNumber }}
       </span>
@@ -719,13 +808,39 @@ defineExpose({
         type="text"
         :placeholder="`Schritt ${stepNumber}`"
         aria-label="Titel des Schritts"
-        class="-mx-2 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-base font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:border-ring focus:bg-background focus:shadow-xs focus:ring-3 focus:ring-ring/50 dark:focus:bg-input/30"
+        class="-mx-2 h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-base font-semibold leading-6 text-foreground transition-[color,box-shadow,background-color,border-color] outline-none placeholder:font-normal placeholder:text-muted-foreground hover:border-border focus:field-focus focus:bg-background focus:shadow-xs dark:focus:bg-input/30"
         @input="emit('update:title', ($event.target as HTMLInputElement).value)"
         @keydown.enter.prevent="editorRef?.focus()"
       >
 
+      <DropdownMenu
+        v-if="canDelete && isMobileVariant"
+        @update:open="isOpen => { if (!isOpen) cancelConfirmDelete() }"
+      >
+        <DropdownMenuTrigger as-child>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            class="-my-1.5 -mr-2 size-11 shrink-0 text-muted-foreground"
+            :aria-label="`Aktionen für ${step.title || `Schritt ${stepNumber}`}`"
+          >
+            <MoreVertical class="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <MobileMenu>
+          <MobileMenuItem
+            state="destructive"
+            @select="handleMenuRemoveSelect"
+          >
+            <Trash2 />
+            {{ confirmingDelete ? 'Wirklich löschen?' : 'Schritt löschen' }}
+          </MobileMenuItem>
+        </MobileMenu>
+      </DropdownMenu>
+
       <Button
-        v-if="canDelete"
+        v-else-if="canDelete"
         type="button"
         :variant="confirmingDelete ? 'destructive' : 'ghost'"
         :size="confirmingDelete ? 'xs' : 'icon-sm'"
@@ -746,17 +861,23 @@ defineExpose({
     <!-- Step Editor Box + Popover -->
     <Popover v-model:open="popoverOpen">
       <div
-        class="group relative flex min-h-[96px] flex-col justify-between gap-2.5 rounded-lg border bg-background px-4 py-3.5 transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20"
+        :class="cn(
+          'group relative flex flex-col justify-between',
+          isMobileVariant
+            ? 'gap-1.5 rounded-xl border-[1.5px] p-3 transition-colors focus-within:field-focus'
+            : 'min-h-[96px] gap-2.5 rounded-lg border bg-background px-4 py-3.5 transition-shadow focus-within:field-focus',
+          isMobileVariant && (popoverOpen ? 'field-focus' : 'border-border'),
+        )"
       >
-        <div class="relative min-h-[56px]">
+        <div :class="cn('relative', !isMobileVariant && 'min-h-[56px]')">
           <PopoverAnchor
             class="pointer-events-none absolute"
-            :style="anchorStyle"
+            :style="popoverAnchorStyle"
           />
 
           <span
             v-if="isEmpty"
-            class="pointer-events-none absolute inset-0 text-sm leading-8 text-muted-foreground"
+            :class="cn('pointer-events-none absolute inset-0 text-muted-foreground', isMobileVariant ? 'text-[13px] leading-[19px]' : 'text-sm leading-8')"
           >
             Beschreibung hinzufügen ...
           </span>
@@ -788,7 +909,12 @@ defineExpose({
             role="textbox"
             aria-multiline="true"
             :aria-label="`Beschreibung für ${step.title || `Schritt ${stepNumber}`}`"
-            class="min-h-[56px] w-full text-base leading-8 text-foreground outline-none"
+            :class="cn(
+              'w-full text-foreground outline-none',
+              isMobileVariant
+                ? ['text-[13px]', isEmpty ? 'min-h-[19px] leading-[19px]' : 'leading-[31px]']
+                : 'min-h-[56px] text-base leading-8',
+            )"
             @focus="isFocused = true"
             @blur="handleEditorBlur"
             @input="handleEditorInput"
@@ -798,7 +924,23 @@ defineExpose({
           />
         </div>
 
+        <button
+          v-if="isMobileVariant && (!isEmpty || isFocused || popoverOpen)"
+          type="button"
+          class="relative inline-flex w-fit items-center gap-[3px] rounded-full bg-secondary px-2 py-[3px] text-xs font-medium leading-[17px] text-foreground outline-none after:absolute after:-inset-x-2 after:-inset-y-2.5 focus-visible:ring-2 focus-visible:ring-ring active:bg-secondary/70"
+          aria-label="Zutat einfügen"
+          @mousedown.prevent
+          @click="openFromButton"
+        >
+          <Plus
+            class="size-[11px]"
+            aria-hidden="true"
+          />
+          Zutat
+        </button>
+
         <div
+          v-if="!isMobileVariant"
           class="flex items-center justify-between gap-2"
         >
           <span
@@ -832,7 +974,11 @@ defineExpose({
         align="start"
         side="bottom"
         :side-offset="6"
-        class="w-[340px] overflow-hidden p-0"
+        :collision-padding="isMobileVariant ? 16 : 20"
+        :class="cn(
+          'overflow-hidden p-0',
+          isMobileVariant ? 'w-(--reka-popover-trigger-width) rounded-[16px] shadow-lg' : 'w-[340px]',
+        )"
         @open-auto-focus.prevent
       >
         <div
@@ -844,7 +990,8 @@ defineExpose({
 
         <MenuScrollContainer
           v-else
-          max-height="248px"
+          :max-height="isMobileVariant ? '264px' : '248px'"
+          :class="isMobileVariant ? 'p-1.5' : undefined"
           available-height-var="--reka-popover-content-available-height"
         >
           <div
@@ -857,30 +1004,52 @@ defineExpose({
           <div
             v-for="(ing, listIndex) in filteredIngredients"
             :key="ing.index"
+            :ref="el => { menuRowRefs[ing.index] = el as HTMLElement | null }"
             role="button"
             tabindex="0"
-            class="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary"
-            :class="{
-              'bg-secondary': selectedIngredientIndex === ing.index || highlightedIndex === listIndex,
-            }"
+            :class="cn(
+              'flex cursor-pointer items-center justify-between text-sm transition-colors hover:bg-secondary',
+              isMobileVariant ? 'min-h-[50px] gap-2.5 rounded-lg px-3 py-2' : 'gap-2 rounded-md px-2 py-1.5',
+              (selectedIngredientIndex === ing.index || highlightedIndex === listIndex) && 'bg-secondary',
+            )"
             @mouseenter="highlightedIndex = listIndex"
             @click="selectIngredient(ing.index)"
             @keydown.enter.prevent="selectIngredient(ing.index)"
+            @keydown.down.prevent="moveHighlight(1)"
+            @keydown.up.prevent="moveHighlight(-1)"
+            @keydown.escape.prevent.stop="closeAndFocusEditor()"
           >
-            <div class="flex min-w-0 flex-1 items-center gap-2">
+            <div :class="cn('flex min-w-0 flex-1 items-center', isMobileVariant ? 'gap-2.5' : 'gap-2')">
               <span
-                class="flex size-4 shrink-0 items-center justify-center rounded-full border"
-                :class="selectedIngredientIndex === ing.index
-                  ? 'border-4 border-primary bg-background'
-                  : 'border-border bg-background'"
+                :class="cn(
+                  'flex shrink-0 items-center justify-center rounded-full border bg-background',
+                  isMobileVariant ? 'size-[18px]' : 'size-4',
+                  selectedIngredientIndex === ing.index
+                    ? [isMobileVariant ? 'border-[5px]' : 'border-4', 'border-primary']
+                    : isMobileVariant ? 'border-[1.5px] border-muted-foreground' : 'border-border',
+                )"
               />
 
-              <span class="truncate text-foreground">
+              <span
+                :class="cn(
+                  'text-foreground',
+                  isMobileVariant ? 'line-clamp-2 leading-[18px]' : 'truncate',
+                  isMobileVariant && selectedIngredientIndex === ing.index && 'font-semibold',
+                )"
+              >
                 {{ ing.name }}
               </span>
             </div>
 
+            <span
+              v-if="isMobileVariant"
+              class="shrink-0 text-[13px] leading-[18px] tabular-nums text-foreground"
+            >
+              {{ ing.amount ? `${formatAmount(ing.amount)} ${ing.unit}` : '' }}
+            </span>
+
             <div
+              v-else
               class="flex shrink-0 items-center gap-2"
               @click.stop
             >
@@ -900,12 +1069,19 @@ defineExpose({
               />
 
               <span class="w-20 truncate text-xs text-muted-foreground">
-                von {{ ing.amount ?? 0 }} {{ ing.unit }}
+                von {{ formatAmount(ing.amount ?? 0) }} {{ ing.unit }}
               </span>
             </div>
           </div>
         </MenuScrollContainer>
       </PopoverContent>
     </Popover>
+
+    <p
+      v-if="isMobileVariant && usedIngredientCount > 0"
+      class="text-xs leading-[17px] text-muted-foreground"
+    >
+      {{ usedIngredientCount }} {{ usedIngredientCount === 1 ? 'Zutat' : 'Zutaten' }} verknüpft
+    </p>
   </div>
 </template>

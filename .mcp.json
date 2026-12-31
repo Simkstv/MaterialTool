@@ -12,5 +12,20 @@
         "--browser-url=http://127.0.0.1:9222"
       ]
     }
+  },
+  "mcpServers": {
+    "figma": {
+      "type": "http",
+      "url": "https://mcp.figma.com/mcp"
+    },
+    "chrome_devtools_9222": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--autoConnect",
+        "--userDataDir=${HOME}/Library/Application Support/Dia/User Data"
+      ]
+    }
   }
 }

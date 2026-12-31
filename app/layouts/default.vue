@@ -49,6 +49,7 @@ useRealtimeEvents({
   },
   onReconnect() { void refreshOrganizationContext() },
 })
+const { hidden: bottomNavHidden } = useMobileBottomNav()
 const showMobileBottomNav = computed(() => !route.meta.hideMobileBottomNav)
 const isFixedMobileLayout = computed(() => Boolean(route.meta.fixedMobileLayout))
 const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
@@ -85,7 +86,7 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
     </SidebarInset>
 
     <MobileBottomNav
-      v-if="showMobileBottomNav"
+      v-if="showMobileBottomNav && !bottomNavHidden"
       class="md:hidden"
     />
 

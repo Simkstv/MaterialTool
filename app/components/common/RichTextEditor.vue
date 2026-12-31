@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     :class="cn(
-      'group flex flex-col rounded-lg border border-border bg-background transition-shadow focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-ring/20',
+      'group flex flex-col rounded-lg border border-border bg-background transition-shadow focus-within:field-focus',
       props.compact ? 'px-4 py-2.5' : 'gap-4 px-4 pt-3.5 pb-3',
     )"
   >

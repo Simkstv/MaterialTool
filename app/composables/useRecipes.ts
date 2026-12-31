@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, watch } from 'vue'
+import { computed, getCurrentInstance, onMounted, onScopeDispose, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -305,13 +305,22 @@ export function useRecipes() {
     'recipes-demo-loaded',
     () => false,
   )
-  if (import.meta.dev && frontendOnly && !demoRecipesLoaded.value && sharedRecipes.value.length === 0) {
+  const loadDemoRecipes = () => {
+    if (demoRecipesLoaded.value || sharedRecipes.value.length > 0) return
     demoRecipesLoaded.value = true
     void import('@/mocks/recipes').then(({ INITIAL_RECIPES }) => {
       if (sharedRecipes.value.length === 0) {
         sharedRecipes.value = structuredClone(INITIAL_RECIPES)
       }
     })
+  }
+  if (import.meta.dev && import.meta.client && frontendOnly && !demoRecipesLoaded.value && sharedRecipes.value.length === 0) {
+    if (getCurrentInstance()) {
+      onMounted(loadDemoRecipes)
+    }
+    else {
+      loadDemoRecipes()
+    }
   }
   const customRecipeTags = useScopedFeatureState<string[]>('recipe-tags', () => [])
   const recipesStatus = useScopedFeatureState<'idle' | 'loading' | 'ready' | 'error'>(
