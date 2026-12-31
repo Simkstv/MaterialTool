@@ -29,3 +29,6 @@ Thumbs.db
 
 # Local configuration
 **/appsettings.Local.json
+
+# SSH-Schlüssel
+/MaterialTool
