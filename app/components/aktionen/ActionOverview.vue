@@ -1007,7 +1007,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
         v-if="props.actionCard"
         type="button"
         aria-label="Aktionskarte gestalten"
-        class="block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="relative block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         @click="emit('editCard')"
       >
         <ActionCard
@@ -1016,6 +1016,13 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
           :interactive="false"
           :disable-transition="true"
         />
+        <!-- Mobile: sichtbarer Hinweis, dass die Karte gestaltet werden kann -->
+        <span
+          class="absolute -top-2 -right-2 z-20 flex size-9 items-center justify-center rounded-full bg-background text-foreground shadow-md md:hidden"
+          aria-hidden="true"
+        >
+          <Pencil class="size-4" />
+        </span>
       </button>
 
       <!-- ToDos -->

@@ -41,16 +41,17 @@ const emit = defineEmits<{
         aria-hidden="true"
       />
 
-      <DrawerHeader class="p-0 pb-4 text-left">
+      <DrawerHeader :class="cn('p-0 pb-4 text-left', $slots['header-action'] && 'flex-row items-center justify-between gap-3')">
         <DrawerTitle class="text-lg font-semibold leading-6 text-foreground">
           {{ title }}
         </DrawerTitle>
         <DrawerDescription class="sr-only">
           {{ description || title }}
         </DrawerDescription>
+        <slot name="header-action" />
       </DrawerHeader>
 
-      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div class="-mx-5 flex min-h-0 flex-1 flex-col overflow-y-auto px-5">
         <slot />
       </div>
 

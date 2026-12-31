@@ -6,7 +6,7 @@ defineProps<{
 
 <template>
   <h2
-    class="sticky top-[var(--page-header-sticky-offset,3.0625rem)] z-10 bg-background pt-4 pb-2 text-xl font-semibold tracking-tight text-foreground/85 tabular-nums md:top-0 md:text-2xl"
+    class="sticky top-[var(--page-header-content-offset,3.0625rem)] z-10 bg-background pt-2 pb-2 text-xl font-semibold tracking-tight text-foreground/85 tabular-nums md:top-0 md:pt-4 md:text-2xl"
   >
     {{ year }}
     <span

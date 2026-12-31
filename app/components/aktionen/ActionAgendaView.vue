@@ -250,13 +250,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex w-full flex-col gap-6 pb-12">
+  <div class="-mx-1 flex flex-col gap-6 pb-36 md:mx-0 md:w-full md:pb-12">
     <div
       v-for="group in yearGroups"
       :key="group.year"
       :ref="(el) => setYearRef(group.year, el)"
       :data-year-group="group.year"
-      class="flex scroll-mt-[var(--page-header-sticky-offset,3.0625rem)] flex-col gap-2 md:scroll-mt-0"
+      class="flex scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+1.25rem)] flex-col gap-2 md:scroll-mt-0"
     >
       <!-- Sticky Year Divider that stays pinned while scrolling through its months -->
       <ActionYearHeading :year="group.year" />
@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
         :data-month-key="block.key"
         :data-year="block.year"
         :class="cn(
-          'group/month flex scroll-mt-40 flex-col gap-2.5 md:scroll-mt-14',
+          'group/month flex scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+5rem)] flex-col gap-2.5 md:scroll-mt-14',
           block.monthIndex === 0 ? 'pt-1' : 'pt-2.5',
         )"
       >
@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
           <div
             v-if="entry.kind === 'today'"
             :ref="setTodayRef"
-            class="flex scroll-mt-44 items-center gap-3 py-1 md:scroll-mt-24 md:gap-4"
+            class="flex scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+6rem)] items-center gap-3 py-1 md:scroll-mt-24 md:gap-4"
             role="separator"
             :aria-label="todayAriaLabel"
           >
@@ -319,7 +319,7 @@ onBeforeUnmount(() => {
           <div
             v-else
             :ref="(el) => setActionRef(entry.action.id, el)"
-            class="flex scroll-mt-44 items-center gap-3 md:scroll-mt-16 md:gap-4"
+            class="flex scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+6rem)] items-center gap-3 md:scroll-mt-16 md:gap-4"
           >
             <!-- Slim range-aware date anchor (hides duplicate start date like Google Calendar) -->
             <div class="flex w-[68px] shrink-0 flex-col justify-center">

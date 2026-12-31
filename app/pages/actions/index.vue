@@ -17,6 +17,8 @@ import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPay
 import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionYearCalendar from '@/components/aktionen/ActionYearCalendar.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import MobileFilterModal from '@/components/common/MobileFilterModal.vue'
+import MobileSearchFilterBar from '@/components/common/MobileSearchFilterBar.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -244,7 +246,9 @@ watch(viewMode, (mode, prevMode) => {
   }
 })
 
+const isLeaving = ref(false)
 onBeforeRouteLeave(() => {
+  isLeaving.value = true
   cancelPendingRestoreRaf()
   saveCurrentScrollPosition()
 })
@@ -318,6 +322,9 @@ function handleActionFilterToggle({ groupKey, value }: { groupKey: string, value
   }
 }
 
+const mobileFilterOpen = ref(false)
+const mobileSearchFocused = ref(false)
+
 const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
 
 const activeFilterCount = computed(() =>
@@ -383,6 +390,10 @@ function toggleScope(scope: ActionScope, checked: boolean) {
 
 function resetFilters() {
   searchQuery.value = ''
+  resetFilterSheet()
+}
+
+function resetFilterSheet() {
   selectedScopes.value = []
   onlyInPlanning.value = false
 }
@@ -551,6 +562,9 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     v-model="viewMode"
     title="Aktionen/Lager"
     :tabs="viewTabs"
+    hide-tab-actions-on-mobile
+    sticky-tab-nav
+    mobile-variant="tonal"
   >
     <template #actions>
       <Button
@@ -571,12 +585,13 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         Aktion anlegen
       </Button>
       <Button
-        size="icon-sm"
-        class="md:hidden"
+        variant="ghost"
+        size="icon"
+        class="size-11 rounded-xl md:hidden"
         aria-label="Aktion anlegen"
         @click="openCreateDialog()"
       >
-        <Plus class="size-4" />
+        <Plus class="size-[22px]" />
       </Button>
     </template>
 
@@ -679,6 +694,30 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         </TabsContent>
       </template>
     </div>
+
+    <!-- Mobile: Suche und Filter unten (gleiches Muster wie im Kochbuch) -->
+    <ClientOnly>
+      <Teleport to="body">
+        <MobileSearchFilterBar
+          v-if="!mobileFilterOpen && !createModalOpen && joinTarget === null && !isLeaving"
+          v-model="searchQuery"
+          v-model:focused="mobileSearchFocused"
+          placeholder="Aktion suchen…"
+          aria-label="Aktionen durchsuchen"
+          :filter-count="activeFilterCount"
+          @filter-click="mobileFilterOpen = true"
+        />
+      </Teleport>
+    </ClientOnly>
+
+    <MobileFilterModal
+      v-model:open="mobileFilterOpen"
+      :groups="actionFilterGroups"
+      description="Aktionen nach Status und Ebene oder Stufe filtern"
+      :submit-label="`${filteredAllActions.length} ${filteredAllActions.length === 1 ? 'Aktion' : 'Aktionen'} anzeigen`"
+      @toggle="handleActionFilterToggle"
+      @reset="resetFilterSheet"
+    />
 
     <ActionFormModal
       v-model:open="createModalOpen"

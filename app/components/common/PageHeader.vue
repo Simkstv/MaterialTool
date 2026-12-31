@@ -82,9 +82,18 @@ const selectedTab = computed({
 })
 
 const titleRowRef = ref<HTMLElement | null>(null)
+const tabHeaderRef = ref<HTMLElement | null>(null)
 const tabScrollRef = ref<HTMLElement | null>(null)
 const isStickyVisible = ref(false)
 const stickyOffsetPx = ref(49)
+const tabHeaderHeightPx = ref(44)
+/** Oberkante für Inhalte, die unter Titel und (falls sticky) Tab-Nav stehen bleiben */
+const contentOffsetPx = computed(() =>
+  stickyOffsetPx.value + (props.stickyTabNav ? tabHeaderHeightPx.value : 0),
+)
+/** Auf Seiten mit fixem Mobile-Layout scrollt der Inhalt selbst, sonst der Container des Layouts */
+const route = useRoute()
+const fillsFixedLayout = computed(() => props.stickyTabNav && Boolean(route.meta.fixedMobileLayout))
 const canScrollTabsLeft = ref(false)
 const canScrollTabsRight = ref(false)
 let scrollContainer: HTMLElement | null = null
@@ -98,6 +107,7 @@ function updateStickyOffset() {
     ? Number.parseFloat(getComputedStyle(scrollContainer).paddingTop) || 0
     : titleMarginTop
   stickyOffsetPx.value = Math.max(0, Math.round(titleRowRef.value.offsetHeight - containerPaddingTop))
+  tabHeaderHeightPx.value = tabHeaderRef.value?.offsetHeight ?? 0
 }
 
 function updateScrollState() {
@@ -145,6 +155,7 @@ onMounted(() => {
       updateStickyOffset()
     })
     titleResizeObserver.observe(titleRowRef.value)
+    if (tabHeaderRef.value) titleResizeObserver.observe(tabHeaderRef.value)
   }
 
   updateTabScrollFades()
@@ -171,9 +182,12 @@ onBeforeUnmount(() => {
     v-model="selectedTab"
     :class="cn(
       'flex w-full min-w-0 flex-col gap-0 md:min-h-0 md:flex-1',
-      props.stickyTabNav ? 'min-h-0 flex-1' : 'min-h-full',
+      fillsFixedLayout ? 'min-h-0 flex-1' : 'min-h-full',
     )"
-    :style="{ '--page-header-sticky-offset': `${stickyOffsetPx}px` }"
+    :style="{
+      '--page-header-sticky-offset': `${stickyOffsetPx}px`,
+      '--page-header-content-offset': `${contentOffsetPx}px`,
+    }"
   >
 
     <!-- Title and primary actions: single sticky row on mobile (zero duplicate slots, zero scroll drift) -->
@@ -188,6 +202,7 @@ onBeforeUnmount(() => {
           ? 'border-border'
           : 'border-transparent',
         props.mobileVariant === 'tonal' && 'dark:bg-background',
+        props.mobileVariant === 'tonal' && props.stickyTabNav && 'border-transparent',
       )"
     >
 
@@ -305,6 +320,7 @@ onBeforeUnmount(() => {
     </div>
 
     <header
+      ref="tabHeaderRef"
       :class="cn(
         'flex shrink-0 flex-col bg-background md:gap-4 md:pt-4',
         props.stickyTabNav
@@ -445,6 +461,16 @@ onBeforeUnmount(() => {
         </div>
 
       </div>
+
+      <!-- Weicher Übergang, wenn Inhalt unter der stehenden Tab-Nav durchscrollt -->
+      <div
+        v-if="props.mobileVariant === 'tonal' && props.stickyTabNav"
+        :class="cn(
+          'pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-background to-transparent transition-opacity duration-150 md:hidden',
+          isStickyVisible ? 'opacity-100' : 'opacity-0',
+        )"
+        aria-hidden="true"
+      />
 
     </header>
 

@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 
+import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionIconMenu from '@/components/aktionen/ActionIconMenu.vue'
 import ActionCardEditor from '@/components/aktionen/ActionCardEditor.vue'
 import AppModal from '@/components/common/AppModal.vue'
+import MobileModal from '@/components/common/MobileModal.vue'
 import { Button } from '@/components/ui/button'
 import { useActionStickers } from '@/composables/useActionStickers'
+import { useCardFlight } from '@/composables/useCardFlight'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import {
   normalizeActionStickersForApi,
@@ -14,11 +19,14 @@ import {
 import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import type { ActionItem } from '@/lib/actionsData'
 import type { ActionSticker } from '@/lib/actionStickers'
+import { cn } from '@/lib/utils'
 
 const open = defineModel<boolean>('open', { required: true })
 
 const props = defineProps<{
   action: ActionItem | null
+  /** Mobile: Karte in der Liste, die in den Editor gleitet (1,68:1). Ohne sie öffnet das Sheet normal. */
+  origin?: HTMLElement | null
   saveStickers?: (
     actionId: string,
     stickers: ActionSticker[],
@@ -54,6 +62,47 @@ watch(
   },
   { immediate: true },
 )
+
+// ---------------------------------------------------------------------------
+// Mobile: Das Sheet schiebt sich hinter die Karte, die Karte gleitet an ihren Platz
+// ---------------------------------------------------------------------------
+const MOBILE_CARD_WIDTH = 310
+const MOBILE_SHEET_PADDING = 40
+
+const isMobile = useMediaQuery('(max-width: 767px)')
+const editorRef = ref<InstanceType<typeof ActionCardEditor> | null>(null)
+const flyingCardRef = ref<HTMLElement | null>(null)
+const flight = useCardFlight({
+  getTargetElement: () => editorRef.value?.getCardElement() ?? null,
+  flyingElement: flyingCardRef,
+})
+const {
+  sheetOpen,
+  isActive: isFlightActive,
+  isFlying,
+  scrimVisible,
+  flyingStyle,
+} = flight
+
+watch(open, (isOpen) => {
+  if (!isOpen) {
+    void flight.close()
+    return
+  }
+  if (!isMobile.value) return
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (props.origin && !reducedMotion) {
+    void flight.open(props.origin, Math.min(MOBILE_CARD_WIDTH, window.innerWidth - MOBILE_SHEET_PADDING))
+  }
+  else {
+    sheetOpen.value = true
+  }
+})
+
+const mobileContentClass = computed(() => cn(
+  'h-[calc(100dvh-40px)] data-[swipe-direction=down]:max-h-[calc(100dvh-40px)]',
+  isFlightActive.value && '[--drawer-enter-duration:500ms] [--drawer-leave-duration:400ms]',
+))
 
 async function handleSave() {
   if (!props.action || saving.value) return
@@ -107,7 +156,102 @@ function handleCancel() {
 </script>
 
 <template>
+  <template v-if="isMobile">
+    <MobileModal
+      :open="sheetOpen"
+      title="Card gestalten"
+      :show-overlay="!isFlightActive"
+      :content-class="mobileContentClass"
+      @update:open="(isOpen) => !isOpen && handleCancel()"
+    >
+      <template #header-action>
+        <ActionIconMenu
+          v-model="draftIcon"
+          :color="draftColor"
+          :disabled="saving"
+        />
+      </template>
+
+      <p
+        v-if="saveError"
+        role="alert"
+        class="shrink-0 rounded-lg bg-destructive/10 px-4 py-2 text-center text-sm text-destructive"
+      >
+        {{ saveError }}
+      </p>
+
+      <ActionCardEditor
+        v-if="props.action"
+        ref="editorRef"
+        v-model:icon="draftIcon"
+        v-model:color="draftColor"
+        v-model:stickers="draftStickers"
+        v-model:stickers-open="stickersOpen"
+        :action="props.action"
+        :active="open"
+        :saving="saving"
+        :hide-card="isFlying"
+        mode="standalone"
+        layout="sheet"
+        card-width-class="w-[310px] max-w-full"
+      />
+
+      <template #footer>
+        <Button
+          type="button"
+          variant="secondary"
+          class="h-12 flex-1 rounded-xl text-sm font-semibold"
+          :disabled="saving"
+          @click="handleCancel"
+        >
+          Abbrechen
+        </Button>
+        <Button
+          type="button"
+          class="h-12 flex-1 rounded-xl text-sm font-semibold"
+          :disabled="saving"
+          @click="handleSave"
+        >
+          {{ saving ? 'Wird gespeichert …' : 'Speichern' }}
+        </Button>
+      </template>
+    </MobileModal>
+
+    <Teleport to="body">
+      <Transition
+        appear
+        enter-active-class="transition-opacity duration-200 ease-out"
+        enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-300 ease-in"
+        leave-to-class="opacity-0"
+      >
+        <div
+          v-if="scrimVisible"
+          class="fixed inset-0 z-50 bg-black/32"
+          aria-hidden="true"
+        />
+      </Transition>
+      <div
+        v-if="isFlying && props.action"
+        ref="flyingCardRef"
+        class="pointer-events-none fixed top-0 left-0 z-[60] aspect-[1.68/1] origin-top-left will-change-transform"
+        :style="flyingStyle"
+        aria-hidden="true"
+      >
+        <ActionCard
+          :action="props.action"
+          size="compact"
+          :interactive="false"
+          disable-transition
+          :enable-tilt="false"
+          elevated
+        />
+      </div>
+    </Teleport>
+  </template>
+
   <AppModal
+    v-else
     v-model:open="open"
     title="Card gestalten"
     size="lg"

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { berlinCalendarDate } from '@/lib/format'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { ExternalLink, KeyRound, Plus, Sticker, X } from '@lucide/vue'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionYearHeading from '@/components/aktionen/ActionYearHeading.vue'
 import { useActionJoin } from '@/composables/useActionJoin'
+import { useLongPress } from '@/composables/useLongPress'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -35,9 +37,18 @@ interface CalendarMonthCell {
   stackPreview: ActionItem[]
 }
 
+/** Mobile: eine Zeile für aufeinanderfolgende Monate ohne Aktionen */
+interface EmptyMonthRun {
+  key: string
+  label: string
+  isCurrent: boolean
+}
+
 interface CalendarYearGroup {
   year: number
   months: CalendarMonthCell[]
+  /** Leere Abschnitte, abgelegt unter dem Schlüssel ihres ersten Monats */
+  emptyRuns: Map<string, EmptyMonthRun>
 }
 
 const props = defineProps<{
@@ -73,10 +84,22 @@ watch(stickerModalAction, (action) => {
   }
 })
 
-function openStickerModal(action: ActionItem) {
+const stickerModalOrigin = shallowRef<HTMLElement | null>(null)
+
+function openStickerModal(action: ActionItem, origin: HTMLElement | null = null) {
+  stickerModalOrigin.value = origin
   stickerModalActionId.value = action.id
   stickerModalOpen.value = true
 }
+
+// Mobile: Gedrückthalten öffnet direkt die Kartengestaltung statt eines Kontextmenüs
+const isMobile = useMediaQuery('(max-width: 767px)')
+const { longPressHandlers } = useLongPress<ActionItem>({
+  enabled: isMobile,
+  onLongPress: (action, element) => {
+    if (action.canAccess !== false) openStickerModal(action, element)
+  },
+})
 
 const { joinTarget, requestJoin } = useActionJoin()
 
@@ -91,6 +114,26 @@ function openActionDetail(action: ActionItem) {
     return
   }
   navigateTo(`/actions/${action.id}`)
+}
+
+/** Der aktuelle Monat bleibt immer eine eigene Zeile, damit der Einstieg dort landet */
+function buildEmptyRuns(months: CalendarMonthCell[]): Map<string, EmptyMonthRun> {
+  const runs = new Map<string, EmptyMonthRun>()
+  let start: CalendarMonthCell | null = null
+  for (const [idx, cell] of months.entries()) {
+    if (cell.actions.length > 0) {
+      start = null
+      continue
+    }
+    if (!start || cell.isCurrent) start = cell
+    runs.set(start.key, {
+      key: start.key,
+      label: start === cell ? cell.label : `${start.label} – ${cell.label}`,
+      isCurrent: cell.isCurrent,
+    })
+    if (cell.isCurrent || idx === months.length - 1) start = null
+  }
+  return runs
 }
 
 const yearGroups = computed<CalendarYearGroup[]>(() => {
@@ -123,7 +166,7 @@ const yearGroups = computed<CalendarYearGroup[]>(() => {
         stackPreview,
       }
     })
-    return { year, months }
+    return { year, months, emptyRuns: buildEmptyRuns(months) }
   })
 })
 
@@ -152,6 +195,7 @@ const panelAnchorStyle = useState<Record<string, string>>('action-calendar-panel
 const yearGroupRefs = new Map<number, HTMLElement>()
 const yearGridRefs = new Map<number, HTMLElement>()
 const monthRefs = new Map<string, HTMLElement>()
+const emptyRunRefs = new Map<string, HTMLElement>()
 const stackRefs = new Map<string, HTMLElement>()
 const stackLayerRefs = new Map<string, HTMLElement>()
 const overlayShellRef = ref<HTMLElement | null>(null)
@@ -173,6 +217,11 @@ function setYearGridRef(year: number, el: unknown) {
 function setMonthRef(monthKey: string, el: unknown) {
   if (el instanceof HTMLElement) monthRefs.set(monthKey, el)
   else monthRefs.delete(monthKey)
+}
+
+function setEmptyRunRef(monthKey: string, el: unknown) {
+  if (el instanceof HTMLElement) emptyRunRefs.set(monthKey, el)
+  else emptyRunRefs.delete(monthKey)
 }
 
 function setStackRef(monthKey: string, el: unknown) {
@@ -490,7 +539,10 @@ function scrollToMonth(year: number, monthIndex: number, behavior: ScrollBehavio
     scrollToYear(year, behavior)
     return
   }
-  const target = monthRefs.get(`${year}-${monthIndex}`) ?? yearGroupRefs.get(year)
+  const key = `${year}-${monthIndex}`
+  // Leere Monate sind mobil ausgeblendet; dort steht stattdessen die Sammelzeile
+  const target = [monthRefs.get(key), emptyRunRefs.get(key), yearGroupRefs.get(year)]
+    .find(el => el && el.getClientRects().length > 0)
   if (target) {
     target.scrollIntoView({ behavior, block: 'start' })
   }
@@ -506,9 +558,22 @@ function scrollToInitialPosition(year: number, behavior: ScrollBehavior = 'insta
   }
 }
 
+// Kommen die Aktionen erst nach dem Einstieg an, verschieben sie mobil die Monate darüber
+watch(() => props.actions.length, (count, previous) => {
+  if (previous !== 0 || count === 0 || props.skipInitialScroll || openMonthKey.value !== null) return
+  nextTick(() => scrollToInitialPosition(activeYear.value, 'instant'))
+})
+
 defineExpose({ scrollToYear, scrollToMonth, scrollToInitialPosition })
 
+let stickerModalWasOpen = false
+watch(stickerModalOpen, (isOpen) => {
+  stickerModalWasOpen = isOpen
+}, { flush: 'post' })
+
 function handleKeydown(event: KeyboardEvent) {
+  // Die Zurück-Geste löst Escape aus und soll mobil nur die Kartengestaltung schließen
+  if (isMobile.value && stickerModalWasOpen) return
   if (event.key === 'Escape' && openMonthKey.value !== null) {
     closeMonthOverlay()
   }
@@ -557,13 +622,13 @@ function getStackLayerClass(index: number, total: number): string {
 </script>
 
 <template>
-  <div class="flex flex-col gap-10 pb-12">
+  <div class="-mx-1 flex flex-col gap-6 pb-36 md:mx-0 md:gap-10 md:pb-12">
     <div
       v-for="group in yearGroups"
       :key="group.year"
       :ref="(el) => setYearGroupRef(group.year, el)"
       :data-calendar-year-group="group.year"
-      class="flex scroll-mt-[var(--page-header-sticky-offset,3.0625rem)] flex-col gap-2 md:scroll-mt-0"
+      class="flex scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+1.25rem)] flex-col gap-2 md:scroll-mt-0"
     >
       <!-- Shared sticky year heading with fade gradient (same as Terminübersicht) -->
       <ActionYearHeading :year="group.year" />
@@ -571,16 +636,42 @@ function getStackLayerClass(index: number, total: number): string {
       <!-- 4 x 3 Month Grid (free-scrolling, crisp 1px outline, capped 3-card stack) -->
       <div
         :ref="(el) => setYearGridRef(group.year, el)"
-        class="isolate grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4"
+        class="isolate grid grid-cols-1 gap-4 sm:grid-cols-2 md:gap-3.5 lg:grid-cols-4"
       >
-        <section
+        <template
           v-for="cell in group.months"
           :key="cell.key"
+        >
+        <!-- Mobile: leere Monate zu einer ruhigen Zeile zusammengefasst -->
+        <div
+          v-if="group.emptyRuns.has(cell.key)"
+          :ref="(el) => setEmptyRunRef(cell.key, el)"
+          :aria-current="group.emptyRuns.get(cell.key)!.isCurrent ? 'date' : undefined"
+          class="col-span-full flex h-10 scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+4.25rem)] items-center justify-between gap-3 md:hidden"
+        >
+          <span
+            :class="cn(
+              'flex min-w-0 items-center gap-1.5 text-[11px] font-semibold leading-4 tracking-[0.06em]',
+              group.emptyRuns.get(cell.key)!.isCurrent ? 'text-foreground' : 'text-muted-foreground',
+            )"
+          >
+            <span
+              v-if="group.emptyRuns.get(cell.key)!.isCurrent"
+              aria-hidden="true"
+              class="size-1.5 shrink-0 rounded-full bg-primary"
+            />
+            {{ group.emptyRuns.get(cell.key)!.label }}
+          </span>
+          <span class="shrink-0 text-xs leading-4 text-muted-foreground">keine Aktionen</span>
+        </div>
+
+        <section
           :ref="(el) => setMonthRef(cell.key, el)"
           :aria-current="cell.isCurrent ? 'date' : undefined"
           :class="cn(
-            'group/month flex min-h-[212px] scroll-mt-[calc(var(--page-header-sticky-offset,3.0625rem)+4rem)] flex-col gap-3 rounded-2xl border border-border p-3.5 md:scroll-mt-[4.5rem]',
-            cell.isCurrent && 'border-primary/40 bg-muted/40 ring-1 ring-primary/15',
+            'group/month flex scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+5rem)] flex-col gap-2 md:min-h-[212px] md:scroll-mt-[4.5rem] md:gap-3 md:rounded-2xl md:border md:border-border md:p-3.5',
+            cell.isCurrent && 'md:border-primary/40 md:bg-muted/40 md:ring-1 md:ring-primary/15',
+            cell.actions.length === 0 && 'max-md:hidden',
             openMonthKey === cell.key && 'invisible',
           )"
         >
@@ -640,8 +731,11 @@ function getStackLayerClass(index: number, total: number): string {
             class="flex flex-1 items-end"
           >
             <ContextMenu>
-              <ContextMenuTrigger as-child>
-                <div class="aspect-[1.68/1] w-full">
+              <ContextMenuTrigger as-child :disabled="isMobile">
+                <div
+                  class="aspect-[1.68/1] w-full max-md:select-none"
+                  v-on="longPressHandlers(cell.actions[0]!)"
+                >
                   <ActionCard
                     :action="cell.actions[0]!"
                     size="compact"
@@ -693,6 +787,7 @@ function getStackLayerClass(index: number, total: number): string {
             </div>
           </button>
         </section>
+        </template>
       </div>
     </div>
 
@@ -776,8 +871,11 @@ function getStackLayerClass(index: number, total: number): string {
               class="relative flex aspect-[1.68/1] w-full max-w-full flex-col rounded-xl bg-background"
             >
               <ContextMenu>
-                <ContextMenuTrigger as-child>
-                  <div class="h-full w-full">
+                <ContextMenuTrigger as-child :disabled="isMobile">
+                  <div
+                    class="h-full w-full max-md:select-none"
+                    v-on="longPressHandlers(action)"
+                  >
                     <ActionCard
                       :action="action"
                       size="compact"
@@ -804,6 +902,7 @@ function getStackLayerClass(index: number, total: number): string {
     <ActionStickerModal
       v-model:open="stickerModalOpen"
       :action="stickerModalAction"
+      :origin="stickerModalOrigin"
       :save-stickers="props.saveStickers"
     />
   </div>

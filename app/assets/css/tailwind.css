@@ -453,11 +453,11 @@
 }
 
 [data-slot="drawer-content"][data-state="open"] {
-  animation: sheet-slide-in 300ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+  animation: sheet-slide-in var(--drawer-enter-duration, 300ms) cubic-bezier(0.32, 0.72, 0, 1) backwards;
 }
 
 [data-slot="drawer-content"][data-state="closed"] {
-  animation: drawer-slide-out 150ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+  animation: drawer-slide-out var(--drawer-leave-duration, 150ms) cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 [data-slot="drawer-content"][data-swiping] {

@@ -4,10 +4,14 @@ import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
   contentClass?: string
-  fadeSize?: 'sm' | 'md'
+  /** `lg` läuft unten weiter aus als oben (z. B. über den Buttons eines Sheets) */
+  fadeSize?: 'sm' | 'md' | 'lg'
+  /** Fläche, in die der Inhalt ausläuft */
+  surface?: 'background' | 'popover'
 }>(), {
   contentClass: '',
   fadeSize: 'md',
+  surface: 'background',
 })
 
 const scrollerRef = ref<HTMLElement | null>(null)
@@ -43,6 +47,7 @@ onBeforeUnmount(() => {
 })
 
 const fadeHeightClass = props.fadeSize === 'sm' ? 'h-8' : 'h-12'
+const fadeColorClass = props.surface === 'popover' ? 'from-popover via-popover/75' : 'from-background via-background/75'
 </script>
 
 <template>
@@ -51,7 +56,8 @@ const fadeHeightClass = props.fadeSize === 'sm' ? 'h-8' : 'h-12'
     <div
       aria-hidden="true"
       :class="cn(
-        'pointer-events-none absolute inset-x-0 top-0 z-10 bg-linear-to-b from-background via-background/75 to-transparent transition-opacity duration-200',
+        'pointer-events-none absolute inset-x-0 top-0 z-10 bg-linear-to-b to-transparent transition-opacity duration-200',
+        fadeColorClass,
         fadeHeightClass,
         canScrollUp ? 'opacity-100' : 'opacity-0',
       )"
@@ -73,8 +79,9 @@ const fadeHeightClass = props.fadeSize === 'sm' ? 'h-8' : 'h-12'
     <div
       aria-hidden="true"
       :class="cn(
-        'pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-linear-to-t from-background via-background/75 to-transparent transition-opacity duration-200',
-        fadeHeightClass,
+        'pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-linear-to-t to-transparent transition-opacity duration-200',
+        fadeColorClass,
+        props.fadeSize === 'lg' ? 'h-16' : fadeHeightClass,
         canScrollDown ? 'opacity-100' : 'opacity-0',
       )"
     />

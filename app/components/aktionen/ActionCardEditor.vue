@@ -5,11 +5,15 @@ import { toast } from 'vue-sonner'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionColorPicker from '@/components/aktionen/ActionColorPicker.vue'
+import ActionStickerPalette from '@/components/aktionen/ActionStickerPalette.vue'
+import HorizontalScrollFade from '@/components/common/HorizontalScrollFade.vue'
 import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
+import ScrollFadeArea from '@/components/common/ScrollFadeArea.vue'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
+import { useDeviceTilt } from '@/composables/useDeviceTilt'
 import { MAX_ACTION_STICKERS } from '@/lib/actionsApiModel'
 import type { ActionItem } from '@/lib/actionsData'
 import {
@@ -22,8 +26,6 @@ import {
 import {
   clampStickerScale,
   createStickerId,
-  CURATED_STICKER_EMOJIS,
-  CUSTOM_STICKERS,
   getStickerBitmapUrl,
   getStickerLabel,
   randomStickerAngle,
@@ -40,6 +42,10 @@ const stickersOpen = defineModel<boolean>('stickersOpen', { default: false })
 const props = withDefaults(defineProps<{
   action: ActionItem
   mode?: 'collapsible' | 'standalone'
+  /** `sheet` = Mobile: Karte schwebt frei, Farben und Sticker liegen direkt im Bottom Sheet */
+  layout?: 'panel' | 'sheet'
+  /** Blendet die Karte aus, solange sie noch in den Editor hinein- oder herausgleitet */
+  hideCard?: boolean
   saving?: boolean
   cardWidthClass?: string
   stickerGridColsClass?: string
@@ -47,6 +53,8 @@ const props = withDefaults(defineProps<{
   active?: boolean
 }>(), {
   mode: 'collapsible',
+  layout: 'panel',
+  hideCard: false,
   saving: false,
   cardWidthClass: 'w-[300px] sm:w-[348px]',
   stickerGridColsClass: 'grid-cols-6',
@@ -54,6 +62,7 @@ const props = withDefaults(defineProps<{
   active: true,
 })
 
+const isSheet = computed(() => props.layout === 'sheet')
 const showStickerPanel = computed(() => stickersOpen.value)
 
 const iconPopoverOpen = ref(false)
@@ -126,9 +135,16 @@ interface FlyingTrashSticker {
 const flyingTrashSticker = ref<FlyingTrashSticker | null>(null)
 const isTrashSwallowing = ref(false)
 
+const editorRef = ref<HTMLElement | null>(null)
 const cardStageRef = ref<HTMLElement | null>(null)
 const trashZoneRef = ref<HTMLElement | null>(null)
 const checkZoneRef = ref<HTMLElement | null>(null)
+
+// Phones: tilt the card with the gyroscope while designing it
+const { tilt: deviceTilt } = useDeviceTilt({
+  enabled: computed(() => props.mode === 'standalone' && props.active),
+  gestureTarget: editorRef,
+})
 
 function resetTransientState() {
   activeStampEmoji.value = null
@@ -242,25 +258,6 @@ const stampGhostStyle = computed(() => {
     transform: `translate(-50%, -50%) rotate(${pendingStampAngle.value}deg) scale(${pendingStampScale.value})`,
   }
 })
-
-const stickerBoardItems = computed(() => [
-  ...CUSTOM_STICKERS.map(custom => ({ id: custom.id, label: custom.label })),
-  ...CURATED_STICKER_EMOJIS.map(emoji => ({ id: emoji, label: emoji })),
-])
-
-function getSheetStickerTransform(idx: number, isActive: boolean): string {
-  const angles = [-9, 7, -5, 11, -12, 6, -8, 10, 8, -11, 5, -7, 12, -6, 9, -10, -8, 6, -12, 8, 5, -9, 11, -6]
-  const offsetsY = [-2, 2, -1, 3, -2, 1, 2, -3, 1, -2, 3, -1, -2, 2, -3, 1, 2, -1, 3, -2, -1, 2, -2, 1]
-  const angle = angles[idx % angles.length] ?? 0
-  const y = offsetsY[idx % offsetsY.length] ?? 0
-  const scale = isActive ? 0.92 : 1
-  return `translateY(${y}px) rotate(${angle}deg) scale(${scale})`
-}
-
-function getPaletteUrl(emoji: string): string {
-  if (!isClient.value) return ''
-  return getStickerBitmapUrl(emoji)
-}
 
 function toggleStickersPanel() {
   stickersOpen.value = !stickersOpen.value
@@ -560,22 +557,31 @@ function clearAllStickers() {
   selectedStickerId.value = null
 }
 
-defineExpose({ resetTransientState })
+defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col bg-muted/40 p-4">
+  <div
+    ref="editorRef"
+    :class="cn('flex min-h-0 flex-col', isSheet ? 'flex-1 gap-4' : 'h-full bg-muted/40 p-4')"
+  >
     <!-- Top Centered Card Stage -->
     <div
-      class="relative flex min-h-[250px] flex-1 flex-col items-center justify-center px-4 py-6"
+      :class="cn(
+        'relative flex flex-col items-center justify-center',
+        isSheet ? 'h-[264px] shrink-0' : 'min-h-[250px] flex-1 px-4 py-6',
+      )"
       @wheel="onStageWheel"
       @click="onStageBackgroundClick"
     >
       <div
         ref="cardStageRef"
+        data-reka-swipe-ignore
         :class="cn(
           'relative z-10 origin-center transition-transform duration-200 ease-out',
           props.cardWidthClass,
+          isSheet && 'aspect-[1.68/1]',
+          props.hideCard && 'invisible',
           activeStampEmoji && 'cursor-none',
         )"
         @pointerenter="isPointerOverCard = true"
@@ -583,11 +589,12 @@ defineExpose({ resetTransientState })
       >
         <ActionCard
           :action="previewAction"
-          size="default"
+          :size="isSheet ? 'compact' : 'default'"
           :interactive="false"
           :disable-transition="true"
           :stickers="stickers"
           :enable-tilt="!activeStampEmoji && !isDragging"
+          :device-tilt="deviceTilt"
           :selected-sticker-id="selectedStickerId"
           :just-placed-sticker-id="justPlacedStickerId"
           :elevated="true"
@@ -692,7 +699,10 @@ defineExpose({ resetTransientState })
         ref="checkZoneRef"
         type="button"
         aria-label="Stempel-Modus beenden"
-        class="absolute right-5 bottom-6 z-20 flex size-10 items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        :class="cn(
+          'absolute z-20 flex size-10 items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          isSheet ? 'right-0 bottom-0' : 'right-5 bottom-6',
+        )"
         @pointerenter="isOverCheck = true"
         @pointerleave="isOverCheck = false"
         @click.stop="finishStampWithAnimation($event)"
@@ -718,7 +728,8 @@ defineExpose({ resetTransientState })
         v-else
         ref="trashZoneRef"
         :class="cn(
-          'pointer-events-none absolute right-5 bottom-6 flex size-10 items-center justify-center transition-all duration-200 ease-out',
+          'pointer-events-none absolute flex size-10 items-center justify-center transition-all duration-200 ease-out',
+          isSheet ? 'right-0 bottom-0' : 'right-5 bottom-6',
           isDragging || isTrashSwallowing ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
           isTrashOpen ? 'text-destructive' : 'text-muted-foreground',
         )"
@@ -740,8 +751,45 @@ defineExpose({ resetTransientState })
       </div>
     </div>
 
+    <!-- Mobile Sheet: Farben und Sticker randlos im Sheet; das Icon sitzt im Modal-Header -->
+    <template v-if="isSheet">
+      <HorizontalScrollFade
+        surface="popover"
+        class="-mx-5 shrink-0"
+        content-class="px-5 py-1"
+      >
+        <ActionColorPicker
+          v-model="color"
+          layout="touch"
+        />
+      </HorizontalScrollFade>
+
+      <ScrollFadeArea
+        surface="popover"
+        fade-size="lg"
+        class="-mt-2"
+      >
+        <ActionStickerPalette
+          class="grid-cols-6 gap-x-1.5 gap-y-2.5 px-1 py-2"
+          highlight="tile"
+          :active-sticker="activeStampEmoji"
+          @select="selectStamp"
+        />
+        <Button
+          v-if="stickers.length > 0"
+          type="button"
+          variant="secondary"
+          class="mt-2 mb-4 h-10 shrink-0 self-center rounded-lg px-4"
+          @click="clearAllStickers"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />
+          Alle entfernen
+        </Button>
+      </ScrollFadeArea>
+    </template>
+
     <!-- Bottom-Docked Floating Customizer Panel (exact order: Icon | Colors | Special | Sticker?) -->
-    <div class="shrink-0 overflow-hidden rounded-xl border border-border bg-background shadow-xs">
+    <div v-else class="shrink-0 overflow-hidden rounded-xl border border-border bg-background shadow-xs">
       <div class="flex flex-wrap items-center justify-between gap-2 p-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <!-- Icon Dropdown -->
@@ -812,32 +860,12 @@ defineExpose({ resetTransientState })
         <div class="relative min-h-0 overflow-hidden">
           <Separator />
           <ScrollArea :class="cn('w-full', props.stickerListMaxHeightClass)">
-            <div :class="cn('grid gap-x-1.5 gap-y-2.5 px-3 py-3', stickers.length > 0 && 'pb-12', props.stickerGridColsClass)">
-              <button
-                v-for="(item, idx) in stickerBoardItems"
-                :key="item.id"
-                type="button"
-                :tabindex="showStickerPanel ? 0 : -1"
-                :aria-pressed="activeStampEmoji === item.id"
-                :aria-label="activeStampEmoji === item.id ? `Stempel ${item.label} beenden` : `Sticker ${item.label} auswählen`"
-                :class="cn(
-                  'flex aspect-square w-full items-center justify-center rounded-xl bg-transparent p-0.5 transition-[opacity,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  activeStampEmoji === item.id
-                    ? 'scale-95 opacity-35'
-                    : 'opacity-100 hover:-translate-y-0.5 hover:scale-110',
-                )"
-                @click="selectStamp(item.id, $event)"
-              >
-                <img
-                  v-if="isClient"
-                  :src="getPaletteUrl(item.id)"
-                  :alt="item.label"
-                  :style="{ transform: getSheetStickerTransform(idx, activeStampEmoji === item.id) }"
-                  class="pointer-events-none block h-full w-full select-none object-contain"
-                  draggable="false"
-                >
-              </button>
-            </div>
+            <ActionStickerPalette
+              :class="cn('gap-x-1.5 gap-y-2.5 px-3 py-3', stickers.length > 0 && 'pb-12', props.stickerGridColsClass)"
+              :active-sticker="activeStampEmoji"
+              :focusable="showStickerPanel"
+              @select="selectStamp"
+            />
           </ScrollArea>
 
           <!-- Floating "Alle entfernen" button (standard solid Button, no blur/pill) -->

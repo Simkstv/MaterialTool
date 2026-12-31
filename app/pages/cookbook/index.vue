@@ -7,8 +7,8 @@ import {
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import MobileChip from '@/components/common/MobileChip.vue'
-import MobileModal from '@/components/common/MobileModal.vue'
+import type { FilterMenuGroup } from '@/components/common/FilterMenu.vue'
+import MobileFilterModal from '@/components/common/MobileFilterModal.vue'
 import MobileSearchFilterBar from '@/components/common/MobileSearchFilterBar.vue'
 import RecipeCard from '@/components/cookbook/RecipeCard.vue'
 import RecipeFilterMenu from '@/components/cookbook/RecipeFilterMenu.vue'
@@ -48,6 +48,20 @@ const recipeModalOpen = ref(false)
 const editingRecipe = ref<RecipeOption | null>(null)
 
 const activeFilterCount = computed(() => selectedDietForms.value.length + selectedTags.value.length)
+const mobileFilterGroups = computed<FilterMenuGroup[]>(() => [
+  {
+    key: 'diet',
+    label: 'Ernährungsform',
+    values: selectedDietForms.value,
+    options: RECIPE_DIET_FORMS.map(dietForm => ({ value: dietForm, label: dietForm })),
+  },
+  {
+    key: 'tag',
+    label: 'Unverträglichkeiten & Tags',
+    values: selectedTags.value,
+    options: availableTags.value.map(tag => ({ value: tag, label: tag })),
+  },
+])
 const hasFilters = computed(() => activeFilterCount.value > 0)
 const hasSearch = computed(() => search.value.trim().length > 0)
 const hasActiveQuery = computed(() =>
@@ -64,6 +78,11 @@ function toggleTagFilter(tag: string) {
   selectedTags.value = selectedTags.value.includes(tag)
     ? selectedTags.value.filter(item => item !== tag)
     : [...selectedTags.value, tag]
+}
+
+function handleMobileFilterToggle({ groupKey, value }: { groupKey: string, value: string }) {
+  if (groupKey === 'diet') toggleDietForm(value as RecipeDietForm)
+  else toggleTagFilter(value)
 }
 
 function resetFilterSheet() {
@@ -193,6 +212,7 @@ function handleRecipeClick(recipe: RecipeOption) {
     :meta="headerMeta"
     :tabs="tabs"
     hide-tab-actions-on-mobile
+    sticky-tab-nav
     mobile-variant="tonal"
     class="gap-2 md:gap-4 md:pb-3"
   >
@@ -304,66 +324,14 @@ function handleRecipeClick(recipe: RecipeOption) {
   />
 
   <!-- Mobile: Filter Bottom Sheet (MobileModal + M3 MobileChip 40px) -->
-  <MobileModal
+  <MobileFilterModal
     v-model:open="mobileFilterOpen"
-    title="Filter"
+    :groups="mobileFilterGroups"
     description="Rezepte nach Ernährungsform und Tags filtern"
-    :show-overlay="true"
-  >
-    <div class="flex flex-col gap-5">
-      <div class="flex flex-col gap-3">
-        <h3 class="text-[13px] font-medium leading-[18px] text-muted-foreground">
-          Ernährungsform
-        </h3>
-        <div class="flex flex-wrap gap-2.5">
-          <MobileChip
-            v-for="dietForm in RECIPE_DIET_FORMS"
-            :key="dietForm"
-            :label="dietForm"
-            :selected="selectedDietForms.includes(dietForm)"
-            @click="toggleDietForm(dietForm)"
-          />
-        </div>
-      </div>
-
-      <div
-        v-if="availableTags.length > 0"
-        class="flex flex-col gap-3"
-      >
-        <h3 class="text-[13px] font-medium leading-[18px] text-muted-foreground">
-          Unverträglichkeiten &amp; Tags
-        </h3>
-        <div class="flex flex-wrap gap-2.5">
-          <MobileChip
-            v-for="tag in availableTags"
-            :key="tag"
-            :label="tag"
-            :selected="selectedTags.includes(tag)"
-            @click="toggleTagFilter(tag)"
-          />
-        </div>
-      </div>
-    </div>
-
-    <template #footer>
-      <Button
-        type="button"
-        variant="secondary"
-        class="h-12 flex-1 rounded-xl text-sm font-semibold"
-        :disabled="!hasFilters"
-        @click="resetFilterSheet"
-      >
-        Zurücksetzen
-      </Button>
-      <Button
-        type="button"
-        class="h-12 flex-1 rounded-xl text-sm font-semibold"
-        @click="mobileFilterOpen = false"
-      >
-        {{ filteredRecipes.length }} {{ filteredRecipes.length === 1 ? 'Rezept' : 'Rezepte' }} anzeigen
-      </Button>
-    </template>
-  </MobileModal>
+    :submit-label="`${filteredRecipes.length} ${filteredRecipes.length === 1 ? 'Rezept' : 'Rezepte'} anzeigen`"
+    @toggle="handleMobileFilterToggle"
+    @reset="resetFilterSheet"
+  />
 
   <Teleport to="body">
     <Transition

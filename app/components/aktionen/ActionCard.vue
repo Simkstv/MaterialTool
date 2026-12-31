@@ -8,6 +8,7 @@ import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useCardTilt } from '@/composables/useCardTilt'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import type { DeviceTilt } from '@/composables/useDeviceTilt'
 import {
   formatDateRange,
   formatDurationLabel,
@@ -34,6 +35,8 @@ const props = withDefaults(defineProps<{
   interactive?: boolean
   /** Enable Steam-like 3D tilt and subtle card-only sheen behind the matte stickers. */
   enableTilt?: boolean
+  /** Gyroscope tilt from useDeviceTilt (e.g. inside the sticker editor on phones). */
+  deviceTilt?: DeviceTilt | null
   /** Intensity of the subtle card sheen (0..1). */
   sheenStrength?: number
   /** Show stickers (default true). */
@@ -54,6 +57,7 @@ const props = withDefaults(defineProps<{
   stickers: undefined,
   interactive: true,
   enableTilt: true,
+  deviceTilt: null,
   sheenStrength: 1,
   showStickers: true,
   allowStickerOverflow: false,
@@ -198,6 +202,7 @@ const {
   enabled: tiltEnabled,
   maxTilt: props.interactive ? 8 : 9,
   scale: 1,
+  deviceTilt: computed(() => props.deviceTilt),
 })
 
 const isCompact = computed(() => props.size === 'compact')
@@ -369,7 +374,7 @@ const surfaceStyle = computed(() => {
       ? (props.elevated
           ? `${bevel}, 0 14px 28px -10px rgb(0 0 0 / 22%), 0 4px 10px -4px rgb(0 0 0 / 10%)`
           : `${bevel}, 0 10px 20px -10px rgb(0 0 0 / 16%), 0 3px 8px -3px rgb(0 0 0 / 8%)`)
-      : bevel,
+      : `${bevel}, var(--action-card-rest-shadow)`,
   }
 })
 
@@ -637,8 +642,16 @@ function handleCardClick() {
 }
 
 .action-card-surface {
+  --action-card-rest-shadow: 0 0 transparent;
   container-type: inline-size;
   padding: clamp(10px, 4.8cqi, 12px) clamp(12px, 5.7cqi, 14px);
+}
+
+/* Phones have no hover lift, so cards rest on the same soft shadow */
+@media (max-width: 767px) {
+  .action-card-surface {
+    --action-card-rest-shadow: 0 10px 20px -10px rgb(0 0 0 / 16%), 0 3px 8px -3px rgb(0 0 0 / 8%);
+  }
 }
 
 .action-card-content {

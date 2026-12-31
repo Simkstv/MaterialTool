@@ -1,9 +1,12 @@
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import type { DeviceTilt } from '@/composables/useDeviceTilt'
 
 interface UseCardTiltOptions {
   enabled: Ref<boolean>
   maxTilt?: number
   scale?: number
+  /** Gyroscope tilt, applied while no pointer is on the card. */
+  deviceTilt?: Ref<DeviceTilt | null | undefined>
 }
 
 export function useCardTilt(
@@ -26,6 +29,7 @@ export function useCardTilt(
   let scale = 1
   let rafId: number | null = null
   let reducedMotion = false
+  let pointerActive = false
 
   if (import.meta.client) {
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -71,7 +75,19 @@ export function useCardTilt(
     kick()
   }
 
+  function applyDeviceTilt(tilt: DeviceTilt) {
+    if (!options.enabled.value || reducedMotion || pointerActive) return
+    sheenX.value = `${(50 + tilt.x * 50).toFixed(1)}%`
+    sheenY.value = `${(50 + tilt.y * 50).toFixed(1)}%`
+    sheenOpacity.value = Math.min(1, Math.hypot(tilt.x, tilt.y) * 2.5)
+    targetRy = tilt.x * maxTilt
+    targetRx = -tilt.y * maxTilt
+    targetScale = 1
+    kick()
+  }
+
   function onPointerEnter() {
+    pointerActive = true
     if (!options.enabled.value || reducedMotion) return
     targetScale = hoverScale
     sheenOpacity.value = 1
@@ -119,6 +135,7 @@ export function useCardTilt(
   }
 
   function onPointerLeave() {
+    pointerActive = false
     reset()
   }
 
@@ -127,6 +144,13 @@ export function useCardTilt(
       reset()
     }
   })
+
+  if (options.deviceTilt) {
+    watch(options.deviceTilt, (tilt) => {
+      if (tilt) applyDeviceTilt(tilt)
+      else if (!pointerActive) reset()
+    })
+  }
 
   onBeforeUnmount(() => {
     if (rafId !== null) {

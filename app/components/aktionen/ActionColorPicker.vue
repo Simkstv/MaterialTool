@@ -9,10 +9,17 @@ import {
 } from '@/lib/actionAppearance'
 import { cn } from '@/lib/utils'
 
+const SWATCH_CLASSES = {
+  inline: 'size-7 rounded-md hover:scale-105',
+  stacked: 'size-9 rounded-lg hover:scale-105 focus-visible:ring-offset-1 focus-visible:ring-offset-popover',
+  touch: 'size-10 rounded-lg',
+}
+
 const color = defineModel<ActionColorKey>({ required: true })
 
 const props = withDefaults(defineProps<{
-  layout?: 'inline' | 'stacked'
+  /** `touch` = eine Reihe mit 40-px-Feldern, vom Aufrufer horizontal scrollbar gemacht */
+  layout?: 'inline' | 'stacked' | 'touch'
   ariaLabel?: string
 }>(), {
   layout: 'inline',
@@ -29,12 +36,12 @@ function selectColor(nextColor: ActionColorKey) {
     role="radiogroup"
     :aria-label="props.ariaLabel"
     :class="cn(
-      props.layout === 'stacked'
-        ? 'flex flex-col gap-1.5'
-        : 'flex flex-wrap items-center gap-1.5',
+      props.layout === 'stacked' && 'flex flex-col gap-1.5',
+      props.layout === 'inline' && 'flex flex-wrap items-center gap-1.5',
+      props.layout === 'touch' && 'flex w-max items-center gap-2.5',
     )"
   >
-    <div class="flex items-center gap-1.5">
+    <div :class="cn('flex items-center', props.layout === 'touch' ? 'gap-2.5' : 'gap-1.5')">
       <button
         v-for="option in STANDARD_ACTION_COLOR_OPTIONS"
         :key="option.key"
@@ -45,17 +52,15 @@ function selectColor(nextColor: ActionColorKey) {
         :title="option.label"
         :class="cn(
           'flex shrink-0 items-center justify-center transition-[transform,box-shadow,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
-          props.layout === 'stacked'
-            ? 'size-9 rounded-lg hover:scale-105 focus-visible:ring-offset-1 focus-visible:ring-offset-popover'
-            : 'size-7 rounded-md hover:scale-105',
+          SWATCH_CLASSES[props.layout],
           option.swatchClass ?? option.badgeClass,
-          color === option.key && (props.layout === 'stacked' ? 'ring-2 ring-inset ring-current/45' : 'ring-2 ring-inset ring-current/55'),
+          color === option.key && (props.layout !== 'inline' ? 'ring-2 ring-inset ring-current/45' : 'ring-2 ring-inset ring-current/55'),
         )"
         @click="selectColor(option.key)"
       >
         <Check
           v-if="color === option.key"
-          :class="cn('shrink-0', props.layout === 'stacked' ? 'size-4' : 'size-3.5')"
+          :class="cn('shrink-0', props.layout !== 'inline' ? 'size-4' : 'size-3.5')"
           aria-hidden="true"
         />
       </button>
@@ -67,7 +72,7 @@ function selectColor(nextColor: ActionColorKey) {
       class="mx-0.5 h-4 shrink-0"
     />
 
-    <div class="flex items-center gap-1.5">
+    <div :class="cn('flex items-center', props.layout === 'touch' ? 'gap-2.5' : 'gap-1.5')">
       <button
         v-for="option in SPECIAL_ACTION_COLOR_OPTIONS"
         :key="option.key"
@@ -78,11 +83,9 @@ function selectColor(nextColor: ActionColorKey) {
         :title="option.label"
         :class="cn(
           'flex shrink-0 items-center justify-center transition-[transform,box-shadow,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
-          props.layout === 'stacked'
-            ? 'size-9 rounded-lg hover:scale-105 focus-visible:ring-offset-1 focus-visible:ring-offset-popover'
-            : 'size-7 rounded-md hover:scale-105',
+          SWATCH_CLASSES[props.layout],
           option.swatchClass ?? option.badgeClass,
-          color === option.key && (props.layout === 'stacked'
+          color === option.key && (props.layout !== 'inline'
             ? 'ring-2 ring-foreground ring-offset-1 ring-offset-popover'
             : 'ring-2 ring-foreground ring-offset-1 ring-offset-background'),
         )"
@@ -90,7 +93,7 @@ function selectColor(nextColor: ActionColorKey) {
       >
         <Check
           v-if="color === option.key"
-          :class="cn('shrink-0', props.layout === 'stacked' ? 'size-4' : 'size-3.5')"
+          :class="cn('shrink-0', props.layout !== 'inline' ? 'size-4' : 'size-3.5')"
           aria-hidden="true"
         />
       </button>

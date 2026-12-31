@@ -15,10 +15,13 @@ const props = withDefaults(defineProps<{
   label?: string
   ariaLabel?: string
   activeClass?: string
+  /** `touch` = 4 Spalten mit 48 px hohen Feldern für Mobile-Menüs */
+  size?: 'default' | 'touch'
 }>(), {
   label: 'Icon',
   ariaLabel: 'Icon wählen',
   activeClass: 'bg-secondary text-foreground',
+  size: 'default',
 })
 
 function selectOption(key: T) {
@@ -37,7 +40,7 @@ function selectOption(key: T) {
     <div
       role="radiogroup"
       :aria-label="props.ariaLabel"
-      class="grid grid-cols-6 gap-1.5"
+      :class="props.size === 'touch' ? 'grid grid-cols-4 gap-0.5' : 'grid grid-cols-6 gap-1.5'"
     >
       <button
         v-for="option in props.options"
@@ -48,7 +51,8 @@ function selectOption(key: T) {
         :aria-label="option.label"
         :title="option.label"
         :class="cn(
-          'flex size-9 items-center justify-center rounded-lg transition-[color,background-color,box-shadow,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
+          'flex items-center justify-center rounded-lg transition-[color,background-color,box-shadow,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
+          props.size === 'touch' ? 'h-12 w-full' : 'size-9',
           modelValue === option.key
             ? props.activeClass
             : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -57,7 +61,7 @@ function selectOption(key: T) {
       >
         <component
           :is="option.icon"
-          class="size-4 shrink-0"
+          :class="cn('shrink-0', props.size === 'touch' ? 'size-5' : 'size-4')"
           aria-hidden="true"
         />
       </button>
