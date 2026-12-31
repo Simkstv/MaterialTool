@@ -7,8 +7,18 @@ import { useActionTransition } from '@/composables/useActionTransition'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
 
-useColorMode({
+const { state: resolvedColorMode } = useColorMode({
   emitAuto: true,
+})
+
+// Statusleiste der installierten App: entspricht --background (Light/Dark) in tailwind.css
+useHead({
+  meta: [
+    {
+      name: 'theme-color',
+      content: () => resolvedColorMode.value === 'dark' ? '#0a0a0a' : '#ffffff',
+    },
+  ],
 })
 
 const { user, activeOrganization, authenticated, frontendOnly, fetchUser } = useCurrentUser()

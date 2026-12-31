@@ -23,6 +23,9 @@ export default defineNuxtConfig({
           href: '/fonts/inter-latin-wght-normal.woff2',
           crossorigin: 'anonymous',
         },
+        { rel: 'manifest', href: '/manifest.webmanifest' },
+        { rel: 'icon', type: 'image/svg+xml', href: '/icons/icon.svg' },
+        { rel: 'apple-touch-icon', sizes: '180x180', href: '/icons/apple-touch-icon.png' },
       ],
       style: [
         {
@@ -38,6 +41,10 @@ export default defineNuxtConfig({
           name: 'description',
           content: 'Material-, Aktions- und Kochbuchplanung mit VatiPlani.',
         },
+        { name: 'mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-title', content: 'VatiPlani' },
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
       ],
     },
   },
