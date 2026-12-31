@@ -8,6 +8,7 @@ import {
   ShieldAlert,
   KeyRound,
   Palette,
+  Smartphone,
   ChevronRight,
   Pencil,
   Check,
@@ -24,6 +25,7 @@ import {
 
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import MobileBackButton from '@/components/common/MobileBackButton.vue'
+import AppInstallPanel from '@/components/user/AppInstallPanel.vue'
 import ThemePreviewCard from '@/components/user/ThemePreviewCard.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -133,11 +135,25 @@ const sectionGroups: SettingsGroup[] = [
         description: 'Passe das Farbschema der Anwendung an deine Vorlieben an.',
         icon: Palette,
       },
+      {
+        id: 'install',
+        label: 'App installieren',
+        subtitle: 'Auf dem Startbildschirm ablegen',
+        description: 'Öffne VatiPlani direkt vom Startbildschirm, ganz ohne Browserleiste.',
+        icon: Smartphone,
+      },
     ],
   },
 ]
 
 const allSections = sectionGroups.flatMap(group => group.items)
+
+// „App installieren“ nur auf Mobilgeräten und solange die App nicht installiert ist
+const { showInstallOption } = useAppInstall()
+const visibleSectionGroups = computed(() => sectionGroups.map(group => ({
+  ...group,
+  items: group.items.filter(section => section.id !== 'install' || showInstallOption.value),
+})))
 
 const mobileShowDetail = ref(false)
 
@@ -473,7 +489,7 @@ async function handleLogout() {
         class="-mx-1 flex flex-1 flex-col gap-5 overflow-y-auto px-1 py-0.5"
       >
         <div
-          v-for="group in sectionGroups"
+          v-for="group in visibleSectionGroups"
           :key="group.label"
           class="flex flex-col gap-1"
         >
@@ -1012,6 +1028,11 @@ async function handleLogout() {
             </ClientOnly>
           </div>
         </template>
+
+        <!-- ======================================== -->
+        <!-- 5. App installieren                      -->
+        <!-- ======================================== -->
+        <AppInstallPanel v-else-if="activeSection === 'install'" />
       </div>
     </section>
 

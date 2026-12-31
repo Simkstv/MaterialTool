@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export type SettingsSectionId = 'profile' | 'security' | 'account' | 'appearance'
+export type SettingsSectionId = 'profile' | 'security' | 'account' | 'appearance' | 'install'
 
 const isOpen = ref(false)
 const activeSection = ref<SettingsSectionId>('profile')
