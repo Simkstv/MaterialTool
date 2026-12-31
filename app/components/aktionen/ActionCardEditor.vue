@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Check, ChevronDown, ChevronUp, Sparkles, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import { useMediaQuery } from '@vueuse/core'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionColorPicker from '@/components/aktionen/ActionColorPicker.vue'
@@ -14,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { useDeviceTilt } from '@/composables/useDeviceTilt'
+import { useTwoFingerGesture } from '@/composables/useTwoFingerGesture'
 import { MAX_ACTION_STICKERS } from '@/lib/actionsApiModel'
 import type { ActionItem } from '@/lib/actionsData'
 import {
@@ -93,6 +95,13 @@ const selectedStickerId = ref<string | null>(null)
 const hoveredStickerId = ref<string | null>(null)
 const justPlacedStickerId = ref<string | null>(null)
 
+/**
+ * Touch: Es gibt keinen Zeiger, dem der Stempel folgen könnte. Ein Druck auf die Karte klebt
+ * den gewählten Sticker unter den Finger, er lässt sich direkt weiterschieben, danach ist die Auswahl beendet.
+ */
+const isTouchPlacement = useMediaQuery('(max-width: 767px), (pointer: coarse)')
+const hasDragMoved = ref(false)
+
 const activeStampEmoji = ref<string | null>(null)
 const pendingStampAngle = ref(0)
 const pendingStampScale = ref(1)
@@ -165,10 +174,10 @@ watch(
 )
 
 watch(
-  [() => props.active, activeStampEmoji],
-  ([isActive, emoji]) => {
+  [() => props.active, activeStampEmoji, isTouchPlacement],
+  ([isActive, emoji, isTouch]) => {
     if (!import.meta.client) return
-    document.body.classList.toggle('sticker-stamp-active', Boolean(isActive && emoji))
+    document.body.classList.toggle('sticker-stamp-active', Boolean(isActive && emoji && !isTouch))
   },
   { immediate: true },
 )
@@ -220,6 +229,9 @@ function stopDragSmoothLoop() {
 const isDragging = computed(() => draggingStickerId.value !== null)
 const willDeleteOnDrop = computed(() => isOverTrash.value || isDraggedOutsideCard.value)
 const isTrashOpen = computed(() => isMagnetTrashActive.value || willDeleteOnDrop.value || isTrashSwallowing.value)
+const showTrashZone = computed(() =>
+  isTrashSwallowing.value || (isDragging.value && (!isTouchPlacement.value || hasDragMoved.value)),
+)
 const isStampFinishingZone = computed(() =>
   Boolean(activeStampEmoji.value) && (isMagnetCheckActive.value || isOverCheck.value),
 )
@@ -239,7 +251,7 @@ const previewAction = computed<ActionItem>(() => ({
 }))
 
 const stampGhostUrl = computed(() => {
-  if (!isClient.value || !activeStampEmoji.value) return ''
+  if (!isClient.value || !activeStampEmoji.value || isTouchPlacement.value) return ''
   return getStickerBitmapUrl(activeStampEmoji.value)
 })
 
@@ -327,7 +339,7 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 function onWindowPointerMove(event: PointerEvent) {
-  if (activeStampEmoji.value) {
+  if (activeStampEmoji.value && !isTouchPlacement.value) {
     pointerX.value = event.clientX
     pointerY.value = event.clientY
     const rect = getCardRect()
@@ -395,38 +407,53 @@ function getCardRect(): DOMRect | null {
   return cardStageRef.value?.getBoundingClientRect() ?? null
 }
 
+/** Klebt den gewählten Sticker an die Position; `null`, wenn das Limit erreicht ist */
+function placeSticker(clientX: number, clientY: number): ActionSticker | null {
+  if (!activeStampEmoji.value) return null
+  if (stickers.value.length >= MAX_ACTION_STICKERS) {
+    toast.warning(`Maximal ${MAX_ACTION_STICKERS} Sticker pro Aktion sind erlaubt.`)
+    return null
+  }
+  const rect = getCardRect()
+  if (!rect || !rect.width || !rect.height) return null
+
+  const x = Math.max(-6, Math.min(106, ((clientX - rect.left) / rect.width) * 100))
+  const y = Math.max(-8, Math.min(108, ((clientY - rect.top) / rect.height) * 100))
+  const maxZ = stickers.value.reduce((m, s) => Math.max(m, s.z), 0)
+  const id = createStickerId()
+
+  stickers.value.push({
+    id,
+    emoji: activeStampEmoji.value,
+    x,
+    y,
+    rotate: pendingStampAngle.value || randomStickerAngle(),
+    scale: pendingStampScale.value || randomStickerScale(),
+    z: maxZ + 1,
+  })
+
+  justPlacedStickerId.value = id
+  pendingStampAngle.value = randomStickerAngle()
+  pendingStampScale.value = randomStickerScale()
+
+  setTimeout(() => {
+    if (justPlacedStickerId.value === id) justPlacedStickerId.value = null
+  }, 240)
+  return stickers.value.find(s => s.id === id) ?? null
+}
+
+function onOverlayPointerDown(event: PointerEvent) {
+  if (!isTouchPlacement.value || !activeStampEmoji.value || props.saving) return
+  if (!event.isPrimary || event.button !== 0) return
+  const placed = placeSticker(event.clientX, event.clientY)
+  activeStampEmoji.value = null
+  if (placed) onStickerPointerDown(event, placed)
+}
+
 function onOverlayClick(event: MouseEvent) {
   if (props.saving) return
   if (activeStampEmoji.value) {
-    if (stickers.value.length >= MAX_ACTION_STICKERS) {
-      toast.warning(`Maximal ${MAX_ACTION_STICKERS} Sticker pro Aktion sind erlaubt.`)
-      return
-    }
-    const rect = getCardRect()
-    if (!rect || !rect.width || !rect.height) return
-
-    const x = Math.max(-6, Math.min(106, ((event.clientX - rect.left) / rect.width) * 100))
-    const y = Math.max(-8, Math.min(108, ((event.clientY - rect.top) / rect.height) * 100))
-    const maxZ = stickers.value.reduce((m, s) => Math.max(m, s.z), 0)
-    const id = createStickerId()
-
-    stickers.value.push({
-      id,
-      emoji: activeStampEmoji.value,
-      x,
-      y,
-      rotate: pendingStampAngle.value || randomStickerAngle(),
-      scale: pendingStampScale.value || randomStickerScale(),
-      z: maxZ + 1,
-    })
-
-    justPlacedStickerId.value = id
-    pendingStampAngle.value = randomStickerAngle()
-    pendingStampScale.value = randomStickerScale()
-
-    setTimeout(() => {
-      if (justPlacedStickerId.value === id) justPlacedStickerId.value = null
-    }, 240)
+    placeSticker(event.clientX, event.clientY)
     return
   }
   selectedStickerId.value = null
@@ -434,11 +461,15 @@ function onOverlayClick(event: MouseEvent) {
 
 function onStageBackgroundClick(event: MouseEvent) {
   if (activeStampEmoji.value) {
-    finishStampWithAnimation(event)
+    if (isTouchPlacement.value) activeStampEmoji.value = null
+    else finishStampWithAnimation(event)
     return
   }
   selectedStickerId.value = null
 }
+
+/** Beendet ein laufendes Verschieben, ohne den Sticker zu löschen */
+let cancelActiveDrag: (() => void) | null = null
 
 function onStickerPointerDown(event: PointerEvent, sticker: ActionSticker) {
   if (activeStampEmoji.value || props.saving) return
@@ -447,6 +478,7 @@ function onStickerPointerDown(event: PointerEvent, sticker: ActionSticker) {
 
   selectedStickerId.value = sticker.id
   draggingStickerId.value = sticker.id
+  hasDragMoved.value = false
   isOverTrash.value = false
   isDraggedOutsideCard.value = false
   dragPointerX.value = event.clientX
@@ -469,6 +501,8 @@ function onStickerPointerDown(event: PointerEvent, sticker: ActionSticker) {
   const offsetY = event.clientY - stickerCenterY
 
   const onMove = (me: PointerEvent) => {
+    if (me.pointerId !== event.pointerId) return
+    if (Math.hypot(me.clientX - event.clientX, me.clientY - event.clientY) > 4) hasDragMoved.value = true
     dragPointerX.value = me.clientX
     dragPointerY.value = me.clientY
     const rect = getCardRect()
@@ -497,11 +531,19 @@ function onStickerPointerDown(event: PointerEvent, sticker: ActionSticker) {
       || me.clientY > rect.bottom + outsideMargin
   }
 
-  const onUp = () => {
+  const onUp = (ue: PointerEvent) => {
+    if (ue.pointerId !== event.pointerId) return
+    // Vom System abgebrochene Berührungen löschen nichts
+    finishDrag(ue.type !== 'pointercancel')
+  }
+
+  const finishDrag = (canDelete: boolean) => {
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    cancelActiveDrag = null
 
-    if (isOverTrash.value || isDraggedOutsideCard.value) {
+    if (canDelete && (isOverTrash.value || isDraggedOutsideCard.value)) {
       const currentRect = getCardRect()
       const trashRect = trashZoneRef.value?.getBoundingClientRect()
       const startLeft = isDraggedOutsideCard.value
@@ -550,7 +592,71 @@ function onStickerPointerDown(event: PointerEvent, sticker: ActionSticker) {
 
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+  cancelActiveDrag = () => finishDrag(false)
 }
+
+// ---------------------------------------------------------------------------
+// Touch: Größe und Drehung mit zwei Fingern (am Desktop übernimmt das Mausrad die Größe)
+// ---------------------------------------------------------------------------
+/** So weit darf ein Sticker von der Mitte zwischen den Fingern entfernt sein */
+const PINCH_REACH_PX = 110
+
+const transformingStickerId = ref<string | null>(null)
+let transformStart = { x: 0, y: 0, scale: 1, rotate: 0 }
+
+const isStickerGestureEnabled = computed(() =>
+  isTouchPlacement.value
+  && props.active
+  && !props.saving
+  && (isSheet.value || (showStickerPanel.value && stickers.value.length > 0)),
+)
+
+function findStickerNear(clientX: number, clientY: number): ActionSticker | null {
+  const rect = getCardRect()
+  if (!rect) return null
+  let nearest: ActionSticker | null = null
+  let nearestDistance = PINCH_REACH_PX
+  for (const sticker of stickers.value) {
+    const distance = Math.hypot(
+      rect.left + (sticker.x / 100) * rect.width - clientX,
+      rect.top + (sticker.y / 100) * rect.height - clientY,
+    )
+    if (distance <= nearestDistance) {
+      nearest = sticker
+      nearestDistance = distance
+    }
+  }
+  return nearest
+}
+
+const { onPointerDown: onStagePointerDown } = useTwoFingerGesture({
+  enabled: isStickerGestureEnabled,
+  onStart(center) {
+    // Liegt der erste Finger schon auf einem Sticker, gilt die Geste diesem
+    const sticker = draggedSticker.value ?? findStickerNear(center.x, center.y)
+    cancelActiveDrag?.()
+    if (!sticker) return false
+    activeStampEmoji.value = null
+    selectedStickerId.value = sticker.id
+    transformingStickerId.value = sticker.id
+    transformStart = { x: sticker.x, y: sticker.y, scale: sticker.scale, rotate: sticker.rotate }
+    return true
+  },
+  onChange({ scale, rotation, dx, dy }) {
+    const sticker = stickers.value.find(s => s.id === transformingStickerId.value)
+    const rect = getCardRect()
+    if (!sticker || !rect || !rect.width || !rect.height) return
+    sticker.scale = clampStickerScale(transformStart.scale * scale)
+    // Gespeichert werden höchstens ±360°
+    sticker.rotate = (transformStart.rotate + rotation) % 360
+    sticker.x = Math.max(-6, Math.min(106, transformStart.x + (dx / rect.width) * 100))
+    sticker.y = Math.max(-8, Math.min(108, transformStart.y + (dy / rect.height) * 100))
+  },
+  onEnd() {
+    transformingStickerId.value = null
+  },
+})
 
 function clearAllStickers() {
   stickers.value = []
@@ -567,22 +673,24 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
   >
     <!-- Top Centered Card Stage -->
     <div
+      data-reka-swipe-ignore
       :class="cn(
         'relative flex flex-col items-center justify-center',
+        isStickerGestureEnabled && 'touch-none',
         isSheet ? 'h-[264px] shrink-0' : 'min-h-[250px] flex-1 px-4 py-6',
       )"
       @wheel="onStageWheel"
       @click="onStageBackgroundClick"
+      @pointerdown.capture="onStagePointerDown"
     >
       <div
         ref="cardStageRef"
-        data-reka-swipe-ignore
         :class="cn(
           'relative z-10 origin-center transition-transform duration-200 ease-out',
           props.cardWidthClass,
           isSheet && 'aspect-[1.68/1]',
           props.hideCard && 'invisible',
-          activeStampEmoji && 'cursor-none',
+          activeStampEmoji && !isTouchPlacement && 'cursor-none',
         )"
         @pointerenter="isPointerOverCard = true"
         @pointerleave="isPointerOverCard = false"
@@ -593,7 +701,7 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
           :interactive="false"
           :disable-transition="true"
           :stickers="stickers"
-          :enable-tilt="!activeStampEmoji && !isDragging"
+          :enable-tilt="!activeStampEmoji && !isDragging && !transformingStickerId"
           :device-tilt="deviceTilt"
           :selected-sticker-id="selectedStickerId"
           :just-placed-sticker-id="justPlacedStickerId"
@@ -627,7 +735,8 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
 
             <div
               class="absolute inset-0 z-[15] rounded-xl"
-              :class="activeStampEmoji ? 'cursor-none' : 'cursor-default'"
+              :class="activeStampEmoji ? (isTouchPlacement ? 'touch-none' : 'cursor-none') : 'cursor-default'"
+              @pointerdown="onOverlayPointerDown"
               @click.stop="onOverlayClick"
             />
 
@@ -695,7 +804,7 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
 
       <!-- Check button (stamp mode) -->
       <button
-        v-if="activeStampEmoji || isCheckAccepting"
+        v-if="(activeStampEmoji && !isTouchPlacement) || isCheckAccepting"
         ref="checkZoneRef"
         type="button"
         aria-label="Stempel-Modus beenden"
@@ -730,7 +839,7 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
         :class="cn(
           'pointer-events-none absolute flex size-10 items-center justify-center transition-all duration-200 ease-out',
           isSheet ? 'right-0 bottom-0' : 'right-5 bottom-6',
-          isDragging || isTrashSwallowing ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
+          showTrashZone ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
           isTrashOpen ? 'text-destructive' : 'text-muted-foreground',
         )"
         aria-hidden="true"
