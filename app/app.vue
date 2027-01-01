@@ -263,7 +263,8 @@ onBeforeUnmount(() => {
 })
 
 const pageTransition = computed(() => {
-  if (!transitionName.value) return false
+  // Nie `false`: beim Umschalten würde Nuxt die alte Seite vor dem Wechsel einmal neu aufbauen
+  if (!transitionName.value) return { css: false }
   return {
     name: transitionName.value,
     mode: transitionName.value.startsWith('action-depth-') || transitionName.value === 'page-fade'

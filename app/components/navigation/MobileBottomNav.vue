@@ -6,6 +6,7 @@ import { defaultAvatar } from '@/lib/profileImages'
 import { getModulePath } from '@/lib/accessMap'
 import { useActionTasks } from '@/composables/useActionTasks'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { handleActiveTabTap } from '@/composables/useMobileBottomNav'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -46,7 +47,20 @@ const router = useRouter()
 const pendingUrl = ref<string | null>(null)
 
 function handleNavClick(url: string) {
-  pendingUrl.value = route.path === url ? null : url
+  if (route.path === url) {
+    pendingUrl.value = null
+    scrollToPageStart()
+    return
+  }
+  pendingUrl.value = url
+}
+
+/** Tipp auf den bereits aktiven Tab: zurück an den Einstieg der Seite */
+function scrollToPageStart() {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior = reducedMotion ? 'instant' : 'smooth'
+  if (handleActiveTabTap(behavior)) return
+  document.querySelector('[data-slot="page-scroll"]')?.scrollTo({ top: 0, behavior })
 }
 
 watch(() => route.path, () => { pendingUrl.value = null })
@@ -75,7 +89,7 @@ function isActive(url: string): boolean {
       <NuxtLink
         v-for="item in navItems"
         :key="item.url"
-        :to="item.url"
+        :to="route.path === item.url ? route.fullPath : item.url"
         :aria-current="isActive(item.url) ? 'page' : undefined"
         :aria-label="item.count ? `${item.label}, ${item.count} offen` : item.label"
         class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 focus-visible:outline-none"

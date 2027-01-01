@@ -29,6 +29,7 @@ import { useActiveShoppingAccess } from '@/composables/useActiveShoppingAccess'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useDemoActionModules } from '@/composables/useDemoActionModules'
 import { useDemoActionWorkgroups } from '@/composables/useDemoActionWorkgroups'
+import { useActiveTabTap } from '@/composables/useMobileBottomNav'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -354,6 +355,18 @@ const mobileFilterOpen = ref(false)
 const mobileSearchFocused = ref(false)
 
 const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
+const calendarRef = ref<InstanceType<typeof ActionYearCalendar> | null>(null)
+
+// Oben stehen vergangene Jahre, der Tipp auf den aktiven Tab führt deshalb zum laufenden Jahr
+useActiveTabTap((behavior) => {
+  if (!hasRenderableActions.value) return false
+  const currentYear = berlinCalendarDate().getUTCFullYear()
+  if (viewMode.value === 'agenda') agendaRef.value?.scrollToYear(currentYear, behavior)
+  // Mit Filter zeigt der Kalender nur Jahre mit Treffern und wählt das passende selbst
+  else if (isFiltered.value) calendarRef.value?.scrollToInitialPosition(currentYear, behavior)
+  else calendarRef.value?.scrollToYear(currentYear, behavior)
+  return true
+})
 
 const isMobile = useMediaQuery('(max-width: 767px)')
 const { openShoppingGroups } = useActiveShoppingAccess({ enabled: isMobile })
@@ -662,6 +675,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
           />
           <ActionYearCalendar
             v-else
+            ref="calendarRef"
             v-model:year="selectedYear"
             :actions="filteredAllActions"
             :years="availableYears"

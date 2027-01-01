@@ -32,6 +32,7 @@ const slots = defineSlots<{
   trailing?: () => unknown
 }>()
 
+const barRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const isSearchOpen = computed(() =>
   !props.collapsible || focused.value || modelValue.value.trim().length > 0,
@@ -82,7 +83,27 @@ watch(focused, (isFocused) => {
   bottomNavHidden.value = isFocused
 }, { immediate: true })
 
+/**
+ * Vue überspringt die Leave-Animation, wenn die Transition selbst entfernt wird (Seitenwechsel, `v-if`).
+ * Deshalb blendet eine Kopie der Leiste mit denselben Klassen aus.
+ */
+function animateOut() {
+  const bar = barRef.value
+  if (!bar || getComputedStyle(bar).display === 'none') return
+  const ghost = bar.cloneNode(true) as HTMLElement
+  ghost.inert = true
+  const ghostInput = ghost.querySelector('input')
+  if (ghostInput) ghostInput.value = modelValue.value
+  ghost.classList.add('mobile-fab-bar-leave-active')
+  document.body.append(ghost)
+  ghost.getBoundingClientRect()
+  ghost.classList.add('mobile-fab-bar-leave-to')
+  void Promise.allSettled(ghost.getAnimations({ subtree: true }).map(animation => animation.finished))
+    .then(() => ghost.remove())
+}
+
 onBeforeUnmount(() => {
+  animateOut()
   bottomNavHidden.value = false
   focused.value = false
 })
@@ -94,6 +115,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <Transition name="mobile-fab-bar" appear>
         <div
+          ref="barRef"
           :class="cn(
             'pointer-events-none fixed inset-x-0 z-30 flex items-center px-4 transition-[bottom] duration-200 ease-out *:pointer-events-auto motion-reduce:transition-none md:hidden',
             !slots.trailing && 'justify-end',
