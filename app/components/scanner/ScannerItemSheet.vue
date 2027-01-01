@@ -6,6 +6,8 @@ import { toast } from 'vue-sonner'
 import MobileListItem from '@/components/common/MobileListItem.vue'
 import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
 import MobileModal from '@/components/common/MobileModal.vue'
+import MaterialIconWrapper from '@/components/material/MaterialIconWrapper.vue'
+import { resolveMaterialIcon } from '@/components/material/materialConfig'
 import ScannerActionIcon from '@/components/scanner/ScannerActionIcon.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -110,6 +112,11 @@ const sheetTitle = computed(() => {
   if (step.value === 'issue') return `Mangel an ${props.title}`
   return step.value === 'action' ? 'Aktion wählen' : props.title
 })
+
+/** Bis das Material geladen ist, bestimmt wie in „Zuletzt“ nur der Name das Icon */
+const materialIcon = computed(() =>
+  resolveMaterialIcon(props.material ?? { name: props.title, category: 'sonstiges' }),
+)
 
 const sheetDescription = computed(() => {
   if (step.value === 'issue') return 'Art des Mangels wählen und melden'
@@ -260,6 +267,10 @@ onBeforeUnmount(removePhoto)
     @back="step = 'details'"
     @open-auto-focus="focusSheet"
   >
+    <template #title-leading>
+      <MaterialIconWrapper :icon="materialIcon" class="size-9" aria-hidden="true" />
+    </template>
+
     <div v-if="step === 'details'" class="flex flex-col gap-4">
       <MobileListWrapper>
         <div

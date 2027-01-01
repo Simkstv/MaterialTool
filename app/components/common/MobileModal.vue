@@ -56,6 +56,12 @@ const emit = defineEmits<{
             {{ title }}
           </DrawerTitle>
         </div>
+        <div v-else-if="$slots['title-leading']" class="flex min-w-0 items-center gap-3">
+          <slot name="title-leading" />
+          <DrawerTitle class="min-w-0 text-lg font-semibold leading-6 text-foreground">
+            {{ title }}
+          </DrawerTitle>
+        </div>
         <DrawerTitle
           v-else
           class="text-lg font-semibold leading-6 text-foreground"
