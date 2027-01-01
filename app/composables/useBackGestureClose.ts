@@ -18,6 +18,8 @@ let listenerAttached = false
 let ignorePopstateCount = 0
 let pendingHistoryBackCount = 0
 let urlChangedWhileOpen = false
+/** Adresse, die nach dem Rückschritt auf dem darunterliegenden Eintrag gelten soll */
+let urlAfterHistoryBack: string | null = null
 let flushScheduled = false
 let idCounter = 0
 let guardedRouter: Router | null = null
@@ -65,10 +67,16 @@ function flushHistoryBack() {
   ignorePopstateCount += 1
   // Ohne den Router zu benachrichtigen: er würde sonst zur selben Seite navigieren
   // und einen gerade gestarteten Seitenwechsel abbrechen
-  const notifyRouter = urlChangedWhileOpen
+  if (guardedRouter) {
+    // Die neue Adresse steht nur auf dem Eintrag des Overlays und ginge mit dem Rückschritt verloren:
+    // Ein geschlossenes Rezept (?recipe=…) würde sich sonst sofort wieder öffnen
+    urlAfterHistoryBack = urlChangedWhileOpen ? guardedRouter.options.history.location : null
+    guardedRouter.options.history.go(-steps, false)
+  }
+  else {
+    window.history.go(-steps)
+  }
   urlChangedWhileOpen = false
-  if (guardedRouter) guardedRouter.options.history.go(-steps, notifyRouter)
-  else window.history.go(-steps)
 }
 
 function scheduleHistoryBack(openedAtUrl: string) {
@@ -90,6 +98,10 @@ function scheduleHistoryBack(openedAtUrl: string) {
 function handlePopState() {
   if (ignorePopstateCount > 0) {
     ignorePopstateCount -= 1
+    if (urlAfterHistoryBack !== null) {
+      guardedRouter?.options.history.replace(urlAfterHistoryBack)
+      urlAfterHistoryBack = null
+    }
     finishHistoryBack()
     return
   }
