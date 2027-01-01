@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Backend.DTOs.User;
 using Backend.Exceptions;
 using MySqlConnector;
@@ -87,6 +88,9 @@ public sealed partial class UserRepository
       EXISTS(SELECT 1 FROM user_platform_roles p WHERE p.user_id=u.id) AS has_platform_role,
       EXISTS(SELECT 1 FROM user_platform_roles p JOIN platform_roles r ON r.id=p.role_id WHERE p.user_id=u.id AND r.role_key='PlatformAdmin' AND r.is_system=1) AS is_platform_admin,
       EXISTS(SELECT 1 FROM organization_member_roles mr JOIN roles r ON r.id=mr.role_id AND r.organization_id=mr.organization_id WHERE mr.user_id=u.id AND mr.organization_id=@org AND r.role_key='OrganizationAdmin' AND r.is_system=1) AS is_org_admin,
+      (SELECT JSON_ARRAYAGG(JSON_OBJECT('id',CAST(r.id AS CHAR),'name',r.name) ORDER BY r.is_system DESC,r.name,r.id)
+        FROM organization_member_roles mr JOIN roles r ON r.id=mr.role_id AND r.organization_id=mr.organization_id
+        WHERE mr.user_id=u.id AND mr.organization_id=@org) AS roles,
       m.status AS membership_status,
       COALESCE((SELECT GROUP_CONCAT(o.name ORDER BY o.name SEPARATOR ', ') FROM organization_members om JOIN organizations o ON o.id=om.organization_id WHERE om.user_id=u.id AND (@org IS NULL OR om.organization_id=@org)), '') AS organizations,
       u.email_verified_at,u.last_login_at,u.created_at,u.updated_at
@@ -100,7 +104,8 @@ public sealed partial class UserRepository
     r.GetBoolean("is_active"),r.GetBoolean("has_password"),global && r.GetBoolean("has_platform_role"),global && r.GetBoolean("is_platform_admin"),
     r.GetBoolean("is_org_admin"),r.IsDBNull(r.GetOrdinal("membership_status")) ? null : r.GetString("membership_status"),r.GetString("organizations"),
     global ? ReadDate(r,"email_verified_at") : null,global ? ReadDate(r,"last_login_at") : null,
-    ReadDate(r,"created_at")!.Value,ReadDate(r,"updated_at")!.Value);
+    ReadDate(r,"created_at")!.Value,ReadDate(r,"updated_at")!.Value,
+    r.IsDBNull(r.GetOrdinal("roles")) ? [] : JsonSerializer.Deserialize<ManagedRoleDto[]>(r.GetString("roles"),JsonSerializerOptions.Web)!);
 
   public async Task<UserPageDto> GetAdminPageAsync(ulong actor, ulong? org, string? search, bool? active, ulong? cursor, int pageSize, CancellationToken ct)
   {
@@ -233,14 +238,6 @@ public sealed partial class UserRepository
       WHERE m.organization_id=@org AND m.status='active' AND m.user_id<>@id;
       """,ct,("@org",org),("@id",id))==0) throw Conflict("Mindestens ein aktiver Organisationsadministrator muss erhalten bleiben.");
   }
-  public Task<UserManagementDto> SetOrganizationAdminAsync(ulong actor,ulong org,ulong id,bool grant,CancellationToken ct) => WriteAdmin(actor,org,async(c,t)=>{
-    var target=await FindAdminUser(c,t,org,id,ct);
-    if(grant && (!target.IsActive || !target.HasPassword || target.MembershipStatus!="active")) throw Conflict("Nur aktive Mitglieder mit Passwort können Organisationsadmin werden.");
-    if(!grant) await ProtectOrgAdmin(c,t,actor,org,id,ct);
-    await SetOrgRole(c,t,org,id,"OrganizationAdmin",grant,ct);
-    await Audit(c,t,actor,org,id,grant?"User.assignRole.OrganizationAdmin":"User.revokeRole.OrganizationAdmin",ct);
-    return await FindAdminUser(c,t,org,id,ct);
-  },ct);
   public Task<bool> RemoveOrganizationMemberAsync(ulong actor,ulong org,ulong id,CancellationToken ct) => WriteAdmin(actor,org,async(c,t)=>{
     await FindAdminUser(c,t,org,id,ct); await ProtectOrgAdmin(c,t,actor,org,id,ct);
     await Exec(c,t,"DELETE FROM organization_members WHERE organization_id=@org AND user_id=@id;",ct,("@org",org),("@id",id));

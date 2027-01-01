@@ -99,7 +99,8 @@ test('the Stammesverwaltung never picks another organization', () => {
   const members = read('app/components/user-management/UserManagementView.vue')
   assert.match(members, /props\.organization \?\? activeOrganization\.value/)
   assert.doesNotMatch(members, /route\.query|managed-org/)
-  assert.doesNotMatch(read('app/pages/admin/index.vue'), /:?organization(-id|Id)?=/)
+  const ids = [...read('app/pages/admin/index.vue').matchAll(/:?organization(?:-id|Id)?="([^"]+)"/g)].map(match => match[1])
+  assert.deepEqual([...new Set(ids)], ['activeOrganization.id'])
 })
 
 test('cancelling a guarded tab change does not ask again when the focus returns to the tab', () => {

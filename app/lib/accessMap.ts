@@ -83,6 +83,8 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/admin/UserManagement': organizationAdminRule,
   '/admin/AccountRequests': organizationAdminRule,
   '/admin/Roles': organizationAdminRule,
+  // Kein eigener Tab: Name, Beschreibung und Bild im Tab „Organisation“ ändern.
+  '/admin/OrganizationDetails': organizationAdminRule,
   '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 

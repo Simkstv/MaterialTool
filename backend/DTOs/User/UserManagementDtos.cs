@@ -23,11 +23,19 @@ public sealed class UpdateUserRequest
 
 public sealed class SetUserStatusRequest { [Required] public bool? IsActive { get; init; } }
 public sealed class SetAdminRequest { [Required] public bool? IsAdmin { get; init; } }
+public sealed class SetMemberRolesRequest
+{
+  [Required, MaxLength(200)] public string[]? RoleIds { get; init; }
+  [Required, MaxLength(200)] public string[]? ExpectedRoleIds { get; init; }
+}
 public sealed record ManagedOrganizationDto(string Id, string Name, string? LogoKey = null);
 public sealed record UserManagementDto(
   string Id, string FirstName, string LastName, string Email, string? AvatarKey,
   bool IsActive, bool HasPassword, bool HasPlatformRole, bool IsPlatformAdmin,
   bool IsOrganizationAdmin, string? MembershipStatus, string Organizations,
-  DateTime? EmailVerifiedAt, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt
+  DateTime? EmailVerifiedAt, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt,
+  ManagedRoleDto[] Roles
 );
+// Roles of a member in the requested organization; empty in the platform-wide list.
+public sealed record ManagedRoleDto(string Id, string Name);
 public sealed record UserPageDto(IReadOnlyList<UserManagementDto> Items, string? NextCursor);

@@ -4,9 +4,10 @@ namespace Backend.Repositories;
 
 public sealed partial class UserRepository
 {
-  // Authorization is checked again inside the shared global-admin transaction.
+  // Authorization is checked again inside the shared admin transaction.
   public Task<string> UpdateOrganizationLogoAsync(ulong actorId, ulong organizationId,
-    byte[] logo, CancellationToken ct) => WriteAdmin<string>(actorId, null, async (c, t) =>
+    byte[] logo, CancellationToken ct, bool platform = true) =>
+    WriteAdmin<string>(actorId, platform ? null : organizationId, async (c, t) =>
   {
     await using (var command = Cmd(c, t,
       "SELECT id FROM organizations WHERE id = @org AND status = 'active' FOR UPDATE;",

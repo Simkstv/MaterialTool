@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight } from '@lucide/vue'
+import OrganizationDetailsForm from '@/components/administration/OrganizationDetailsForm.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,16 +14,10 @@ const { canAccessRoute } = usePermissions()
 <template>
   <div class="flex flex-col gap-4 py-4">
     <template v-if="activeOrganization">
-      <Card variant="tonal">
-        <CardHeader><CardTitle>Organisation</CardTitle></CardHeader>
-        <CardContent>
-          <dl class="grid gap-4 text-sm sm:grid-cols-2">
-            <div><dt class="text-muted-foreground">Name</dt><dd class="break-words font-medium">{{ activeOrganization.name }}</dd></div>
-            <div><dt class="text-muted-foreground">Organisationskennung</dt><dd class="break-all font-medium">{{ activeOrganization.slug }}</dd></div>
-            <div class="sm:col-span-2"><dt class="text-muted-foreground">Beschreibung</dt><dd class="whitespace-pre-wrap break-words">{{ activeOrganization.description || 'Keine Beschreibung hinterlegt.' }}</dd></div>
-          </dl>
-        </CardContent>
-      </Card>
+      <OrganizationDetailsForm
+        :key="activeOrganization.id" scope="organization" :editable="canAccessRoute('/admin/OrganizationDetails')"
+        :organization="{ ...activeOrganization, description: activeOrganization.description || null, logoKey: activeOrganization.logoKey ?? null }"
+      />
       <Card variant="tonal">
         <CardHeader><CardTitle>Module</CardTitle></CardHeader>
         <CardContent>

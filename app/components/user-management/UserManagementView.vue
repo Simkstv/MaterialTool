@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Ellipsis, Plus, Users } from '@lucide/vue'
+import MemberRolesModal from '@/components/user-management/MemberRolesModal.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -42,7 +43,7 @@ const realtimeTarget = computed(() => {
 useRealtimeEvents({
   target: realtimeTarget,
   onEvent(event) {
-    if (event.type === 'user.changed' && !loading.value && !saving.value && !modalOpen.value && !confirmationOpen.value) {
+    if (event.type === 'user.changed' && !loading.value && !saving.value && !modalOpen.value && !rolesMember.value && !confirmationOpen.value) {
       void load()
     }
   },
@@ -61,7 +62,7 @@ const modalError = ref('')
 let loadVersion = 0
 const columns = [
   { key: 'name', label: 'Benutzer', colClass: 'w-2/5' },
-  { key: 'role', label: 'Rolle / Organisation' },
+  { key: 'role', label: platform.value ? 'Organisationen' : 'Rollen' },
   { key: 'status', label: 'Status', colClass: 'w-36' },
   { key: 'menu', label: '', colClass: 'w-12' },
 ]
@@ -77,8 +78,7 @@ const confirmTitle = computed(() => {
   if (!p) return 'Änderung bestätigen'
   if (p.action === 'remove') return platform.value ? 'Benutzerkonto löschen?' : 'Mitglied entfernen?'
   if (p.action === 'status') return p.row.isActive ? 'Benutzer sperren?' : 'Benutzer entsperren?'
-  const current = platform.value ? p.row.isPlatformAdmin : p.row.isOrganizationAdmin
-  return current ? 'Administratorrechte entziehen?' : 'Administratorrechte vergeben?'
+  return p.row.isPlatformAdmin ? 'Administratorrechte entziehen?' : 'Administratorrechte vergeben?'
 })
 const confirmDescription = computed(() => {
   const p = pending.value
@@ -86,7 +86,7 @@ const confirmDescription = computed(() => {
   const name = `${p.row.firstName} ${p.row.lastName}`
   if (p.action === 'remove') return platform.value ? `${name} verliert dauerhaft den Zugang. Alle Mitgliedschaften und Rollen werden entfernt.` : `${name} verliert den Zugriff auf diese Organisation. Das globale Konto bleibt bestehen.`
   if (p.action === 'status') return p.row.isActive ? `${name} verliert den Zugriff auf alle Organisationen.` : `${name} kann sich wieder anmelden.`
-  return `${name}: Die Administratorrechte werden ${platform.value ? 'plattformweit' : 'für diese Organisation'} geändert.`
+  return `${name}: Die Administratorrechte werden plattformweit geändert.`
 })
 const valid = computed(() => mode.value === 'add' ? !!form.value.organizationId : !!form.value.firstName.trim() && !!form.value.lastName.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.value.email.trim()) && (mode.value === 'edit' || isValidPassword(form.value.initialPassword)))
 function message(e: unknown) {
@@ -120,7 +120,7 @@ async function initialize() {
   await load()
 }
 onMounted(initialize)
-watch(organizationId, () => { modalOpen.value = false; confirmationOpen.value = false; search.value = ''; appliedSearch.value = ''; void load() })
+watch(organizationId, () => { modalOpen.value = false; rolesMember.value = null; confirmationOpen.value = false; search.value = ''; appliedSearch.value = ''; void load() })
 watch(modalOpen, open => { if (!open) { form.value.initialPassword = ''; modalError.value = '' } })
 function runSearch() { appliedSearch.value = search.value.trim(); void load() }
 function openCreate() { mode.value = 'create'; editing.value = null; form.value = blankForm(); form.value.organizationId = organizationId.value ?? ''; modalError.value = ''; modalOpen.value = true }
@@ -138,13 +138,15 @@ async function save() {
   } catch (e) { modalError.value = message(e) }
   finally { saving.value = false }
 }
+const rolesMember = ref<ManagedUser | null>(null)
+const rolesOpen = computed({ get: () => !!rolesMember.value, set: open => { if (!open) rolesMember.value = null } })
 function ask(row: ManagedUser, action: 'admin' | 'status' | 'remove') { pending.value = { row, action, org: organizationId.value }; confirmationOpen.value = true }
 async function confirm() {
   const p = pending.value
   if (!p || saving.value || !canManage.value) return
   pending.value = null; saving.value = true; error.value = ''
   try {
-    if (p.action === 'admin') await api.admin(p.org, p.row.id, !(platform.value ? p.row.isPlatformAdmin : p.row.isOrganizationAdmin))
+    if (p.action === 'admin') await api.platformAdmin(p.row.id, !p.row.isPlatformAdmin)
     else if (p.action === 'status') await api.status(p.row.id, !p.row.isActive)
     else await api.remove(p.org, p.row.id)
     await load()
@@ -175,15 +177,19 @@ async function confirm() {
       <TableBody>
         <TableRow v-for="row in rows" :key="row.id">
           <TableCell><div class="truncate font-medium">{{ row.firstName }} {{ row.lastName }}</div><div class="truncate text-xs text-muted-foreground">{{ row.email }}</div></TableCell>
-          <TableCell><div class="flex flex-col items-start gap-1"><Badge v-if="platform ? row.isPlatformAdmin : row.isOrganizationAdmin" variant="secondary">{{ platform ? 'Plattformadmin' : 'Organisationsadmin' }}</Badge><span class="truncate text-sm">{{ platform ? row.organizations || 'Keine Organisation' : row.isOrganizationAdmin ? '' : 'Mitglied' }}</span></div></TableCell>
+          <TableCell>
+            <div v-if="platform" class="flex flex-col items-start gap-1"><Badge v-if="row.isPlatformAdmin" variant="secondary">Plattformadmin</Badge><span class="truncate text-sm">{{ row.organizations || 'Keine Organisation' }}</span></div>
+            <div v-else class="flex flex-wrap gap-1"><Badge v-for="role in row.roles" :key="role.id" variant="secondary">{{ role.name }}</Badge><span v-if="!row.roles.length" class="text-sm text-muted-foreground">Keine Rolle</span></div>
+          </TableCell>
           <TableCell><Badge :variant="row.isActive && (!row.membershipStatus || row.membershipStatus === 'active') ? 'secondary' : 'outline'">{{ !row.isActive ? 'Gesperrt' : row.membershipStatus === 'invited' ? 'Eingeladen' : row.membershipStatus === 'suspended' ? 'Suspendiert' : 'Aktiv' }}</Badge></TableCell>
           <TableCell>
             <DropdownMenu v-if="canManage">
               <DropdownMenuTrigger as-child><Button size="icon" variant="ghost" :disabled="loading || saving" :aria-label="`Aktionen für ${row.firstName} ${row.lastName}`"><Ellipsis class="size-4" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem @select="openEdit(row)">Bearbeiten</DropdownMenuItem>
+                <DropdownMenuItem v-if="!platform" @select="rolesMember = row">Rollen ändern</DropdownMenuItem>
                 <DropdownMenuItem v-if="platform && organizations.length && row.isActive" @select="openAdd(row)">Organisation hinzufügen</DropdownMenuItem>
-                <DropdownMenuItem v-if="row.id !== user.id && (platform ? row.isPlatformAdmin || (row.isActive && row.hasPassword) : row.isOrganizationAdmin || (row.isActive && row.hasPassword && row.membershipStatus === 'active'))" @select="ask(row, 'admin')">{{ (platform ? row.isPlatformAdmin : row.isOrganizationAdmin) ? 'Adminrechte entziehen' : 'Zum Admin ernennen' }}</DropdownMenuItem>
+                <DropdownMenuItem v-if="platform && row.id !== user.id && (row.isPlatformAdmin || (row.isActive && row.hasPassword))" @select="ask(row, 'admin')">{{ row.isPlatformAdmin ? 'Adminrechte entziehen' : 'Zum Admin ernennen' }}</DropdownMenuItem>
                 <DropdownMenuItem v-if="platform && row.id !== user.id" @select="ask(row, 'status')">{{ row.isActive ? 'Sperren' : 'Entsperren' }}</DropdownMenuItem>
                 <DropdownMenuSeparator v-if="row.id !== user.id" />
                 <DropdownMenuItem v-if="row.id !== user.id" @select="ask(row, 'remove')"><span class="text-destructive">{{ platform ? 'Konto löschen' : 'Mitglied entfernen' }}</span></DropdownMenuItem>
@@ -205,12 +211,13 @@ async function confirm() {
         <template v-if="mode !== 'edit'">
           <div v-if="platform" class="flex flex-col gap-2"><Label for="admin-org">Organisation</Label><Select :model-value="form.organizationId || 'none'" @update:model-value="value => { form.organizationId = value === 'none' ? '' : String(value); if (!form.organizationId) form.organizationAdmin = false }"><SelectTrigger id="admin-org"><SelectValue placeholder="Organisation wählen" /></SelectTrigger><SelectContent><SelectItem v-if="mode === 'create'" value="none">Keine Organisation</SelectItem><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent></Select></div>
           <p v-else class="text-sm text-muted-foreground">Organisation: {{ managedOrganization?.name }}</p>
-          <div v-if="!platform || form.organizationId" class="flex items-center justify-between gap-3"><Label for="admin-org-role">Organisationsadministrator</Label><Switch id="admin-org-role" v-model="form.organizationAdmin" /></div>
+          <div v-if="!platform || form.organizationId" class="flex items-center justify-between gap-3"><Label for="admin-org-role">Organisationsadmin / Stammesvorstand</Label><Switch id="admin-org-role" v-model="form.organizationAdmin" /></div>
           <div v-if="platform && mode === 'create'" class="flex items-center justify-between gap-3"><Label for="admin-platform-role">Plattformadministrator</Label><Switch id="admin-platform-role" v-model="form.platformAdmin" /></div>
           <p v-if="form.platformAdmin" class="text-sm text-destructive">Dieser Benutzer erhält globale Administrationsrechte.</p>
         </template>
       </div>
     </AppModal>
+    <MemberRolesModal v-if="rolesMember && organizationId" :key="rolesMember.id" v-model:open="rolesOpen" :organization-id="organizationId" :member="rolesMember" @saved="load()" />
     <ConfirmDialog v-model:open="confirmationOpen" :title="confirmTitle" :description="confirmDescription" confirm-label="Bestätigen" :destructive="pending?.action !== 'admin'" @confirm="confirm" />
   </div>
 </template>
