@@ -192,6 +192,11 @@ export function formatTaskStatusLine(task: ActionTask): string | undefined {
   return task.targetDate ? `bis ${formatDay(task.targetDate)}` : undefined
 }
 
+/** Material kommt erst nach der Aktion zurück. Bis dahin ist die Aufgabe weder zu sehen, noch zählt sie mit. */
+export function isVisibleTask(task: ActionTask): boolean {
+  return task.taskKey !== 'return' || task.status !== 'later'
+}
+
 export interface ActionTaskSuccess {
   /** `action` oder die ID des AKs */
   key: string

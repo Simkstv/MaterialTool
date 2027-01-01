@@ -146,6 +146,16 @@ public static class ActionTaskRules
     }
   }
 
+  // Vor dem Beginn ist alles erledigt, auch die selbst angelegten Aufgaben. Die Rückgabe zählt nicht mit,
+  // und ab dem ersten Aktionstag ist die Planung vorbei, dann zählen nur noch die selbst angelegten.
+  public static bool IsReady(ActionTaskFacts facts, bool hasOpenCustomTasks, DateOnly today)
+  {
+    if (hasOpenCustomTasks) return false;
+    if (today >= facts.StartDate) return true;
+    var tasks = Evaluate(facts, today);
+    return tasks.Count > 0 && tasks.All(task => task.Status == Done);
+  }
+
   // Frühe Aufgaben melden sich vier Wochen vor dem Richtwert, kurzfristige eine Woche vorher.
   internal static bool IsDue(DateOnly target, DateOnly start, DateOnly today) =>
     today >= target.AddDays(target <= start.AddMonths(-1) ? -28 : -7);

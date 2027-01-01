@@ -10,6 +10,7 @@ const props = defineProps<{
 <template>
   <span
     role="img"
+    data-task-count
     :aria-label="`${props.done} von ${props.total} Aufgaben erledigt`"
     class="flex items-center gap-2 text-sm font-medium leading-5 tabular-nums text-foreground"
   >

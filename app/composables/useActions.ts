@@ -1,4 +1,5 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { TASK_REFRESH_DELAY_MS, TASK_REFRESH_EVENTS } from '@/composables/useActionTasks'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
@@ -26,6 +27,8 @@ export type ActionMutationResult<T = void> =
   | { status: 'success', data: T }
   | { status: 'error', error: string }
   | { status: 'stale' }
+
+const ACTION_SUMMARY_EVENTS: ReadonlySet<string> = new Set(['action.created', 'action.updated', 'action.archived'])
 
 export function useActions() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
@@ -93,6 +96,16 @@ export function useActions() {
     })
   }
 
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** Erledigte oder neue Aufgaben ändern, ob eine Aktion noch „In Planung“ ist. Mehrere Ereignisse laden einmal. */
+  function scheduleBackgroundLoad() {
+    clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(() => {
+      if (mounted && context.value && state.value.status === 'ready') loadInBackground()
+    }, TASK_REFRESH_DELAY_MS)
+  }
+
   const actionItems = computed(() => state.value.items.map(toActionItem))
 
   const realtimeTarget = computed(() => {
@@ -123,6 +136,10 @@ export function useActions() {
       }
       if (mounted && context.value && affectsOwnActionAssignment(event, user.value.id)) {
         loadInBackground()
+      }
+      // Was die Aktion selbst ändert, steht schon im Ereignis.
+      else if (TASK_REFRESH_EVENTS.has(event.type) && !ACTION_SUMMARY_EVENTS.has(event.type)) {
+        scheduleBackgroundLoad()
       }
     },
     onReconnect() {
@@ -167,6 +184,7 @@ export function useActions() {
 
   onScopeDispose(() => {
     mounted = false
+    clearTimeout(refreshTimer)
     preserveStateOnSessionEvent = true
     session.invalidate()
     preserveStateOnSessionEvent = false

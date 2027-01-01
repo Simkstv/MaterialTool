@@ -1,5 +1,6 @@
-import { computed, inject, onMounted, onScopeDispose, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
+import { computed, inject, markRaw, onMounted, onScopeDispose, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
 import { toast } from 'vue-sonner'
+import TaskDoneToast from '@/components/aktionen/TaskDoneToast.vue'
 import { TASK_REFRESH_DELAY_MS, TASK_REFRESH_EVENTS } from '@/composables/useActionTasks'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useDemoInbox } from '@/composables/useDemoInbox'
@@ -11,11 +12,14 @@ import {
   createActionTasksSession,
   emptyActionTasksState,
   groupActionTasksByWorkgroup,
+  isVisibleTask,
   listActionTaskSuccesses,
   type ActionTask,
   type ActionTasksState,
 } from '@/lib/actionTasks'
+import { prefersReducedMotion } from '@/lib/celebrationEffects'
 import { berlinCalendarDate } from '@/lib/format'
+import { findMissedCelebration, findTaskCelebration, type TaskCelebration, type TaskSnapshot } from '@/lib/taskCelebration'
 import { actionApi } from '@/services/actionApi'
 import { singleActionTasksSource } from '@/services/actionTasksApi'
 
@@ -30,6 +34,10 @@ interface ActionTaskListOptions {
   onTaskCreated?: () => void
 }
 
+const CELEBRATION_TOAST_MS = 5500
+/** Erst die Seite zeigen, dann eine verpasste Feier nachholen */
+const MISSED_CELEBRATION_DELAY_MS = 800
+
 function createActionTaskList(options: ActionTaskListOptions) {
   const { frontendOnly } = useCurrentUser()
   const demoInbox = import.meta.dev && frontendOnly ? useDemoInbox() : null
@@ -42,10 +50,15 @@ function createActionTaskList(options: ActionTaskListOptions) {
     (next) => { liveState.value = next },
   )
   const state = computed<ActionTasksState>(() => demoInbox
-    ? { status: 'ready', items: demoInbox.tasks.value.filter(task => task.actionId === actionId.value), error: '' }
-    : liveState.value)
+    ? { status: 'ready', items: demoInbox.tasks.value.filter(task => task.actionId === actionId.value && isVisibleTask(task)), error: '' }
+    : { ...liveState.value, items: liveState.value.items.filter(isVisibleTask) })
   const groups = computed(() => groupActionTasksByWorkgroup(state.value.items))
-  const counts = computed(() => countActionTasks(state.value.items))
+  /** Der Ring zählt erst weiter, wenn der Sticker bei ihm ankommt. */
+  const heldDoneCount = ref<number | null>(null)
+  const counts = computed(() => {
+    const current = countActionTasks(state.value.items)
+    return heldDoneCount.value === null ? current : { ...current, done: Math.min(heldDoneCount.value, current.total) }
+  })
 
   let mounted = false
   let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -126,14 +139,27 @@ function createActionTaskList(options: ActionTaskListOptions) {
 
   /** Eigene Aufgabe abhaken */
   async function setDone(task: ActionTask, done: boolean) {
-    if (demoInbox) return demoInbox.setTaskDone(task.id, done)
+    const saving = demoInbox ? demoInbox.setTaskDone(task.id, done) : session.setDone(task.id, done)
+    if (done) {
+      undoActions.set(task.id, async () => {
+        // Solange das Häkchen noch gespeichert wird, nimmt die Sitzung keine Änderung an.
+        await Promise.resolve(saving).catch(() => {})
+        await setDone(task, false)
+      })
+    }
+    else {
+      undoActions.delete(task.id)
+    }
     try {
-      await session.setDone(task.id, done)
+      await saving
     }
     catch (error) {
       toast.error(formatActionApiError(error, 'Die Aufgabe konnte nicht gespeichert werden.'))
     }
   }
+
+  /** Von Hand abgehakte Aufgaben lassen sich aus dem Hinweis heraus wieder öffnen. */
+  const undoActions = new Map<string, () => Promise<unknown>>()
 
   function saveAutoStatus(taskKey: string, status: 'done' | 'not_needed' | null) {
     return save(
@@ -150,6 +176,8 @@ function createActionTaskList(options: ActionTaskListOptions) {
   async function setAutoDone(taskKey: 'material' | 'return', done: boolean) {
     const task = findAutoTask(taskKey)
     if (!task) return
+    if (done) undoActions.set(task.id, () => setAutoDone(taskKey, false))
+    else undoActions.delete(task.id)
     if (demoInbox) return demoInbox.setTaskDone(task.id, done)
     await saveAutoStatus(taskKey, done ? 'done' : null)
   }
@@ -179,6 +207,13 @@ function createActionTaskList(options: ActionTaskListOptions) {
   const successes = computed(() => state.value.status === 'ready' && options.dates.value && !hasStarted.value
     ? listActionTaskSuccesses(state.value.items, options.actionTitle.value)
     : [])
+  /** Wie `isReady` im Backend, aber sofort nach jedem Häkchen; `null`, solange die Aufgaben noch laden. */
+  const isActionReady = computed(() => {
+    if (state.value.status !== 'ready') return null
+    // Ab dem ersten Tag ist die Planung vorbei, offen sind dann höchstens selbst angelegte Aufgaben.
+    if (hasStarted.value) return state.value.items.every(task => task.kind === 'auto' || task.status === 'done')
+    return listActionTaskSuccesses(state.value.items, options.actionTitle.value).some(entry => entry.key === 'action')
+  })
   const dismissedSuccesses = useScopedFeatureStorage<string[]>('action-success-dismissed', () => [])
   const dismissKey = (key: string) => `${actionId.value}:${key}`
   const isDismissed = (key: string) => dismissedSuccesses.value.includes(dismissKey(key))
@@ -190,23 +225,110 @@ function createActionTaskList(options: ActionTaskListOptions) {
     return successes.value.find(entry => !isDismissed(entry.key)) ?? null
   })
 
-  function dismissSuccess(key: string) {
-    dismissedSuccesses.value = [...dismissedSuccesses.value, dismissKey(key)]
+  function dismissSuccess(...keys: string[]) {
+    dismissedSuccesses.value = [...new Set([...dismissedSuccesses.value, ...keys.map(dismissKey)])]
   }
 
   // Ist wieder etwas offen, darf die Karte beim nächsten Mal erneut erscheinen.
   watch(successes, (current) => {
-    if (state.value.status !== 'ready') return
+    // Ohne Daten der Aktion steht noch nicht fest, was startklar ist.
+    if (state.value.status !== 'ready' || !options.dates.value) return
     const ready = new Set(current.map(entry => dismissKey(entry.key)))
     const kept = dismissedSuccesses.value.filter(key => !key.startsWith(dismissKey('')) || ready.has(key))
     if (kept.length !== dismissedSuccesses.value.length) dismissedSuccesses.value = kept
   })
 
+  /** Titel der Feier, sobald die ganze Aktion startklar ist */
+  const readyCelebration = ref<string | null>(null)
+  let activeCelebration: { taskIds: string[], toastId?: string | number } | null = null
+  let snapshot: (TaskSnapshot & { key: string }) | null = null
+
+  function endCelebration() {
+    if (activeCelebration?.toastId !== undefined) toast.dismiss(activeCelebration.toastId)
+    activeCelebration = null
+    heldDoneCount.value = null
+    readyCelebration.value = null
+  }
+
+  function celebrate(celebration: TaskCelebration, previousDoneCount: number) {
+    endCelebration()
+    const { level, title, detail, taskIds, successKeys } = celebration
+    // Wer die Feier sieht, braucht die Karte mit derselben Meldung nicht mehr.
+    if (successKeys.length > 0) dismissSuccess(...successKeys)
+    if (level === 'action') {
+      activeCelebration = { taskIds }
+      readyCelebration.value = title
+      return
+    }
+
+    const undo = taskIds.length === 1 ? undoActions.get(taskIds[0]!) : undefined
+    const current: NonNullable<typeof activeCelebration> = { taskIds }
+    activeCelebration = current
+    if (level === 'task' && !prefersReducedMotion()) heldDoneCount.value = previousDoneCount
+    current.toastId = toast.custom(markRaw(TaskDoneToast), {
+      duration: CELEBRATION_TOAST_MS,
+      componentProps: {
+        level,
+        title,
+        detail,
+        undo: undo && (() => void undo()),
+        onLanded: () => { if (activeCelebration === current) heldDoneCount.value = null },
+      },
+    })
+  }
+
+  /** Aktion, für die Verpasstes schon nachgeholt ist */
+  let caughtUpKey: string | null = null
+  let missedTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** Verpasstes wird pro Öffnen der Aktion nur einmal geprüft, sobald alles geladen ist. */
+  function scheduleMissedCelebration() {
+    clearTimeout(missedTimer)
+    if (!mounted || !snapshot || !options.dates.value || snapshot.key === caughtUpKey) return
+    missedTimer = setTimeout(() => {
+      if (!snapshot) return
+      caughtUpKey = snapshot.key
+      const missed = activeCelebration ? null : findMissedCelebration(snapshot, isDismissed)
+      if (missed) celebrate(missed, countActionTasks(snapshot.tasks).done)
+    }, MISSED_CELEBRATION_DELAY_MS)
+  }
+
+  // Die gemerkten Erfolge liegen im Browser und sind erst nach dem Einhängen gelesen.
+  onMounted(scheduleMissedCelebration)
+
+  // Erledigtes wird nur gefeiert, wenn es sich bei geöffneter Aktion ändert, nicht beim ersten geladenen Stand.
+  watch([state, successes], () => {
+    if (!import.meta.client) return
+    if (state.value.status !== 'ready') {
+      snapshot = null
+      clearTimeout(missedTimer)
+      endCelebration()
+      return
+    }
+    const previous = snapshot
+    const next = { key: `${context.value?.organizationId ?? ''}:${actionId.value}`, tasks: state.value.items, successes: successes.value }
+    snapshot = next
+    scheduleMissedCelebration()
+    if (previous?.key !== next.key) return endCelebration()
+
+    const doneIds = new Set(next.tasks.filter(task => task.status === 'done').map(task => task.id))
+    if (activeCelebration?.taskIds.some(id => !doneIds.has(id))) endCelebration()
+    const celebration = findTaskCelebration(previous, next)
+    if (celebration) celebrate(celebration, countActionTasks(previous.tasks).done)
+  }, { immediate: true })
+
+  onScopeDispose(() => {
+    clearTimeout(missedTimer)
+    endCelebration()
+  })
+
   return {
+    readyCelebration,
     state,
     groups,
     counts,
     success,
+    isActionReady,
     isOver,
     materialTask: computed(() => findAutoTask('material')),
     returnTask: computed(() => findAutoTask('return')),

@@ -45,6 +45,8 @@ const props = withDefaults(defineProps<{
   sheenStrength?: number
   /** Show stickers (default true). */
   showStickers?: boolean
+  /** „In Planung“ oben rechts zeigen */
+  showPlanning?: boolean
   /** Allow stickers to peek slightly outside the card rounded border. */
   allowStickerOverflow?: boolean
   /** Highlight a specific sticker softly (e.g. while moving it in the editor). */
@@ -65,6 +67,7 @@ const props = withDefaults(defineProps<{
   deviceTilt: null,
   sheenStrength: 1,
   showStickers: true,
+  showPlanning: true,
   allowStickerOverflow: false,
   selectedStickerId: null,
   justPlacedStickerId: null,
@@ -221,7 +224,7 @@ const isEmber = computed(() => effectiveColor.value === 'ember')
 const isHolo = computed(() => effectiveColor.value === 'holo')
 const bannerClass = computed(() => getActionCardClass(effectiveColor.value))
 const isLocked = computed(() => props.interactive && props.action.canAccess === false)
-const inPlanning = computed(() => isActionInPlanning(props.action))
+const inPlanning = computed(() => props.showPlanning && isActionInPlanning(props.action))
 const dateRange = computed(() =>
   isMobileVariant.value ? formatCompactDateRange(props.action) : formatDateRange(props.action),
 )
