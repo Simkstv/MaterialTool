@@ -103,3 +103,9 @@ test('organization admins save their own details without the slug or foreign org
   assert.match(details, /if \(!platform && slug != previous\.Slug\) throw Denied\(\)/)
   assert.match(read('../backend/Repositories/UserRepository.OrganizationLogo.cs'), /WriteAdmin<string>\(actorId, platform \? null : organizationId/)
 })
+
+test('migration 045 lets everyone except Leser create recipes and correct their own', () => {
+  const sql = read('../backend/sql/migrations/045_recipe_rights.sql')
+  assert.equal(sql.match(/IN \('Cookbook\.create', 'Cookbook\.edit'\)/g).length, 2)
+  assert.equal(sql.match(/role_key IN \('Materialwart', 'Mitglied'\)/g).length, 2)
+})

@@ -52,6 +52,7 @@ const props = defineProps<{
   searchIngredients: (query: string, limit?: number) => CatalogIngredient[]
 }>()
 
+const { canDeleteRecipes } = useRecipePermissions()
 const emit = defineEmits<{
   close: []
   save: []
@@ -352,7 +353,7 @@ function addStepRow() {
         </div>
 
         <Button
-          v-if="props.isEditMode"
+          v-if="props.isEditMode && canDeleteRecipes"
           type="button"
           variant="ghost-destructive"
           class="mt-auto w-full"

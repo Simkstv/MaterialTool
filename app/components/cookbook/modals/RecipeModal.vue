@@ -158,6 +158,7 @@ const categories = [
 ]
 
 const { availableTags, registerTag } = useRecipes()
+const { canDeleteRecipes } = useRecipePermissions()
 
 const units = ['Stk.', 'g', 'kg', 'ml', 'l', 'EL', 'TL', 'Dose', 'Kästen']
 
@@ -1635,7 +1636,7 @@ function handleSave() {
 
     <template #footer>
       <Button
-        v-if="isEditMode"
+        v-if="isEditMode && canDeleteRecipes"
         type="button"
         variant="ghost-destructive"
         class="mr-auto rounded-lg px-2.5"
