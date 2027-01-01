@@ -126,14 +126,17 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
     requiredPlatformRole: 'PlatformAdmin',
   },
 
+  // Anfragen sehen und entscheiden darf im Backend nur die Rolle selbst, nicht das Leserecht für Benutzer.
   '/toolverwaltung/AccountRequests': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
+    requiredPlatformRole: 'PlatformAdmin',
   },
 
   '/toolverwaltung/OrganizationRequests': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
+    requiredPlatformRole: 'PlatformAdmin',
   },
 
   '/toolverwaltung/UserAdministration': {
