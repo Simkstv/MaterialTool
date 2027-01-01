@@ -8,6 +8,7 @@ import {
   DialogClose,
   DialogContent,
   DialogPortal,
+  injectDialogRootContext,
   useForwardPropsEmits,
 } from "reka-ui"
 import DialogOverlay from "./DialogOverlay.vue"
@@ -27,7 +28,8 @@ const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
-useBackGestureClose()
+const { open } = injectDialogRootContext()
+useBackGestureClose(undefined, open)
 </script>
 
 <template>

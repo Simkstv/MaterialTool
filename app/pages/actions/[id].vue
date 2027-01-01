@@ -127,7 +127,14 @@ const demoModules = useDemoActionModules()
 const demoInbox = useDemoInbox()
 const { syncRemoteWorkgroups } = useActionWorkgroups()
 const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
-const { reloadPlanner, refreshAvailability, setLocalDateRange } = useActionPlaner()
+const {
+  reloadPlanner,
+  refreshAvailability,
+  setLocalDateRange,
+  isLiveMode: isPlannerLive,
+  contextKey: plannerContextKey,
+  plannerState,
+} = useActionPlaner()
 
 // Optional catalogs for action-linked material list (self-guarded by permissions & modules)
 const materialInventory = useMaterialInventory()
@@ -1536,6 +1543,13 @@ function resolveTabFromQuery(value: unknown): string | null {
 }
 
 const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
+
+// Einkaufsliste, Materialliste und Rezeptdruck brauchen die Planerdaten auch ohne Umweg über den Planer.
+// Der Planer selbst lädt sie beim Öffnen.
+watch([plannerContextKey, activeTab], () => {
+  if (!import.meta.client || !isPlannerLive.value || activeTab.value === 'calendar') return
+  if (plannerState.value.status === 'idle') void reloadPlanner()
+}, { immediate: true })
 const isBodyMounted = ref(false)
 const isBodyVisible = ref(false)
 

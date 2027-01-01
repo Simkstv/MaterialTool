@@ -7,6 +7,7 @@ import {
   AlertDialogContent,
   AlertDialogOverlay,
   AlertDialogPortal,
+  injectDialogRootContext,
   useForwardPropsEmits,
 } from "reka-ui"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
@@ -22,7 +23,8 @@ const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
-useBackGestureClose()
+const { open } = injectDialogRootContext()
+useBackGestureClose(undefined, open)
 </script>
 
 <template>

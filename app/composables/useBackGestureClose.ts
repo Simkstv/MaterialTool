@@ -1,9 +1,12 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 import type { Ref } from 'vue'
+import type { Router } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 
 interface OverlayStackEntry {
   id: string
+  /** Adresse beim Öffnen des Overlays */
+  url: string
   hasHistoryEntry: boolean
   onBack: () => void
 }
@@ -14,8 +17,12 @@ const stack: OverlayStackEntry[] = []
 let listenerAttached = false
 let ignorePopstateCount = 0
 let pendingHistoryBackCount = 0
+let urlChangedWhileOpen = false
 let flushScheduled = false
 let idCounter = 0
+let guardedRouter: Router | null = null
+let historyBackDone: Promise<void> | null = null
+let resolveHistoryBack: (() => void) | null = null
 
 function createOverlayId(): string {
   idCounter += 1
@@ -40,22 +47,42 @@ function pushOverlayState(id: string) {
   window.history.pushState({ ...baseState, [HISTORY_STATE_KEY]: id }, '')
 }
 
+function finishHistoryBack() {
+  resolveHistoryBack?.()
+  resolveHistoryBack = null
+  historyBackDone = null
+}
+
 function flushHistoryBack() {
   flushScheduled = false
   if (typeof window === 'undefined' || pendingHistoryBackCount <= 0) {
     pendingHistoryBackCount = 0
+    finishHistoryBack()
     return
   }
   const steps = pendingHistoryBackCount
   pendingHistoryBackCount = 0
   ignorePopstateCount += 1
-  window.history.go(-steps)
+  // Ohne den Router zu benachrichtigen: er würde sonst zur selben Seite navigieren
+  // und einen gerade gestarteten Seitenwechsel abbrechen
+  const notifyRouter = urlChangedWhileOpen
+  urlChangedWhileOpen = false
+  if (guardedRouter) guardedRouter.options.history.go(-steps, notifyRouter)
+  else window.history.go(-steps)
 }
 
-function scheduleHistoryBack() {
+function scheduleHistoryBack(openedAtUrl: string) {
+  if (openedAtUrl !== window.location.href) urlChangedWhileOpen = true
   pendingHistoryBackCount += 1
   if (!flushScheduled) {
     flushScheduled = true
+    historyBackDone ??= new Promise((resolve) => {
+      resolveHistoryBack = resolve
+      // Falls der Browser kein popstate meldet, darf die Navigation nicht hängen bleiben
+      window.setTimeout(() => {
+        if (resolveHistoryBack === resolve) finishHistoryBack()
+      }, 300)
+    })
     queueMicrotask(flushHistoryBack)
   }
 }
@@ -63,6 +90,7 @@ function scheduleHistoryBack() {
 function handlePopState() {
   if (ignorePopstateCount > 0) {
     ignorePopstateCount -= 1
+    finishHistoryBack()
     return
   }
 
@@ -90,7 +118,14 @@ function handlePopState() {
   }, 80)
 }
 
-function ensureListener() {
+function ensureListener(router: Router) {
+  if (guardedRouter !== router) {
+    guardedRouter = router
+    // Schließt ein Tipp auf einen Link zugleich das Overlay, erst den Rückschritt in der History abwarten
+    router.beforeEach(async () => {
+      await historyBackDone
+    })
+  }
   if (listenerAttached || typeof window === 'undefined') return
   window.addEventListener('popstate', handlePopState)
   listenerAttached = true
@@ -109,7 +144,7 @@ function removeEntry(id: string) {
 
   // Only step history back when the entry being removed corresponds to the active browser history entry
   if (wasTop && getCurrentHistoryOverlayId() === id) {
-    scheduleHistoryBack()
+    scheduleHistoryBack(entry.url)
   }
 }
 
@@ -138,14 +173,16 @@ export function useBackGestureClose(
   active?: Ref<boolean>,
 ) {
   const isMobile = useMediaQuery('(max-width: 767px)')
+  const router = useRouter()
   let entryId: string | null = null
 
   function register() {
     if (!import.meta.client || !isMobile.value || entryId) return
-    ensureListener()
+    ensureListener(router)
     entryId = createOverlayId()
     const entry: OverlayStackEntry = {
       id: entryId,
+      url: window.location.href,
       hasHistoryEntry: true,
       onBack,
     }

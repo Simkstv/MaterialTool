@@ -52,6 +52,7 @@ const singleList = computed(() => {
           </h3>
           <span class="shrink-0 tabular-nums">{{ group.dateLabel }}</span>
         </div>
+        <!-- Nicht beim Antippen schließen: das geht in der History zurück und bricht den Seitenwechsel ab -->
         <MobileListWrapper>
           <MobileListItem
             v-for="list in group.lists"
@@ -60,7 +61,6 @@ const singleList = computed(() => {
             :label="list.label"
             :value="list.progressLabel"
             :to="list.url"
-            @click="pickerOpen = false"
           />
         </MobileListWrapper>
       </section>

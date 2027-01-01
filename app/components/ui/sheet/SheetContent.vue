@@ -8,6 +8,7 @@ import {
   DialogClose,
   DialogContent,
   DialogPortal,
+  injectDialogRootContext,
   useForwardPropsEmits,
 } from "reka-ui"
 import SheetOverlay from "./SheetOverlay.vue"
@@ -42,7 +43,8 @@ const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showClos
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
 const contentRef = ref<{ $el?: HTMLElement | null } | HTMLElement | null>(null)
-const backGestureActive = computed(() => props.backGestureClose)
+const { open } = injectDialogRootContext()
+const backGestureActive = computed(() => props.backGestureClose && open.value)
 
 useBackGestureClose(undefined, backGestureActive)
 useSheetSwipeToDismiss({
