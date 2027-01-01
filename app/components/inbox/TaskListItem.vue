@@ -1,21 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Component } from 'vue'
-import {
-  CalendarDays,
-  Check,
-  CookingPot,
-  ListTodo,
-  MapPin,
-  Package,
-  PackageCheck,
-  Printer,
-  ShoppingCart,
-  UserRoundCheck,
-  UsersRound,
-} from '@lucide/vue'
 import InboxListItem, { type InboxVariant } from '@/components/inbox/InboxListItem.vue'
-import ProgressRing from '@/components/inbox/ProgressRing.vue'
+import TaskRing from '@/components/inbox/TaskRing.vue'
 import { Checkbox } from '@/components/ui/checkbox'
 import { formatTaskHint, type ActionTask } from '@/lib/actionTasks'
 import { cn } from '@/lib/utils'
@@ -33,18 +19,6 @@ const emit = defineEmits<{
   navigate: []
   'update:done': [done: boolean]
 }>()
-
-const taskIcons: Record<string, Component> = {
-  team: UsersRound,
-  location: MapPin,
-  participants: UserRoundCheck,
-  schedule: CalendarDays,
-  recipes: CookingPot,
-  shopping: ShoppingCart,
-  print: Printer,
-  material: Package,
-  return: PackageCheck,
-}
 
 const isDone = computed(() => props.task.status === 'done')
 const details = computed(() =>
@@ -79,16 +53,7 @@ const details = computed(() =>
     >
       <template #leading>
         <span v-if="props.task.kind === 'custom'" class="size-9 shrink-0" aria-hidden="true" />
-        <span
-          v-else-if="isDone"
-          class="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-mint-solid text-background"
-          aria-hidden="true"
-        >
-          <Check class="size-4" />
-        </span>
-        <ProgressRing v-else :current="props.task.progress?.current" :total="props.task.progress?.total">
-          <component :is="taskIcons[props.task.taskKey ?? ''] ?? ListTodo" class="size-4" />
-        </ProgressRing>
+        <TaskRing v-else :task="props.task" />
       </template>
     </InboxListItem>
   </div>

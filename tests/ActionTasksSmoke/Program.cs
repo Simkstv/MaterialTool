@@ -122,6 +122,19 @@ Equal(new TaskProgress(1, 2), Find(meals, "2027-06-01", "recipes")!.Progress, "e
 var cooked = meals with { Recipes = [new(1, 50, 3), new(1, 51, 1), new(2, 50, 3)] };
 Equal("done", Status(cooked, "2027-06-01", "recipes"), "alle Essen mit Rezept");
 
+Equal(new TaskProgress(1, 2), Find(meals with { Recipes = [], Blocks = [meals.Blocks[0], meals.Blocks[1] with { NoRecipe = true }] }, "2027-06-01", "recipes")!.Progress, "ohne Rezept zählt");
+
+// Von Hand gesetzte Tage gehen vor.
+Equal(new TaskProgress(2, 3), Find(planned with { DayStates = new Dictionary<DateOnly, bool> { [D("2027-07-03")] = false } }, "2027-06-01", "schedule")!.Progress, "voller Tag nicht fertig");
+Equal("done", Status(single with { DayStates = new Dictionary<DateOnly, bool> { [D("2027-07-02")] = true } }, "2027-06-01", "schedule"), "eintägig von Hand fertig");
+
+// In der Aktion selbst bleibt Erledigtes stehen, und die Rückgabe ist schon vorher zu sehen.
+string Whole(ActionTaskFacts facts, string today) =>
+  string.Join(",", ActionTaskRules.Evaluate(facts, D(today), wholeAction: true).Select(t => $"{t.Key}:{t.Status}"));
+Equal(true, Whole(camp, "2027-06-01").EndsWith("return:later"), "Rückgabe später");
+Equal("location:done,return:later", Whole(ready, "2027-07-04"), "letzter Tag in der Aktion");
+Equal("location:done,return:now", Whole(ready, "2027-07-05"), "nach dem Ende in der Aktion");
+
 // Einkaufslisten
 Equal("now", Status(camp, "2027-06-20", "shopping"), "keine Liste");
 Equal("done", Status(camp with { PlannerEnabled = false, ShoppingListCount = 1 }, "2027-06-20", "shopping"), "ohne Planer reicht eine Liste");

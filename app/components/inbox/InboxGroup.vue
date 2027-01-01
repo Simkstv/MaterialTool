@@ -8,9 +8,12 @@ const props = withDefaults(defineProps<{
   /** Ohne Titel nur die Liste */
   title?: string
   highlighted?: boolean
+  /** `md` = 14 px, innerhalb einer Aktion */
+  titleSize?: 'sm' | 'md'
 }>(), {
   title: undefined,
   highlighted: false,
+  titleSize: 'sm',
 })
 </script>
 
@@ -19,7 +22,8 @@ const props = withDefaults(defineProps<{
     <h2
       v-if="props.title"
       :class="cn(
-        'text-[13px] font-medium leading-[18px]',
+        'font-medium',
+        props.titleSize === 'md' ? 'text-sm leading-5' : 'text-[13px] leading-[18px]',
         props.highlighted ? 'text-foreground' : 'text-muted-foreground',
       )"
     >

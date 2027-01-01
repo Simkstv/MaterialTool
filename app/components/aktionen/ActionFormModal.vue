@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { parseDate, type DateValue } from '@internationalized/date'
 import type { DateRange } from 'reka-ui'
 import {
@@ -8,15 +8,17 @@ import {
   Loader2,
   MapPin,
   Package,
+  Plus,
   ShoppingCart,
   Trash2,
   X,
 } from '@lucide/vue'
 
 import ActionCardEditor from '@/components/aktionen/ActionCardEditor.vue'
+import { getAkIcon } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import AppModal from '@/components/common/AppModal.vue'
+import OptionCard from '@/components/common/OptionCard.vue'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Combobox,
   ComboboxAnchor,
@@ -53,7 +55,9 @@ import {
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
-import type { ActionModuleKey } from '@/lib/actionsApiModel'
+import { defaultActionModules } from '@/lib/actionModules'
+import type { ActionModuleKey, ActionNewWorkgroup, ActionWorkgroupResponsibility } from '@/lib/actionsApiModel'
+import { buildNewWorkgroups, STANDARD_WORKGROUPS, type OwnWorkgroupDraft } from '@/lib/actionWorkgroupDefaults'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
 
@@ -87,6 +91,8 @@ export interface ActionFormSubmitPayload {
   color: ActionColorKey
   stickers: ActionSticker[]
   modules: ActionModuleKey[]
+  /** Nur beim Anlegen */
+  workgroups?: ActionNewWorkgroup[]
 }
 
 const open = defineModel<boolean>('open', { required: true })
@@ -141,8 +147,25 @@ const form = reactive({
   icon: DEFAULT_ACTION_APPEARANCE.icon as ActionIconKey,
   color: DEFAULT_ACTION_APPEARANCE.color as ActionColorKey,
   stickers: [] as ActionSticker[],
-  modules: ['planner', 'shopping'] as ActionModuleKey[],
+  modules: defaultActionModules(),
+  standardWorkgroups: [] as ActionWorkgroupResponsibility[],
+  ownWorkgroups: [] as OwnWorkgroupDraft[],
 })
+
+const MAX_OWN_WORKGROUPS = 10
+const newWorkgroups = computed(() => buildNewWorkgroups(form.standardWorkgroups, form.ownWorkgroups))
+
+function toggleStandardWorkgroup(key: ActionWorkgroupResponsibility) {
+  form.standardWorkgroups = form.standardWorkgroups.includes(key)
+    ? form.standardWorkgroups.filter(item => item !== key)
+    : [...form.standardWorkgroups, key]
+}
+
+function addOwnWorkgroup() {
+  form.ownWorkgroups.push({ name: '', responsibility: '' })
+  const index = form.ownWorkgroups.length - 1
+  void nextTick(() => document.getElementById(`action-form-ak-name-${index}`)?.focus())
+}
 
 const stickersOpen = ref(false)
 const datePopoverOpen = ref(false)
@@ -296,7 +319,9 @@ watch(
     form.icon = props.initialValues.icon
     form.color = props.initialValues.color
     form.stickers = (props.initialValues.stickers ?? []).map(s => ({ ...s }))
-    form.modules = props.initialValues.modules ? [...props.initialValues.modules] : ['planner', 'shopping']
+    form.modules = props.initialValues.modules ? [...props.initialValues.modules] : defaultActionModules()
+    form.standardWorkgroups = STANDARD_WORKGROUPS.map(group => group.responsibility)
+    form.ownWorkgroups = []
     stickersOpen.value = false
     datePopoverOpen.value = false
     isLocationDropdownOpen.value = false
@@ -340,6 +365,7 @@ function handleSubmit() {
     color: form.color,
     stickers: form.stickers.map(s => ({ ...s })),
     modules: [...form.modules],
+    ...(props.mode === 'create' ? { workgroups: newWorkgroups.value } : {}),
   })
 }
 
@@ -361,9 +387,9 @@ function handleCancel() {
     @save="handleSubmit"
     @cancel="handleCancel"
   >
-    <div class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(0,566px)_minmax(0,390px)]">
+    <div class="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:overflow-visible md:grid-cols-[minmax(0,566px)_minmax(0,390px)]">
       <!-- Left Column: Live ActionCard + Bottom-Docked Toolbar & Inline Sticker Panel -->
-      <div class="min-h-0 border-b border-border md:border-r md:border-b-0">
+      <div class="border-b border-border md:min-h-0 md:border-r md:border-b-0">
         <ActionCardEditor
           v-model:icon="form.icon"
           v-model:color="form.color"
@@ -378,7 +404,7 @@ function handleCancel() {
 
       <!-- Right Column: Compact Infos Form -->
       <form
-        class="flex min-h-0 flex-col gap-5 overflow-y-auto p-6"
+        class="flex flex-col gap-5 p-6 md:min-h-0 md:overflow-y-auto"
         @submit.prevent="handleSubmit"
       >
         <div
@@ -536,43 +562,75 @@ function handleCancel() {
           </div>
 
           <div class="flex flex-col gap-2">
-            <button
+            <OptionCard
               v-for="mod in ACTION_MODULES"
               :key="mod.key"
-              type="button"
-              role="checkbox"
-              :aria-checked="form.modules.includes(mod.key)"
-              :class="cn(
-                'flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                form.modules.includes(mod.key)
-                  ? 'border-foreground bg-muted text-foreground'
-                  : 'border-border bg-background text-foreground hover:bg-muted/50',
-              )"
-              @click="toggleModule(mod.key)"
-            >
-              <Checkbox
-                :model-value="form.modules.includes(mod.key)"
-                class="pointer-events-none"
-                tabindex="-1"
-              />
-              <div class="flex min-w-0 flex-1 flex-col">
-                <span class="text-sm font-semibold leading-5 text-foreground">
-                  {{ mod.label }}
-                </span>
-                <span class="truncate text-xs leading-4 text-muted-foreground">
-                  {{ mod.description }}
-                </span>
-              </div>
-              <component
-                :is="mod.icon"
-                :class="cn(
-                  'size-4 shrink-0',
-                  form.modules.includes(mod.key) ? 'text-foreground' : 'text-muted-foreground',
-                )"
-                aria-hidden="true"
-              />
-            </button>
+              :label="mod.label"
+              :description="mod.description"
+              :icon="mod.icon"
+              :selected="form.modules.includes(mod.key)"
+              @update:selected="toggleModule(mod.key)"
+            />
           </div>
+        </div>
+
+        <!-- AKs auswählen -->
+        <div v-if="props.mode === 'create'" class="flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <Label>AKs auswählen</Label>
+            <span class="text-xs text-muted-foreground tabular-nums">
+              {{ newWorkgroups.length }} ausgewählt
+            </span>
+          </div>
+
+          <OptionCard
+            v-for="group in STANDARD_WORKGROUPS"
+            :key="group.responsibility"
+            :label="group.label"
+            :icon="getAkIcon(group.icon)"
+            :selected="form.standardWorkgroups.includes(group.responsibility)"
+            @update:selected="toggleStandardWorkgroup(group.responsibility)"
+          />
+
+          <div
+            v-for="(group, index) in form.ownWorkgroups"
+            :key="index"
+            class="grid grid-cols-2 gap-2 pt-2"
+          >
+            <div class="flex min-w-0 flex-col gap-1.5">
+              <Label :for="`action-form-ak-name-${index}`">Name</Label>
+              <Input
+                :id="`action-form-ak-name-${index}`"
+                v-model="group.name"
+                maxlength="97"
+              />
+            </div>
+            <div class="flex min-w-0 flex-col gap-1.5">
+              <Label :for="`action-form-ak-responsibility-${index}`">Zuständig für</Label>
+              <Select v-model="group.responsibility">
+                <SelectTrigger :id="`action-form-ak-responsibility-${index}`" class="w-full">
+                  <SelectValue placeholder="Optional" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="item in STANDARD_WORKGROUPS" :key="item.responsibility" :value="item.responsibility">
+                    {{ item.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="w-fit"
+            :disabled="form.ownWorkgroups.length >= MAX_OWN_WORKGROUPS"
+            @click="addOwnWorkgroup"
+          >
+            <Plus class="size-4" />
+            Eigener AK
+          </Button>
         </div>
       </form>
     </div>

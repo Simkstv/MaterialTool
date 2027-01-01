@@ -3,6 +3,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   ArrowUpRight,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -24,6 +25,7 @@ import {
   PopoverContent,
 } from '@/components/ui/popover'
 import { useActionPlaner } from '@/composables/useActionPlaner'
+import { useActionTaskList } from '@/composables/useActionTaskList'
 import {
   buildPlannerMaterialGroups,
   formatMaterialQuantity,
@@ -70,6 +72,10 @@ const emit = defineEmits<{
 }>()
 
 const { days, events } = useActionPlaner()
+const { materialTask, returnTask, isOver, setAutoDone } = useActionTaskList()
+
+const isListComplete = computed(() => materialTask.value?.status === 'done')
+const isReturned = computed(() => returnTask.value?.status === 'done')
 
 // Per-action client-persisted state for custom (non-catalog) items, checked packlist keys, and ordering
 interface PersistedMaterialState {
@@ -601,14 +607,41 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
         class="w-full sm:w-60"
       />
 
-      <Button
-        type="button"
-        size="sm"
-        class="shrink-0"
-        @click="packlistOpen = true"
-      >
-        Packen starten
-      </Button>
+      <div class="flex shrink-0 items-center gap-2">
+        <template v-if="isOver">
+          <Button
+            v-if="returnTask"
+            type="button"
+            size="sm"
+            :variant="isReturned ? 'outline' : 'default'"
+            :aria-pressed="isReturned"
+            @click="setAutoDone('return', !isReturned)"
+          >
+            <Check v-if="isReturned" class="size-4" />
+            Alles ist zurück
+          </Button>
+        </template>
+        <template v-else>
+          <Button
+            v-if="materialTask"
+            type="button"
+            variant="outline"
+            size="sm"
+            :aria-pressed="isListComplete"
+            @click="setAutoDone('material', !isListComplete)"
+          >
+            <Check v-if="isListComplete" class="size-4" />
+            Liste ist vollständig
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            @click="packlistOpen = true"
+          >
+            Packen starten
+          </Button>
+        </template>
+      </div>
     </div>
 
     <!-- Zwei-Spalten-Layout auf Desktop: links eigene Liste (~60%), rechts Aus dem Planer (~40%) — Spalte bleibt immer stabil gegen Layout-Shift -->

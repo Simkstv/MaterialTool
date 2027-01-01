@@ -28,6 +28,7 @@ import { useActions } from '@/composables/useActions'
 import { useActiveShoppingAccess } from '@/composables/useActiveShoppingAccess'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useDemoActionModules } from '@/composables/useDemoActionModules'
+import { useDemoActionWorkgroups } from '@/composables/useDemoActionWorkgroups'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -35,6 +36,7 @@ import { TabsContent } from '@/components/ui/tabs'
 import {
   DEFAULT_ACTION_APPEARANCE,
 } from '@/lib/actionAppearance'
+import { defaultActionModules } from '@/lib/actionModules'
 import {
   buildPreselectedMonthDates,
   normalizeActionStickersForApi,
@@ -80,6 +82,7 @@ const {
 } = useActions()
 const { setStickers } = useActionStickers()
 const { setModules: setDemoModules } = useDemoActionModules()
+const { setWorkgroups: setDemoWorkgroups } = useDemoActionWorkgroups()
 const { joinTarget, clearJoinTarget } = useActionJoin()
 onBeforeUnmount(clearJoinTarget)
 
@@ -454,7 +457,7 @@ const createInitialValues = ref<ActionFormInitialValues>({
   icon: DEFAULT_ACTION_APPEARANCE.icon,
   color: DEFAULT_ACTION_APPEARANCE.color,
   stickers: [],
-  modules: ['planner', 'shopping'],
+  modules: defaultActionModules(),
 })
 
 function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
@@ -470,7 +473,7 @@ function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
     icon: DEFAULT_ACTION_APPEARANCE.icon,
     color: DEFAULT_ACTION_APPEARANCE.color,
     stickers: [],
-    modules: ['planner', 'shopping'],
+    modules: defaultActionModules(),
   }
   createFormError.value = ''
   createModalOpen.value = true
@@ -500,6 +503,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     helpersCount: null,
     participantsLabel: '',
     modules: formPayload.modules,
+    workgroups: formPayload.workgroups,
   }
 
   const validationError = validateActionWritePayload(payload, false)
@@ -514,6 +518,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       setStickers(newId, normalizedStickers)
     }
     setDemoModules(newId, formPayload.modules)
+    setDemoWorkgroups(newId, formPayload.workgroups ?? [])
     demoCreatedActions.value = [
       ...demoCreatedActions.value,
       {

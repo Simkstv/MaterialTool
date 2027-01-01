@@ -1,6 +1,7 @@
 import {
   actionPlannerBasePath,
   assertUnsignedBigIntId,
+  isIsoDate,
   plannerAttachmentDownloadUrl,
   validatePlannerBlockMove,
   validatePlannerBlockWrite,
@@ -31,6 +32,16 @@ export interface PlannerAvailabilityQuery {
 export const actionPlannerApi = {
   getPlanner(organizationId: string, actionId: string, signal?: AbortSignal): Promise<unknown> {
     return $fetch(actionPlannerBasePath(organizationId, actionId), { ...options, signal })
+  },
+
+  /** `null` entfernt die Angabe von Hand, dann zählen wieder die Blöcke. */
+  async setDayState(organizationId: string, actionId: string, date: string, isDone: boolean | null): Promise<void> {
+    if (!isIsoDate(date)) throw new Error('Ungültiger Lagertag.')
+    await $fetch(`${actionPlannerBasePath(organizationId, actionId)}/days/${date}`, {
+      ...mutationOptions(),
+      method: 'PUT',
+      body: { isDone },
+    })
   },
 
   createBlock(

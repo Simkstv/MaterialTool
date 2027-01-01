@@ -238,6 +238,8 @@ public sealed class ActionWriteRequest
   public string? ParticipantsLabel { get; init; }
   public List<ActionParticipantMemberRequest?>? ParticipantMembers { get; init; }
   public List<string?>? Modules { get; init; }
+  // Arbeitskreise, die gleich mit angelegt werden; nur beim Erstellen.
+  public List<ActionWorkgroupWriteRequest?>? Workgroups { get; init; }
   public uint? Revision { get; init; }
 
   public ActionWriteValues Validate(bool updating)
@@ -273,10 +275,16 @@ public sealed class ActionWriteRequest
     if (updating ? Revision is null or 0 : Revision.HasValue)
       throw new AppException(400, "INVALID_ACTION_REVISION", updating ? "Eine gültige Versionsnummer ist erforderlich." : "Beim Erstellen darf keine Versionsnummer übergeben werden.");
 
+    if (updating && Workgroups is not null)
+      throw new AppException(400, "INVALID_ACTION_WORKGROUPS", "Arbeitskreise lassen sich nur beim Erstellen mitgeben.");
+    if (Workgroups?.Count > 20 || Workgroups?.Any(w => w is null || (w.Kind ?? "custom") != "custom" || w.MemberIds is not null) == true)
+      throw new AppException(400, "INVALID_ACTION_WORKGROUPS", "Ungültige Auswahl der Arbeitskreise.");
+    var workgroups = (Workgroups ?? []).Select(w => w!.Validate(updating: false)).ToList();
+
     return new ActionWriteValues(
       title, startDate, endDate, scope, icon, color, stickers,
       locationName, locationAddress, LocationLat, LocationLon,
-      ParticipantsCount, HelpersCount, participantsLabel, members, modules, Revision);
+      ParticipantsCount, HelpersCount, participantsLabel, members, modules, workgroups, Revision);
   }
 }
 
@@ -297,6 +305,7 @@ public sealed record ActionWriteValues(
   string ParticipantsLabel,
   IReadOnlyList<ActionParticipantMemberDto> ParticipantMembers,
   ActionModules? Modules,
+  IReadOnlyList<ActionWorkgroupWriteValues> Workgroups,
   uint? Revision
 );
 

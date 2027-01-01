@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, ChevronDown } from '@lucide/vue'
+import { computed } from 'vue'
+import { Check } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import InboxGroup from '@/components/inbox/InboxGroup.vue'
 import type { InboxVariant } from '@/components/inbox/InboxListItem.vue'
 import InboxStatus from '@/components/inbox/InboxStatus.vue'
+import TaskDoneSection from '@/components/inbox/TaskDoneSection.vue'
 import TaskListItem from '@/components/inbox/TaskListItem.vue'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useActionTasks } from '@/composables/useActionTasks'
 import { filterActionTasks, groupActionTasks, type ActionTaskScope } from '@/lib/actionTasks'
-import { cn } from '@/lib/utils'
 
 const props = defineProps<{
   scope: ActionTaskScope
@@ -29,8 +28,6 @@ const openSections = computed(() => [
   { title: 'Eigene Aufgaben', tasks: groups.value.custom, highlighted: false },
   { title: 'Später', tasks: groups.value.later, highlighted: false },
 ].filter(section => section.tasks.length > 0))
-
-const isDoneOpen = ref(false)
 </script>
 
 <template>
@@ -76,32 +73,16 @@ const isDoneOpen = ref(false)
       />
     </InboxGroup>
 
-    <Collapsible v-if="groups.done.length > 0" v-model:open="isDoneOpen" class="flex flex-col gap-2">
-      <CollapsibleTrigger as-child>
-        <button
-          type="button"
-          class="relative flex w-full items-center justify-between gap-2 rounded-sm text-left text-[13px] font-medium leading-[18px] text-muted-foreground transition-colors before:absolute before:inset-x-0 before:-inset-y-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Erledigt · {{ groups.done.length }}
-          <ChevronDown
-            :class="cn('size-4 shrink-0 text-foreground transition-transform duration-150', isDoneOpen && 'rotate-180')"
-            aria-hidden="true"
-          />
-        </button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <InboxGroup :variant="props.variant">
-          <TaskListItem
-            v-for="task in groups.done"
-            :key="task.id"
-            :task="task"
-            :variant="props.variant"
-            :show-workgroup="props.scope === 'all'"
-            @navigate="emit('navigate')"
-            @update:done="setDone(task.id, $event)"
-          />
-        </InboxGroup>
-      </CollapsibleContent>
-    </Collapsible>
+    <TaskDoneSection v-if="groups.done.length > 0" :variant="props.variant" :count="groups.done.length">
+      <TaskListItem
+        v-for="task in groups.done"
+        :key="task.id"
+        :task="task"
+        :variant="props.variant"
+        :show-workgroup="props.scope === 'all'"
+        @navigate="emit('navigate')"
+        @update:done="setDone(task.id, $event)"
+      />
+    </TaskDoneSection>
   </div>
 </template>

@@ -20,6 +20,7 @@ runInNewContext(outputText, { module: moduleObj, exports: moduleObj.exports, Abo
 const {
   actionPlannerBasePath,
   generatePlannerDays,
+  isPlannerDayFilled,
   mapPlannerBlock,
   mapPlannerResponse,
   mapPlannerAvailability,
@@ -285,4 +286,45 @@ test('planner read session clears state on 403 and on invalidate', async () => {
   await third
   assert.equal(f.state.status, 'idle')
   assert.equal(f.state.data, null)
+})
+
+test('meals without a recipe and days set by hand are read from the response', () => {
+  const planner = mapPlannerResponse(makeResponse({
+    blocks: [makeBlock({ noRecipe: true })], dayStates: [{ date: '2027-05-14', isDone: false }],
+  }), '10', '20')
+  assert.equal(planner.blocks[0].noRecipe, true)
+  assert.deepEqual({ ...planner.dayStates[0] }, { date: '2027-05-14', isDone: false })
+  // Älterer Server ohne die neuen Felder
+  const old = mapPlannerResponse(makeResponse({ blocks: [makeBlock()] }), '10', '20')
+  assert.equal(old.blocks[0].noRecipe, false)
+  assert.equal(old.dayStates.length, 0)
+  assert.throws(() => mapPlannerResponse(makeResponse({ dayStates: [{ date: '14.05.2027', isDone: true }] }), '10', '20'))
+})
+
+test('only a meal without recipes can be marked as needing none', () => {
+  const noRecipe = extra => validatePlannerBlockWrite({
+    blockDate: '2027-05-14', startMinutes: 600, endMinutes: 720, title: 'Abendessen', blockType: 'Essen',
+    noRecipe: true, peopleUserIds: [], materials: [], ...extra,
+  }).noRecipe
+  assert.equal(noRecipe(), true)
+  assert.equal(noRecipe({ recipeIds: ['7'] }), false)
+  assert.equal(noRecipe({ blockType: 'Programm' }), false)
+  assert.equal(noRecipe({ noRecipe: undefined }), false)
+})
+
+test('a day is filled when no gap between 9 and 20 o’clock exceeds three hours', () => {
+  const filled = (hours, position = {}) => isPlannerDayFilled(
+    hours.map(([start, end]) => ({ startMinutes: start * 60, endMinutes: end * 60 })),
+    { isFirst: false, isLast: false, ...position },
+  )
+  assert.equal(filled([]), false)
+  assert.equal(filled([[12, 14], [17, 18]]), true)
+  assert.equal(filled([[17, 18], [12, 14]]), true)
+  assert.equal(filled([[12.5, 14], [17, 18]]), false)
+  assert.equal(filled([[9, 16]]), false)
+  assert.equal(filled([[15, 18]], { isFirst: true }), true)
+  assert.equal(filled([[9, 11]], { isLast: true }), true)
+  assert.equal(filled([[13, 14]], { isLast: true }), false)
+  assert.equal(filled([[10, 11]], { isFirst: true, isLast: true }), false)
+  assert.equal(filled([[10, 11], [18, 19]], { isFirst: true, isLast: true }), true)
 })

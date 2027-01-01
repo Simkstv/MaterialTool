@@ -103,6 +103,8 @@ export interface PlannerBlockDto {
   recipeName: string | null
   recipeIds: string[]
   recipes: PlannerBlockRecipe[]
+  /** Diese Mahlzeit braucht kein Rezept */
+  noRecipe: boolean
   notesHtml: string | null
   preferredCol: number | null
   revision: number
@@ -114,12 +116,19 @@ export interface PlannerBlockDto {
   attachments: PlannerBlockAttachmentDto[]
 }
 
+/** Von Hand gesetzter Stand eines Tages; geht den Blöcken vor */
+export interface PlannerDayState {
+  date: string
+  isDone: boolean
+}
+
 export interface PlannerResponseDto {
   organizationId: string
   actionId: string
   dateRange: PlannerDateRange | null
   participantSummary: PlannerParticipantSummary | null
   blocks: PlannerBlockDto[]
+  dayStates: PlannerDayState[]
 }
 
 export interface PlannerPersonOptionDto {
@@ -194,6 +203,7 @@ export interface PlannerBlockWritePayload {
   workgroupId?: string | null
   recipeId?: string | null
   recipeIds?: string[]
+  noRecipe?: boolean
   notesHtml?: string | null
   preferredCol?: number | null
   revision?: number
@@ -493,6 +503,33 @@ function asBoolean(value: unknown): boolean {
   return value
 }
 
+const DAY_START_MINUTES = 9 * 60
+const DAY_END_MINUTES = 20 * 60
+const MAX_DAY_GAP_MINUTES = 3 * 60
+
+/**
+ * Ist der Tag durchgeplant? Gleiche Regel wie `ActionTaskRules` im Backend: zwischen 9 und 20 Uhr keine Lücke
+ * über drei Stunden; am Anreisetag zählt die Zeit ab dem ersten, am Abreisetag die bis zum letzten Block.
+ */
+export function isPlannerDayFilled(
+  dayBlocks: readonly { startMinutes: number, endMinutes: number }[],
+  position: { isFirst: boolean, isLast: boolean },
+): boolean {
+  if (position.isFirst && position.isLast) return dayBlocks.length >= 2
+  const blocks = [...dayBlocks].sort((a, b) => a.startMinutes - b.startMinutes)
+  const first = blocks[0]
+  if (!first) return false
+  let covered = position.isFirst ? Math.max(DAY_START_MINUTES, first.startMinutes) : DAY_START_MINUTES
+  const until = position.isLast
+    ? Math.min(DAY_END_MINUTES, Math.max(...blocks.map(block => block.endMinutes)))
+    : DAY_END_MINUTES
+  for (const block of blocks) {
+    if (Math.min(block.startMinutes, until) - covered > MAX_DAY_GAP_MINUTES) return false
+    covered = Math.max(covered, block.endMinutes)
+  }
+  return until - covered <= MAX_DAY_GAP_MINUTES
+}
+
 function asBlockType(value: unknown): PlannerBlockType {
   const raw = asString(value) as PlannerBlockType
   if (!BLOCK_TYPES.has(raw)) invalidResponse()
@@ -639,6 +676,7 @@ export function mapPlannerBlock(
     recipeName: asOptionalString(raw.recipeName),
     recipeIds,
     recipes,
+    noRecipe: raw.noRecipe === true,
     notesHtml: asOptionalString(raw.notesHtml),
     preferredCol,
     revision,
@@ -689,12 +727,23 @@ export function mapPlannerResponse(
     return mapped
   })
 
+  // Ein älterer Server schickt noch keine Tage mit.
+  const dayStates = Array.isArray(raw.dayStates)
+    ? raw.dayStates.map((item) => {
+        const state = asObject(item)
+        const date = asString(state.date)
+        if (!isIsoDate(date)) invalidResponse()
+        return { date, isDone: asBoolean(state.isDone) }
+      })
+    : []
+
   return {
     organizationId,
     actionId,
     dateRange,
     participantSummary,
     blocks,
+    dayStates,
   }
 }
 
@@ -880,6 +929,7 @@ export function validatePlannerBlockWrite(
     workgroupId,
     recipeId,
     recipeIds,
+    noRecipe: payload.blockType === 'Essen' && recipeIds.length === 0 && payload.noRecipe === true,
     notesHtml: notesHtml?.trim() ? notesHtml : null,
     preferredCol,
     revision: payload.revision,

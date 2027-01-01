@@ -1,15 +1,19 @@
 import { assertUnsignedBigIntId } from '@/lib/actionPlannerModel'
-import { mapActionDetail } from '@/lib/actionsApiModel'
+import { actionDetailPath, mapActionDetail } from '@/lib/actionsApiModel'
 import type { ActionTasksSource } from '@/lib/actionTasks'
 import { actionApi } from '@/services/actionApi'
+
+const readOptions = {
+  credentials: 'same-origin',
+  cache: 'no-store',
+  retry: 0,
+  timeout: 30_000,
+} as const
 
 export const actionTasksApi: ActionTasksSource = {
   async load(organizationId, signal) {
     return await $fetch<unknown>(`/api/organizations/${assertUnsignedBigIntId(organizationId, 'Organisations-ID')}/tasks`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      retry: 0,
-      timeout: 30_000,
+      ...readOptions,
       signal,
     })
   },
@@ -30,4 +34,14 @@ export const actionTasksApi: ActionTasksSource = {
     })
     return updated.revision
   },
+}
+
+/** Alle Aufgaben einer einzelnen Aktion, auch Erledigtes nach ihrem Beginn. */
+export function singleActionTasksSource(getActionId: () => string): ActionTasksSource {
+  return {
+    ...actionTasksApi,
+    async load(organizationId, signal) {
+      return await $fetch<unknown>(`${actionDetailPath(organizationId, getActionId())}/tasks`, { ...readOptions, signal })
+    },
+  }
 }

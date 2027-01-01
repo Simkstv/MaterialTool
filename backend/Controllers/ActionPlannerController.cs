@@ -37,6 +37,34 @@ public sealed class ActionPlannerController(
     return Ok(response);
   }
 
+  // Tag von Hand als fertig oder nicht fertig markieren, null: wieder automatisch.
+  [HttpPut("days/{date}")]
+  [RequestSizeLimit(1_000)]
+  public async Task<IActionResult> SetDayState(
+    ulong organizationId,
+    ulong actionId,
+    string date,
+    [FromBody] ActionPlannerDayStateRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionPlannerValidation.RequireScope(organizationId, actionId);
+    var day = ActionPlannerValidation.ParseRequiredDate(date, "Datum");
+    await plannerRepository.SetDayStateAsync(userId, organizationId, actionId, day, request.IsDone, ct);
+    realtimeBroker.Publish(
+      "planner.day.changed",
+      organizationId,
+      actionId,
+      entityId: null,
+      revision: null,
+      actorUserId: userId,
+      clientId: ReadClientId(),
+      payload: new { date = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), isDone = request.IsDone },
+      requiredModuleFlag: OrganizationModulePolicy.Actions);
+    return NoContent();
+  }
+
   [HttpPost("blocks")]
   [RequestSizeLimit(128_000)]
   public async Task<IActionResult> CreateBlock(
@@ -92,6 +120,7 @@ public sealed class ActionPlannerController(
         WorkgroupId = request.WorkgroupId,
         RecipeId = request.RecipeId,
         RecipeIds = request.RecipeIds,
+        NoRecipe = request.NoRecipe,
         NotesHtml = request.NotesHtml,
         PreferredCol = request.PreferredCol,
         Revision = revision,

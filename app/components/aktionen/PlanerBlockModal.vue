@@ -57,6 +57,7 @@ export interface PlanerModalBlock {
   recipeId?: string
   recipeName?: string
   recipeIds?: string[]
+  noRecipe?: boolean
 }
 
 export interface PlanerAnchorRect {
@@ -128,6 +129,7 @@ const form = reactive({
   people: [] as string[],
   peopleUserIds: [] as string[],
   recipeIds: [] as string[],
+  noRecipe: false,
 })
 
 const dayPickerOpen = ref(false)
@@ -208,6 +210,7 @@ watch(
     form.recipeIds = block.recipeIds?.length
       ? Array.from(new Set(block.recipeIds.filter(Boolean)))
       : (block.recipeId ? [block.recipeId] : [])
+    form.noRecipe = block.noRecipe === true
     resetPeoplePicker()
     recipeQuery.value = ''
     dayPickerOpen.value = false
@@ -269,6 +272,7 @@ function buildPayload(useFallbackTitle = true): PlanerModalBlock {
     recipeId: recipeIds[0],
     recipeName: recipeNames.length > 0 ? recipeNames.join(', ') : undefined,
     recipeIds,
+    noRecipe: isFood && recipeIds.length === 0 && form.noRecipe,
   }
 }
 

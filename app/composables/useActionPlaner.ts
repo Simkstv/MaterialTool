@@ -14,6 +14,7 @@ import {
   createPlannerReadSession,
   emptyPlannerReadState,
   generatePlannerDays,
+  isPlannerDayFilled,
   isUnsignedBigIntId,
   mapPlannerAttachmentMutationResult,
   mapPlannerAvailability,
@@ -30,6 +31,7 @@ import {
   type PlannerBlockWritePayload,
   type PlannerDateRange,
   type PlannerDayModel,
+  type PlannerDayState,
   type PlannerParticipantSummary,
   type PlannerPersonOptionDto,
   type PlannerRevisionResult,
@@ -68,6 +70,7 @@ export interface PlanerEvent {
   recipeId?: string
   recipeName?: string
   recipeIds?: string[]
+  noRecipe?: boolean
   notesHtml?: string
   attachments?: PlanerBlockAttachment[]
   materials?: PlanerBlockMaterial[]
@@ -117,6 +120,7 @@ function mapDtoToPlanerEvent(block: PlannerBlockDto): PlanerEvent {
     recipeId: recipeIds[0] ?? undefined,
     recipeName: block.recipeName ?? undefined,
     recipeIds: recipeIds.length > 0 ? recipeIds : undefined,
+    noRecipe: block.noRecipe,
     notesHtml: block.notesHtml ?? undefined,
     attachments,
     materials: [...catalogMaterials, ...customMaterials],
@@ -167,6 +171,8 @@ export function useActionPlaner(explicitActionId?: string) {
   const participantSummary = useScopedFeatureState<PlannerParticipantSummary | null>('planer-participants', () => null, { action: true, actionId: explicitActionId })
   const liveDays = useScopedFeatureState<PlannerDayModel[]>('planer-days', () => [], { action: true, actionId: explicitActionId })
 
+  const dayStates = useScopedFeatureState<PlannerDayState[]>('planer-day-states', () => [], { action: true, actionId: explicitActionId })
+
   const saving = ref(false)
   const activeEdit = ref<ActiveBlockEdit | null>(null)
   const remoteConflict = ref<PlannerRemoteConflict<PlanerEvent> | null>(null)
@@ -209,6 +215,13 @@ export function useActionPlaner(explicitActionId?: string) {
     target: realtimeTarget,
     onEvent(event) {
       if (!liveContext.value) return
+      if (event.type === 'planner.day.changed') {
+        const change = event.payload as { date?: unknown, isDone?: unknown } | null
+        if (typeof change?.date === 'string') {
+          storeDayState(change.date, typeof change.isDone === 'boolean' ? change.isDone : null)
+        }
+        return
+      }
       const result = resolvePlannerRealtimeEvent(
         events.value,
         event,
@@ -315,6 +328,7 @@ export function useActionPlaner(explicitActionId?: string) {
       plannerState.value = next
       if (next.status === 'ready' && next.data) {
         events.value = next.data.blocks.map(mapDtoToPlanerEvent)
+        dayStates.value = next.data.dayStates
         participantSummary.value = next.data.participantSummary
         if (next.data.participantSummary && next.data.participantSummary.totalPortions > 0) {
           defaultPortions.value = next.data.participantSummary.totalPortions
@@ -557,6 +571,7 @@ export function useActionPlaner(explicitActionId?: string) {
     availabilityError.value = ''
     peopleError.value = ''
     participantSummary.value = null
+    dayStates.value = []
     activeEdit.value = null
     remoteConflict.value = null
     session.invalidate()
@@ -566,6 +581,38 @@ export function useActionPlaner(explicitActionId?: string) {
     cancelAuxiliary()
     session.invalidate()
   })
+
+  const finishedDays = computed(() => {
+    const manual = new Map(dayStates.value.map(state => [state.date, state.isDone]))
+    return new Set(days.value
+      .filter((day, index) => manual.get(day.id) ?? isDayFilled(day.id, index))
+      .map(day => day.id))
+  })
+
+  function isDayFilled(dayId: string, index: number): boolean {
+    return isPlannerDayFilled(
+      events.value.filter(event => event.dayId === dayId),
+      { isFirst: index === 0, isLast: index === days.value.length - 1 },
+    )
+  }
+
+  function storeDayState(date: string, isDone: boolean | null) {
+    const others = dayStates.value.filter(state => state.date !== date)
+    dayStates.value = isDone === null ? others : [...others, { date, isDone }]
+  }
+
+  /** Entspricht der Stand den Blöcken, rechnet der Tag wieder von selbst weiter. */
+  async function setDayDone(dayId: string, done: boolean): Promise<PlannerWriteOutcome<void>> {
+    const index = days.value.findIndex(day => day.id === dayId)
+    if (index === -1) return { status: 'stale' }
+    const next = isDayFilled(dayId, index) === done ? null : done
+    const previous = dayStates.value.find(state => state.date === dayId)?.isDone ?? null
+    storeDayState(dayId, next)
+    if (frontendOnly) return { status: 'success' }
+    const outcome = await runWrite(ctx => actionPlannerApi.setDayState(ctx.organizationId, ctx.actionId, dayId, next))
+    if (outcome.status === 'error') storeDayState(dayId, previous)
+    return outcome
+  }
 
   function setLocalDateRange(startDate: string, endDate: string) {
     if (!startDate || !endDate) return
@@ -577,6 +624,8 @@ export function useActionPlaner(explicitActionId?: string) {
     liveDays,
     events,
     defaultPortions,
+    finishedDays,
+    setDayDone,
     getEventRecipeIds,
     // Live-mode state & helpers
     frontendOnly,

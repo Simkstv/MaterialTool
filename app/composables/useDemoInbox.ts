@@ -105,6 +105,9 @@ function createDemoTasks(): ActionTask[] {
     autoTask('sommerlager', 'print', 'Rezepte drucken', 'kitchen', 'later', 'calendar', {
       isMine: true, targetDate: '2027-05-11',
     }),
+    autoTask('sommerlager', 'return', 'Material zurückbringen', 'material', 'later', 'materiallist', {
+      targetDate: '2027-06-03',
+    }),
     autoTask('jupfi', 'location', 'Ort festlegen', 'lead', 'done', null, {
       isMine: true, targetDate: '2026-12-12', completedAt: '2026-12-28T17:00:00Z',
     }),
@@ -166,17 +169,13 @@ export function useDemoInbox() {
     },
   }
 
-  function getCustomTasks(actionId: string) {
-    return tasks.value.filter(task => task.kind === 'custom' && task.actionId === actionId)
-  }
-
   function addCustomTask(actionId: string, actionTitle: string, title: string) {
     tasks.value = [...tasks.value, customTask(actionId, actionTitle, title, `demo-${Date.now()}`)]
   }
 
   function setTaskDone(id: string, done: boolean) {
     tasks.value = tasks.value.map(task => task.id === id
-      ? { ...task, status: done ? 'done' : 'now', completedAt: done ? new Date().toISOString() : null }
+      ? { ...task, status: done ? 'done' : task.kind === 'auto' ? 'later' : 'now', completedAt: done ? new Date().toISOString() : null }
       : task)
   }
 
@@ -184,5 +183,11 @@ export function useDemoInbox() {
     tasks.value = tasks.value.filter(task => task.id !== id)
   }
 
-  return { tasks, newsSource, getCustomTasks, addCustomTask, setTaskDone, removeTask }
+  /** Setzt eine entfernte Aufgabe an ihre alte Stelle zurück. */
+  function restoreTask(task: ActionTask, index: number) {
+    if (tasks.value.some(entry => entry.id === task.id)) return
+    tasks.value = tasks.value.toSpliced(index, 0, task)
+  }
+
+  return { tasks, newsSource, addCustomTask, setTaskDone, removeTask, restoreTask }
 }

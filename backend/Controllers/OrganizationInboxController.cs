@@ -24,7 +24,7 @@ public sealed class OrganizationInboxController(
   {
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId);
-    return Ok(await actionRepository.GetTaskOverviewAsync(userId, organizationId, ct));
+    return Ok(await actionRepository.GetTaskOverviewAsync(userId, organizationId, ct: ct));
   }
 
   [HttpGet("news")]

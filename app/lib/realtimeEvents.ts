@@ -14,6 +14,7 @@ export const REALTIME_EVENT_TYPES = [
   'planner.block.updated',
   'planner.block.moved',
   'planner.block.archived',
+  'planner.day.changed',
   'cookbook.recipe.changed',
   'cookbook.ingredient.changed',
   'cookbook.shopping.changed',

@@ -21,7 +21,7 @@ import { actionTasksApi } from '@/services/actionTasksApi'
 const TASKS_ROUTE = '/tasks'
 
 /** Alles, woraus der Server die automatischen Aufgaben ableitet */
-const REFRESH_EVENTS = new Set<RealtimeEventType>([
+export const TASK_REFRESH_EVENTS: ReadonlySet<RealtimeEventType> = new Set<RealtimeEventType>([
   'action.created',
   'action.updated',
   'action.archived',
@@ -31,11 +31,12 @@ const REFRESH_EVENTS = new Set<RealtimeEventType>([
   'planner.block.updated',
   'planner.block.moved',
   'planner.block.archived',
+  'planner.day.changed',
   'cookbook.recipe.changed',
   'cookbook.shopping.changed',
   'organization.modules.changed',
 ])
-const REFRESH_DELAY_MS = 400
+export const TASK_REFRESH_DELAY_MS = 400
 
 /** Ein Stand für alle Ansichten, damit Navigation, Kopf und Liste nur einmal laden. */
 const useSharedActionTasks = createSharedComposable(() => {
@@ -59,7 +60,8 @@ const useSharedActionTasks = createSharedComposable(() => {
     (next) => { liveState.value = next },
   )
   const state = computed<ActionTasksState>(() => demoInbox
-    ? { status: 'ready', items: demoInbox.tasks.value, error: '' }
+    // Wie im Backend: Die Rückgabe steht hier erst nach dem Ende der Aktion
+    ? { status: 'ready', items: demoInbox.tasks.value.filter(task => task.taskKey !== 'return' || task.status !== 'later'), error: '' }
     : liveState.value)
 
   let active = false
@@ -77,7 +79,7 @@ const useSharedActionTasks = createSharedComposable(() => {
   // Ein Zug im Planer löst mehrere Ereignisse aus; einmal laden genügt.
   function scheduleReload() {
     clearTimeout(refreshTimer)
-    refreshTimer = setTimeout(() => void reload(), REFRESH_DELAY_MS)
+    refreshTimer = setTimeout(() => void reload(), TASK_REFRESH_DELAY_MS)
   }
 
   watch(
@@ -98,7 +100,7 @@ const useSharedActionTasks = createSharedComposable(() => {
     // Auch eigene Änderungen an einer Aktion erledigen Aufgaben
     ignoreSelf: false,
     onEvent(event) {
-      if (REFRESH_EVENTS.has(event.type)) scheduleReload()
+      if (TASK_REFRESH_EVENTS.has(event.type)) scheduleReload()
     },
     onReconnect: scheduleReload,
   })

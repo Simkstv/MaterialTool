@@ -1,5 +1,6 @@
 import { computed } from 'vue'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useDemoActionWorkgroups } from '@/composables/useDemoActionWorkgroups'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import type { PersonOption } from '@/components/aktionen/planerConfig'
 import type { AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
@@ -159,10 +160,26 @@ function remoteToWorkgroup(group: ActionWorkgroupApiDto): ActionWorkgroup {
 
 export function useActionWorkgroups() {
   const { frontendOnly } = useCurrentUser()
+  const route = useRoute()
+  const demoSelections = useDemoActionWorkgroups()
+
+  function createDemoWorkgroups(): ActionWorkgroup[] {
+    const groups = structuredClone(DEFAULT_WORKGROUPS)
+    const selected = demoSelections.getWorkgroups(String(route.params.id ?? ''))
+    if (!selected) return groups
+    const custom = selected.map((group, index): ActionWorkgroup => ({
+      id: `ak-${index + 1}`,
+      name: group.name,
+      icon: group.icon as AkIconKey,
+      memberIds: [],
+      kind: 'custom',
+    }))
+    return [...groups.filter(group => group.kind === 'lead'), ...custom, ...groups.filter(group => group.kind === 'other')]
+  }
 
   const workgroups = useScopedFeatureState<ActionWorkgroup[]>(
     'action-workgroups',
-    () => (frontendOnly ? structuredClone(DEFAULT_WORKGROUPS) : []),
+    () => (frontendOnly ? createDemoWorkgroups() : []),
     { action: true },
   )
   const remotePeople = useScopedFeatureState<PersonOption[]>(

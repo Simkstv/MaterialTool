@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CheckCircle2,
   LayoutGrid,
+  MoreHorizontal,
   Package,
   Plus,
   Printer,
@@ -21,11 +22,15 @@ import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPay
 import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionShareModal from '@/components/aktionen/ActionShareModal.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
+import ActionTasksDrawer from '@/components/aktionen/ActionTasksDrawer.vue'
 import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import MobileMenu from '@/components/common/MobileMenu.vue'
+import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { useActionPlaner } from '@/composables/useActionPlaner'
+import { provideActionTaskList } from '@/composables/useActionTaskList'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -53,7 +58,6 @@ import {
   type ActionMaterialItemApiDto,
   type ActionModuleKey,
   type ActionParticipantMemberApiDto,
-  type ActionTaskApiDto,
   type ActionWorkgroupApiDto,
 } from '@/lib/actionsApiModel'
 import {
@@ -69,7 +73,8 @@ import {
   type ActionIconKey,
 } from '@/lib/actionAppearance'
 import type { ActionSticker } from '@/lib/actionStickers'
-import { moduleKeysToTabValues, tabValueToModuleKey } from '@/lib/actionModules'
+import { defaultActionModules, moduleKeysToTabValues, tabValueToModuleKey } from '@/lib/actionModules'
+import type { ActionTask } from '@/lib/actionTasks'
 import { formatFileSize } from '@/lib/format'
 import type { Material } from '@/components/material/materialConfig'
 import { cn } from '@/lib/utils'
@@ -97,7 +102,6 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TabsContent } from '@/components/ui/tabs'
-import type { ActionOverviewTodo } from '@/components/aktionen/ActionOverview.vue'
 import type { PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
 
 // Lazy-load heavy tab bodies so opening /actions/[id] starts the hero card expand instantly
@@ -595,7 +599,7 @@ const settingsInitialValues = ref<ActionFormInitialValues>({
   color: DEFAULT_ACTION_APPEARANCE.color,
   locationName: '',
   stickers: [],
-  modules: ['planner', 'shopping'],
+  modules: defaultActionModules(),
 })
 
 function openSettingsModal() {
@@ -789,104 +793,6 @@ const overviewAttachments = computed<PlanerAttachment[]>(() => {
     }
   })
 })
-
-const overviewTodos = computed<ActionOverviewTodo[]>(() => {
-  const current = detail.value
-  if (!current) return []
-  return current.tasks.map(task => ({
-    id: task.id,
-    title: task.title,
-    done: task.isDone,
-    dueDate: task.dueDate,
-  }))
-})
-
-async function handleCreateTask(title: string) {
-  const ctx = detailContext.value
-  const current = detail.value
-  const trimmed = title.trim()
-  if (!ctx || !current || !trimmed) return
-  isMutatingChild.value = true
-  try {
-    const created = await actionApi.createTask(ctx.organizationId, ctx.actionId, {
-      title: trimmed,
-      isDone: false,
-      dueDate: null,
-    })
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, hasContent: true, tasks: [...current.tasks, created] },
-      error: '',
-    }
-  }
-  catch (error) {
-    toast.error(formatActionApiError(error, 'Aufgabe konnte nicht erstellt werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
-async function handleToggleTask(task: ActionTaskApiDto, done: boolean) {
-  const ctx = detailContext.value
-  const current = detail.value
-  if (!ctx || !current) return
-  isMutatingChild.value = true
-  try {
-    const updated = await actionApi.updateTask(ctx.organizationId, ctx.actionId, task.id, {
-      title: task.title,
-      isDone: done,
-      dueDate: task.dueDate,
-      assignedUserId: task.assignedUserId,
-      position: task.position,
-      revision: task.revision,
-    })
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, tasks: current.tasks.map(t => (t.id === task.id ? updated : t)) },
-      error: '',
-    }
-  }
-  catch (error) {
-    toast.error(formatActionApiError(error, 'Aufgabe konnte nicht aktualisiert werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
-async function handleToggleTodoById(payload: { id: string, done: boolean }) {
-  const task = detail.value?.tasks.find(t => t.id === payload.id)
-  if (!task) return
-  await handleToggleTask(task, payload.done)
-}
-
-async function handleDeleteTask(task: ActionTaskApiDto) {
-  const ctx = detailContext.value
-  const current = detail.value
-  if (!ctx || !current) return
-  isMutatingChild.value = true
-  try {
-    await actionApi.archiveTask(ctx.organizationId, ctx.actionId, task.id, task.revision)
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...current, tasks: current.tasks.filter(t => t.id !== task.id) },
-      error: '',
-    }
-  }
-  catch (error) {
-    toast.error(formatActionApiError(error, 'Aufgabe konnte nicht gelöscht werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
-async function handleRemoveTodoById(id: string) {
-  const task = detail.value?.tasks.find(t => t.id === id)
-  if (!task) return
-  await handleDeleteTask(task)
-}
 
 // ---------------------------------------------------------------------------
 // Attachments upload / link / download / delete (strict 5 MB limit + allowlist)
@@ -1550,6 +1456,37 @@ watch([plannerContextKey, activeTab], () => {
   if (!import.meta.client || !isPlannerLive.value || activeTab.value === 'calendar') return
   if (plannerState.value.status === 'idle') void reloadPlanner()
 }, { immediate: true })
+
+/** Bringt dorthin, wo sich die Aufgabe erledigen lässt. */
+function openTask(task: ActionTask) {
+  if (task.taskKey === 'location') {
+    openSettingsModal()
+    return
+  }
+  const tab = task.taskKey === 'participants'
+    ? PARTICIPANTS_TAB
+    : new URLSearchParams(task.link.split('?')[1]).get('tab')
+  if (!tab || !validTabValues.has(tab)) return
+  // Der Tab „Teilnehmende“ kann ausgeblendet sein
+  if (enabledTabs.value.includes(tab)) activeTab.value = tab
+  else handleAddTab(tab)
+}
+
+provideActionTaskList({
+  actionId,
+  actionTitle,
+  dates: computed(() => {
+    const { startDate, endDate } = detail.value ?? { startDate: demoStartDate.value, endDate: demoEndDate.value }
+    return startDate && endDate ? { startDate, endDate } : null
+  }),
+  context: detailContext,
+  openTask,
+  onTaskCreated() {
+    const { item } = liveDetailState.value
+    if (item && !item.hasContent) liveDetailState.value = { ...liveDetailState.value, item: { ...item, hasContent: true } }
+  },
+})
+
 const isBodyMounted = ref(false)
 const isBodyVisible = ref(false)
 
@@ -1680,7 +1617,7 @@ watch(activeTab, (tab) => {
             aria-label="Aktionsname"
             placeholder="Aktionsname …"
             :disabled="!frontendOnly && !detail"
-            class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.875rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-base font-semibold leading-6 tracking-normal text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:bg-background focus-visible:shadow-xs md:h-9 md:text-2xl md:leading-8 dark:bg-transparent dark:focus-visible:bg-input/30"
+            class="col-start-1 row-start-1 -ml-1.5 h-8 w-[calc(100%+0.875rem)] min-w-0 text-ellipsis rounded-md border-transparent bg-transparent px-1.5 py-0 font-sans text-base font-semibold leading-6 tracking-normal text-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border focus-visible:bg-background focus-visible:shadow-xs md:h-9 md:text-2xl md:leading-8 dark:bg-transparent dark:focus-visible:bg-input/30"
             style="view-transition-name: action-hero-title"
             @focus="handleTitleFocus"
             @blur="handleTitleBlur"
@@ -1710,53 +1647,34 @@ watch(activeTab, (tab) => {
       </template>
 
       <template v-if="!isAccessRequired" #actions>
-        <Button
-          v-if="canShare"
-          variant="ghost"
-          size="icon-sm"
-          class="md:hidden"
-          aria-label="Aktion teilen"
-          @click="shareModalOpen = true"
-        >
-          <Share2 class="size-4" />
-        </Button>
+        <ActionTasksDrawer v-if="activeTab !== 'overview'" />
 
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="md:hidden"
-          aria-label="Alle Rezepte drucken"
-          @click="recipesPrintOpen = true"
-        >
-          <Printer class="size-4" />
-        </Button>
-
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="md:hidden"
-          :aria-label="isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit markieren'"
-          :aria-pressed="isCurrentFavorite"
-          @click="toggleFavoriteAction(currentActionShortcut)"
-        >
-          <Star
-            :class="cn(
-              'size-4',
-              isCurrentFavorite && 'fill-amber-500 text-amber-500',
-            )"
-          />
-        </Button>
-
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="md:hidden"
-          aria-label="Einstellungen"
-          :disabled="!frontendOnly && !detail"
-          @click="openSettingsModal"
-        >
-          <Settings class="size-4" />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              class="md:hidden"
+              aria-label="Weitere Optionen"
+            >
+              <MoreHorizontal class="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <MobileMenu>
+            <MobileMenuItem v-if="canShare" @select="shareModalOpen = true">
+              Aktion teilen
+            </MobileMenuItem>
+            <MobileMenuItem @select="recipesPrintOpen = true">
+              Rezepte drucken
+            </MobileMenuItem>
+            <MobileMenuItem @select="toggleFavoriteAction(currentActionShortcut)">
+              {{ isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit merken' }}
+            </MobileMenuItem>
+            <MobileMenuItem :disabled="!frontendOnly && !detail" @select="openSettingsModal">
+              Einstellungen
+            </MobileMenuItem>
+          </MobileMenu>
+        </DropdownMenu>
 
         <Button
           v-if="canShare"
@@ -1837,7 +1755,6 @@ watch(activeTab, (tab) => {
               :accepted-attachments="ACTION_ATTACHMENT_ACCEPT"
               :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
               :is-uploading-attachment="isUploadingAttachment"
-              :todos="overviewTodos"
               :can-manage-people="canManagePeople"
               @edit-card="stickerModalOpen = true"
               @create-workgroup="handleCreateWorkgroup"
@@ -1851,9 +1768,6 @@ watch(activeTab, (tab) => {
               @files-rejected="handleOverviewFilesRejected"
               @add-link="handleAddLinkAttachment"
               @remove-attachment="handleRemoveAttachmentById"
-              @create-todo="handleCreateTask"
-              @toggle-todo="handleToggleTodoById"
-              @remove-todo="handleRemoveTodoById"
             />
           </div>
         </TabsContent>
