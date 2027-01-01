@@ -157,6 +157,20 @@ Equal("print,material,return", string.Join(",", new[] { "team", "location", "par
   .Where(k => ActionTaskRules.IsKnownKey(k) && ActionTaskRules.CanSetDone(k))), "von Hand");
 Equal(false, ActionTaskRules.IsKnownKey("unknown"), "unbekannter Schlüssel");
 
+// Startklar: vor dem Beginn alles erledigt, die Rückgabe zählt nicht mit.
+var tiny = new ActionTaskFacts
+{
+  StartDate = D("2027-07-02"), EndDate = D("2027-07-04"), HasLocation = true, HasParticipantsCount = true,
+  PlannerEnabled = false, ShoppingEnabled = false, Workgroups = [lead with { ActiveMembers = 2 }],
+};
+Equal(false, ActionTaskRules.IsReady(tiny, false, D("2027-06-01")), "Materialliste offen");
+var allDone = tiny with { States = State("material", "done") };
+Equal(true, ActionTaskRules.IsReady(allDone, false, D("2027-06-01")), "startklar trotz offener Rückgabe");
+Equal(false, ActionTaskRules.IsReady(allDone, true, D("2027-06-01")), "eigene Aufgabe offen");
+Equal(true, ActionTaskRules.IsReady(tiny with { States = State("material", "not_needed") }, false, D("2027-06-01")), "nicht nötig zählt nicht");
+Equal(true, ActionTaskRules.IsReady(tiny, false, D("2027-07-02")), "ab dem ersten Tag keine Planung mehr");
+Equal(false, ActionTaskRules.IsReady(tiny, true, D("2027-07-02")), "eigene Aufgabe auch während der Aktion");
+
 // „Heute“ in Berlin
 Equal(D("2027-01-02"), ActionTaskRules.Today(DateTimeOffset.Parse("2027-01-01T23:00:00Z")), "Winterzeit");
 Equal(D("2027-07-02"), ActionTaskRules.Today(DateTimeOffset.Parse("2027-07-01T22:00:00Z")), "Sommerzeit");

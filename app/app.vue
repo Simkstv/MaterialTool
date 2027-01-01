@@ -58,6 +58,7 @@ useRealtimeEvents({
   },
 })
 const router = useRouter()
+const route = useRoute()
 const { transitionActionColor, setTransitionActionId, clearTransitionActionId } = useActionTransition()
 
 type TransitionName =
@@ -262,6 +263,13 @@ onBeforeUnmount(() => {
   resolveViewUpdate = null
 })
 
+/** Auf Mobile stehen Hinweise über der Bottom-Navigation statt darauf */
+const toastMobileOffset = computed(() => ({
+  bottom: route.meta.hideMobileBottomNav || route.meta.layout !== undefined
+    ? 'calc(env(safe-area-inset-bottom) + 1rem)'
+    : 'calc(env(safe-area-inset-bottom) + 4rem + 0.75rem)',
+}))
+
 const pageTransition = computed(() => {
   // Nie `false`: beim Umschalten würde Nuxt die alte Seite vor dem Wechsel einmal neu aufbauen
   if (!transitionName.value) return { css: false }
@@ -279,5 +287,5 @@ const pageTransition = computed(() => {
   <NuxtLayout :key="featureContextKey">
     <NuxtPage :transition="pageTransition" :page-key="route => route.path" />
   </NuxtLayout>
-  <Toaster position="bottom-center" />
+  <Toaster position="bottom-center" :mobile-offset="toastMobileOffset" />
 </template>

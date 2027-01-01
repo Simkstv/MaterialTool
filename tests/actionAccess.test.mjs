@@ -29,6 +29,13 @@ test('cards know whether the action may be opened', () => {
   assert.equal(toActionItem(mapActionSummary({ ...summary, canAccess: true }, '1')).canAccess, true)
 })
 
+test('a ready action is no longer in planning', () => {
+  const planned = { ...summary, hasContent: true }
+  assert.equal(toActionItem(mapActionSummary({ ...planned, isReady: true }, '1')).isReady, true)
+  // Ein älteres Backend liefert das Feld noch nicht.
+  assert.equal(toActionItem(mapActionSummary(planned, '1')).isReady, false)
+})
+
 test('join codes are grouped and join errors keep the server text', () => {
   assert.equal(formatActionJoinCode('ABCD2345'), 'ABCD-2345')
   assert.equal(formatActionApiError(accessError), 'Du bist noch nicht Teil dieser Aktion.')

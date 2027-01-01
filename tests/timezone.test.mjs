@@ -41,6 +41,7 @@ test('Berlin calendar day and action status cross midnight and DST correctly', (
   const action = { startDate: '2026-03-28', endDate: '2026-03-30', hasContent: true }
   assert.equal(actions.getDurationDays(action), 3)
   assert.equal(actions.isActionInPlanning(action, now), true)
+  assert.equal(actions.isActionInPlanning({ ...action, isReady: true }, now), false)
   assert.equal(actions.isActionInPlanning(action, new Date('2026-03-30T22:30:00Z')), false)
   assert.equal(format.berlinCalendarDate(new Date('2026-12-31T23:30:00Z')).getUTCFullYear(), 2027)
 })

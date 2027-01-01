@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MobileBackButton from '@/components/common/MobileBackButton.vue'
 import {
   Drawer,
   DrawerContent,
@@ -15,15 +16,19 @@ withDefaults(defineProps<{
   title: string
   description?: string
   showOverlay?: boolean
+  /** Pfeil vor dem Titel, um in einem mehrstufigen Sheet einen Schritt zurückzugehen */
+  showBack?: boolean
   contentClass?: string
 }>(), {
   description: undefined,
   showOverlay: true,
+  showBack: false,
   contentClass: undefined,
 })
 
 const emit = defineEmits<{
   openAutoFocus: [event: Event]
+  back: []
 }>()
 </script>
 
@@ -42,7 +47,19 @@ const emit = defineEmits<{
       />
 
       <DrawerHeader :class="cn('p-0 pb-4 text-left', $slots['header-action'] && 'flex-row items-center justify-between gap-3')">
-        <DrawerTitle class="text-lg font-semibold leading-6 text-foreground">
+        <div
+          v-if="showBack"
+          class="-my-3 -ml-3.5 flex min-w-0 items-center"
+        >
+          <MobileBackButton @click="emit('back')" />
+          <DrawerTitle class="truncate text-lg font-semibold leading-6 text-foreground">
+            {{ title }}
+          </DrawerTitle>
+        </div>
+        <DrawerTitle
+          v-else
+          class="text-lg font-semibold leading-6 text-foreground"
+        >
           {{ title }}
         </DrawerTitle>
         <DrawerDescription class="sr-only">

@@ -19,6 +19,7 @@ import { toast } from 'vue-sonner'
 
 import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker.vue'
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
+import ActionReadyCelebration from '@/components/aktionen/ActionReadyCelebration.vue'
 import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionShareModal from '@/components/aktionen/ActionShareModal.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
@@ -743,6 +744,7 @@ const overviewActionCard = computed<ActionItem | undefined>(() => {
       icon: actionIcon.value,
       color: actionColor.value,
       hasContent: detail.value.hasContent,
+      isReady: isActionReady.value ?? detail.value.isReady,
       stickers: detail.value.stickers,
     }
   }
@@ -760,6 +762,7 @@ const overviewActionCard = computed<ActionItem | undefined>(() => {
       icon: savedAppearance?.icon ?? actionIcon.value,
       color: savedAppearance?.color ?? actionColor.value,
       hasContent: mock?.hasContent ?? true,
+      isReady: isActionReady.value ?? false,
       stickers: getStickers(actionId.value),
     }
   }
@@ -1472,7 +1475,7 @@ function openTask(task: ActionTask) {
   else handleAddTab(tab)
 }
 
-provideActionTaskList({
+const { readyCelebration, isActionReady } = provideActionTaskList({
   actionId,
   actionTitle,
   dates: computed(() => {
@@ -1934,6 +1937,15 @@ watch(activeTab, (tab) => {
       v-model:open="stickerModalOpen"
       :action="overviewActionCard"
       :save-stickers="handleSaveCardStickers"
+    />
+
+    <!-- Alle Aufgaben vor dem Beginn sind erledigt -->
+    <ActionReadyCelebration
+      v-if="overviewActionCard"
+      :open="readyCelebration !== null"
+      :action="overviewActionCard"
+      :title="readyCelebration ?? ''"
+      @update:open="(open: boolean) => { if (!open) readyCelebration = null }"
     />
 
     <!-- Action Settings & Archive Modal -->
