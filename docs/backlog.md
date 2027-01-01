@@ -212,7 +212,30 @@ Definition of Done: Ist-Stand und Befund dokumentiert; erforderliche Korrektur u
 
 ## P0 - QR-Scanner & Schadensmeldungen Flow erstellen und umsetzen. @benni
 
-## P1 - Stammes- und Toolverwaltung Sortieren
+# P1 – Stammes- und Toolverwaltung
+## P1.1 – Stammesverwaltung
+- [ ] Bestehende Verwaltungsbereiche hinsichtlich ihrer Zuständigkeiten überprüfen und neu strukturieren.
+- [ ] Stammesdaten und Organisationseinstellungen zusammenführen.
+- [ ] Mitgliederverwaltung und Account-Anfragen sinnvoll gruppieren.
+- [ ] Rollen- und Berechtigungsverwaltung zusammenführen.
+- [ ] Stammdatenverwaltung übersichtlich strukturieren.
+- [ ] Organisationsbezogenes Audit-Log integrieren.
+- [ ] Aktuell ausgewählte Organisation eindeutig kenntlich machen.
+## P1.2 – Toolverwaltung
+- [ ] Globale Systemeinstellungen strukturieren.
+- [ ] Plattformbranding, Logo und Favicon zentral verwalten.
+- [ ] Stammesverwaltung auf Plattformebene in „Organisationsverwaltung“ umbenennen, um Verwechslungen zu vermeiden.
+- [ ] Plattformweite Benutzerverwaltung strukturieren.
+- [ ] Account- und Organisationsanfragen sinnvoll gruppieren.
+- [ ] Globale Inhaltsverwaltung überprüfen und strukturieren.
+- [ ] Plattformweites Audit-Log integrieren.
+## P1.3 – Übergreifende Anforderungen
+- [ ] Zuständigkeiten und Berechtigungen beider Verwaltungsbereiche eindeutig voneinander abgrenzen.
+- [ ] Doppelte Funktionen identifizieren und auf ihre Notwendigkeit überprüfen.
+- [ ] Navigation, Tabs und Seitenstruktur vereinheitlichen.
+- [ ] Frontend, Backend und Berechtigungsprüfungen abgleichen.
+- [ ] Bestehende Funktionen durch Regressionstests absichern.
+- [ ] Kompatibilität mit P2 – Sicherheit 2.0 sicherstellen.
 
 
 ## P2 – Sicherheit 2.0
