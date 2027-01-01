@@ -113,6 +113,7 @@ public sealed class ScannerDamageController(
     var actionId = ulong.TryParse(result.ReturnEntry.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
     PublishEvent("scanner.return.changed", organizationId, actionId, result.ReturnEntry.Id, actorId, OrganizationModulePolicy.Scanner);
     PublishEvent("material.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
     if (result.DamageReport is not null)
       PublishEvent("damage.changed", organizationId, actionId, result.DamageReport.Id, actorId, OrganizationModulePolicy.Damages);
     return StatusCode(StatusCodes.Status201Created, result);
@@ -134,6 +135,7 @@ public sealed class ScannerDamageController(
     var actionId = ulong.TryParse(result.ReturnEntry.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
     PublishEvent("scanner.return.changed", organizationId, actionId, result.ReturnEntry.Id, actorId, OrganizationModulePolicy.Scanner);
     PublishEvent("material.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
     return Ok(result);
   }
 
@@ -153,6 +155,7 @@ public sealed class ScannerDamageController(
     var actionId = ulong.TryParse(result.Action?.Id, out var parsedAid) ? parsedAid : (ulong?)null;
     PublishEvent("scanner.return.changed", organizationId, actionId, parsedReturnId.ToString(), actorId, OrganizationModulePolicy.Scanner);
     PublishEvent("material.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
     if (result.ArchivedDamageReportId is not null)
       PublishEvent("damage.changed", organizationId, actionId, result.ArchivedDamageReportId, actorId, OrganizationModulePolicy.Damages);
     return Ok(result);
@@ -177,6 +180,7 @@ public sealed class ScannerDamageController(
     var materialId = await repository.UndoDamageAsync(actorId, organizationId, parsedDamageId, request, ct);
     PublishEvent("damage.changed", organizationId, null, parsedDamageId.ToString(), actorId, OrganizationModulePolicy.Damages);
     PublishEvent("material.changed", organizationId, null, materialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, materialId.ToString(), actorId, OrganizationModulePolicy.Material);
     return NoContent();
   }
 
@@ -212,6 +216,7 @@ public sealed class ScannerDamageController(
     var actionId = ulong.TryParse(created.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
     PublishEvent("damage.changed", organizationId, actionId, created.Id, actorId, OrganizationModulePolicy.Damages);
     PublishEvent("material.changed", organizationId, null, created.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, created.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
     return StatusCode(StatusCodes.Status201Created, created);
   }
 
@@ -231,6 +236,7 @@ public sealed class ScannerDamageController(
     var actionId = ulong.TryParse(updated.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
     PublishEvent("damage.changed", organizationId, actionId, updated.Id, actorId, OrganizationModulePolicy.Damages);
     PublishEvent("material.changed", organizationId, null, updated.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, updated.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
     return Ok(updated);
   }
 
@@ -250,6 +256,7 @@ public sealed class ScannerDamageController(
     var actionId = ulong.TryParse(updated.ActionId, out var parsedAid) && parsedAid > 0 ? parsedAid : (ulong?)null;
     PublishEvent("damage.changed", organizationId, actionId, updated.Id, actorId, OrganizationModulePolicy.Damages);
     PublishEvent("material.changed", organizationId, null, updated.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    PublishEvent("material.log.changed", organizationId, null, updated.MaterialId.ToString(), actorId, OrganizationModulePolicy.Material);
     return Ok(updated);
   }
 
@@ -266,6 +273,7 @@ public sealed class ScannerDamageController(
     var parsedDamageId = ScannerDamageValidation.ParseRequiredBigIntId(damageId, "Schadens-ID");
     await repository.ArchiveDamageAsync(actorId, organizationId, parsedDamageId, revision, ct);
     PublishEvent("damage.changed", organizationId, null, damageId, actorId, OrganizationModulePolicy.Damages);
+    PublishEvent("material.log.changed", organizationId, null, null, actorId, OrganizationModulePolicy.Material);
     return NoContent();
   }
 

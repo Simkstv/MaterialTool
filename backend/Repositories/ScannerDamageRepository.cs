@@ -406,6 +406,12 @@ public sealed class ScannerDamageRepository(
 
         damageReport = await ReadDamageReportByIdAsync(c, t, orgId, damageId, ct);
       }
+      else if (isIssue)
+      {
+        // Ohne Schadensmeldung bleibt der Mangel sonst nur als Materialstatus sichtbar.
+        await DamageLogbook.CreateAsync(
+          c, t, orgId, materialId, actorId, actionId, returnId, null, status, formattedNote, null, ct);
+      }
 
       var returnEntry = await ReadReturnByIdAsync(c, t, orgId, returnId, ct);
       var updatedMaterial = await ReadMaterialWithChildrenAsync(c, t, orgId, materialId, ct);
@@ -561,6 +567,10 @@ public sealed class ScannerDamageRepository(
           ("@status", status == original.Status ? lockedMaterial.Status : status),
           ("@quantity", nextQuantity));
         await updateMaterialCmd.ExecuteNonQueryAsync(ct);
+
+        if (original.Status == "Im Lager" && status != "Im Lager")
+          await DamageLogbook.CreateAsync(
+            c, t, orgId, original.MaterialId, actorId, original.ActionId, correctionId, null, status, formattedNote, null, ct);
       }
 
       await AuditAsync(c, t, actorId, orgId, "MaterialReturn.correct", "material_return",
@@ -638,6 +648,7 @@ public sealed class ScannerDamageRepository(
 
       var material = await LockMaterialWithoutRevisionAsync(c, t, orgId, materialId, ct);
       var damageId = await ArchiveReturnDamageAsync(c, t, orgId, returnId, ct);
+      await DamageLogbook.ArchiveEntriesAsync(c, t, orgId, damageId, returnId, ct);
 
       await using (var archiveCmd = Command(c, t, """
         UPDATE material_returns
@@ -1113,6 +1124,8 @@ public sealed class ScannerDamageRepository(
         }
       }
 
+      await DamageLogbook.SetEntryResolvedAsync(c, t, orgId, damageId, nextRepairStatus == "resolved", ct);
+
       var auditAction = nextRepairStatus == "resolved"
         ? "Damage.resolve"
         : current.RepairStatus == "resolved"
@@ -1393,6 +1406,7 @@ public sealed class ScannerDamageRepository(
       WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
       """, ("@org", orgId), ("@id", damageId));
     await cmd.ExecuteNonQueryAsync(ct);
+    await DamageLogbook.ArchiveEntriesAsync(c, t, orgId, damageId, null, ct);
   }
 
   // „Zurückgeben“ ohne neuen Mangel behebt keinen bekannten. Unterwegs gemeldete Mängel stehen nur in der Meldung.
@@ -1533,6 +1547,9 @@ public sealed class ScannerDamageRepository(
     }
 
     await InsertDamagePhotosAsync(c, t, actorId, orgId, damageId, photos, ct);
+    await DamageLogbook.CreateAsync(
+      c, t, orgId, materialId, actorId, actionId, returnId, damageId, materialStatus,
+      description, photos.FirstOrDefault(), ct);
 
     await AuditAsync(c, t, actorId, orgId, "Damage.create", "damage_report",
       damageId.ToString(CultureInfo.InvariantCulture),
