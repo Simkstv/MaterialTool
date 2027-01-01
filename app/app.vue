@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import type { RouteLocationNormalized } from 'vue-router'
 import { useColorMode } from '@vueuse/core'
 import 'vue-sonner/style.css'
 import { Toaster } from '@/components/ui/sonner'
@@ -60,8 +61,9 @@ const router = useRouter()
 const { transitionActionColor, setTransitionActionId, clearTransitionActionId } = useActionTransition()
 
 type TransitionName =
-  | 'action-drawer-in'
-  | 'action-drawer-out'
+  | 'page-push'
+  | 'page-pop'
+  | 'page-fade'
   | 'action-depth-in'
   | 'action-depth-out'
   | ''
@@ -74,6 +76,50 @@ function isActionsIndex(path: string): boolean {
 
 function isActionDetail(path: string): boolean {
   return path.startsWith('/actions/') && path !== '/actions/'
+}
+
+/** Ebene in der mobilen Navigation: 0 = Seite mit Bottom-Navigation, darüber liegende Seiten schieben sich davor */
+function getMobileDepth(route: RouteLocationNormalized): number {
+  if (!route.meta.hideMobileBottomNav) return 0
+  return isActionDetail(route.path) ? 2 : 1
+}
+
+function getMobileTransition(to: RouteLocationNormalized, from: RouteLocationNormalized): TransitionName {
+  // Wechselt das Layout (z. B. Login), baut sich die ganze Seite neu auf
+  if (to.meta.layout !== from.meta.layout) return ''
+  const difference = getMobileDepth(to) - getMobileDepth(from)
+  if (difference > 0) return 'page-push'
+  if (difference < 0) return 'page-pop'
+  return 'page-fade'
+}
+
+// Hat der Browser die Wischgeste zurück schon selbst animiert, darf die Seite nicht ein zweites Mal einfahren
+let browserAnimatedPath: string | null = null
+function handlePopState(event: PopStateEvent) {
+  browserAnimatedPath = event.hasUAVisualTransition
+    ? window.location.pathname + window.location.search + window.location.hash
+    : null
+}
+
+/** Art des laufenden Seitenwechsels für die schwebenden Buttons (siehe tailwind.css) */
+let clearPageMotionTimer: ReturnType<typeof setTimeout> | undefined
+function setPageMotion(name: TransitionName, keepsSearchBar: boolean) {
+  clearTimeout(clearPageMotionTimer)
+  const { dataset } = document.documentElement
+  if (name) dataset.pageMotion = name === 'page-fade' && keepsSearchBar ? 'hold' : name
+  else delete dataset.pageMotion
+}
+
+useNuxtApp().hook('page:finish', () => {
+  clearTimeout(clearPageMotionTimer)
+  clearPageMotionTimer = setTimeout(() => {
+    delete document.documentElement.dataset.pageMotion
+  }, 600)
+})
+
+function resetPageScroll() {
+  if (transitionName.value !== 'page-fade') return
+  document.querySelector('[data-slot="page-scroll"]')?.scrollTo({ top: 0, behavior: 'instant' })
 }
 
 function extractActionId(path: string): string | null {
@@ -91,16 +137,23 @@ const noopTouchStart = () => {}
 
 onMounted(() => {
   document.addEventListener('touchstart', noopTouchStart, { passive: true })
+  window.addEventListener('popstate', handlePopState, { capture: true })
 
   removeBeforeEach = router.beforeEach((to, from) => {
     const isMobile = window.matchMedia('(max-width: 767px)').matches
     const goingIn = isActionsIndex(from.path) && isActionDetail(to.path)
     const goingOut = isActionDetail(from.path) && isActionsIndex(to.path)
 
-    if (!goingIn && !goingOut) {
-      transitionName.value = ''
-      return
+    if (isMobile && to.path !== from.path) {
+      transitionName.value = browserAnimatedPath === to.fullPath ? '' : getMobileTransition(to, from)
+      browserAnimatedPath = null
+      setPageMotion(transitionName.value, Boolean(to.meta.mobileSearchBar && from.meta.mobileSearchBar))
     }
+    else {
+      transitionName.value = ''
+    }
+
+    if (!goingIn && !goingOut) return
 
     if (goingIn) {
       const targetId = extractActionId(to.path)
@@ -111,10 +164,7 @@ onMounted(() => {
       setTransitionActionId(sourceId, transitionActionColor.value ?? null)
     }
 
-    if (isMobile) {
-      transitionName.value = goingIn ? 'action-drawer-in' : 'action-drawer-out'
-      return
-    }
+    if (isMobile) return
 
     // Desktop: if View Transitions API is available, beforeResolve handles the animation
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -201,6 +251,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('touchstart', noopTouchStart)
+  window.removeEventListener('popstate', handlePopState, { capture: true })
+  clearTimeout(clearPageMotionTimer)
   removeBeforeEach?.()
   removeBeforeResolve?.()
   removeAfterEach?.()
@@ -211,12 +263,14 @@ onBeforeUnmount(() => {
 })
 
 const pageTransition = computed(() => {
-  if (!transitionName.value) return false
+  // Nie `false`: beim Umschalten würde Nuxt die alte Seite vor dem Wechsel einmal neu aufbauen
+  if (!transitionName.value) return { css: false }
   return {
     name: transitionName.value,
-    mode: transitionName.value.startsWith('action-depth-')
+    mode: transitionName.value.startsWith('action-depth-') || transitionName.value === 'page-fade'
       ? ('out-in' as const)
       : ('default' as const),
+    onBeforeEnter: resetPageScroll,
   }
 })
 </script>

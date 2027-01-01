@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import MobileBottomNav from '@/components/navigation/MobileBottomNav.vue'
 import PasswordConfirmationModal from '@/components/auth/PasswordConfirmationModal.vue'
@@ -51,6 +51,10 @@ useRealtimeEvents({
 })
 const { hidden: bottomNavHidden } = useMobileBottomNav()
 const showMobileBottomNav = computed(() => !route.meta.hideMobileBottomNav)
+/** Beim Seitenwechsel wandert die Leiste mit der Seite, für die Suche fährt sie nach unten weg */
+const bottomNavTransition = ref<'mobile-nav-page' | 'mobile-nav-search'>('mobile-nav-page')
+watch(showMobileBottomNav, () => { bottomNavTransition.value = 'mobile-nav-page' }, { flush: 'sync' })
+watch(bottomNavHidden, () => { bottomNavTransition.value = 'mobile-nav-search' }, { flush: 'sync' })
 const isFixedMobileLayout = computed(() => Boolean(route.meta.fixedMobileLayout))
 const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
   default: () => true,
@@ -68,6 +72,7 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
 
     <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
       <div
+        data-slot="page-scroll"
         :class="cn(
           'min-h-0 min-w-0 flex-1 overflow-x-hidden overscroll-y-none scrollbar-subtle px-5 pt-5 md:flex md:flex-col md:gap-4 md:overflow-y-auto md:p-4',
           isFixedMobileLayout
@@ -85,10 +90,12 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
       </div>
     </SidebarInset>
 
-    <MobileBottomNav
-      v-if="showMobileBottomNav && !bottomNavHidden"
-      class="md:hidden"
-    />
+    <Transition :name="bottomNavTransition">
+      <MobileBottomNav
+        v-show="showMobileBottomNav && !bottomNavHidden"
+        class="md:hidden"
+      />
+    </Transition>
 
     <UserSettingsModal />
     <PasswordConfirmationModal />

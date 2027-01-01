@@ -29,6 +29,7 @@ import { useActiveShoppingAccess } from '@/composables/useActiveShoppingAccess'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useDemoActionModules } from '@/composables/useDemoActionModules'
 import { useDemoActionWorkgroups } from '@/composables/useDemoActionWorkgroups'
+import { useActiveTabTap } from '@/composables/useMobileBottomNav'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -53,6 +54,10 @@ import {
   type ActionScope,
 } from '@/lib/actionsData'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
+
+definePageMeta({
+  mobileSearchBar: true,
+})
 
 type ViewMode = 'cards' | 'agenda'
 type ActionStatusFilter = 'mine' | 'planning'
@@ -253,9 +258,7 @@ watch(viewMode, (mode, prevMode) => {
   }
 })
 
-const isLeaving = ref(false)
 onBeforeRouteLeave(() => {
-  isLeaving.value = true
   cancelPendingRestoreRaf()
   saveCurrentScrollPosition()
 })
@@ -352,6 +355,18 @@ const mobileFilterOpen = ref(false)
 const mobileSearchFocused = ref(false)
 
 const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
+const calendarRef = ref<InstanceType<typeof ActionYearCalendar> | null>(null)
+
+// Oben stehen vergangene Jahre, der Tipp auf den aktiven Tab führt deshalb zum laufenden Jahr
+useActiveTabTap((behavior) => {
+  if (!hasRenderableActions.value) return false
+  const currentYear = berlinCalendarDate().getUTCFullYear()
+  if (viewMode.value === 'agenda') agendaRef.value?.scrollToYear(currentYear, behavior)
+  // Mit Filter zeigt der Kalender nur Jahre mit Treffern und wählt das passende selbst
+  else if (isFiltered.value) calendarRef.value?.scrollToInitialPosition(currentYear, behavior)
+  else calendarRef.value?.scrollToYear(currentYear, behavior)
+  return true
+})
 
 const isMobile = useMediaQuery('(max-width: 767px)')
 const { openShoppingGroups } = useActiveShoppingAccess({ enabled: isMobile })
@@ -660,6 +675,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
           />
           <ActionYearCalendar
             v-else
+            ref="calendarRef"
             v-model:year="selectedYear"
             :actions="filteredAllActions"
             :years="availableYears"
@@ -694,27 +710,23 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     </div>
 
     <!-- Mobile: Suche, Filter und Einkaufen unten -->
-    <ClientOnly>
-      <Teleport to="body">
-        <MobileSearchFilterBar
-          v-if="!mobileFilterOpen && !createModalOpen && joinTarget === null && !isLeaving"
-          v-model="searchQuery"
-          v-model:focused="mobileSearchFocused"
-          placeholder="Aktion suchen…"
-          aria-label="Aktionen durchsuchen"
-          :filter-count="activeFilterCount"
-          collapsible
-          @filter-click="mobileFilterOpen = true"
-        >
-          <template
-            v-if="openShoppingGroups.length > 0"
-            #trailing
-          >
-            <ShoppingQuickAccess :groups="openShoppingGroups" />
-          </template>
-        </MobileSearchFilterBar>
-      </Teleport>
-    </ClientOnly>
+    <MobileSearchFilterBar
+      v-if="!mobileFilterOpen && !createModalOpen && joinTarget === null"
+      v-model="searchQuery"
+      v-model:focused="mobileSearchFocused"
+      placeholder="Aktion suchen…"
+      aria-label="Aktionen durchsuchen"
+      :filter-count="activeFilterCount"
+      collapsible
+      @filter-click="mobileFilterOpen = true"
+    >
+      <template
+        v-if="openShoppingGroups.length > 0"
+        #trailing
+      >
+        <ShoppingQuickAccess :groups="openShoppingGroups" />
+      </template>
+    </MobileSearchFilterBar>
 
     <MobileFilterModal
       v-model:open="mobileFilterOpen"

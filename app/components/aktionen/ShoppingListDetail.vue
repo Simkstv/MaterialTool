@@ -548,16 +548,16 @@ function handleDownloadCsv() {
       @interact-outside="handleInteractOutside"
     >
       <template v-if="props.list">
-        <!-- Fixer Kopf: im Essens-Block-Grün (bg-brand-mint), ohne Trennlinie -->
-        <header class="flex shrink-0 flex-col gap-3 bg-brand-mint px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 text-brand-mint-foreground md:px-5 md:pt-4">
+        <!-- Fixer Kopf: neutral grau (bg-secondary), ohne Trennlinie -->
+        <header class="flex shrink-0 flex-col gap-3 bg-secondary px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 text-secondary-foreground md:px-5 md:pt-4">
           <!-- Obere Zeile: Mobile [Zurück | Titel zentriert | Menü], Desktop [Titel links | Menü + Schließen] -->
           <MobileBackHeader
             back-label="Zurück zur Übersicht"
-            back-button-class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground"
+            back-button-class="hover:bg-foreground/10"
             actions-class="gap-1"
             @back="open = false"
           >
-            <SheetTitle class="truncate text-base font-semibold leading-6 tracking-tight text-brand-mint-foreground md:text-lg">
+            <SheetTitle class="truncate text-base font-semibold leading-6 tracking-tight text-foreground md:text-lg">
               {{ props.title }}
             </SheetTitle>
             <SheetDescription class="sr-only">
@@ -571,7 +571,7 @@ function handleDownloadCsv() {
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    class="text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground"
+                    class="hover:bg-foreground/10"
                     aria-label="Weitere Aktionen"
                   >
                     <MoreVertical class="size-4" />
@@ -619,7 +619,7 @@ function handleDownloadCsv() {
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                class="hidden text-brand-mint-foreground hover:bg-brand-mint-foreground/10 hover:text-brand-mint-foreground md:inline-flex"
+                class="hidden hover:bg-foreground/10 md:inline-flex"
                 aria-label="Einkaufsliste schließen"
                 @click="open = false"
               >
@@ -633,14 +633,14 @@ function handleDownloadCsv() {
             <Progress
               :model-value="progressPercent"
               variant="success"
-              class="flex-1 bg-brand-mint-foreground/15"
+              class="flex-1"
             />
 
             <Badge
               :variant="isComplete ? 'success' : 'secondary'"
               :class="cn(
                 'shrink-0 tabular-nums',
-                !isComplete && 'bg-brand-mint-foreground/12 text-brand-mint-foreground',
+                !isComplete && 'bg-foreground/10',
               )"
             >
               {{ checkedCount }} / {{ totalIngredientCount }}
@@ -655,10 +655,10 @@ function handleDownloadCsv() {
           :style="keyboardInset > 0 ? { paddingBottom: `${keyboardInset + 88}px` } : undefined"
           @scroll.passive="handleListScrollForQuickAdd"
         >
-          <!-- Zugeordnete Rezepte (optisch Teil des grünen Headers, scrollt aber mit dem Inhalt weg) -->
+          <!-- Zugeordnete Rezepte (optisch Teil des grauen Headers, scrollt aber mit dem Inhalt weg) -->
           <div
             v-if="entries.length > 0"
-            class="relative bg-brand-mint py-3 text-brand-mint-foreground"
+            class="relative bg-secondary py-3 text-secondary-foreground"
           >
             <div
               ref="recipeScrollRef"
@@ -676,13 +676,13 @@ function handleDownloadCsv() {
                   size="md"
                 />
                 <div class="flex min-w-0 flex-col">
-                  <span class="whitespace-nowrap text-sm font-medium leading-tight text-brand-mint-foreground">
+                  <span class="whitespace-nowrap text-sm font-medium leading-tight text-foreground">
                     {{ entry.recipe.name }}
                   </span>
-                  <span class="whitespace-nowrap text-xs leading-tight text-brand-mint-foreground/75 tabular-nums">
+                  <span class="whitespace-nowrap text-xs leading-tight text-muted-foreground tabular-nums">
                     {{ entry.dayLabel }} · {{ entry.mealTitle }}
                     <template v-if="hasCustomPortions(entry.key)">
-                      · <strong class="font-medium text-brand-mint-foreground">{{ getEffectivePortions(entry.key) }} Port.</strong>
+                      · <strong class="font-medium text-foreground">{{ getEffectivePortions(entry.key) }} Port.</strong>
                     </template>
                   </span>
                 </div>
@@ -692,7 +692,7 @@ function handleDownloadCsv() {
             <!-- Mobile: nur sanfter Gradient links -->
             <div
               v-if="canScrollRecipesLeft"
-              class="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-brand-mint via-brand-mint/90 to-transparent md:hidden"
+              class="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-secondary via-secondary/90 to-transparent md:hidden"
               aria-hidden="true"
             />
 
@@ -700,7 +700,7 @@ function handleDownloadCsv() {
             <button
               v-if="canScrollRecipesLeft"
               type="button"
-              class="absolute inset-y-0 left-0 hidden w-12 cursor-pointer items-center justify-start bg-gradient-to-r from-brand-mint via-brand-mint/95 to-transparent pl-2.5 text-brand-mint-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:flex"
+              class="absolute inset-y-0 left-0 hidden w-12 cursor-pointer items-center justify-start bg-gradient-to-r from-secondary via-secondary/95 to-transparent pl-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
               aria-label="Rezepte nach links scrollen"
               @click="scrollRecipes('left')"
             >
@@ -710,7 +710,7 @@ function handleDownloadCsv() {
             <!-- Mobile: nur sanfter Gradient rechts -->
             <div
               v-if="canScrollRecipesRight"
-              class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-brand-mint via-brand-mint/90 to-transparent md:hidden"
+              class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-secondary via-secondary/90 to-transparent md:hidden"
               aria-hidden="true"
             />
 
@@ -718,7 +718,7 @@ function handleDownloadCsv() {
             <button
               v-if="canScrollRecipesRight"
               type="button"
-              class="absolute inset-y-0 right-0 hidden w-12 cursor-pointer items-center justify-end bg-gradient-to-l from-brand-mint via-brand-mint/95 to-transparent pr-2.5 text-brand-mint-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:flex"
+              class="absolute inset-y-0 right-0 hidden w-12 cursor-pointer items-center justify-end bg-gradient-to-l from-secondary via-secondary/95 to-transparent pr-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
               aria-label="Rezepte nach rechts scrollen"
               @click="scrollRecipes('right')"
             >
@@ -764,7 +764,7 @@ function handleDownloadCsv() {
             <!-- Offene Zutaten nach Kategorien -->
             <div
               v-if="uncheckedGroups.length > 0"
-              class="md:divide-y md:divide-border"
+              class="divide-y divide-border border-t border-border"
             >
               <section
                 v-for="catGroup in uncheckedGroups"
@@ -772,24 +772,24 @@ function handleDownloadCsv() {
                 class="flex flex-col"
               >
                 <div class="sticky top-0 z-10 bg-background">
-                  <div class="flex items-center justify-between gap-2 border-b border-brand-mint-ring/20 bg-brand-mint/40 px-4 py-2 md:px-5">
+                  <div class="flex items-center justify-between gap-2 border-b border-border bg-secondary px-4 py-2 md:px-5">
                     <div class="flex min-w-0 items-center gap-2">
                       <component
                         :is="resolveIngredientCategoryIcon(catGroup.category)"
-                        class="size-3.5 shrink-0 text-brand-mint-foreground/70"
+                        class="size-3.5 shrink-0 text-muted-foreground"
                         aria-hidden="true"
                       />
-                      <h3 class="truncate text-xs font-semibold tracking-wide text-brand-mint-foreground/80 uppercase">
+                      <h3 class="truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                         {{ catGroup.category }}
                       </h3>
                     </div>
-                    <span class="shrink-0 text-xs font-medium text-brand-mint-foreground/70 tabular-nums">
+                    <span class="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
                       {{ catGroup.items.length }}
                     </span>
                   </div>
                 </div>
 
-                <ul class="mx-4 my-3 flex flex-col gap-0.5 overflow-hidden rounded-xl md:m-0 md:block md:divide-y md:divide-border/60 md:overflow-visible md:rounded-none">
+                <ul class="divide-y divide-border/60">
                   <ShoppingListIngredientRow
                     v-for="item in catGroup.items"
                     :key="item.key"
@@ -811,16 +811,16 @@ function handleDownloadCsv() {
             >
               <button
                 type="button"
-                class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-brand-mint/25 px-4 py-2.5 text-left transition-colors hover:bg-brand-mint/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:min-h-0 md:px-5"
+                class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-secondary px-4 py-2.5 text-left transition-colors hover:bg-secondary/80 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-0 md:px-5"
                 :aria-expanded="checkedExpanded"
                 @click="checkedExpanded = !checkedExpanded"
               >
-                <span class="text-xs font-semibold tracking-wide text-brand-mint-foreground/80 uppercase tabular-nums">
+                <span class="text-xs font-semibold tracking-wide text-muted-foreground uppercase tabular-nums">
                   Erledigt ({{ checkedItems.length }})
                 </span>
                 <ChevronDown
                   :class="cn(
-                    'size-4 text-brand-mint-foreground/70 transition-transform duration-200',
+                    'size-4 text-muted-foreground transition-transform duration-200',
                     !checkedExpanded && '-rotate-90',
                   )"
                 />
@@ -828,7 +828,7 @@ function handleDownloadCsv() {
 
               <ul
                 v-if="checkedExpanded"
-                class="mx-4 my-3 flex flex-col gap-0.5 overflow-hidden rounded-xl md:m-0 md:block md:divide-y md:divide-border/60 md:overflow-visible md:rounded-none"
+                class="divide-y divide-border/60"
               >
                 <ShoppingListIngredientRow
                   v-for="item in checkedItems"

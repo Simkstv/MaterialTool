@@ -37,6 +37,7 @@ import { Label } from '@/components/ui/label'
 import ChangeEmailModal from '@/components/user/modals/auth/ChangeEmailModal.vue'
 import ChangePasswordModal from '@/components/user/modals/auth/ChangePasswordModal.vue'
 
+import { useBackGestureClose } from '@/composables/useBackGestureClose'
 import type { SettingsSectionId } from '@/composables/useSettingsModal'
 import {
   profileImages,
@@ -157,6 +158,8 @@ const visibleSectionGroups = computed(() => sectionGroups.map(group => ({
 })))
 
 const mobileShowDetail = ref(false)
+/** Erst nach dem ersten Wechsel animieren, nicht beim Öffnen der Seite */
+const mobileHasSwitched = ref(false)
 
 const currentSection = computed(() =>
   allSections.find(section => section.id === activeSection.value) ?? allSections[0]!,
@@ -165,11 +168,15 @@ const currentSection = computed(() =>
 function selectSection(id: SettingsSectionId) {
   activeSection.value = id
   mobileShowDetail.value = true
+  mobileHasSwitched.value = true
 }
 
 function backToList() {
   mobileShowDetail.value = false
 }
+
+// Zurück-Geste führt vom Bereich zur Liste statt aus den Einstellungen heraus
+useBackGestureClose(backToList, mobileShowDetail)
 
 // --------------------------------------------------
 // Inline-Bearbeitung: Profil
@@ -445,6 +452,7 @@ async function handleLogout() {
       class="flex shrink-0 flex-col gap-5"
       :class="[
         mobileShowDetail ? 'hidden md:flex' : 'flex',
+        mobileHasSwitched && 'max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-left-8 max-md:duration-250 max-md:ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:animate-none',
         isModal
           ? 'p-4 md:w-60 md:border-r md:border-border/60 md:bg-muted/30 lg:w-64'
           : 'md:w-[272px] md:border-r md:border-border/60 md:pr-4 md:pb-6',
@@ -622,6 +630,7 @@ async function handleLogout() {
       class="min-w-0 flex-1"
       :class="[
         mobileShowDetail ? 'flex flex-col' : 'hidden md:flex md:flex-col',
+        'max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-right-8 max-md:duration-250 max-md:ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:animate-none',
         isModal ? 'min-h-0 overflow-hidden bg-background' : 'pb-8 md:overflow-y-auto md:pb-0',
       ]"
     >
