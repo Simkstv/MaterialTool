@@ -131,13 +131,27 @@ export interface ApiShoppingListCollectionDto {
   shoppingLists: ApiShoppingListDto[]
 }
 
+export interface ApiShoppingRecipeEntryDto {
+  /** `{blockId}-{recipeId}`, passend zu `recipeEntryKeys` der Listen */
+  key: string
+  /** YYYY-MM-DD */
+  date: string
+  recipe: {
+    id: string
+    name: string
+    portions: number
+    ingredients: ApiRecipeIngredientDto[]
+  }
+}
+
 export interface ApiShoppingQuickAccessActionDto {
   id: string
   organizationId: string
   title: string
   startDate: string
   endDate: string
-  openListsCount: number
+  lists: ApiShoppingListDto[]
+  recipeEntries: ApiShoppingRecipeEntryDto[]
 }
 
 export interface ApiShoppingQuickAccessDto {
@@ -379,6 +393,16 @@ export async function fileToValidatedImageDataUrl(file: File): Promise<string> {
   return check.value
 }
 
+function mapRecipeIngredient(raw: unknown): ApiRecipeIngredientDto {
+  const ing = asObject(raw)
+  return {
+    name: asString(ing.name),
+    amount: asString(ing.amount),
+    category: asString(ing.category),
+    type: asOptionalString(ing.type),
+  }
+}
+
 /**
  * Rezepte sind organisationsübergreifend geteilt; `organizationId` im Ergebnis nennt die Organisation, der das Rezept gehört.
  * Mit `ownerId` (Antworten auf Schreibzugriffe) muss es genau dieser Organisation gehören.
@@ -401,15 +425,7 @@ export function mapRecipeDto(raw: unknown, ownerId?: string): ApiRecipeDto {
   const rawImage = asOptionalString(obj.imageDataUrl)
   if (rawImage !== null && !validateRecipeImageDataUrl(rawImage).valid) invalidResponse()
 
-  const ingredients = obj.ingredients.map((item): ApiRecipeIngredientDto => {
-    const ing = asObject(item)
-    return {
-      name: asString(ing.name),
-      amount: asString(ing.amount),
-      category: asString(ing.category),
-      type: asOptionalString(ing.type),
-    }
-  })
+  const ingredients = obj.ingredients.map(mapRecipeIngredient)
 
   const steps = obj.steps.map((item): ApiRecipeStepDto => {
     const step = asObject(item)
@@ -573,6 +589,22 @@ export function mapShoppingListCollection(raw: unknown, organizationId: string):
   return { organizationId, shoppingLists }
 }
 
+function mapShoppingRecipeEntry(raw: unknown): ApiShoppingRecipeEntryDto {
+  const entry = asObject(raw)
+  const recipe = asObject(entry.recipe)
+  if (!Array.isArray(recipe.ingredients)) invalidResponse()
+  return {
+    key: asString(entry.key),
+    date: asString(entry.date),
+    recipe: {
+      id: asString(recipe.id),
+      name: asString(recipe.name),
+      portions: asPositiveUint(recipe.portions),
+      ingredients: recipe.ingredients.map(mapRecipeIngredient),
+    },
+  }
+}
+
 export function mapShoppingQuickAccess(raw: unknown, organizationId: string): ApiShoppingQuickAccessDto {
   assertBigIntId(organizationId, 'Organisations-ID')
   const obj = asObject(raw)
@@ -580,13 +612,15 @@ export function mapShoppingQuickAccess(raw: unknown, organizationId: string): Ap
   const actions = obj.actions.map((rawAction): ApiShoppingQuickAccessActionDto => {
     const action = asObject(rawAction)
     if (action.organizationId !== organizationId) invalidResponse()
+    if (!Array.isArray(action.lists) || !Array.isArray(action.recipeEntries)) invalidResponse()
     return {
       id: asString(action.id),
       organizationId,
       title: asString(action.title),
       startDate: asString(action.startDate),
       endDate: asString(action.endDate),
-      openListsCount: asUint(action.openListsCount),
+      lists: action.lists.map(list => mapShoppingListDto(list, organizationId)),
+      recipeEntries: action.recipeEntries.map(mapShoppingRecipeEntry),
     }
   })
   return { organizationId, actions }

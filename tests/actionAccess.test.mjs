@@ -17,7 +17,7 @@ const summary = {
   id: '7', organizationId: '1', title: 'Lager', startDate: '2027-05-01', endDate: '2027-05-03',
   scope: 'Stamm', icon: 'tent', color: 'indigo', stickers: [], locationName: '', locationAddress: '',
   locationLat: null, locationLon: null, participantsCount: null, helpersCount: null, participantsLabel: '',
-  hasContent: false, isAssigned: false, revision: 1, createdAt: 'x', updatedAt: 'x',
+  hasContent: false, modules: [], isAssigned: false, revision: 1, createdAt: 'x', updatedAt: 'x',
 }
 const accessError = {
   statusCode: 403,

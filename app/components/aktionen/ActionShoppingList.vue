@@ -14,8 +14,8 @@ import {
 } from '@/composables/useShoppingLists'
 import { formatMinutes } from '@/lib/format'
 import {
-  aggregateShoppingList,
   formatShoppingListDaysTitle,
+  summarizeShoppingList,
   type AggregatedIngredient,
 } from '@/lib/shoppingList'
 import ShoppingListCard from './ShoppingListCard.vue'
@@ -156,28 +156,10 @@ function resolveEntries(list: ShoppingListRecord): Array<ResolvedEntryWithDay & 
 const listSummaries = computed(() =>
   shoppingLists.value.map((list) => {
     const entries = resolveEntries(list)
-    const title = formatShoppingListDaysTitle(entries.map(e => e.day), props.actionTitle)
-    const hiddenSet = new Set(list.hiddenIngredientKeys ?? [])
-    const groups = aggregateShoppingList(
-      entries.map(e => ({
-        recipe: e.recipe,
-        portions: list.recipePortionOverrides[e.key] ?? defaultPortions.value,
-      })),
-      list.customItems,
-    )
-      .map(g => ({
-        ...g,
-        items: g.items.filter(item => !hiddenSet.has(item.key)),
-      }))
-      .filter(g => g.items.length > 0)
-    const totalIngredients = groups.reduce((sum, g) => sum + g.items.length, 0)
-    const checkedSet = new Set(list.checkedIngredientKeys)
-    let checkedCount = 0
-    for (const group of groups) {
-      for (const item of group.items) {
-        if (checkedSet.has(item.key)) checkedCount += 1
-      }
-    }
+    const { title, totalIngredients, checkedCount } = summarizeShoppingList(list, entries, {
+      actionTitle: props.actionTitle,
+      defaultPortions: defaultPortions.value,
+    })
     const progressPercent = totalIngredients > 0
       ? Math.round((checkedCount / totalIngredients) * 100)
       : 0

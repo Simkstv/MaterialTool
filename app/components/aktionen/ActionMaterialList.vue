@@ -11,6 +11,8 @@ import {
 } from '@lucide/vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
+import MobileListItem from '@/components/common/MobileListItem.vue'
+import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { Badge } from '@/components/ui/badge'
@@ -541,17 +543,21 @@ const packlistOwnItems = computed<PacklistRowItem[]>(() =>
   })),
 )
 
+function plannerItemDetails(item: { kind: string, blockTitle: string, dayLabel?: string }): string {
+  return [
+    item.kind === 'custom' ? 'Eigenes Material' : null,
+    item.blockTitle,
+    item.dayLabel || null,
+  ].filter(Boolean).join(' · ')
+}
+
 const packlistPlannerGroups = computed(() =>
   allPlannerGroups.value.map(group => ({
     key: group.key,
     items: group.items.map(item => ({
       key: item.key,
       name: item.name,
-      subtitle: [
-        item.kind === 'custom' ? 'Eigenes Material' : null,
-        item.blockTitle,
-        item.dayLabel || null,
-      ].filter(Boolean).join(' · '),
+      subtitle: plannerItemDetails(item),
       quantity: item.quantity,
       source: group.key,
       blockId: item.blockId,
@@ -845,17 +851,17 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
           <section
             v-for="group in filteredPlannerGroups"
             :key="group.key"
-            class="overflow-hidden rounded-xl border border-border bg-background"
+            class="overflow-hidden rounded-xl bg-background md:border md:border-border"
           >
             <!-- Farbiger Card-Header im Aktionskarten-Stil -->
             <button
               type="button"
               :aria-expanded="!localState.collapsedGroups[group.key]"
               :class="cn(
-                'flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                'flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-0',
                 group.meta.headerBgClass,
                 group.meta.headerTextClass,
-                !localState.collapsedGroups[group.key] && 'border-b',
+                !localState.collapsedGroups[group.key] && 'md:border-b',
                 !localState.collapsedGroups[group.key] && group.meta.headerBorderClass,
               )"
               @click="toggleGroupCollapsed(group.key)"
@@ -873,9 +879,24 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
             </button>
 
             <!-- Weißer Content-Bereich (ohne Checkboxen) -->
+            <MobileListWrapper
+              v-if="!localState.collapsedGroups[group.key]"
+              class="rounded-none pt-0.5 md:hidden"
+            >
+              <MobileListItem
+                v-for="item in group.items"
+                :key="item.key"
+                type="chevron"
+                :label="item.name"
+                :description="plannerItemDetails(item)"
+                :value="formatMaterialQuantity(item.quantity)"
+                @click="emit('openPlanerBlock', item.blockId)"
+              />
+            </MobileListWrapper>
+
             <ul
               v-if="!localState.collapsedGroups[group.key]"
-              class="divide-y divide-border/70 bg-background"
+              class="hidden divide-y divide-border/70 bg-background md:block"
             >
               <li
                 v-for="item in group.items"

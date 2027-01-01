@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { berlinCalendarDate } from '@/lib/format'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   CalendarDays,
   CircleDot,
-  Copy,
   Layers,
   LayoutGrid,
-  Loader2,
   Plus,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
@@ -16,15 +15,19 @@ import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
 import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionYearCalendar from '@/components/aktionen/ActionYearCalendar.vue'
+import ShoppingQuickAccess from '@/components/aktionen/ShoppingQuickAccess.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import MobileFilterModal from '@/components/common/MobileFilterModal.vue'
 import MobileSearchFilterBar from '@/components/common/MobileSearchFilterBar.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import InboxHeaderActions from '@/components/inbox/InboxHeaderActions.vue'
 import { useActionJoin } from '@/composables/useActionJoin'
 import { useActions } from '@/composables/useActions'
+import { useActiveShoppingAccess } from '@/composables/useActiveShoppingAccess'
 import { useActionStickers } from '@/composables/useActionStickers'
+import { useDemoActionModules } from '@/composables/useDemoActionModules'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -33,24 +36,24 @@ import {
   DEFAULT_ACTION_APPEARANCE,
 } from '@/lib/actionAppearance'
 import {
-  moduleKeysToTabValues,
-  writeStoredActionModuleTabs,
-} from '@/lib/actionModules'
-import {
   buildPreselectedMonthDates,
   normalizeActionStickersForApi,
   validateActionWritePayload,
 } from '@/lib/actionsApiModel'
 import {
   ACTION_SCOPES,
+  countActionFilterOptions,
   getActionYear,
   isActionInPlanning,
+  matchesActionFilters,
+  type ActionFilters,
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 
 type ViewMode = 'cards' | 'agenda'
+type ActionStatusFilter = 'mine' | 'planning'
 
 const VIEW_MODE_STORAGE_KEY = 'actions-view-mode'
 
@@ -76,6 +79,7 @@ const {
   saveActionStickers,
 } = useActions()
 const { setStickers } = useActionStickers()
+const { setModules: setDemoModules } = useDemoActionModules()
 const { joinTarget, clearJoinTarget } = useActionJoin()
 onBeforeUnmount(clearJoinTarget)
 
@@ -271,33 +275,48 @@ const viewTabs = [
 ]
 const searchQuery = ref('')
 const selectedScopes = ref<ActionScope[]>([])
-const onlyInPlanning = ref(false)
-const planningFilterValues = computed<string[]>({
-  get: () => (onlyInPlanning.value ? ['planning'] : []),
-  set: (values) => {
-    onlyInPlanning.value = values.includes('planning')
-  },
-})
+const selectedStatuses = ref<ActionStatusFilter[]>([])
 
 useUrlFilterSync(
   {
     scope: selectedScopes,
-    status: planningFilterValues,
+    status: selectedStatuses,
   },
   {
     scope: ACTION_SCOPES,
-    status: ['planning'],
+    status: ['mine', 'planning'],
   },
 )
+
+const actionFilters = computed<ActionFilters>(() => ({
+  mine: selectedStatuses.value.includes('mine'),
+  planning: selectedStatuses.value.includes('planning'),
+  scopes: selectedScopes.value,
+}))
+
+const searchedActions = computed(() => {
+  const query = searchQuery.value.trim()
+  if (!query) return sourceActions.value
+  return sourceActions.value.filter(action => matchesFuzzyQuery(query, [
+    action.title,
+    action.location,
+    action.scope,
+    action.participantsLabel,
+  ]))
+})
+
+const filterCounts = computed(() => countActionFilterOptions(searchedActions.value, actionFilters.value))
 
 const actionFilterGroups = computed<FilterMenuGroup[]>(() => [
   {
     key: 'status',
     label: 'Status',
     icon: CircleDot,
-    values: planningFilterValues.value,
+    hideLabelOnMobile: true,
+    values: selectedStatuses.value,
     options: [
-      { value: 'planning', label: 'Nur „In Planung“' },
+      { value: 'mine', label: 'Meine Aktionen', count: filterCounts.value.mine },
+      { value: 'planning', label: 'In Planung', count: filterCounts.value.planning },
     ],
   },
   {
@@ -308,17 +327,21 @@ const actionFilterGroups = computed<FilterMenuGroup[]>(() => [
     options: ACTION_SCOPES.map(scope => ({
       value: scope,
       label: scope,
+      count: filterCounts.value.scopes[scope],
     })),
   },
 ])
 
+function toggleValue<T>(values: T[], value: T): T[] {
+  return values.includes(value) ? values.filter(entry => entry !== value) : [...values, value]
+}
+
 function handleActionFilterToggle({ groupKey, value }: { groupKey: string, value: string }) {
-  if (groupKey === 'status' && value === 'planning') {
-    onlyInPlanning.value = !onlyInPlanning.value
+  if (groupKey === 'status') {
+    selectedStatuses.value = toggleValue(selectedStatuses.value, value as ActionStatusFilter)
   }
   else if (groupKey === 'scope') {
-    const scope = value as ActionScope
-    toggleScope(scope, !selectedScopes.value.includes(scope))
+    selectedScopes.value = toggleValue(selectedScopes.value, value as ActionScope)
   }
 }
 
@@ -327,35 +350,24 @@ const mobileSearchFocused = ref(false)
 
 const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
 
+const isMobile = useMediaQuery('(max-width: 767px)')
+const { openShoppingGroups } = useActiveShoppingAccess({ enabled: isMobile })
+
 const activeFilterCount = computed(() =>
-  selectedScopes.value.length + (onlyInPlanning.value ? 1 : 0),
+  selectedScopes.value.length + selectedStatuses.value.length,
 )
 
 const isLiveLoading = computed(() => !frontendOnly && (actionsState.value.status === 'idle' || actionsState.value.status === 'loading'))
 const isLiveError = computed(() => !frontendOnly && actionsState.value.status === 'error')
 const isLiveEmpty = computed(() => !frontendOnly && actionsState.value.status === 'ready' && sourceActions.value.length === 0)
 
-const filteredAllActions = computed(() => {
-  return sourceActions.value
-    .filter((action) => {
-      if (selectedScopes.value.length > 0 && !selectedScopes.value.includes(action.scope)) {
-        return false
-      }
-      if (onlyInPlanning.value && !isActionInPlanning(action)) {
-        return false
-      }
-      if (searchQuery.value.trim()) {
-        return matchesFuzzyQuery(searchQuery.value, [
-          action.title,
-          action.location,
-          action.scope,
-          action.participantsLabel,
-        ])
-      }
-      return true
-    })
-    .sort((a, b) => a.startDate.localeCompare(b.startDate))
-})
+const isFiltered = computed(() => activeFilterCount.value > 0 || searchQuery.value.trim() !== '')
+
+const filteredAllActions = computed(() =>
+  searchedActions.value
+    .filter(action => matchesActionFilters(action, actionFilters.value))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate)),
+)
 
 const hasRenderableActions = computed(() =>
   !isLiveLoading.value
@@ -377,17 +389,6 @@ function handleActiveYearChange(year: number) {
   }
 }
 
-function toggleScope(scope: ActionScope, checked: boolean) {
-  if (checked) {
-    if (!selectedScopes.value.includes(scope)) {
-      selectedScopes.value = [...selectedScopes.value, scope]
-    }
-  }
-  else {
-    selectedScopes.value = selectedScopes.value.filter(s => s !== scope)
-  }
-}
-
 function resetFilters() {
   searchQuery.value = ''
   resetFilterSheet()
@@ -395,7 +396,7 @@ function resetFilters() {
 
 function resetFilterSheet() {
   selectedScopes.value = []
-  onlyInPlanning.value = false
+  selectedStatuses.value = []
 }
 
 let searchScrollTimer: ReturnType<typeof setTimeout> | null = null
@@ -420,7 +421,7 @@ function scrollToFirstAgendaMatch() {
 }
 
 watch(
-  [searchQuery, selectedScopes, onlyInPlanning],
+  [searchQuery, selectedScopes, selectedStatuses],
   () => {
     if (searchScrollTimer) {
       clearTimeout(searchScrollTimer)
@@ -498,6 +499,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     participantsCount: null,
     helpersCount: null,
     participantsLabel: '',
+    modules: formPayload.modules,
   }
 
   const validationError = validateActionWritePayload(payload, false)
@@ -511,7 +513,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     if (normalizedStickers.length > 0) {
       setStickers(newId, normalizedStickers)
     }
-    writeStoredActionModuleTabs(newId, moduleKeysToTabValues(formPayload.modules))
+    setDemoModules(newId, formPayload.modules)
     demoCreatedActions.value = [
       ...demoCreatedActions.value,
       {
@@ -535,7 +537,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
 
   const result = await createAction(payload)
   if (result.status === 'success') {
-    writeStoredActionModuleTabs(result.data.id, moduleKeysToTabValues(formPayload.modules))
     createModalOpen.value = false
     selectedYear.value = getActionYear({
       id: result.data.id,
@@ -568,23 +569,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
   >
     <template #actions>
       <Button
-        variant="outline"
-        size="sm"
-        class="hidden md:inline-flex"
-        disabled
-      >
-        <Copy class="size-4" />
-        Vorlagen
-      </Button>
-      <Button
-        size="sm"
-        class="hidden md:inline-flex"
-        @click="openCreateDialog()"
-      >
-        <Plus class="size-4" />
-        Aktion anlegen
-      </Button>
-      <Button
         variant="ghost"
         size="icon"
         class="size-11 rounded-xl md:hidden"
@@ -593,6 +577,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       >
         <Plus class="size-[22px]" />
       </Button>
+      <InboxHeaderActions />
     </template>
 
     <template #tab-actions>
@@ -611,6 +596,14 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         wrapper-class="w-full sm:w-60"
         input-class="md:h-8 md:rounded-lg"
       />
+
+      <Button
+        size="sm"
+        @click="openCreateDialog()"
+      >
+        <Plus class="size-4" />
+        Aktion anlegen
+      </Button>
     </template>
 
     <!-- Scrollable content area on desktop (keeps scrollbar along edge, aligned with header) -->
@@ -620,18 +613,17 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     >
       <div
         v-if="isLiveLoading"
-        class="grid grid-cols-1 gap-4 py-4 sm:grid-cols-2 lg:grid-cols-3"
+        class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-3.5 py-4 md:mx-0 md:gap-x-4 md:gap-y-5 lg:grid-cols-4"
         aria-busy="true"
         aria-label="Aktionen werden geladen"
       >
         <div
-          v-for="idx in 6"
+          v-for="idx in 12"
           :key="idx"
-          class="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
+          class="flex flex-col gap-2"
         >
-          <Skeleton class="h-5 w-2/3" />
-          <Skeleton class="h-4 w-1/2" />
-          <Skeleton class="h-8 w-24 rounded-md" />
+          <Skeleton class="h-4.5 w-16 md:h-5" />
+          <Skeleton class="aspect-[1.68/1] w-full rounded-md md:rounded-xl" />
         </div>
       </div>
 
@@ -655,7 +647,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         <!-- Content: Yearly Calendar View with Month Stacks -->
         <TabsContent value="cards" class="m-0">
           <EmptyState
-            v-if="filteredAllActions.length === 0 && (activeFilterCount > 0 || searchQuery)"
+            v-if="filteredAllActions.length === 0 && isFiltered"
             title="Keine Aktionen gefunden"
             description="Passe Suche oder Filter an, um Aktionen im Jahreskalender zu sehen."
             action-label="Filter zurücksetzen"
@@ -667,6 +659,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
             :actions="filteredAllActions"
             :years="availableYears"
             :skip-initial-scroll="shouldSkipCardsInitialScroll"
+            :filtered="isFiltered"
             :save-stickers="saveActionStickers"
             @add-in-month="handleAddInMonth"
           />
@@ -695,7 +688,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       </template>
     </div>
 
-    <!-- Mobile: Suche und Filter unten (gleiches Muster wie im Kochbuch) -->
+    <!-- Mobile: Suche, Filter und Einkaufen unten -->
     <ClientOnly>
       <Teleport to="body">
         <MobileSearchFilterBar
@@ -705,8 +698,16 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
           placeholder="Aktion suchen…"
           aria-label="Aktionen durchsuchen"
           :filter-count="activeFilterCount"
+          collapsible
           @filter-click="mobileFilterOpen = true"
-        />
+        >
+          <template
+            v-if="openShoppingGroups.length > 0"
+            #trailing
+          >
+            <ShoppingQuickAccess :groups="openShoppingGroups" />
+          </template>
+        </MobileSearchFilterBar>
       </Teleport>
     </ClientOnly>
 

@@ -20,6 +20,8 @@ import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
+import MobileFilterModal from '@/components/common/MobileFilterModal.vue'
+import MobileSearchFilterBar from '@/components/common/MobileSearchFilterBar.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -111,6 +113,8 @@ const initialQueryGroup = findGroupFromQuery(route.query.group)
 const selectedGroupId = ref<string | null>(initialQueryGroup?.id ?? groups.value[0]?.id ?? null)
 const search = ref('')
 const statusFilter = ref<GroupFilter>('all')
+const mobileSearchFocused = ref(false)
+const mobileFilterOpen = ref(false)
 
 const deleteDialogOpen = ref(false)
 const lockModalOpen = ref(false)
@@ -178,29 +182,37 @@ function countUpcomingBookings(group: MaterialGroup): number {
   return group.bookings.filter(b => !b.isPast).length
 }
 
-const filteredGroups = computed(() => {
+function matchesStatusFilter(group: MaterialGroup, filter: GroupFilter): boolean {
+  if (filter === 'issues') return computeGroupStatusSummary(group).issueCount > 0
+  if (filter === 'locked') return Boolean(group.isLocked)
+  if (filter === 'booked') return countUpcomingBookings(group) > 0
+  if (filter === 'free') return countUpcomingBookings(group) === 0
+  return true
+}
+
+const searchedGroups = computed(() => {
   const q = search.value.trim()
-  return groups.value.filter((group) => {
-    if (statusFilter.value === 'issues' && computeGroupStatusSummary(group).issueCount === 0) {
-      return false
-    }
-    if (statusFilter.value === 'locked' && !group.isLocked) {
-      return false
-    }
-    if (statusFilter.value === 'booked' && countUpcomingBookings(group) === 0) {
-      return false
-    }
-    if (statusFilter.value === 'free' && countUpcomingBookings(group) > 0) {
-      return false
-    }
-    if (!q) return true
-    return matchesFuzzyQuery(q, [
-      group.name,
-      getGroupCategoryMeta(group.category).label,
-      ...group.items.map(item => item.name),
-    ])
-  })
+  if (!q) return groups.value
+  return groups.value.filter(group => matchesFuzzyQuery(q, [
+    group.name,
+    getGroupCategoryMeta(group.category).label,
+    ...group.items.map(item => item.name),
+  ]))
 })
+
+const filteredGroups = computed(() =>
+  searchedGroups.value.filter(group => matchesStatusFilter(group, statusFilter.value)),
+)
+
+/** Mobiles Filter-Sheet: dieselben Optionen, zusätzlich mit Trefferzahlen. */
+const mobileFilterGroups = computed<FilterMenuGroup[]>(() => groupFilterMenuGroups.value.map(menuGroup => ({
+  ...menuGroup,
+  hideLabelOnMobile: true,
+  options: menuGroup.options.map(option => ({
+    ...option,
+    count: searchedGroups.value.filter(group => matchesStatusFilter(group, option.value as GroupFilter)).length,
+  })),
+})))
 
 const groupedSections = computed(() => {
   return MATERIAL_GROUP_CATEGORIES
@@ -787,11 +799,11 @@ function moveItemRow(fromIndex: number, toIndex: number) {
     </template>
 
     <!-- Master-Detail Container (links 16px Padding vom Layout, rechts & unten bis an den Bildschirmrand) -->
-    <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:pt-4">
+    <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background max-md:pb-20 md:-mr-4 md:-mb-4 md:pt-4">
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
       <aside class="flex min-h-0 w-[300px] shrink-0 flex-col border-r border-border bg-background">
         <!-- Suche & Filter (32px, bündig mit vertikalem Trenner & rechtem Header) -->
-        <div class="flex shrink-0 items-center gap-2 pr-4 pb-4">
+        <div class="hidden shrink-0 items-center gap-2 pr-4 pb-4 md:flex">
           <SearchInput
             v-model="search"
             placeholder="Suche nach Gruppe"
@@ -1517,6 +1529,27 @@ function moveItemRow(fromIndex: number, toIndex: number) {
       :description="deleteDescription"
       confirm-label="Gruppe löschen"
       @confirm="confirmDeleteGroup"
+    />
+
+    <!-- Mobile: Suche und Filter unten -->
+    <MobileSearchFilterBar
+      v-if="!mobileFilterOpen && !lockModalOpen && !deleteDialogOpen && !itemDrawerOpen"
+      v-model="search"
+      v-model:focused="mobileSearchFocused"
+      placeholder="Gruppe suchen…"
+      aria-label="Materialgruppen suchen"
+      :filter-count="statusFilter === 'all' ? 0 : 1"
+      collapsible
+      @filter-click="mobileFilterOpen = true"
+    />
+
+    <MobileFilterModal
+      v-model:open="mobileFilterOpen"
+      :groups="mobileFilterGroups"
+      description="Materialgruppen nach Zustand filtern"
+      :submit-label="`${filteredGroups.length} ${filteredGroups.length === 1 ? 'Gruppe' : 'Gruppen'} anzeigen`"
+      @toggle="handleGroupFilterToggle"
+      @reset="statusFilter = 'all'"
     />
 
     <!-- Einzelitem-Details (Deep-Link aus Item-Badge im Logbuch) -->

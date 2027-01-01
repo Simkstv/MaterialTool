@@ -52,12 +52,22 @@ export const GERMAN_MONTHS = [
   'Dezember',
 ] as const
 
-const GERMAN_WEEKDAYS_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'] as const
+const GERMAN_MONTHS_COMPACT = [
+  'Jan.',
+  'Feb.',
+  'März',
+  'April',
+  'Mai',
+  'Juni',
+  'Juli',
+  'Aug.',
+  'Sept.',
+  'Okt.',
+  'Nov.',
+  'Dez.',
+] as const
 
-export function parseIsoDate(iso: string): Date {
-  const [y, m, d] = iso.split('-').map(Number)
-  return new Date(y ?? 2027, (m ?? 1) - 1, d ?? 1)
-}
+const GERMAN_WEEKDAYS_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'] as const
 
 // UTC-backed dates keep day arithmetic independent of DST and host timezone.
 function actionCalendarDate(iso: string): Date {
@@ -84,21 +94,36 @@ export function formatDurationLabel(action: ActionItem): string {
   return days === 1 ? '1 Tag' : `${days} Tage`
 }
 
-export function formatDateRange(action: ActionItem): string {
-  const start = actionCalendarDate(action.startDate)
-  const end = actionCalendarDate(action.endDate)
+type DateRange = Pick<ActionItem, 'startDate' | 'endDate'>
+
+function joinDateRange(range: DateRange, monthNames: readonly string[]): string {
+  const start = actionCalendarDate(range.startDate)
+  const end = actionCalendarDate(range.endDate)
   const sDay = start.getUTCDate()
   const eDay = end.getUTCDate()
-  const sMonth = GERMAN_MONTHS[start.getUTCMonth()]
-  const eMonth = GERMAN_MONTHS[end.getUTCMonth()]
+  const sMonth = monthNames[start.getUTCMonth()]
+  const eMonth = monthNames[end.getUTCMonth()]
 
-  if (action.startDate === action.endDate) {
+  if (range.startDate === range.endDate) {
     return `${sDay}. ${sMonth}`
   }
   if (start.getUTCMonth() === end.getUTCMonth()) {
     return `${sDay}.–${eDay}. ${sMonth}`
   }
   return `${sDay}. ${sMonth}–${eDay}. ${eMonth}`
+}
+
+export function formatDateRange(action: ActionItem): string {
+  return joinDateRange(action, GERMAN_MONTHS)
+}
+
+/** Kurzform für schmale mobile Karten, z. B. „30. Juli–10. Aug.“ */
+export function formatCompactDateRange(range: DateRange): string {
+  return joinDateRange(range, GERMAN_MONTHS_COMPACT)
+}
+
+export function formatWeekdayShort(iso: string): string {
+  return GERMAN_WEEKDAYS_SHORT[actionCalendarDate(iso).getUTCDay()] ?? ''
 }
 
 export function formatAgendaWeekdayRange(action: ActionItem): string {
@@ -117,25 +142,6 @@ export function formatAgendaDayRange(action: ActionItem): string {
   return `${start.getUTCDate()}.–${end.getUTCDate()}.`
 }
 
-export function formatCountdown(action: ActionItem, now: Date = new Date()): string {
-  const today = berlinCalendarDate(now).getTime()
-  const start = actionCalendarDate(action.startDate).getTime()
-  const end = actionCalendarDate(action.endDate).getTime()
-
-  if (end < today) return 'vergangen'
-  if (start <= today && today <= end) return 'läuft gerade'
-
-  const diffDays = Math.round((start - today) / 86_400_000)
-  if (diffDays === 1) return 'morgen'
-  if (diffDays < 14) return `in ${diffDays} Tagen`
-  if (diffDays < 60) {
-    const weeks = Math.round(diffDays / 7)
-    return weeks === 1 ? 'in 1 Woche' : `in ${weeks} Wochen`
-  }
-  const months = Math.max(1, Math.round(diffDays / 30.44))
-  return months === 1 ? 'in 1 Monat' : `in ${months} Monaten`
-}
-
 /**
  * Automatic status derivation (zero manual dropdowns):
  * - Only returns 'planning' when the action has real content AND is not yet over.
@@ -146,12 +152,68 @@ export function isActionInPlanning(action: ActionItem, now: Date = new Date()): 
   return action.hasContent && end >= today
 }
 
-export function formatTimeSummary(action: ActionItem, now: Date = new Date()): string {
-  return `${formatDateRange(action)} · ${formatDurationLabel(action)} · ${formatCountdown(action, now)}`
+export interface ActionFilters {
+  /** Nur Aktionen, denen man zugeordnet ist */
+  mine: boolean
+  /** Nur Aktionen „In Planung“ */
+  planning: boolean
+  /** Eine der gewählten Ebenen/Stufen; leer = alle */
+  scopes: readonly ActionScope[]
 }
 
-export function formatAgendaSummary(action: ActionItem, now: Date = new Date()): string {
-  return `${formatDurationLabel(action)} · ${formatCountdown(action, now)}`
+/** Zwischen den Kriterien gilt UND, innerhalb der Ebenen ODER. */
+export function matchesActionFilters(
+  action: ActionItem,
+  filters: ActionFilters,
+  now: Date = new Date(),
+): boolean {
+  if (filters.mine && action.isAssigned !== true) return false
+  if (filters.planning && !isActionInPlanning(action, now)) return false
+  return filters.scopes.length === 0 || filters.scopes.includes(action.scope)
+}
+
+export interface ActionFilterCounts {
+  mine: number
+  planning: number
+  scopes: Record<ActionScope, number>
+}
+
+/** Treffer je Option, wenn nur die jeweils anderen Kriterien gelten. */
+export function countActionFilterOptions(
+  actions: readonly ActionItem[],
+  filters: ActionFilters,
+  now: Date = new Date(),
+): ActionFilterCounts {
+  const count = (override: Partial<ActionFilters>) =>
+    actions.filter(action => matchesActionFilters(action, { ...filters, ...override }, now)).length
+
+  return {
+    mine: count({ mine: true }),
+    planning: count({ planning: true }),
+    scopes: Object.fromEntries(
+      ACTION_SCOPES.map(scope => [scope, count({ scopes: [scope] })]),
+    ) as Record<ActionScope, number>,
+  }
+}
+
+/** Monate, deren Reihe im Raster komplett leer ist und deshalb flach dargestellt wird. */
+export function getFlatMonthIndexes(actionCounts: readonly number[], columns = 2): Set<number> {
+  const flat = new Set<number>()
+  for (let start = 0; start < actionCounts.length; start += columns) {
+    const row = actionCounts.slice(start, start + columns)
+    if (row.some(count => count > 0)) continue
+    row.forEach((_, offset) => flat.add(start + offset))
+  }
+  return flat
+}
+
+export type ActionSeason = 'spring' | 'summer' | 'autumn' | 'winter'
+
+export function getMonthSeason(monthIndex: number): ActionSeason {
+  if (monthIndex >= 2 && monthIndex <= 4) return 'spring'
+  if (monthIndex >= 5 && monthIndex <= 7) return 'summer'
+  if (monthIndex >= 8 && monthIndex <= 10) return 'autumn'
+  return 'winter'
 }
 
 export function getActionSurfaceColor(color: ActionColorKey): string {

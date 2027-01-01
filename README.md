@@ -357,6 +357,6 @@ Empfohlene Commit-Präfixe: `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`.
 
 ## 10. Aktueller Entwicklungsstand
 
-Material, Materialgruppen, Aktionen und Planer, Kochbuch, QR-Scanner, Schäden sowie die Administration sind an das Backend angebunden. Dashboard und Inventur sind noch Platzhalter. Den aktuellen Stand und die offenen Prüfungen führt [docs/backlog.md](docs/backlog.md).
+Material, Materialgruppen, Aktionen und Planer, Kochbuch, QR-Scanner, Schäden sowie die Administration sind an das Backend angebunden. Inventur ist noch ein Platzhalter. Den aktuellen Stand und die offenen Prüfungen führt [docs/backlog.md](docs/backlog.md).
 
 Für die Entwicklung ausschließlich lokale Testdaten verwenden. Keine produktiven Datenbankzugänge oder personenbezogenen Daten anderer Personen in die lokale Entwicklungsumgebung übernehmen.

@@ -64,13 +64,13 @@ test('different users never use same local state', () => {
   f.user.value.id = '2'
   assert.equal(f.useScopedFeatureState('recipes', () => []).value.length, 0)
 })
-test('action IDs and explicit dashboard action lookup are isolated', () => {
+test('action IDs and explicit action lookup from other pages are isolated', () => {
   const f = fixture(), init = () => []
   const a = f.useScopedFeatureState('shopping-lists', init, { action: true })
   a.value.push('alpha')
   f.route.path = '/actions/beta'; f.route.params.id = 'beta'
   assert.equal(f.useScopedFeatureState('shopping-lists', init, { action: true }).value.length, 0)
-  f.route.path = '/dashboard'; f.route.params = {}
+  f.route.path = '/tasks'; f.route.params = {}
   assert.equal(f.useScopedFeatureState('shopping-lists', init, { action: true, actionId: 'alpha' }), a)
   assert.notEqual(f.useScopedFeatureState('shopping-lists', init, { action: true }), a)
 })

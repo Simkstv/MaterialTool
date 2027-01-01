@@ -81,10 +81,10 @@ const showFrequent = computed(() =>
           class="flex-1 overflow-hidden whitespace-nowrap px-1.5 pr-8 transition-[height,opacity] duration-200 ease-out group-data-[collapsible=icon]:mt-0! group-data-[collapsible=icon]:h-0! group-data-[collapsible=icon]:opacity-0"
         >
           <CollapsibleTrigger
-            class="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            class="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <ChevronDown
-              class="size-3.5 shrink-0 transition-transform duration-200 -rotate-90 group-data-[state=open]/collapsible:rotate-0"
+              class="size-4 shrink-0 transition-transform duration-200 -rotate-90 group-data-[state=open]/collapsible:rotate-0"
             />
             <span class="truncate">Favoriten</span>
           </CollapsibleTrigger>
@@ -154,10 +154,10 @@ const showFrequent = computed(() =>
           class="flex-1 overflow-hidden whitespace-nowrap px-1.5 pr-8 transition-[height,opacity] duration-200 ease-out group-data-[collapsible=icon]:mt-0! group-data-[collapsible=icon]:h-0! group-data-[collapsible=icon]:opacity-0"
         >
           <CollapsibleTrigger
-            class="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            class="flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           >
             <ChevronDown
-              class="size-3.5 shrink-0 transition-transform duration-200 -rotate-90 group-data-[state=open]/collapsible:rotate-0"
+              class="size-4 shrink-0 transition-transform duration-200 -rotate-90 group-data-[state=open]/collapsible:rotate-0"
             />
             <span class="truncate">Oft genutzt</span>
           </CollapsibleTrigger>

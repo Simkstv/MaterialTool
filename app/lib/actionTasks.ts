@@ -1,0 +1,240 @@
+import { formatDateDe } from '@/lib/format'
+import { isInternalPath, isRecord } from '@/lib/news'
+
+export type ActionTaskStatus = 'now' | 'later' | 'done'
+
+/** Aufgabe im Format von `GET /api/organizations/{org}/tasks`. */
+export interface ActionTask {
+  id: string
+  kind: 'auto' | 'custom'
+  /** Nur bei automatischen Aufgaben, z. B. `team` oder `recipes` */
+  taskKey: string | null
+  title: string
+  actionId: string
+  actionTitle: string
+  workgroupId: string | null
+  workgroupName: string | null
+  isMine: boolean
+  status: ActionTaskStatus
+  targetDate: string | null
+  progress: { current: number, total: number } | null
+  progressLabel: string | null
+  completedAt: string | null
+  link: string
+  /** Nur bei eigenen Aufgaben */
+  revision: number | null
+  canEdit: boolean
+}
+
+export const ACTION_TASK_SCOPES = [
+  { value: 'mine', label: 'Meine' },
+  { value: 'all', label: 'Alle' },
+] as const
+export type ActionTaskScope = (typeof ACTION_TASK_SCOPES)[number]['value']
+
+export interface ActionTasksContext {
+  userId: string
+  organizationId: string
+}
+
+export interface ActionTasksState {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  items: ActionTask[]
+  error: string
+}
+
+export interface ActionTasksSource {
+  load: (organizationId: string, signal: AbortSignal) => Promise<unknown>
+  /** Liefert die neue Versionsnummer der eigenen Aufgabe. */
+  setDone: (organizationId: string, task: ActionTask, done: boolean) => Promise<number>
+}
+
+export const emptyActionTasksState = (): ActionTasksState => ({ status: 'idle', items: [], error: '' })
+
+const isOptionalString = (value: unknown) => value === null || typeof value === 'string'
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
+
+function isProgress(value: unknown): boolean {
+  return value === null || (isRecord(value) && isCount(value.current) && isCount(value.total))
+}
+
+function parseActionTask(value: unknown): ActionTask {
+  if (
+    !isRecord(value)
+    || typeof value.id !== 'string' || !value.id
+    || (value.kind !== 'auto' && value.kind !== 'custom')
+    || (value.kind === 'auto' ? typeof value.taskKey !== 'string' : value.taskKey !== null)
+    || typeof value.title !== 'string'
+    || typeof value.actionId !== 'string' || !value.actionId
+    || typeof value.actionTitle !== 'string'
+    || !isOptionalString(value.workgroupId)
+    || !isOptionalString(value.workgroupName)
+    || typeof value.isMine !== 'boolean'
+    || (value.status !== 'now' && value.status !== 'later' && value.status !== 'done')
+    || (value.targetDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(value.targetDate)))
+    || !isProgress(value.progress)
+    || !isOptionalString(value.progressLabel)
+    || (value.completedAt !== null && Number.isNaN(Date.parse(String(value.completedAt))))
+    || !isInternalPath(value.link)
+    || (value.kind === 'custom' ? !isCount(value.revision) : value.revision !== null)
+    || typeof value.canEdit !== 'boolean'
+  ) throw new Error('Ungültige Aufgabe in der API-Antwort.')
+  return value as unknown as ActionTask
+}
+
+export function parseActionTasksResponse(value: unknown, organizationId: string): ActionTask[] {
+  if (!isRecord(value) || value.organizationId !== organizationId || !Array.isArray(value.items)) {
+    throw new Error('Die Aufgaben passen nicht zur aktiven Organisation.')
+  }
+  return value.items.map(parseActionTask)
+}
+
+export function filterActionTasks(tasks: readonly ActionTask[], scope: ActionTaskScope): ActionTask[] {
+  return tasks.filter(task => scope === 'all' || task.isMine)
+}
+
+export interface ActionTaskGroups {
+  now: ActionTask[]
+  custom: ActionTask[]
+  later: ActionTask[]
+  done: ActionTask[]
+}
+
+/** Innerhalb der Gruppen gilt die Reihenfolge des Servers; Erledigtes steht mit dem Neuesten zuerst. */
+export function groupActionTasks(tasks: readonly ActionTask[]): ActionTaskGroups {
+  const open = tasks.filter(task => task.status !== 'done')
+  const completedTime = (task: ActionTask) => task.completedAt ? Date.parse(task.completedAt) : 0
+  return {
+    now: open.filter(task => task.kind === 'auto' && task.status === 'now'),
+    custom: open.filter(task => task.kind === 'custom'),
+    later: open.filter(task => task.kind === 'auto' && task.status === 'later'),
+    done: tasks.filter(task => task.status === 'done').sort((a, b) => completedTime(b) - completedTime(a)),
+  }
+}
+
+export function countActionTasks(tasks: readonly ActionTask[]): { done: number, total: number } {
+  return { done: tasks.filter(task => task.status === 'done').length, total: tasks.length }
+}
+
+/** Zähler in der Navigation: Umfang der Gruppe „Jetzt dran“ unter „Meine“. */
+export function countDueNow(tasks: readonly ActionTask[]): number {
+  return tasks.filter(task => task.kind === 'auto' && task.isMine && task.status === 'now').length
+}
+
+/** Kurzer Hinweis am rechten Rand der Zeile. */
+export function formatTaskHint(task: ActionTask): string | undefined {
+  if (task.status === 'done') {
+    return task.completedAt ? formatDateDe(task.completedAt, { day: 'numeric', month: 'short' }) : undefined
+  }
+  if (task.progressLabel) return task.progressLabel
+  return task.status === 'later' && task.targetDate
+    ? `bis ${formatDateDe(task.targetDate, { day: 'numeric', month: 'long' })}`
+    : undefined
+}
+
+/**
+ * Lädt die Aufgaben einer Organisation und hakt eigene Aufgaben sofort ab.
+ * Schlägt das Speichern fehl, gilt wieder der Stand des Servers.
+ */
+export function createActionTasksSession(
+  getContext: () => ActionTasksContext | null,
+  source: ActionTasksSource,
+  publish: (state: ActionTasksState) => void,
+) {
+  let generation = 0
+  /** Wechselt mit Konto oder Organisation */
+  let scope = 0
+  let controller: AbortController | undefined
+  let items: ActionTask[] | null = null
+  /** Noch nicht bestätigte Häkchen; gelten auch über zwischenzeitlich geladenen Daten */
+  const pending = new Map<string, boolean>()
+
+  const withStatus = (task: ActionTask, done: boolean): ActionTask =>
+    ({ ...task, status: done ? 'done' : 'now', completedAt: null })
+
+  function publishItems() {
+    if (!items) return
+    publish({
+      status: 'ready',
+      items: items.map((task) => {
+        const done = pending.get(task.id)
+        return done === undefined ? task : withStatus(task, done)
+      }),
+      error: '',
+    })
+  }
+
+  function invalidate() {
+    generation++
+    scope++
+    controller?.abort()
+    controller = undefined
+    items = null
+    pending.clear()
+    publish(emptyActionTasksState())
+  }
+
+  async function load() {
+    const context = getContext()
+    if (!context) return invalidate()
+    controller?.abort()
+    const ticket = ++generation
+    const abort = new AbortController()
+    controller = abort
+
+    // Beim Aktualisieren bleibt die bisherige Liste stehen
+    if (!items) publish({ ...emptyActionTasksState(), status: 'loading' })
+    try {
+      const next = parseActionTasksResponse(await source.load(context.organizationId, abort.signal), context.organizationId)
+      if (ticket !== generation) return
+      items = next
+      publishItems()
+    }
+    catch (error) {
+      if (ticket !== generation || items) return
+      const failure = error as { statusCode?: number, status?: number } | null
+      publish({
+        ...emptyActionTasksState(),
+        status: 'error',
+        error: (failure?.statusCode ?? failure?.status) === 403
+          ? 'Du hast keinen Zugriff auf die Aufgaben dieser Organisation.'
+          : 'Die Aufgaben konnten nicht geladen werden.',
+      })
+    }
+    finally {
+      if (controller === abort) controller = undefined
+    }
+  }
+
+  /** Eine Ansicht wurde geöffnet: aktualisieren, außer es wird schon geladen. */
+  async function refresh() {
+    if (!controller) await load()
+  }
+
+  /** Wirft den Fehler des Servers, damit die Ansicht ihn melden kann. */
+  async function setDone(id: string, done: boolean) {
+    const context = getContext()
+    const task = items?.find(item => item.id === id)
+    if (!context || !task || task.kind !== 'custom' || !task.canEdit || pending.has(id)) return
+    const startedIn = scope
+    pending.set(id, done)
+    publishItems()
+    try {
+      const revision = await source.setDone(context.organizationId, task, done)
+      if (startedIn !== scope) return
+      items = items?.map(item => item.id === id ? { ...withStatus(item, done), revision } : item) ?? null
+    }
+    catch (error) {
+      if (startedIn === scope) throw error
+    }
+    finally {
+      if (startedIn === scope) {
+        pending.delete(id)
+        publishItems()
+        void load()
+      }
+    }
+  }
+
+  return { load, refresh, invalidate, setDone }
+}

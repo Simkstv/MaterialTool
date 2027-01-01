@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Trash2 } from '@lucide/vue'
+import MobileListItem from '@/components/common/MobileListItem.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { AggregatedIngredient } from '@/lib/shoppingList'
@@ -20,6 +21,10 @@ const emit = defineEmits<{
   toggle: [checked?: boolean]
   remove: []
 }>()
+
+const recipeCountLabel = computed(() =>
+  props.showRecipeCount && props.item.recipeCount > 1 ? `Für ${props.item.recipeCount} Rezepte` : undefined,
+)
 
 const ACTION_WIDTH = 76
 const FULL_DELETE_THRESHOLD = 128
@@ -182,7 +187,7 @@ onBeforeUnmount(() => {
       isDeleting ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100',
     )"
   >
-    <div class="relative min-h-0 overflow-hidden">
+    <div class="relative min-h-0 overflow-hidden rounded-[4px] md:rounded-none">
       <!-- Hintergrund-Aktion (beide Richtungen, füllt sich beim Weiterziehen komplett rot) -->
       <div
         v-if="swipeDirection || isDeleting"
@@ -209,87 +214,118 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- Vordergrund-Zeile (gleiche Höhe & Spaltenausrichtung, Expressive Bounce beim Zurückschnappen) -->
+      <!-- Vordergrund-Zeile (Expressive Bounce beim Zurückschnappen) -->
       <div
-        role="checkbox"
-        :aria-checked="props.checked"
-        tabindex="0"
         :style="foregroundStyle"
         :class="cn(
-          'relative flex min-h-[54px] cursor-pointer items-center justify-between gap-3 bg-background px-4 py-3 touch-pan-y select-none active:bg-accent/60 hover:bg-muted/35 md:min-h-[48px] md:px-5',
-          isDragging
-            ? 'transition-colors duration-500'
-            : isDeleting
-              ? 'transition-[transform,background-color] duration-[220ms] ease-[cubic-bezier(0.4,0,1,1)]'
-              : 'transition-[transform,background-color] duration-[420ms] ease-[cubic-bezier(0.34,1.32,0.64,1)]',
-          props.highlighted && 'bg-brand-mint duration-500 hover:bg-brand-mint',
+          'relative touch-pan-y bg-background select-none',
+          isDeleting
+            ? 'transition-transform duration-[220ms] ease-[cubic-bezier(0.4,0,1,1)]'
+            : !isDragging && 'transition-transform duration-[420ms] ease-[cubic-bezier(0.34,1.32,0.64,1)]',
         )"
         @touchstart.passive="handleTouchStart"
         @touchmove.passive="handleTouchMove"
         @touchend="handleTouchEnd"
         @touchcancel="handleTouchEnd"
-        @click="handleRowClick"
-        @keydown.enter.prevent="emit('toggle')"
-        @keydown.space.prevent="emit('toggle')"
       >
-        <div class="flex min-w-0 items-center gap-3.5">
-          <Checkbox
-            :model-value="props.checked"
-            :aria-label="props.checked ? `${props.item.name} wieder öffnen` : `${props.item.name} abhaken`"
-            class="size-5 rounded-md md:size-4 md:rounded-[4px]"
-            @click.stop
-            @update:model-value="handleCheckboxUpdate"
-          />
-          <div class="flex min-w-0 flex-col">
-            <div class="flex min-w-0 items-center gap-1.5">
-              <span
-                :class="cn(
-                  'truncate text-[15px] leading-snug font-medium transition-colors md:text-sm',
-                  props.checked ? 'text-muted-foreground line-through' : 'text-foreground',
-                )"
-              >
-                {{ props.item.name }}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                class="hidden shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 md:inline-flex md:group-hover/row:opacity-100"
-                :aria-label="`${props.item.name} entfernen`"
-                @click.stop="triggerRemoveAnimated('left')"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
+        <MobileListItem
+          type="checkbox"
+          :label="props.item.name"
+          :description="recipeCountLabel"
+          :selected="props.checked"
+          :completed="props.checked"
+          :class="cn('md:hidden', props.highlighted && 'bg-brand-mint duration-500 hover:bg-brand-mint')"
+          @click="handleRowClick"
+        >
+          <template #trailing>
             <span
-              v-if="props.showRecipeCount && props.item.recipeCount > 1"
-              class="text-xs text-muted-foreground tabular-nums"
+              v-if="props.item.amountLabel"
+              class="flex flex-col items-end text-muted-foreground tabular-nums"
             >
-              Für {{ props.item.recipeCount }} Rezepte
+              <span :class="cn('text-sm font-medium leading-5', props.checked && 'line-through')">
+                {{ props.item.amountLabel }}
+              </span>
+              <span
+                v-if="props.item.amountHint"
+                class="text-xs leading-4"
+              >
+                {{ props.item.amountHint }}
+              </span>
             </span>
-          </div>
-        </div>
+          </template>
+        </MobileListItem>
 
         <div
-          v-if="props.item.amountLabel"
-          class="flex shrink-0 flex-col items-end"
+          role="checkbox"
+          :aria-checked="props.checked"
+          tabindex="0"
+          :class="cn(
+            'hidden min-h-[48px] cursor-pointer items-center justify-between gap-3 px-5 py-3 transition-colors duration-[420ms] hover:bg-muted/35 active:bg-accent/60 md:flex',
+            props.highlighted && 'bg-brand-mint duration-500 hover:bg-brand-mint',
+          )"
+          @click="handleRowClick"
+          @keydown.enter.prevent="emit('toggle')"
+          @keydown.space.prevent="emit('toggle')"
         >
-          <span
-            :class="cn(
-              'rounded-md px-2 py-1 text-right text-sm font-semibold tabular-nums transition-colors md:bg-transparent md:px-0 md:py-0',
-              props.checked
-                ? 'bg-secondary/60 text-muted-foreground line-through'
-                : 'bg-secondary text-foreground',
-            )"
+          <div class="flex min-w-0 items-center gap-3.5">
+            <Checkbox
+              :model-value="props.checked"
+              :aria-label="props.checked ? `${props.item.name} wieder öffnen` : `${props.item.name} abhaken`"
+              class="size-4 rounded-[4px]"
+              @click.stop
+              @update:model-value="handleCheckboxUpdate"
+            />
+            <div class="flex min-w-0 flex-col">
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span
+                  :class="cn(
+                    'truncate text-sm leading-snug font-medium transition-colors',
+                    props.checked ? 'text-muted-foreground line-through' : 'text-foreground',
+                  )"
+                >
+                  {{ props.item.name }}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  class="shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover/row:opacity-100"
+                  :aria-label="`${props.item.name} entfernen`"
+                  @click.stop="triggerRemoveAnimated('left')"
+                >
+                  <Trash2 class="size-3.5" />
+                </Button>
+              </div>
+              <span
+                v-if="recipeCountLabel"
+                class="text-xs text-muted-foreground tabular-nums"
+              >
+                {{ recipeCountLabel }}
+              </span>
+            </div>
+          </div>
+
+          <div
+            v-if="props.item.amountLabel"
+            class="flex shrink-0 flex-col items-end"
           >
-            {{ props.item.amountLabel }}
-          </span>
-          <span
-            v-if="props.item.amountHint"
-            class="mt-0.5 text-xs text-muted-foreground tabular-nums"
-          >
-            {{ props.item.amountHint }}
-          </span>
+            <span
+              :class="cn(
+                'text-right text-sm font-semibold tabular-nums transition-colors',
+                props.checked
+                  ? 'text-muted-foreground line-through'
+                  : 'text-foreground',
+              )"
+            >
+              {{ props.item.amountLabel }}
+            </span>
+            <span
+              v-if="props.item.amountHint"
+              class="mt-0.5 text-xs text-muted-foreground tabular-nums"
+            >
+              {{ props.item.amountHint }}
+            </span>
+          </div>
         </div>
       </div>
     </div>

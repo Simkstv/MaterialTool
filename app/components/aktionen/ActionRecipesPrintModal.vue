@@ -70,6 +70,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   openPlaner: []
+  /** Der Druck aller Rezepte wurde ausgelöst */
+  printed: []
 }>()
 
 // A4 dimensions at 96 dpi (~210mm x 297mm)
@@ -409,6 +411,8 @@ async function handlePrint() {
     cleanupPrintIframe()
     window.print()
   }
+  // Beim Schließen während der Vorbereitung wird nichts gedruckt
+  if (open.value) emit('printed')
 }
 </script>
 

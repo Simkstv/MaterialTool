@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
+import { HOME_ROUTE } from '@/lib/homePath'
 import { cn } from '@/lib/utils'
 import { LoaderCircle } from '@lucide/vue'
 import { platformSettingsApi } from '@/services/platformSettingsApi'
@@ -75,7 +76,7 @@ async function handleLogin() {
       return
     }
 
-    await navigateTo('/dashboard')
+    await navigateTo(HOME_ROUTE)
   } catch (error: unknown) {
     const failure = error as {
       statusCode?: number

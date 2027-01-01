@@ -22,6 +22,8 @@ export interface FilterMenuOption {
   value: string
   label: string
   dotClass?: string
+  /** Treffer dieser Option, wird im mobilen Filter-Sheet angezeigt */
+  count?: number
   children?: FilterMenuOption[]
 }
 
@@ -32,6 +34,8 @@ export interface FilterMenuGroup {
   options: FilterMenuOption[]
   selection?: 'single' | 'multi'
   values: string[]
+  /** Blendet die Gruppenüberschrift im mobilen Filter-Sheet aus */
+  hideLabelOnMobile?: boolean
 }
 
 const props = withDefaults(defineProps<{

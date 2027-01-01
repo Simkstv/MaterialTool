@@ -4,6 +4,7 @@ import AppSidebar from '@/components/layout/AppSidebar.vue'
 import MobileBottomNav from '@/components/navigation/MobileBottomNav.vue'
 import PasswordConfirmationModal from '@/components/auth/PasswordConfirmationModal.vue'
 import UserSettingsModal from '@/components/user/UserSettingsModal.vue'
+import { HOME_ROUTE } from '@/lib/homePath'
 import { cn } from '@/lib/utils'
 
 import {
@@ -28,9 +29,8 @@ async function refreshOrganizationContext() {
   try {
     if (!await fetchUser()) return
     if (previous && !user.value.organizations.some(org => org.id === previous)) {
-      // Return to a neutral route rather than leave a feature view bound to an
-      // organization that is no longer available.
-      await navigateTo('/')
+      // Leave the feature view of an organization that is no longer available.
+      await navigateTo(HOME_ROUTE)
     }
   } catch {
     // The existing authentication middleware handles expired sessions.

@@ -55,6 +55,7 @@ public sealed class ActionController(
     detail.Revision,
     detail.CreatedAt,
     detail.UpdatedAt,
+    detail.Modules,
     detail.IsAssigned
   );
 
@@ -359,6 +360,25 @@ public sealed class ActionController(
     ActionValidation.RequireEntityRevision(taskId, revision, "INVALID_TASK_REVISION");
     await actionRepository.ArchiveTaskAsync(userId, organizationId, actionId, taskId, revision, ct);
     PublishActionDetailChanged("action.task.changed", organizationId, actionId, taskId.ToString(), revision + 1, userId);
+    return NoContent();
+  }
+
+  // Status einer automatischen Aufgabe: von Hand erledigt, für alle nicht nötig oder wieder offen.
+  [HttpPut("{actionId}/auto-tasks/{taskKey}")]
+  [RequestSizeLimit(1_000)]
+  public async Task<IActionResult> SetAutoTask(
+    ulong organizationId,
+    ulong actionId,
+    string taskKey,
+    [FromBody] AutoTaskStatusRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    var status = request.Validate(taskKey);
+    await actionRepository.SetAutoTaskAsync(userId, organizationId, actionId, taskKey, status, ct);
+    PublishActionDetailChanged("action.task.changed", organizationId, actionId, null, null, userId);
     return NoContent();
   }
 

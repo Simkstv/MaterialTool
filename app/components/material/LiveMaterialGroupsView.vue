@@ -20,6 +20,8 @@ import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
+import MobileFilterModal from '@/components/common/MobileFilterModal.vue'
+import MobileSearchFilterBar from '@/components/common/MobileSearchFilterBar.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
@@ -119,6 +121,8 @@ function groupLockStateKey(group: Pick<LiveMaterialGroup, 'isLocked' | 'lockReas
 // Sidebar search, filter & collapsible category sections
 const search = ref('')
 const statusFilter = ref<GroupFilter>('all')
+const mobileSearchFocused = ref(false)
+const mobileFilterOpen = ref(false)
 const collapsedCategories = ref<Record<string, boolean>>({})
 
 const filterLabels: Record<Exclude<GroupFilter, 'all'>, string> = {
@@ -156,22 +160,37 @@ const activeSummary = computed(() => {
     : activeGroup.value)
 })
 
-const filteredGroups = computed(() => {
+function matchesStatusFilter(group: LiveMaterialGroup, filter: GroupFilter): boolean {
+  if (filter === 'issues') return groupSummary(group).issueCount > 0
+  if (filter === 'locked') return group.isLocked
+  if (filter === 'incomplete') return groupSummary(group).shortages > 0
+  if (filter === 'empty') return group.items.length === 0
+  return true
+}
+
+const searchedGroups = computed(() => {
   const q = search.value.trim()
-  return groups.value.filter((group) => {
-    const info = groupSummary(group)
-    if (statusFilter.value === 'issues' && info.issueCount === 0) return false
-    if (statusFilter.value === 'locked' && !group.isLocked) return false
-    if (statusFilter.value === 'incomplete' && info.shortages === 0) return false
-    if (statusFilter.value === 'empty' && group.items.length > 0) return false
-    if (!q) return true
-    return matchesFuzzyQuery(q, [
-      group.name,
-      getGroupCategoryMeta(group.category).label,
-      ...group.items.map(item => lookup.value.get(item.materialId)?.name ?? ''),
-    ])
-  })
+  if (!q) return groups.value
+  return groups.value.filter(group => matchesFuzzyQuery(q, [
+    group.name,
+    getGroupCategoryMeta(group.category).label,
+    ...group.items.map(item => lookup.value.get(item.materialId)?.name ?? ''),
+  ]))
 })
+
+const filteredGroups = computed(() =>
+  searchedGroups.value.filter(group => matchesStatusFilter(group, statusFilter.value)),
+)
+
+/** Mobiles Filter-Sheet: dieselben Optionen, zusätzlich mit Trefferzahlen. */
+const mobileFilterGroups = computed<FilterMenuGroup[]>(() => groupFilterMenuGroups.value.map(menuGroup => ({
+  ...menuGroup,
+  hideLabelOnMobile: true,
+  options: menuGroup.options.map(option => ({
+    ...option,
+    count: searchedGroups.value.filter(group => matchesStatusFilter(group, option.value as GroupFilter)).length,
+  })),
+})))
 
 const sections = computed(() =>
   MATERIAL_GROUP_CATEGORIES
@@ -704,7 +723,7 @@ async function confirmArchive() {
 
       <!-- Linke Spalte: Skeleton für Suche & Gruppen-Liste -->
       <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col border-b border-border bg-background pt-2 pb-3 md:w-[300px] md:border-r md:border-b-0 md:pt-0 md:pb-0">
-        <div class="flex shrink-0 items-center gap-2 pr-2 pb-4 md:pr-4">
+        <div class="hidden shrink-0 items-center gap-2 pr-4 pb-4 md:flex">
           <Skeleton class="h-9 flex-1 rounded-md md:h-8 md:rounded-lg" />
           <Skeleton class="size-9 shrink-0 rounded-md md:size-8 md:rounded-lg" />
         </div>
@@ -803,12 +822,12 @@ async function confirmArchive() {
     <!-- Master-Detail Layout (identisch zu MaterialGroupsView) -->
     <div
       v-else
-      class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden bg-background md:-mr-4 md:-mb-4 md:flex-row md:gap-0 md:pt-4"
+      class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-hidden max-md:pb-20 bg-background md:-mr-4 md:-mb-4 md:flex-row md:gap-0 md:pt-4"
     >
       <!-- Linke Spalte: Kategorisierte Gruppen-Liste -->
       <aside class="flex min-h-0 max-md:w-full shrink-0 flex-col border-b border-border bg-background pt-2 pb-3 md:w-[300px] md:border-r md:border-b-0 md:pt-0 md:pb-0">
         <!-- Suche & Filter -->
-        <div class="flex shrink-0 items-center gap-2 pr-2 pb-4 md:pr-4">
+        <div class="hidden shrink-0 items-center gap-2 pr-4 pb-4 md:flex">
           <SearchInput
             v-model="search"
             placeholder="Suche nach Gruppe"
@@ -1636,6 +1655,27 @@ async function confirmArchive() {
       :description="`Die Gruppe „${deleteTarget?.name ?? ''}“ wird archiviert. Alle Materialdatensätze und Bestände bleiben erhalten.`"
       confirm-label="Archivieren"
       @confirm="confirmArchive"
+    />
+
+    <!-- Mobile: Suche und Filter unten -->
+    <MobileSearchFilterBar
+      v-if="contextKey && state.status === 'ready' && !mobileFilterOpen && !createModalOpen && !lockModalOpen && !deleteOpen && !itemDrawerOpen"
+      v-model="search"
+      v-model:focused="mobileSearchFocused"
+      placeholder="Gruppe suchen…"
+      aria-label="Materialgruppen suchen"
+      :filter-count="statusFilter === 'all' ? 0 : 1"
+      collapsible
+      @filter-click="mobileFilterOpen = true"
+    />
+
+    <MobileFilterModal
+      v-model:open="mobileFilterOpen"
+      :groups="mobileFilterGroups"
+      description="Materialgruppen nach Zustand filtern"
+      :submit-label="`${filteredGroups.length} ${filteredGroups.length === 1 ? 'Gruppe' : 'Gruppen'} anzeigen`"
+      @toggle="handleGroupFilterToggle"
+      @reset="statusFilter = 'all'"
     />
 
     <!-- Einzelmaterial-Details (Deep-Link aus Material-Badge oder Zeile) -->

@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
           v-if="$slots.actions"
           :class="cn(
             'flex shrink-0 items-center gap-2',
-            props.mobileVariant === 'tonal' && '-mr-2 md:mr-0',
+            props.mobileVariant === 'tonal' && '-mr-2 gap-0 md:mr-0 md:gap-2',
             mobileActionsResetClass,
           )"
         >

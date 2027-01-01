@@ -1,5 +1,4 @@
 import { ingredientCategories } from '@/lib/ingredientCategories'
-import type { RecipeOption } from '@/composables/useRecipes'
 
 export interface AggregatedIngredient {
   key: string
@@ -313,7 +312,10 @@ export function formatShoppingListDaysTitle(
 }
 
 export interface ShoppingListRecipeInput {
-  recipe: RecipeOption
+  recipe: {
+    portions: number
+    ingredients: ReadonlyArray<{ name: string, amount: string, category: string }>
+  }
   portions: number
 }
 
@@ -439,6 +441,50 @@ export function aggregateShoppingList(
       category,
       items: items.sort((a, b) => a.name.localeCompare(b.name, 'de')),
     }))
+}
+
+export interface ShoppingListSummaryList {
+  recipePortionOverrides: Record<string, number>
+  customItems: CustomShoppingItemInput[]
+  hiddenIngredientKeys?: string[]
+  checkedIngredientKeys: string[]
+}
+
+export interface ShoppingListSummaryEntry {
+  key: string
+  recipe: ShoppingListRecipeInput['recipe']
+  day: ShoppingListDayLabelInput
+}
+
+export interface ShoppingListSummary {
+  title: string
+  totalIngredients: number
+  checkedCount: number
+}
+
+/** Titel und Fortschritt einer Einkaufsliste, ausgeblendete Zutaten zählen nicht mit. */
+export function summarizeShoppingList(
+  list: ShoppingListSummaryList,
+  entries: ShoppingListSummaryEntry[],
+  options: { actionTitle?: string, defaultPortions?: number } = {},
+): ShoppingListSummary {
+  const hidden = new Set(list.hiddenIngredientKeys ?? [])
+  const checked = new Set(list.checkedIngredientKeys)
+  const items = aggregateShoppingList(
+    entries.map(entry => ({
+      recipe: entry.recipe,
+      portions: list.recipePortionOverrides[entry.key] ?? options.defaultPortions ?? entry.recipe.portions,
+    })),
+    list.customItems,
+  )
+    .flatMap(group => group.items)
+    .filter(item => !hidden.has(item.key))
+
+  return {
+    title: formatShoppingListDaysTitle(entries.map(entry => entry.day), options.actionTitle),
+    totalIngredients: items.length,
+    checkedCount: items.filter(item => checked.has(item.key)).length,
+  }
 }
 
 /**

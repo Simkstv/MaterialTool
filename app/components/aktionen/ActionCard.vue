@@ -10,24 +10,28 @@ import { useCardTilt } from '@/composables/useCardTilt'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import type { DeviceTilt } from '@/composables/useDeviceTilt'
 import {
+  formatCompactDateRange,
   formatDateRange,
   formatDurationLabel,
   getActionCardClass,
   isActionInPlanning,
   type ActionItem,
 } from '@/lib/actionsData'
-import { getActionIconComponent, isSpecialActionColor } from '@/lib/actionAppearance'
+import { isSpecialActionColor } from '@/lib/actionAppearance'
 import {
   getCardScratchMaskUrl,
   getStickerBitmapUrl,
   getStickerLabel,
   type ActionSticker,
 } from '@/lib/actionStickers'
+import { berlinCalendarDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
   action: ActionItem
   size?: 'default' | 'compact'
+  /** `mobile` zeigt nur Titel und Datum (Figma: MobileActionCard) */
+  variant?: 'default' | 'mobile'
   disableTransition?: boolean
   /** Override stickers (e.g. live draft inside ActionStickerModal). When omitted, reads saved stickers. */
   stickers?: ActionSticker[]
@@ -53,6 +57,7 @@ const props = withDefaults(defineProps<{
   elevated?: boolean
 }>(), {
   size: 'default',
+  variant: 'default',
   disableTransition: false,
   stickers: undefined,
   interactive: true,
@@ -70,7 +75,6 @@ const props = withDefaults(defineProps<{
 const {
   setTransitionActionId,
   getCardContainerTransitionStyle,
-  getCardIconTransitionStyle,
   getCardTitleTransitionStyle,
 } = useActionTransition()
 
@@ -81,14 +85,14 @@ const { getStickers, getAppearance } = useActionStickers()
 const isClient = ref(false)
 const scratchMaskUrl = ref('')
 const surfaceEl = ref<HTMLElement | null>(null)
-const iconEl = ref<HTMLElement | null>(null)
+const planningEl = ref<HTMLElement | null>(null)
 const titleEl = ref<HTMLElement | null>(null)
 const subtitleEl = ref<HTMLElement | null>(null)
 const footerDateEl = ref<HTMLElement | null>(null)
 const footerMetaEl = ref<HTMLElement | null>(null)
 
 const stickerOverlap = reactive({
-  icon: false,
+  planning: false,
   title: false,
   subtitle: false,
   footerDate: false,
@@ -126,7 +130,7 @@ function updateStickerOverlaps() {
   const surface = surfaceEl.value
   const stickers = resolvedStickers.value
   if (!isClient.value || !surface || stickers.length === 0) {
-    stickerOverlap.icon = false
+    stickerOverlap.planning = false
     stickerOverlap.title = false
     stickerOverlap.subtitle = false
     stickerOverlap.footerDate = false
@@ -160,7 +164,7 @@ function updateStickerOverlaps() {
     return stickerRects.some(stickerRect => rectsIntersect(rect, stickerRect))
   }
 
-  stickerOverlap.icon = check(iconEl.value)
+  stickerOverlap.planning = check(planningEl.value)
   stickerOverlap.title = check(titleEl.value)
   stickerOverlap.subtitle = check(subtitleEl.value)
   stickerOverlap.footerDate = check(footerDateEl.value)
@@ -205,26 +209,25 @@ const {
   deviceTilt: computed(() => props.deviceTilt),
 })
 
+const isMobileVariant = computed(() => props.variant === 'mobile')
 const isCompact = computed(() => props.size === 'compact')
 const savedFrontendAppearance = computed(() =>
   frontendOnly && props.stickers === undefined ? getAppearance(props.action.id) : null,
 )
-const effectiveIcon = computed(() => savedFrontendAppearance.value?.icon ?? props.action.icon)
 const effectiveColor = computed(() => savedFrontendAppearance.value?.color ?? props.action.color)
 const isSpecialColor = computed(() => isSpecialActionColor(effectiveColor.value))
 const isCosmos = computed(() => effectiveColor.value === 'cosmos')
 const isEmber = computed(() => effectiveColor.value === 'ember')
 const isHolo = computed(() => effectiveColor.value === 'holo')
-const iconComponent = computed(() => getActionIconComponent(effectiveIcon.value))
 const bannerClass = computed(() => getActionCardClass(effectiveColor.value))
 const isLocked = computed(() => props.interactive && props.action.canAccess === false)
 const inPlanning = computed(() => isActionInPlanning(props.action))
-const dateRange = computed(() => formatDateRange(props.action))
-const isPastAction = computed(() => {
-  const now = new Date()
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-  return props.action.endDate < today
-})
+const dateRange = computed(() =>
+  isMobileVariant.value ? formatCompactDateRange(props.action) : formatDateRange(props.action),
+)
+const isPastAction = computed(() =>
+  props.action.endDate < berlinCalendarDate().toISOString().slice(0, 10),
+)
 const hasVisibleLocation = computed(() => {
   const loc = props.action.location?.trim()
   return Boolean(loc && loc !== 'Ort offen')
@@ -361,20 +364,18 @@ const surfaceStyle = computed(() => {
     : 'inset 0 1px 0 rgb(255 255 255 / 45%), inset 1px 0 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 6%)'
   const showLiftShadow = props.elevated || (props.enableTilt && props.interactive && sheenOpacity.value > 0)
   return {
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: isCosmos.value
+    '--action-card-border': isCosmos.value
       ? 'rgb(165 180 252 / 24%)'
       : isEmber.value
         ? 'rgb(251 146 60 / 28%)'
         : isHolo.value
           ? 'rgb(124 58 237 / 18%)'
           : 'color-mix(in srgb, currentColor 8%, transparent)',
-    boxShadow: showLiftShadow
+    '--action-card-shadow': showLiftShadow
       ? (props.elevated
           ? `${bevel}, 0 14px 28px -10px rgb(0 0 0 / 22%), 0 4px 10px -4px rgb(0 0 0 / 10%)`
           : `${bevel}, 0 10px 20px -10px rgb(0 0 0 / 16%), 0 3px 8px -3px rgb(0 0 0 / 8%)`)
-      : `${bevel}, var(--action-card-rest-shadow)`,
+      : bevel,
   }
 })
 
@@ -414,7 +415,8 @@ function handleCardClick() {
     ref="cardEl"
     :to="props.interactive ? `/actions/${props.action.id}` : undefined"
     :class="cn(
-      'action-card-root group relative block rounded-xl backface-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      'action-card-root group relative block backface-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      isMobileVariant ? 'rounded-md' : 'rounded-xl',
       isCompact ? 'h-full w-full' : 'min-h-[168px] sm:aspect-[1.68/1]',
     )"
     :style="rootStyle"
@@ -426,11 +428,13 @@ function handleCardClick() {
     @click.capture="interceptLockedAction($event, props.action)"
     @click="handleCardClick"
   >
-    <!-- Card Surface (clipped to rounded corners; container-query scaled typography/icons/padding) -->
+    <!-- Card Surface (clipped to rounded corners; container-query scaled typography/padding) -->
     <div
       ref="surfaceEl"
       :class="cn(
-        'action-card-surface relative flex h-full w-full flex-col justify-between overflow-hidden rounded-xl border transition-shadow duration-200',
+        'action-card-surface relative flex h-full w-full flex-col justify-between overflow-hidden transition-shadow duration-200',
+        isMobileVariant ? 'action-card-surface-mobile rounded-md' : 'rounded-xl',
+        props.elevated && 'action-card-surface-elevated',
         bannerClass,
         isPastAction && 'saturate-[0.82]',
         props.surfaceClass,
@@ -440,13 +444,13 @@ function handleCardClick() {
       <!-- Special Theme Layers (subtle at rest, flared inside the diagonal tilt stripe) -->
       <template v-if="isCosmos">
         <div
-          class="action-card-cosmos-rest pointer-events-none absolute inset-0 z-[1] rounded-xl"
+          class="action-card-cosmos-rest pointer-events-none absolute inset-0 z-[1] rounded-[inherit]"
           :class="isCompact && 'opacity-40'"
           aria-hidden="true"
         />
         <div
           v-if="props.enableTilt && props.sheenStrength > 0"
-          class="action-card-cosmos-sweep pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+          class="action-card-cosmos-sweep pointer-events-none absolute inset-0 z-[1] rounded-[inherit] transition-opacity duration-200"
           :style="specialMaskBandStyle"
           aria-hidden="true"
         />
@@ -454,13 +458,13 @@ function handleCardClick() {
 
       <template v-else-if="isEmber">
         <div
-          class="action-card-ember-rest pointer-events-none absolute inset-0 z-[1] rounded-xl"
+          class="action-card-ember-rest pointer-events-none absolute inset-0 z-[1] rounded-[inherit]"
           :class="isCompact && 'opacity-40'"
           aria-hidden="true"
         />
         <div
           v-if="props.enableTilt && props.sheenStrength > 0"
-          class="action-card-ember-sweep pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+          class="action-card-ember-sweep pointer-events-none absolute inset-0 z-[1] rounded-[inherit] transition-opacity duration-200"
           :style="specialMaskBandStyle"
           aria-hidden="true"
         />
@@ -468,12 +472,12 @@ function handleCardClick() {
 
       <template v-else-if="isHolo">
         <div
-          class="action-card-holo-base pointer-events-none absolute inset-0 z-[1] rounded-xl"
+          class="action-card-holo-base pointer-events-none absolute inset-0 z-[1] rounded-[inherit]"
           aria-hidden="true"
         />
         <div
           v-if="props.enableTilt && props.sheenStrength > 0"
-          class="action-card-holo-sweep pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+          class="action-card-holo-sweep pointer-events-none absolute inset-0 z-[1] rounded-[inherit] transition-opacity duration-200"
           :style="specialBandStyle"
           aria-hidden="true"
         />
@@ -482,7 +486,7 @@ function handleCardClick() {
       <!-- Subtle collectible rainbow foil tint inside the diagonal reflection stripe (standard colors) -->
       <div
         v-else-if="props.enableTilt && props.sheenStrength > 0"
-        class="action-card-foil pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+        class="action-card-foil pointer-events-none absolute inset-0 z-[1] rounded-[inherit] transition-opacity duration-200"
         :style="foilStyle"
         aria-hidden="true"
       />
@@ -490,7 +494,7 @@ function handleCardClick() {
       <!-- Subtle diagonal sheen strictly on the card surface (BEHIND matte stickers) -->
       <div
         v-if="props.enableTilt && props.sheenStrength > 0"
-        class="action-card-sheen pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+        class="action-card-sheen pointer-events-none absolute inset-0 z-[1] rounded-[inherit] transition-opacity duration-200"
         :style="sheenStyle"
         aria-hidden="true"
       />
@@ -498,15 +502,15 @@ function handleCardClick() {
       <!-- Micro-scratch & satin grain specular layer (standard cards only) -->
       <div
         v-if="!isSpecialColor && isClient && props.enableTilt && props.sheenStrength > 0 && scratchMaskUrl"
-        class="action-card-scratches pointer-events-none absolute inset-0 z-[1] rounded-xl transition-opacity duration-200"
+        class="action-card-scratches pointer-events-none absolute inset-0 z-[1] rounded-[inherit] transition-opacity duration-200"
         :style="scratchStyle"
         aria-hidden="true"
       />
 
-      <!-- Crisp Die-Cut Sticker Layer (always behind text & tape) -->
+      <!-- Crisp Die-Cut Sticker Layer (always behind text) -->
       <div
         v-if="isClient && resolvedStickers.length > 0"
-        class="pointer-events-none absolute inset-0 z-[2] overflow-hidden rounded-xl"
+        class="pointer-events-none absolute inset-0 z-[2] overflow-hidden rounded-[inherit]"
       >
         <div
           v-for="(sticker, idx) in resolvedStickers"
@@ -530,11 +534,11 @@ function handleCardClick() {
       <!-- Single card-wide matte light sheen over stickers (1 GPU pass total, zero grain, zero stamp lag) -->
       <div
         v-if="isClient && resolvedStickers.length > 0 && props.enableTilt && props.sheenStrength > 0"
-        class="pointer-events-none absolute inset-0 z-[3] overflow-hidden rounded-xl"
+        class="pointer-events-none absolute inset-0 z-[3] overflow-hidden rounded-[inherit]"
         aria-hidden="true"
       >
         <div
-          class="action-card-sticker-sheen absolute inset-0 rounded-xl transition-opacity duration-200"
+          class="action-card-sticker-sheen absolute inset-0 rounded-[inherit] transition-opacity duration-200"
           :style="stickerUnifiedSheenStyle"
         />
       </div>
@@ -544,30 +548,13 @@ function handleCardClick() {
         class="action-card-content relative z-[4] isolate flex h-full flex-col justify-between"
         :style="scrimStyle"
       >
-        <!-- Top: Icon + large title & location -->
-        <div class="action-card-top">
+        <!-- Oben: Titel, daneben „In Planung“, darunter Ort und Dauer -->
+        <div class="space-y-0.5">
           <div class="flex items-start justify-between gap-2">
-            <span
-              ref="iconEl"
-              :class="cn(
-                'action-card-emboss relative flex shrink-0 items-center justify-center',
-                stickerOverlap.icon && 'action-card-scrim-chip action-card-scrim-chip-top action-card-scrim-chip-icon',
-              )"
-              :style="props.disableTransition ? undefined : getCardIconTransitionStyle(props.action.id)"
-              aria-hidden="true"
-            >
-              <component
-                :is="iconComponent"
-                class="action-card-icon shrink-0 opacity-80"
-              />
-            </span>
-          </div>
-
-          <div class="space-y-0.5">
             <div
               ref="titleEl"
               :class="cn(
-                'relative w-fit max-w-full',
+                'relative w-fit min-w-0 max-w-full',
                 stickerOverlap.title && 'action-card-scrim-chip action-card-scrim-chip-top action-card-scrim-chip-title',
               )"
             >
@@ -579,16 +566,27 @@ function handleCardClick() {
               </h3>
             </div>
             <div
-              ref="subtitleEl"
+              v-if="inPlanning && !isMobileVariant"
+              ref="planningEl"
               :class="cn(
-                'relative w-fit max-w-full',
-                stickerOverlap.subtitle && 'action-card-scrim-chip action-card-scrim-chip-top',
+                'relative shrink-0',
+                stickerOverlap.planning && 'action-card-scrim-chip action-card-scrim-chip-top',
               )"
             >
-              <p class="action-card-subtitle truncate font-medium opacity-70">
-                {{ subtitleLabel }}
-              </p>
+              <span class="action-card-planning block font-semibold whitespace-nowrap opacity-80">In Planung</span>
             </div>
+          </div>
+          <div
+            v-if="!isMobileVariant"
+            ref="subtitleEl"
+            :class="cn(
+              'relative w-fit max-w-full',
+              stickerOverlap.subtitle && 'action-card-scrim-chip action-card-scrim-chip-top',
+            )"
+          >
+            <p class="action-card-subtitle truncate font-medium opacity-70">
+              {{ subtitleLabel }}
+            </p>
           </div>
         </div>
 
@@ -608,6 +606,7 @@ function handleCardClick() {
             </span>
           </div>
           <div
+            v-if="!isMobileVariant"
             ref="footerMetaEl"
             :class="cn(
               'relative shrink-0',
@@ -617,15 +616,6 @@ function handleCardClick() {
             <span class="block opacity-80">{{ footerMetaLabel }}</span>
           </div>
         </div>
-      </div>
-
-      <!-- Diagonal masking-tape "PLANUNG" ribbon taped across the top-right corner -->
-      <div
-        v-if="inPlanning"
-        class="action-card-tape pointer-events-none absolute z-[5] flex items-center justify-center select-none"
-        aria-label="In Planung"
-      >
-        <span>Planung</span>
       </div>
     </div>
 
@@ -642,31 +632,26 @@ function handleCardClick() {
 }
 
 .action-card-surface {
-  --action-card-rest-shadow: 0 0 transparent;
   container-type: inline-size;
   padding: clamp(10px, 4.8cqi, 12px) clamp(12px, 5.7cqi, 14px);
+  border: 1px solid var(--action-card-border);
+  box-shadow: var(--action-card-shadow);
 }
 
-/* Phones have no hover lift, so cards rest on the same soft shadow */
+.action-card-surface-mobile {
+  padding: 12px;
+}
+
+/* Mobil liegen Karten flach auf der Seite: kein Schatten, keine Outline */
 @media (max-width: 767px) {
-  .action-card-surface {
-    --action-card-rest-shadow: 0 10px 20px -10px rgb(0 0 0 / 16%), 0 3px 8px -3px rgb(0 0 0 / 8%);
+  .action-card-surface:not(.action-card-surface-elevated) {
+    border-width: 0;
+    box-shadow: none;
   }
 }
 
 .action-card-content {
   gap: clamp(8px, 4cqi, 16px);
-}
-
-.action-card-top {
-  display: flex;
-  flex-direction: column;
-  gap: clamp(6px, 2.8cqi, 12px);
-}
-
-.action-card-icon {
-  width: clamp(15px, 5.8cqi, 22px);
-  height: clamp(15px, 5.8cqi, 22px);
 }
 
 .action-card-title {
@@ -680,26 +665,18 @@ function handleCardClick() {
   line-height: 1.35;
 }
 
-.action-card-emboss {
-  text-shadow: 0 1px 0 rgb(255 255 255 / 38%);
+.action-card-surface-mobile .action-card-footer {
+  font-size: 10.5px;
+  line-height: 14px;
 }
 
-.action-card-tape {
-  top: clamp(13px, 5.8cqi, 22px);
-  right: clamp(-42px, -14.5cqi, -32px);
-  width: clamp(118px, 46cqi, 158px);
-  padding: clamp(2.5px, 0.9cqi, 4.5px) 0;
-  transform: rotate(38deg);
-  font-size: clamp(8.5px, 2.7cqi, 10.5px);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--foreground);
-  background: color-mix(in oklch, var(--background) 88%, transparent);
-  border-top: 1px solid color-mix(in oklch, var(--foreground) 10%, transparent);
-  border-bottom: 1px solid color-mix(in oklch, var(--foreground) 10%, transparent);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
-  backdrop-filter: blur(2px);
+.action-card-planning {
+  font-size: clamp(10px, 4.15cqi, 12px);
+  line-height: 1.72;
+}
+
+.action-card-emboss {
+  text-shadow: 0 1px 0 rgb(255 255 255 / 38%);
 }
 
 .action-card-foil {
@@ -922,12 +899,6 @@ function handleCardClick() {
   inset: -0.42em -0.78em;
   border-radius: 0.45em;
   filter: blur(8.5px);
-}
-
-.action-card-scrim-chip-icon::before {
-  inset: -0.55em;
-  border-radius: 0.5em;
-  filter: blur(7.5px);
 }
 
 /* Dark mode: composite translucent tint tokens over --background so stickers cleanly fade out */

@@ -9,13 +9,13 @@ const source = readFileSync(new URL('../app/lib/passwordConfirmation.ts', import
 const module = { exports: {} }
 runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText, { module, exports: module.exports })
+}).outputText, { module, exports: module.exports, require: () => ({ HOME_ROUTE: '/' }) })
 const { requiresPasswordConfirmation, passwordConfirmationTarget } = module.exports
 
 test('only the two administration areas ask for the password', () => {
   for (const path of ['/admin', '/admin/', '/Admin/Roles', '/toolverwaltung', '/toolverwaltung/AuditLog'])
     assert.equal(requiresPasswordConfirmation(path), true, path)
-  for (const path of ['/', '/dashboard', '/material', '/administrator', '/user', '/confirm-password'])
+  for (const path of ['/', '/news', '/material', '/administrator', '/user', '/confirm-password'])
     assert.equal(requiresPasswordConfirmation(path), false, path)
 })
 
@@ -23,8 +23,8 @@ test('the target after confirmation stays inside the administration areas', () =
   for (const target of ['/admin', '/admin?tab=rollen', '/toolverwaltung/AuditLog#x'])
     assert.equal(passwordConfirmationTarget(target), target)
   for (const target of [undefined, ['/admin'], '', '//example.org/admin', 'https://example.org/admin',
-    '/\\example.org', 'javascript:x()', '/confirm-password', '/dashboard'])
-    assert.equal(passwordConfirmationTarget(target), '/dashboard', String(target))
+    '/\\example.org', 'javascript:x()', '/confirm-password', '/actions'])
+    assert.equal(passwordConfirmationTarget(target), '/', String(target))
 })
 
 test('every administration endpoint requires the confirmation', () => {

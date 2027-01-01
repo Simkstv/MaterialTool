@@ -68,6 +68,7 @@ function actionSummary(organizationId = ORG_A, extra = {}) {
     helpersCount: 8,
     participantsLabel: '',
     hasContent: true,
+    modules: ['planner', 'shopping', 'material'],
     revision: 1,
     createdAt: '2026-12-01T10:00:00.000000',
     updatedAt: '2026-12-01T10:00:00.000000',
@@ -413,4 +414,28 @@ test('toActionSummary keeps the assignment so a saved action stays on the dashbo
   assert.equal(summary.isAssigned, true)
   assert.equal(toActionItem(summary).isAssigned, true)
   assert.equal('workgroups' in summary, false)
+})
+
+test('modules are read strictly and only sent when they were changed', () => {
+  const detail = mapActionDetail(actionDetail(ORG_A, ACTION_1, { modules: ['planner'] }), ORG_A, ACTION_1)
+  assert.deepEqual(Array.from(detail.modules), ['planner'])
+  assert.deepEqual(Array.from(toActionSummary(detail).modules), ['planner'])
+  assert.equal(mapActionList([actionSummary(ORG_A, { modules: [] })], ORG_A)[0].modules.length, 0)
+  for (const modules of [undefined, null, 'planner', ['teilnehmer'], [1]])
+    assert.throws(() => mapActionList([actionSummary(ORG_A, { modules })], ORG_A))
+  assert.equal('modules' in buildActionStickersUpdatePayload(detail, []), false)
+})
+
+test('module keys map to tabs, the participants tab is not a module', () => {
+  const target = { exports: {} }
+  const source = readFileSync(new URL('../app/lib/actionModules.ts', import.meta.url), 'utf8')
+  runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module: target, exports: target.exports })
+  const { moduleKeysToTabValues, tabValueToModuleKey } = target.exports
+  assert.deepEqual(Array.from(moduleKeysToTabValues(['material', 'planner'])), ['calendar', 'materiallist'])
+  assert.equal(moduleKeysToTabValues([]).length, 0)
+  assert.equal(tabValueToModuleKey('shoppinglist'), 'shopping')
+  assert.equal(tabValueToModuleKey('teilnehmer'), null)
+  assert.equal(tabValueToModuleKey('overview'), null)
 })

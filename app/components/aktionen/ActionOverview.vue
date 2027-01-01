@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import {
-  ArrowRight,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -19,8 +18,7 @@ import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
-import { useCurrentUser } from '@/composables/useCurrentUser'
-import { useDashboardDemoSync } from '@/composables/useDashboardDemoSync'
+import { useDemoInbox } from '@/composables/useDemoInbox'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import { Badge } from '@/components/ui/badge'
@@ -52,9 +50,6 @@ export interface ActionOverviewTodo {
   id: string
   title: string
   done: boolean
-  isModule?: boolean
-  targetTab?: string
-  targetLabel?: string
   dueDate?: string | null
 }
 
@@ -80,7 +75,6 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  navigateTab: [tab: string]
   editCard: []
   createWorkgroup: [payload: { name: string, icon: AkIconKey }]
   updateWorkgroup: [payload: { groupId: string, name: string, icon: AkIconKey }]
@@ -572,29 +566,22 @@ function handleRemoveAttachment(id: string) {
 }
 
 // ---------------------------------------------------------------------------
-// ToDos (selbst abhakbare Modul-ToDos + eigene ToDos ohne Tab-Link)
+// Eigene Aufgaben der Aktion
 // ---------------------------------------------------------------------------
 const route = useRoute()
-const { user: currentUser } = useCurrentUser()
-const demoSync = useDashboardDemoSync()
+const demoInbox = useDemoInbox()
 
 const currentDemoActionId = computed(() => {
   const param = route.params.id
   return typeof param === 'string' && param.trim() ? param.trim() : 'sommerlager-2027'
 })
 
-const currentDemoActor = computed(() => currentUser.value.firstName?.trim() || 'Du')
-
 const displayedTodos = computed<ActionOverviewTodo[]>(() => {
   if (props.live) return props.todos ?? []
-  return demoSync.getActionTodos(currentDemoActionId.value).map(t => ({
-    id: t.id,
-    title: t.title,
-    done: t.done,
-    isModule: t.isModule,
-    dueDate: t.dueDate,
-    targetLabel: t.targetLabel,
-    targetTab: t.targetTab,
+  return demoInbox.getCustomTasks(currentDemoActionId.value).map(task => ({
+    id: task.id,
+    title: task.title,
+    done: task.status === 'done',
   }))
 })
 
@@ -626,12 +613,7 @@ function submitNewTodo() {
     emit('createTodo', trimmed)
   }
   else {
-    demoSync.addActionTodo(
-      currentDemoActionId.value,
-      props.actionTitle || 'Aktion',
-      trimmed,
-      currentDemoActor.value,
-    )
+    demoInbox.addCustomTask(currentDemoActionId.value, props.actionTitle || 'Aktion', trimmed)
   }
   newTodoDraft.value = ''
   isAddingTodo.value = false
@@ -647,7 +629,7 @@ function removeTodo(id: string) {
     emit('removeTodo', id)
     return
   }
-  demoSync.removeActionTodo(id)
+  demoInbox.removeTask(id)
 }
 
 function toggleTodo(id: string, checked: boolean | 'indeterminate') {
@@ -656,7 +638,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
     emit('toggleTodo', { id, done })
     return
   }
-  demoSync.toggleActionTodo(id, done, currentDemoActor.value)
+  demoInbox.setTaskDone(id, done)
 }
 </script>
 
@@ -1083,18 +1065,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
                 </span>
               </label>
 
-              <button
-                v-if="todo.targetTab && todo.targetLabel"
-                type="button"
-                class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                @click="emit('navigateTab', todo.targetTab)"
-              >
-                {{ todo.targetLabel }}
-                <ArrowRight class="size-3" />
-              </button>
-
               <Button
-                v-else-if="!todo.isModule"
                 type="button"
                 variant="ghost"
                 size="icon-xs"

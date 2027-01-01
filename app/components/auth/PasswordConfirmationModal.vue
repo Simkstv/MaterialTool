@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppModal from '@/components/common/AppModal.vue'
 import PasswordConfirmationForm from '@/components/auth/PasswordConfirmationForm.vue'
 import { Button } from '@/components/ui/button'
+import { HOME_ROUTE } from '@/lib/homePath'
 import { requiresPasswordConfirmation } from '@/lib/passwordConfirmation'
 
 // Erneute Abfrage, wenn die Bestätigung auf einer offenen Verwaltungsseite
@@ -18,7 +19,7 @@ const open = computed(() => mounted.value && !frontendOnly && authenticated.valu
   && requiresPasswordConfirmation(route.path) && state.value.seconds <= 0)
 
 function leave() {
-  void navigateTo('/dashboard')
+  void navigateTo(HOME_ROUTE)
 }
 
 // Uhrzeitvergleich statt eines langen Timers, weil dieser im Ruhezustand stehen

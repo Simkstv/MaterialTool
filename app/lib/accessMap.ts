@@ -1,9 +1,6 @@
 import type { Component } from 'vue'
 
-import {
-  LayoutGrid,
-  Users,
-} from '@lucide/vue'
+import { Users } from '@lucide/vue'
 
 export type PermissionScope = 'platform' | 'organization'
 
@@ -52,18 +49,11 @@ const actionMembershipRule: AccessRule = {
 
 export const accessMap: Partial<Record<string, AccessMapEntry>> = {
 
-  // Übersicht
-
-  '/dashboard': {
-    navigation: {
-      title: 'Übersicht',
-      group: 'Allgemein',
-      icon: LayoutGrid,
-    },
-  },
-
   // Organization-scoped feature routes.
   '/actions': actionMembershipRule,
+  '/tasks': actionMembershipRule,
+  // Das Backend liefert nur Neuigkeiten aus Bereichen, die das Konto sehen darf.
+  '/news': { scope: 'organization', permissions: [] },
   '/cookbook': { scope: 'organization', permissions: ['Cookbook.view'] },
   '/material': { scope: 'organization', permissions: ['Material.view'] },
   '/material/gruppen': { scope: 'organization', permissions: ['Material.view'] },
@@ -169,10 +159,15 @@ export function getAccessRule(path: string): AccessRule | undefined {
   return dynamicAccessRules.find(item => item.pattern.test(normalizedPath))?.rule
 }
 
+/** Pfad, dessen Modul für die Seite aktiv sein muss; Aufgaben gehören zu den Aktionen. */
+export function getModulePath(path: string): string {
+  return normalizePath(path) === '/tasks' ? '/actions' : path
+}
+
 // Unregistered routes below these roots are denied rather than accidentally
 // becoming public to every signed-in user when a new page is introduced.
 const protectedRoots = [
-  '/actions', '/cookbook', '/material', '/scanner', '/damages',
+  '/actions', '/tasks', '/news', '/cookbook', '/material', '/scanner', '/damages',
   '/inventur', '/stammdata', '/admin', '/toolverwaltung',
 ]
 

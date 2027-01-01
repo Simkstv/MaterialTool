@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, onScopeDispose, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import {
   CalendarDays,
   CheckCircle2,
@@ -29,13 +29,17 @@ import { useActionPlaner } from '@/composables/useActionPlaner'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { useDemoActionModules } from '@/composables/useDemoActionModules'
+import { useDemoInbox } from '@/composables/useDemoInbox'
 import { useMaterialGroups } from '@/composables/useMaterialGroups'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { useRecentActions } from '@/composables/useRecentActions'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
+import { useScopedFeatureStorage } from '@/composables/useScopedFeatureState'
 import { actionApi } from '@/services/actionApi'
 import {
+  ACTION_API_MODULES,
   createActionDetailReadSession,
   emptyActionDetailState,
   formatActionApiError,
@@ -47,6 +51,7 @@ import {
   validateActionWritePayload,
   type ActionDetailApiDto,
   type ActionMaterialItemApiDto,
+  type ActionModuleKey,
   type ActionParticipantMemberApiDto,
   type ActionTaskApiDto,
   type ActionWorkgroupApiDto,
@@ -64,13 +69,7 @@ import {
   type ActionIconKey,
 } from '@/lib/actionAppearance'
 import type { ActionSticker } from '@/lib/actionStickers'
-import {
-  ALL_MODULE_TAB_VALUES,
-  moduleKeysToTabValues,
-  readStoredActionModuleTabs,
-  tabValuesToModuleKeys,
-  writeStoredActionModuleTabs,
-} from '@/lib/actionModules'
+import { moduleKeysToTabValues, tabValueToModuleKey } from '@/lib/actionModules'
 import { formatFileSize } from '@/lib/format'
 import type { Material } from '@/components/material/materialConfig'
 import { cn } from '@/lib/utils'
@@ -124,6 +123,8 @@ const {
   updateRecentActionAppearance,
   updateRecentActionTitle,
 } = useRecentActions()
+const demoModules = useDemoActionModules()
+const demoInbox = useDemoInbox()
 const { syncRemoteWorkgroups } = useActionWorkgroups()
 const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
 const { reloadPlanner, refreshAvailability, setLocalDateRange } = useActionPlaner()
@@ -210,6 +211,23 @@ function hasDirtyParticipants(): boolean {
   })
 }
 
+/** Merkt sich ungespeicherte Eingaben, bevor ein neuer Stand vom Server sie überschreibt. */
+function captureDrafts(): () => void {
+  const keepHeaderDraft = hasDirtyHeaderOrSettings()
+  const keepParticipantsDraft = hasDirtyParticipants()
+  const prevTitleDraft = titleDraft.value
+  const prevParticipants = {
+    participantsCount: participantsDraft.participantsCount,
+    helpersCount: participantsDraft.helpersCount,
+    participantsLabel: participantsDraft.participantsLabel,
+    members: participantsDraft.members.map(m => ({ ...m })),
+  }
+  return () => {
+    if (keepHeaderDraft) titleDraft.value = prevTitleDraft
+    if (keepParticipantsDraft) Object.assign(participantsDraft, prevParticipants)
+  }
+}
+
 useRealtimeEvents({
   target: detailRealtimeTarget,
   onEvent(event) {
@@ -237,25 +255,9 @@ useRealtimeEvents({
     )
     if (!shouldRefresh) return
 
-    const keepHeaderDraft = hasDirtyHeaderOrSettings()
-    const keepParticipantsDraft = hasDirtyParticipants()
-    const prevTitleDraft = titleDraft.value
-    const prevParticipants = {
-      participantsCount: participantsDraft.participantsCount,
-      helpersCount: participantsDraft.helpersCount,
-      participantsLabel: participantsDraft.participantsLabel,
-      members: participantsDraft.members.map(m => ({ ...m })),
-    }
-
+    const restoreDrafts = captureDrafts()
     void detailSession.load({ silent: true }).then(() => {
-      if (!mounted) return
-      if (keepHeaderDraft) titleDraft.value = prevTitleDraft
-      if (keepParticipantsDraft) {
-        participantsDraft.participantsCount = prevParticipants.participantsCount
-        participantsDraft.helpersCount = prevParticipants.helpersCount
-        participantsDraft.participantsLabel = prevParticipants.participantsLabel
-        participantsDraft.members = prevParticipants.members
-      }
+      if (mounted) restoreDrafts()
     })
   },
   onReconnect() {
@@ -364,6 +366,7 @@ function buildUpdatePayload(current: ActionDetailApiDto, overrides: Partial<{
   helpersCount: number | null
   participantsLabel: string
   participantMembers: ActionParticipantMemberApiDto[]
+  modules: ActionModuleKey[]
 }>) {
   return {
     title: overrides.title ?? current.title,
@@ -381,6 +384,7 @@ function buildUpdatePayload(current: ActionDetailApiDto, overrides: Partial<{
     helpersCount: overrides.helpersCount !== undefined ? overrides.helpersCount : current.helpersCount,
     participantsLabel: overrides.participantsLabel ?? current.participantsLabel,
     participantMembers: overrides.participantMembers ?? current.participantMembers,
+    modules: overrides.modules,
     revision: current.revision,
   }
 }
@@ -437,6 +441,13 @@ const recipesPrintMounted = ref(false)
 watch(recipesPrintOpen, (open) => {
   if (open) recipesPrintMounted.value = true
 })
+
+/** Nebenbei gemerkt: Ein Fehler darf das Drucken nicht stören, die Aufgabe bleibt dann offen. */
+function markRecipesPrinted() {
+  const ctx = detailContext.value
+  if (ctx) void actionApi.setAutoTaskStatus(ctx.organizationId, ctx.actionId, 'print', 'done').catch(() => {})
+  else if (import.meta.dev && frontendOnly) demoInbox.setTaskDone(`auto:${actionId.value}:print`, true)
+}
 
 function handleTitleFocus() {
   titleBeforeEdit.value = actionTitle.value
@@ -595,7 +606,7 @@ function openSettingsModal() {
       locationLat: detail.value.locationLat,
       locationLon: detail.value.locationLon,
       stickers: detail.value.stickers.map(s => ({ ...s })),
-      modules: tabValuesToModuleKeys(enabledModuleTabs.value),
+      modules: [...enabledModules.value],
     }
   }
   else if (import.meta.dev && frontendOnly) {
@@ -611,7 +622,7 @@ function openSettingsModal() {
       color: savedAppearance?.color ?? actionColor.value,
       locationName: mock?.location === 'Ort offen' ? '' : (mock?.location ?? ''),
       stickers: getStickers(actionId.value).map(s => ({ ...s })),
-      modules: tabValuesToModuleKeys(enabledModuleTabs.value),
+      modules: [...enabledModules.value],
     }
   }
   else {
@@ -620,15 +631,6 @@ function openSettingsModal() {
   settingsError.value = ''
   confirmArchive.value = false
   settingsOpen.value = true
-}
-
-function applyModuleSelectionFromForm(modules: ActionFormSubmitPayload['modules']) {
-  const nextTabs = moduleKeysToTabValues(modules, enabledModuleTabs.value)
-  enabledModuleTabs.value = nextTabs
-  writeStoredActionModuleTabs(actionId.value, nextTabs)
-  if (!tabs.value.some(tab => tab.value === activeTab.value)) {
-    activeTab.value = 'overview'
-  }
 }
 
 async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
@@ -648,7 +650,7 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
       icon: formPayload.icon,
       color: formPayload.color,
     })
-    applyModuleSelectionFromForm(formPayload.modules)
+    demoModules.setModules(actionId.value, formPayload.modules)
     updateRecentActionTitle(actionId.value, formPayload.title)
     updateRecentActionAppearance(actionId.value, {
       icon: formPayload.icon,
@@ -672,6 +674,7 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
     icon: formPayload.icon,
     color: formPayload.color,
     stickers: normalizeActionStickersForApi(formPayload.stickers),
+    modules: formPayload.modules,
     locationName: nextLocationName,
     ...(hasPickedCoords
       ? {
@@ -688,7 +691,6 @@ async function handleSaveSettings(formPayload: ActionFormSubmitPayload) {
       void reloadPlanner()
       void refreshAvailability()
     }
-    applyModuleSelectionFromForm(formPayload.modules)
     settingsOpen.value = false
   }
 }
@@ -788,7 +790,6 @@ const overviewTodos = computed<ActionOverviewTodo[]>(() => {
     id: task.id,
     title: task.title,
     done: task.isDone,
-    isModule: false,
     dueDate: task.dueDate,
   }))
 })
@@ -1454,34 +1455,79 @@ const ALL_TABS = [
 
 const validTabValues = new Set<string>(ALL_TABS.map(tab => tab.value))
 
-const enabledModuleTabs = ref<string[]>([...ALL_MODULE_TAB_VALUES])
+const PARTICIPANTS_TAB = 'teilnehmer'
+
+/** Auswahl, die gerade gespeichert wird */
+const pendingModules = shallowRef<ActionModuleKey[] | null>(null)
+const enabledModules = computed<ActionModuleKey[]>(() => {
+  if (frontendOnly) return demoModules.getModules(actionId.value)
+  // Bis die Aktion geladen ist, bleiben alle Tabs stehen, damit Links auf einen Tab nicht ins Leere laufen
+  return pendingModules.value ?? detail.value?.modules ?? [...ACTION_API_MODULES]
+})
+
+// „Teilnehmende“ ist kein Modul der Aktion: Wer den Tab entfernt, blendet ihn nur für sich aus.
+const hiddenParticipantsTabs = useScopedFeatureStorage<string[]>('action-participants-tab-hidden', () => [])
+
+const enabledTabs = computed(() => [
+  ...moduleKeysToTabValues(enabledModules.value),
+  ...(hiddenParticipantsTabs.value.includes(actionId.value) ? [] : [PARTICIPANTS_TAB]),
+])
 
 const tabs = computed(() =>
-  ALL_TABS.filter(tab => !tab.removable || enabledModuleTabs.value.includes(tab.value)),
+  ALL_TABS.filter(tab => !tab.removable || enabledTabs.value.includes(tab.value)),
 )
 
 const availableModuleTabs = computed(() =>
-  ALL_TABS.filter(tab => tab.removable && !enabledModuleTabs.value.includes(tab.value)),
+  ALL_TABS.filter(tab => tab.removable && !enabledTabs.value.includes(tab.value)),
 )
 
-function handleRemoveTab(value: string) {
+let moduleSaveQueue: Promise<unknown> = Promise.resolve()
+
+/** Zeigt die Auswahl sofort; schlägt das Speichern fehl, gilt wieder der Stand des Servers. */
+async function saveModules(modules: ActionModuleKey[]): Promise<boolean> {
+  if (frontendOnly) {
+    demoModules.setModules(actionId.value, modules)
+    return true
+  }
+  if (!detail.value) return false
+  const startedFor = detailContextKey.value
+  pendingModules.value = modules
+  // Nacheinander, weil jedes Speichern die Version des vorherigen braucht
+  const save = moduleSaveQueue.then(async () => {
+    if (detailContextKey.value !== startedFor) return false
+    const restoreDrafts = captureDrafts()
+    const saved = await persistActionPatch({ modules })
+    if (saved) restoreDrafts()
+    return saved
+  })
+  moduleSaveQueue = save
+  const saved = await save
+  if (pendingModules.value === modules) pendingModules.value = null
+  return saved
+}
+
+/** Blendet einen Tab ein oder aus; `false`, wenn das nicht gespeichert werden konnte. */
+async function setTabEnabled(value: string, enabled: boolean): Promise<boolean> {
+  const module = tabValueToModuleKey(value)
+  if (module) {
+    const others = enabledModules.value.filter(key => key !== module)
+    return await saveModules(enabled ? [...others, module] : others)
+  }
+  const others = hiddenParticipantsTabs.value.filter(id => id !== actionId.value)
+  hiddenParticipantsTabs.value = enabled ? others : [...others, actionId.value]
+  return true
+}
+
+async function handleRemoveTab(value: string) {
   const target = ALL_TABS.find(tab => tab.value === value)
   if (!target || !target.removable) return
-  enabledModuleTabs.value = enabledModuleTabs.value.filter(v => v !== value)
-  writeStoredActionModuleTabs(actionId.value, enabledModuleTabs.value)
-  if (activeTab.value === value) {
-    activeTab.value = 'overview'
-  }
-  toast.success(`Tab „${target.label}“ entfernt`)
+  if (await setTabEnabled(value, false)) toast.success(`Tab „${target.label}“ entfernt`)
 }
 
 function handleAddTab(value: string) {
   const target = ALL_TABS.find(tab => tab.value === value)
-  if (!target || !target.removable) return
-  if (!enabledModuleTabs.value.includes(value)) {
-    enabledModuleTabs.value = [...enabledModuleTabs.value, value]
-    writeStoredActionModuleTabs(actionId.value, enabledModuleTabs.value)
-  }
+  if (!target || !target.removable || (!frontendOnly && !detail.value)) return
+  void setTabEnabled(value, true)
   activeTab.value = value
 }
 
@@ -1493,20 +1539,15 @@ const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
 const isBodyMounted = ref(false)
 const isBodyVisible = ref(false)
 
-watch(actionId, (id) => {
-  if (!import.meta.client) return
-  enabledModuleTabs.value = readStoredActionModuleTabs(id)
-  if (!tabs.value.some(tab => tab.value === activeTab.value)) {
-    activeTab.value = 'overview'
-  }
-})
+// Verschwindet der offene Tab, auch durch andere Mitglieder, geht es auf der Übersicht weiter
+watch(() => tabs.value.map(tab => tab.value).join(), () => {
+  if (!tabs.value.some(tab => tab.value === activeTab.value)) activeTab.value = 'overview'
+}, { immediate: true })
+
+watch(detailContextKey, () => { pendingModules.value = null })
 
 onMounted(() => {
   mounted = true
-  enabledModuleTabs.value = readStoredActionModuleTabs(actionId.value)
-  if (!tabs.value.some(tab => tab.value === activeTab.value)) {
-    activeTab.value = 'overview'
-  }
   isBodyMounted.value = true
   requestAnimationFrame(() => {
     isBodyVisible.value = true
@@ -1784,7 +1825,6 @@ watch(activeTab, (tab) => {
               :is-uploading-attachment="isUploadingAttachment"
               :todos="overviewTodos"
               :can-manage-people="canManagePeople"
-              @navigate-tab="activeTab = $event"
               @edit-card="stickerModalOpen = true"
               @create-workgroup="handleCreateWorkgroup"
               @update-workgroup="handleUpdateWorkgroup"
@@ -2014,6 +2054,7 @@ watch(activeTab, (tab) => {
       v-model:open="recipesPrintOpen"
       :action-title="actionTitle"
       @open-planer="activeTab = 'calendar'"
+      @printed="markRecipesPrinted"
     />
   </div>
 </template>
