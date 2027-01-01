@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import LegalDocumentForm from '@/components/administration/LegalDocumentForm.vue'
+import BrandingForm from '@/components/administration/BrandingForm.vue'
+import { platformBrandingApi, type PlatformBranding } from '@/services/platformBrandingApi'
 import ProgramDataForm from '@/components/administration/ProgramDataForm.vue'
 import { Button } from '@/components/ui/button'
 import { legalDocuments } from '@/lib/legalDocuments'
@@ -18,12 +20,14 @@ const context = computed(() => canView.value ? user.value.id : null)
 const programDataTab = 'programmdaten'
 const activeTab = ref<string>(programDataTab)
 const content = ref<PlatformContent | null>(null)
+const branding = ref<PlatformBranding | null>(null)
 const loading = ref(false)
 const error = ref('')
 const dirtyTabs = reactive<Record<string, boolean>>({})
 const dirty = computed(() => Object.values(dirtyTabs).some(Boolean))
 const tabs = computed(() => [
   { value: programDataTab, label: 'Programmdaten' },
+  { value: 'branding', label: 'Logo & Tab-Icon' },
   ...Object.entries(legalDocuments).map(([value, { title }]) => ({ value, label: title })),
 ].map(tab => dirtyTabs[tab.value] ? { ...tab, badge: 'Ungespeichert' } : tab))
 let controller: AbortController | undefined
@@ -31,6 +35,7 @@ let controller: AbortController | undefined
 async function load() {
   controller?.abort()
   content.value = null
+  branding.value = null
   error.value = ''
   for (const key of Object.keys(dirtyTabs)) dirtyTabs[key] = false
   loading.value = false
@@ -38,8 +43,11 @@ async function load() {
   const current = controller = new AbortController()
   loading.value = true
   try {
-    const result = await platformContentApi.get(current.signal)
-    if (current === controller) content.value = result
+    const [result, brand] = await Promise.all([platformContentApi.get(current.signal), platformBrandingApi.get(current.signal)])
+    if (current === controller) {
+      content.value = result
+      branding.value = brand
+    }
   }
   catch (e) {
     if (current === controller) error.value = accountApiError(e, 'Die Inhalte konnten nicht geladen werden.')
@@ -89,7 +97,7 @@ onBeforeUnmount(() => {
   <PageHeader
     v-model="activeTab"
     title="Inhalte und Rechtstexte"
-    meta="Programmdaten und öffentliche Texte bearbeiten."
+    meta="Programmdaten, Logo und öffentliche Texte bearbeiten."
     show-back
     parent-label="Administration"
     parent-to="/toolverwaltung"
@@ -111,6 +119,13 @@ onBeforeUnmount(() => {
           v-model="content.programData"
           :can-edit="canEdit"
           @dirty="dirtyTabs[programDataTab] = $event"
+        />
+        <BrandingForm
+          v-if="branding"
+          v-show="activeTab === 'branding'"
+          v-model="branding"
+          :can-edit="canEdit"
+          @dirty="dirtyTabs.branding = $event"
         />
         <LegalDocumentForm
           v-for="(document, index) in content.documents"

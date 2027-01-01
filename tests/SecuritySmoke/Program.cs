@@ -68,5 +68,42 @@ Equal(1, PasswordConfirmation.RemainingSeconds(principal, confirmedAt.AddSeconds
 Equal(0, PasswordConfirmation.RemainingSeconds(principal, confirmedAt.AddSeconds(1800)), "abgelaufen");
 Equal(2, principal.Claims.Count(), "Kennung bleibt, alte Bestätigung entfällt");
 
+// Public branding accepts only bounded passive SVGs.
+const string svgStart = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">";
+const string svgEnd = "</svg>";
+Equal<string?>(null, PlatformSvg.Validate(null), "reset branding");
+Equal(true, PlatformSvg.Validate(svgStart + "<path d=\"M0 0L64 64\" stroke=\"#272962\"/>" + svgEnd) is not null, "passive SVG");
+Equal(true, PlatformSvg.Validate(svgStart + "<defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#fff\"/></linearGradient></defs><rect width=\"64\" height=\"64\" fill=\"url(#g)\"/>" + svgEnd) is not null, "local gradient");
+foreach (var payload in new[] {
+  "<script>alert(1)</script>",
+  "<path onload=\"alert(1)\"/>",
+  "<foreignObject/>",
+  "<image href=\"https://example.org/a.png\"/>",
+  "<rect fill=\"url(https://example.org/a.svg)\"/>",
+  "<rect style=\"fill:red\"/>",
+  "<use href=\"#x\"/>",
+  "<animate attributeName=\"fill\"/>",
+})
+{
+  try
+  {
+    PlatformSvg.Validate(svgStart + payload + svgEnd);
+    Equal(true, false, "reject SVG " + payload);
+  }
+  catch (Backend.Exceptions.AppException e)
+  {
+    Equal("INVALID_PLATFORM_SVG", e.ErrorCode, "reject SVG");
+  }
+}
+foreach (var invalid in new[] {
+  "<!DOCTYPE svg [<!ENTITY x SYSTEM \"file:///etc/passwd\">]>" + svgStart + "&x;" + svgEnd,
+  "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 -1 64\"/>",
+  svgStart + new string(' ', 129 * 1024) + svgEnd
+})
+{
+  try { PlatformSvg.Validate(invalid); Equal(true, false, "reject invalid SVG"); }
+  catch (Backend.Exceptions.AppException e) { Equal(400, e.StatusCode, "reject invalid SVG"); }
+}
+
 Console.WriteLine(failed == 0 ? "Alle Prüfungen bestanden." : $"{failed} Prüfungen fehlgeschlagen.");
 return failed == 0 ? 0 : 1;

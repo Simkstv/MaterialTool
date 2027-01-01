@@ -24,7 +24,6 @@ export default defineNuxtConfig({
           crossorigin: 'anonymous',
         },
         { rel: 'manifest', href: '/manifest.webmanifest' },
-        { rel: 'icon', type: 'image/svg+xml', href: '/icons/icon.svg' },
         { rel: 'apple-touch-icon', sizes: '180x180', href: '/icons/apple-touch-icon.png' },
       ],
       style: [

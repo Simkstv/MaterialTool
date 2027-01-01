@@ -47,6 +47,37 @@ public sealed class PlatformContentController(UserRepository users) : Controller
   public async Task<IActionResult> PublicLegalDocument(string key, CancellationToken ct) =>
     Ok(await users.GetPublicLegalDocumentAsync(key, ct));
 
+  [HttpGet("api/platform/content/branding")]
+  public async Task<IActionResult> GetBranding(CancellationToken ct)
+  {
+    if (!Actor(out var id)) return Unauthorized();
+    return Ok(await users.GetPlatformBrandingAsync(id, ct));
+  }
+
+  [HttpPut("api/platform/content/branding")]
+  [RequestSizeLimit(2097152)]
+  public async Task<IActionResult> UpdateBranding([FromBody] UpdatePlatformBrandingRequest request, CancellationToken ct)
+  {
+    if (!Actor(out var id)) return Unauthorized();
+    return Ok(await users.UpdatePlatformBrandingAsync(id, request, ct));
+  }
+
+  [HttpGet("api/public/branding")]
+  [AllowAnonymous]
+  public async Task<IActionResult> PublicBranding(CancellationToken ct) =>
+    Ok(await users.GetPlatformBrandingAsync(null, ct));
+
+  [HttpGet("api/public/branding/{kind}")]
+  [AllowAnonymous]
+  public async Task<IActionResult> PublicBrandingImage(string kind, CancellationToken ct)
+  {
+    var svg = await users.GetPlatformBrandingImageAsync(kind, ct);
+    if (svg is null) return NotFound();
+    Response.Headers["Content-Security-Policy"] = "default-src 'none'; sandbox";
+    Response.Headers["X-Content-Type-Options"] = "nosniff";
+    return File(System.Text.Encoding.UTF8.GetBytes(svg), "image/svg+xml");
+  }
+
   private bool Actor(out ulong id) =>
     ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out id) && id != 0;
 }

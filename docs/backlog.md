@@ -209,3 +209,7 @@ Die Dokumente unterscheiden nachgewiesenen Ist-Stand, Soll-Regeln und offene Ent
 - Review-Agent: unabhängige Prüfung der Ergebnisse und Abschlussaudit.
 
 Definition of Done: Ist-Stand und Befund dokumentiert; erforderliche Korrektur umgesetzt; positive und negative Sicherheitstests bestanden; unabhängiges Review und Regressionstests durchgeführt; AGENTS.md und bei UI-Änderungen docs/design-language.md eingehalten; Änderungen dokumentiert und nach Freigabe in Git übernommen. Bereits vorhandene Schutzmaßnahmen können nach belegter Prüfung ohne Codeänderung abgenommen werden.
+
+# P0 - QR-Scanner & Schadensmeldungen Flow erstellen und umsetzen.
+
+# P1 - Stammes- und Toolverwaltung Sortieren

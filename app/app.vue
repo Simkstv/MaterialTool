@@ -6,6 +6,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
+import { brandingImageUrl, defaultBranding, type PlatformBranding } from '@/services/platformBrandingApi'
 
 const { state: resolvedColorMode } = useColorMode({
   emitAuto: true,
@@ -22,6 +23,13 @@ useHead({
 })
 
 const { user, activeOrganization, authenticated, frontendOnly, fetchUser } = useCurrentUser()
+const brandingFetch = useRequestFetch()
+const { data: branding } = useAsyncData<PlatformBranding>('platform-branding', () =>
+  frontendOnly ? Promise.resolve(defaultBranding) : brandingFetch<PlatformBranding>('/api/public/branding', { cache: 'no-store', retry: 0, timeout: 5000 }).catch(() => defaultBranding),
+)
+useHead(() => ({
+  link: [{ key: 'platform-favicon', rel: 'icon', type: 'image/svg+xml', href: brandingImageUrl(branding.value, 'favicon') || '/icons/icon.svg' }],
+}))
 const featureContextKey = computed(() => JSON.stringify([user.value.id, activeOrganization.value?.id ?? null]))
 
 const orgRealtimeTarget = computed(() => {

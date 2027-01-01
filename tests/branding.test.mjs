@@ -1,0 +1,55 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+const ts = createRequire(import.meta.url)('typescript')
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+
+test('branding is opt-in exclusively on login and favicon', () => {
+  const shell = read('app/components/auth/AuthShell.vue')
+  assert.ok(shell.includes('showBrandLogo: false'))
+  assert.ok(shell.includes('v-if="props.showBrandLogo"'))
+  assert.ok(read('app/pages/auth/login.vue').includes('<AuthShell show-brand-logo>'))
+  for (const page of readdirSync(new URL('../app/pages/auth/', import.meta.url)).filter(p => p.endsWith('.vue') && p !== 'login.vue'))
+    assert.ok(!read('app/pages/auth/' + page).includes('show-brand-logo'), page)
+  for (const page of ['layout/AppSidebar.vue', 'legal/LegalPage.vue'])
+    assert.ok(!read('app/components/' + page).includes('BrandLogo'))
+  assert.ok(read('app/components/layout/AppSidebar.vue').includes('<NavStammSwitcher />'))
+  assert.ok(read('app/app.vue').includes("brandingImageUrl(branding.value, 'favicon')"))
+  assert.equal(read('public/icons/icon.svg'), read('app/assets/img/logo/vatiplani-icon.svg'))
+})
+test('branding URLs are scoped, revisioned and independently resettable', async () => {
+  const calls = []
+  const { outputText } = ts.transpileModule(read('app/services/platformBrandingApi.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const module = { exports: {} }
+  runInNewContext(outputText, { module, exports: module.exports, $fetch: async (url, opts) => { calls.push({ url, opts }) } })
+  const { defaultBranding, brandingImageUrl, platformBrandingApi } = module.exports
+  assert.equal(brandingImageUrl(defaultBranding, 'login'), null)
+  assert.equal(brandingImageUrl(defaultBranding, 'favicon'), null)
+  const custom = { ...defaultBranding, hasLoginLogo: true, revision: 7 }
+  assert.equal(brandingImageUrl(custom, 'login'), '/api/public/branding/login?v=7')
+  assert.equal(brandingImageUrl(custom, 'favicon'), null)
+  assert.equal(brandingImageUrl({ ...custom, hasFavicon: true }, 'favicon'), '/api/public/branding/favicon?v=7')
+  const body = { changeLogin: true, loginSvg: null, changeFavicon: false, faviconSvg: null, expectedRevision: 7 }
+  await platformBrandingApi.update(body)
+  assert.equal(calls[0].url, '/api/platform/content/branding')
+  assert.equal(calls[0].opts.method, 'PUT')
+  assert.equal(calls[0].opts.body, body)
+})
+test('branding uses persistent protected updates and passive SVG validation', () => {
+  const repository = read('backend/Repositories/UserRepository.PlatformBranding.cs')
+  for (const fragment of ['RequirePlatformSettingsPermission', 'RequirePlatformContentWriteAsync', 'RequireContentRevision', 'AuditPlatformContentAsync', 'UPDATE platform_branding'])
+    assert.ok(repository.includes(fragment), fragment)
+  const validator = read('backend/services/PlatformSvg.cs')
+  assert.ok(validator.includes('DtdProcessing.Prohibit'))
+  assert.ok(validator.includes('!Elements.Contains'))
+  assert.ok(validator.includes('!Attributes.Contains'))
+  const controller = read('backend/Controllers/PlatformContentController.cs')
+  assert.ok(controller.includes("default-src 'none'; sandbox"))
+  assert.ok(controller.includes('image/svg+xml'))
+  assert.ok(read('backend/sql/migrations/043_platform_branding.sql').includes('CREATE TABLE IF NOT EXISTS platform_branding'))
+  assert.ok(read('app/components/administration/BrandingForm.vue').includes('accept=".svg,image/svg+xml"'))
+})

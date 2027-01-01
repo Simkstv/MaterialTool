@@ -8,7 +8,7 @@ definePageMeta({
 </script>
 
 <template>
-  <AuthShell>
+  <AuthShell show-brand-logo>
     <LoginForm />
   </AuthShell>
 </template>
