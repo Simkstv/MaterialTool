@@ -38,7 +38,7 @@ const badges = computed(() => {
         <AccountRequestsView v-if="section === 'anfragen'" :platform="false" />
         <UserManagementView v-else scope="organization" />
       </template>
-      <OrganizationRolesPanel v-else-if="tab === 'rollen'" />
+      <OrganizationRolesPanel v-else-if="tab === 'rollen' && activeOrganization" :key="activeOrganization.id" :organization-id="activeOrganization.id" />
       <div v-else-if="tab === 'stammdaten'" :key="activeOrganization?.id" class="flex min-h-0 flex-1 flex-col py-4">
         <MaterialPresetCatalogPanel v-if="section === 'materialvorlagen'" />
         <IngredientCatalogPanel v-else-if="section === 'zutaten'" />

@@ -191,7 +191,7 @@ async function create() {
         </div>
         <p class="text-sm text-muted-foreground">
           Der Stamm wird aktiv angelegt. Standardrollen und ihre Berechtigungen werden automatisch übernommen.
-          Anschließend kannst du Mitglieder und Organisationsadministratoren zuordnen.
+          Anschließend kannst du Mitglieder anlegen und ihnen Rollen geben.
         </p>
       </div>
     </AppModal>

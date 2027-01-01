@@ -5,6 +5,7 @@ export interface OrganizationRole {
   roleKey: string
   name: string
   isSystem: boolean
+  memberCount: number
 }
 
 export interface OrganizationRolePermission {

@@ -48,10 +48,9 @@ function createEmptyUser(): CurrentUser {
 // Rollenbezeichnungen
 const roleLabels: Record<string, string> = {
   PlatformAdmin: 'Website Administrator',
-  OrganizationAdmin: 'Organisationsadministrator',
+  OrganizationAdmin: 'Organisationsadmin / Stammesvorstand',
   Materialwart: 'Materialwart',
-  Gruppenleitung: 'Gruppenleitung',
-  Mitglied: 'Mitglied',
+  Mitglied: 'Leiter',
   Leser: 'Leser',
 }
 

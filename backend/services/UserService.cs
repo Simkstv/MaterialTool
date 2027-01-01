@@ -37,7 +37,14 @@ public sealed class UserService(UserRepository users, IPasswordHasher<AuthUser> 
   }
   public Task<UserManagementDto> SetStatusAsync(ulong actor,ulong id,SetUserStatusRequest request,CancellationToken ct) => users.SetGlobalStatusAsync(actor,id,request.IsActive??throw Invalid("Der Kontostatus fehlt."),ct);
   public Task<UserManagementDto> SetPlatformAdminAsync(ulong actor,ulong id,SetAdminRequest request,CancellationToken ct) => users.SetGlobalAdminAsync(actor,id,request.IsAdmin??throw Invalid("Der Adminstatus fehlt."),ct);
-  public Task<UserManagementDto> SetOrganizationAdminAsync(ulong actor,ulong org,ulong id,SetAdminRequest request,CancellationToken ct) => users.SetOrganizationAdminAsync(actor,org,id,request.IsAdmin??throw Invalid("Der Adminstatus fehlt."),ct);
+  public Task<UserManagementDto> SetMemberRolesAsync(ulong actor,ulong org,ulong id,SetMemberRolesRequest request,CancellationToken ct) => users.SetMemberRolesAsync(actor,org,id,RoleIds(request.RoleIds),RoleIds(request.ExpectedRoleIds),ct);
+  private static HashSet<ulong> RoleIds(string[]? values)
+  {
+    var result=new HashSet<ulong>();
+    foreach(var value in values??throw Invalid("Die Rollen fehlen."))
+      if(!ulong.TryParse(value,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var id)||id==0||!result.Add(id)) throw Invalid("Ungültige Rollenauswahl.");
+    return result;
+  }
   public Task<UserManagementDto> AddExistingMemberAsync(ulong actor,ulong org,ulong id,SetAdminRequest request,CancellationToken ct) => TranslateConflict(()=>users.AddExistingMemberAsync(actor,org,id,request.IsAdmin??throw Invalid("Der Adminstatus fehlt."),ct));
   public Task<bool> RemoveMemberAsync(ulong actor,ulong org,ulong id,CancellationToken ct) => users.RemoveOrganizationMemberAsync(actor,org,id,ct);
   public Task<bool> DeleteAsync(ulong actor,ulong id,CancellationToken ct) => users.DeleteGlobalUserAsync(actor,id,ct);
