@@ -1,4 +1,4 @@
-import siteLogo from '~/assets/img/logo/vatiplani-logo-light.svg?url'
+import siteLogo from '~/assets/img/logo/logo.svg?url'
 import donBoscoSquareLogo from '~/assets/img/logo/don-bosco-square.svg?url'
 
 export { profileImages, defaultAvatar } from './profileImages'
