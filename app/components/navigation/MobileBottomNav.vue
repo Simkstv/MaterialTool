@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Component } from 'vue'
-import { CookingPot, ListTodo, Tent } from '@lucide/vue'
+import { CookingPot, ListTodo, ScanLine, Tent } from '@lucide/vue'
 import { defaultAvatar } from '@/lib/profileImages'
 import { getModulePath } from '@/lib/accessMap'
 import { useActionTasks } from '@/composables/useActionTasks'
@@ -32,6 +32,7 @@ const navItems = computed<BottomNavItem[]>(() => {
   const candidates: BottomNavItem[] = [
     { label: 'Aktionen', url: '/actions', icon: Tent },
     { label: 'Aufgaben', url: '/tasks', icon: ListTodo, count: dueNowCount.value },
+    { label: 'Scannen', url: '/scanner', icon: ScanLine },
     { label: 'Kochbuch', url: '/cookbook', icon: CookingPot },
     { label: 'Profil', url: '/user', isProfile: true },
   ]

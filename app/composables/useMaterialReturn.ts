@@ -98,7 +98,22 @@ export interface MaterialReturnRecord {
   correctedAt?: string | null
   damageReportId?: string | null
   returnedByUserId?: string | null
+  /** Nur ein Mangel gemeldet, das Material wurde dabei nicht zurückgegeben */
+  reportedOnly?: boolean
 }
+
+export interface MaterialDamagePayload {
+  material: ReturnableMaterial
+  actionId?: string
+  status: ReturnStatusOption
+  issueTags: ReturnIssueTag[]
+  note: string
+  photoFile?: File | null
+  photoPreviewUrl?: string | null
+}
+
+/** Muss zu MaxTitleLength im Backend passen. */
+const MAX_DAMAGE_TITLE_LENGTH = 150
 
 const EMPTY_ACTION_SESSION: ReturnActionSession = {
   id: '',
@@ -403,6 +418,21 @@ export function useMaterialReturn() {
     await damagesSession.load()
   }
 
+  const canReportDamage = computed(() =>
+    frontendOnly || (isModuleEnabled('damages') && hasPermission('Damage.create')),
+  )
+
+  /** Rückgaben und reine Mangelmeldungen, neueste zuerst */
+  const recentEntries = computed<MaterialReturnRecord[]>(() => {
+    if (frontendOnly) return records.value
+    const reports = damageReports.value
+      .filter(report => !report.returnId
+        && (!activeActionFilter.value || report.actionId === activeActionFilter.value))
+      .map(report => ({ ...toRecordFromDamage(report), note: report.description, reportedOnly: true }))
+    return [...records.value, ...reports]
+      .sort((a, b) => Date.parse(b.returnedAt) - Date.parse(a.returnedAt))
+  })
+
   const actionItems = computed(() =>
     activeAction.value.itemIds
       .map(id => materials.value.find(item => item.id === id))
@@ -670,6 +700,68 @@ export function useMaterialReturn() {
     }
   }
 
+  /** Meldet einen Mangel, ohne das Material zurückzugeben. */
+  async function reportDamage(payload: MaterialDamagePayload): Promise<void> {
+    const { material } = payload
+    // Unterwegs bleibt „Außer Haus“ stehen, sonst ließe sich das Material danach nicht mehr zurückgeben
+    const updateMaterialStatus = material.status !== 'Außer Haus' && hasPermission('Material.edit')
+
+    isSubmitting.value = true
+    lastError.value = null
+    try {
+      if (frontendOnly) {
+        const target = materials.value.find(item => item.id === material.id)
+        records.value = [{
+          id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          materialId: material.id,
+          materialName: material.name,
+          inventoryNumber: material.inventoryNumber,
+          previousStatus: material.status,
+          previousQuantity: material.quantity,
+          status: payload.status,
+          issueTags: [...payload.issueTags],
+          note: payload.note.trim(),
+          missingChildNames: [],
+          photoPreviewUrl: payload.photoPreviewUrl ?? null,
+          photoName: payload.photoFile?.name ?? null,
+          returnedBy: 'Du',
+          returnedByUserId: user.value.id,
+          returnedAt: new Date().toISOString(),
+          reportedOnly: true,
+        }, ...records.value]
+        if (target && updateMaterialStatus) target.status = payload.status
+        return
+      }
+
+      const organizationId = activeOrganization.value?.id
+      if (!canReportDamage.value || !organizationId) {
+        throw new Error('Keine Berechtigung, einen Mangel zu melden.')
+      }
+      const photo = payload.photoFile ? await fileToDamagePhotoPayload(payload.photoFile) : null
+      const raw = await scannerDamagesApi.createDamage(organizationId, {
+        materialId: material.id,
+        actionId: payload.actionId && isBigIntId(payload.actionId) ? payload.actionId : null,
+        title: `${payload.status}: ${material.name}`.slice(0, MAX_DAMAGE_TITLE_LENGTH),
+        description: payload.note.trim(),
+        materialStatus: payload.status,
+        issueTags: [...payload.issueTags],
+        photos: photo ? [photo] : [],
+        updateMaterialStatus,
+      })
+      const report = mapDamageReport(raw, organizationId)
+      revokeRecordPhoto(payload.photoPreviewUrl)
+      damageReports.value = [report, ...damageReports.value.filter(entry => entry.id !== report.id)]
+    }
+    catch (error) {
+      const message = scannerDamageErrorMessage(error, 'Der Mangel konnte nicht gemeldet werden.')
+      lastError.value = message
+      throw new Error(message)
+    }
+    finally {
+      isSubmitting.value = false
+    }
+  }
+
   async function correctReturn(
     returnId: string,
     payload: CorrectLiveReturnPayload,
@@ -878,6 +970,9 @@ export function useMaterialReturn() {
     lookupByCode,
     assignQrCode,
     submitReturn,
+    reportDamage,
+    canReportDamage,
+    recentEntries,
     correctReturn,
     updateDamageReportStatus,
     archiveDamageReport,
