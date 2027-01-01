@@ -15,7 +15,8 @@ function load(path, imports = {}, globals = {}) {
 }
 const format = load('../app/lib/format.ts')
 const {
-  countActionTasks, countDueNow, createActionTasksSession, filterActionTasks, formatTaskHint, groupActionTasks, parseActionTasksResponse,
+  countActionTasks, countDueNow, createActionTasksSession, filterActionTasks, formatTaskHint, formatTaskStatusLine, groupActionTasks,
+  groupActionTasksByWorkgroup, listActionTaskSuccesses, parseActionTasksResponse,
 } = load('../app/lib/actionTasks.ts', {
   '@/lib/format': format,
   '@/lib/news': load('../app/lib/news.ts', { '@/lib/format': format }),
@@ -196,4 +197,42 @@ test('saving keeps due date and assignee and uses the revision of the list', asy
     title: 'Bus anfragen', isDone: true, dueDate: '2027-02-01', assignedUserId: '4', position: 2, revision: 3,
   }]])
   await assert.rejects(actionTasksApi.setDone('10', custom('custom:8'), true))
+})
+
+test('inside an action open tasks are grouped by workgroup, own tasks come last', () => {
+  const tasks = [
+    auto('schedule', { workgroupId: '8', workgroupName: 'AK Programm' }), custom('own', { workgroupId: '8', workgroupName: 'AK Programm' }),
+    auto('recipes', { workgroupId: '9', workgroupName: 'AK Küche', status: 'later' }),
+    auto('material', { workgroupId: '8', workgroupName: 'AK Programm', status: 'later' }), auto('done', { status: 'done' }),
+  ]
+  const { open, done } = groupActionTasksByWorkgroup(tasks)
+  assert.deepEqual(Array.from(open, section => [section.title, ...ids(section.tasks)]), [
+    ['AK Programm', 'schedule', 'material'], ['AK Küche', 'recipes'], ['Eigene Aufgaben', 'own'],
+  ])
+  assert.deepEqual(ids(done), ['done'])
+})
+
+test('the status line names progress, date or completion', () => {
+  const line = extra => formatTaskStatusLine(auto('a', extra))
+  assert.equal(line({ taskKey: 'schedule', progress: { current: 3, total: 14 } }), 'Jetzt dran · 3 von 14 Tagen')
+  assert.equal(line({ taskKey: 'recipes', progress: { current: 0, total: 1 } }), 'Jetzt dran · 0 von 1 Mahlzeit')
+  assert.equal(line({ progress: { current: 2, total: 4 }, progressLabel: '2 von 4 AKs' }), 'Jetzt dran · 2 von 4 AKs')
+  assert.equal(line({ taskKey: 'location' }), 'Jetzt dran')
+  assert.equal(line({ status: 'later', targetDate: '2027-05-07', progress: { current: 1, total: 2 } }), 'bis 7. Mai')
+  assert.equal(line({ status: 'done' }), 'Erledigt')
+  assert.equal(line({ status: 'done', completedAt: '2026-12-28T17:00:00Z' }), 'Erledigt am 28. Dezember')
+  assert.equal(formatTaskStatusLine(custom('c')), undefined)
+  assert.equal(formatTaskStatusLine(custom('c', { targetDate: '2027-04-05' })), 'bis 5. April')
+})
+
+test('a workgroup or the whole action is ready once nothing before the action is open', () => {
+  const kitchen = extra => auto('k', { taskKey: 'recipes', workgroupId: '9', workgroupName: 'AK Küche', status: 'done', ...extra })
+  const giveBack = auto('r', { taskKey: 'return', workgroupId: '10', workgroupName: 'AK Material', status: 'later' })
+  const titles = tasks => Array.from(listActionTaskSuccesses(tasks, 'Sommerlager 2027'), entry => entry.title)
+  assert.deepEqual(titles([auto('t'), kitchen(), giveBack]), ['AK Küche ist startklar!'])
+  assert.deepEqual(titles([auto('t'), kitchen(), custom('c', { workgroupId: '9', workgroupName: 'AK Küche' })]), [])
+  assert.deepEqual(titles([kitchen(), giveBack]), ['Sommerlager ist startklar!', 'AK Küche ist startklar!'])
+  assert.deepEqual(titles([kitchen(), custom('c')]), ['AK Küche ist startklar!'])
+  assert.deepEqual(titles([]), [])
+  assert.deepEqual(titles([giveBack, custom('c', { status: 'done' })]), [])
 })

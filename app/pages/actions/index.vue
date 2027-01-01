@@ -28,6 +28,7 @@ import { useActions } from '@/composables/useActions'
 import { useActiveShoppingAccess } from '@/composables/useActiveShoppingAccess'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useDemoActionModules } from '@/composables/useDemoActionModules'
+import { useDemoActionWorkgroups } from '@/composables/useDemoActionWorkgroups'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -81,6 +82,7 @@ const {
 } = useActions()
 const { setStickers } = useActionStickers()
 const { setModules: setDemoModules } = useDemoActionModules()
+const { setWorkgroups: setDemoWorkgroups } = useDemoActionWorkgroups()
 const { joinTarget, clearJoinTarget } = useActionJoin()
 onBeforeUnmount(clearJoinTarget)
 
@@ -501,6 +503,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     helpersCount: null,
     participantsLabel: '',
     modules: formPayload.modules,
+    workgroups: formPayload.workgroups,
   }
 
   const validationError = validateActionWritePayload(payload, false)
@@ -515,6 +518,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       setStickers(newId, normalizedStickers)
     }
     setDemoModules(newId, formPayload.modules)
+    setDemoWorkgroups(newId, formPayload.workgroups ?? [])
     demoCreatedActions.value = [
       ...demoCreatedActions.value,
       {

@@ -46,6 +46,7 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -131,6 +132,7 @@ export interface PlanerDrawerBlock {
   recipeId?: string
   recipeName?: string
   recipeIds?: string[]
+  noRecipe?: boolean
   notesHtml?: string
   attachments?: PlanerBlockAttachment[]
   materials?: PlanerBlockMaterial[]
@@ -351,6 +353,7 @@ function serializeBlockForSync(block: PlanerDrawerBlock): string {
     workgroupId: block.workgroupId ?? null,
     recipeId: block.recipeId ?? null,
     recipeIds: block.recipeIds ?? (block.recipeId ? [block.recipeId] : []),
+    noRecipe: block.noRecipe === true,
     notesHtml: block.notesHtml ?? '',
     attachments: (block.attachments ?? []).map(a => ({
       id: a.id,
@@ -1177,6 +1180,7 @@ const draftRecipeIds = computed<string[]>(() => {
   if (draft.value.recipeIds?.length) return draft.value.recipeIds
   return draft.value.recipeId ? [draft.value.recipeId] : []
 })
+const isWithoutRecipe = computed(() => draftRecipeIds.value.length === 0 && draft.value?.noRecipe === true)
 
 const selectedRecipes = computed<RecipeOption[]>(() =>
   draftRecipeIds.value
@@ -1223,10 +1227,19 @@ function syncDraftRecipes(nextIds: string[]) {
     .map(id => availableRecipes.value.find(r => r.id === id))
     .filter((r): r is RecipeOption => Boolean(r))
   draft.value.recipeIds = uniqueIds
+  if (uniqueIds.length > 0) draft.value.noRecipe = false
   draft.value.recipeId = uniqueIds[0]
   draft.value.recipeName = resolved.length > 0
     ? resolved.map(r => r.name).join(', ')
     : undefined
+  emitUpdate()
+}
+
+function setNoRecipe(value: boolean | 'indeterminate') {
+  if (!draft.value) return
+  draft.value.noRecipe = value === true
+  recipeOpen.value = false
+  recipeQuery.value = ''
   emitUpdate()
 }
 
@@ -2053,6 +2066,7 @@ function confirmDelete() {
                   :recipes="availableRecipes"
                   :selected-ids="draftRecipeIds"
                   multiple
+                  :disabled="isWithoutRecipe"
                   :placeholder="selectedRecipes.length > 0 ? 'Weiteres Rezept hinzufügen …' : 'Rezept suchen …'"
                   @toggle="toggleRecipe"
                 />
@@ -2060,12 +2074,25 @@ function confirmDelete() {
                   type="button"
                   variant="outline"
                   class="shrink-0"
+                  :disabled="isWithoutRecipe"
                   @click="recipeModalOpen = true"
                 >
                   <Plus class="size-4" />
                   Neues Rezept
                 </Button>
               </div>
+
+              <label
+                v-if="selectedRecipes.length === 0"
+                class="flex w-fit cursor-pointer items-center gap-3 text-sm font-medium leading-5 text-foreground md:gap-2"
+              >
+                <Checkbox
+                  :model-value="isWithoutRecipe"
+                  class="size-5 md:size-4"
+                  @update:model-value="setNoRecipe"
+                />
+                Ohne Rezept
+              </label>
 
               <!-- Unified compact recipe cards (collapsed ingredients by default) -->
               <div

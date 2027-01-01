@@ -39,6 +39,7 @@ import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
 import { PLANER_TIME_BOUNDS, resolvePeopleUserIds } from './planerConfig'
+import PlanerDayStatus from './PlanerDayStatus.vue'
 import PlanerBlock, {
   type PlanerBlockIndicatorTab,
   type PlanerBlockSize,
@@ -128,7 +129,14 @@ const {
   uploadBlockAttachment,
   createBlockLinkAttachment,
   archiveBlockAttachment,
+  finishedDays,
+  setDayDone,
 } = useActionPlaner()
+
+async function handleDayDone(dayId: string, done: boolean) {
+  const outcome = await setDayDone(dayId, done)
+  if (outcome.status === 'error') toast.error(outcome.error ?? 'Der Tag konnte nicht gespeichert werden.')
+}
 
 const currentUserName = computed(() =>
   [user.value.firstName, user.value.lastName].filter(Boolean).join(' ').trim() || user.value.email || '',
@@ -168,6 +176,7 @@ function buildWritePayload(
     workgroupId?: string | null
     recipeId?: string
     recipeIds?: string[]
+    noRecipe?: boolean
     notesHtml?: string
     preferredCol?: number
     revision?: number
@@ -212,6 +221,7 @@ function buildWritePayload(
     workgroupId: source.workgroupId && isUnsignedBigIntId(source.workgroupId) ? source.workgroupId : null,
     recipeId,
     recipeIds,
+    noRecipe: source.noRecipe === true,
     notesHtml: source.notesHtml ?? null,
     preferredCol: source.preferredCol ?? null,
     revision: options.includeRevision ? source.revision : undefined,
@@ -752,6 +762,7 @@ function cloneEvents(list: PlanerEvent[]): PlanerEvent[] {
     people: [...ev.people],
     peopleUserIds: ev.peopleUserIds ? [...ev.peopleUserIds] : undefined,
     recipeIds: ev.recipeIds ? [...ev.recipeIds] : undefined,
+    noRecipe: ev.noRecipe,
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : undefined,
     materials: ev.materials ? ev.materials.map(m => ({ ...m })) : undefined,
   }))
@@ -990,6 +1001,7 @@ const editDrawerBlock = computed<PlanerDrawerBlock | null>(() => {
     recipeId: ev.recipeId,
     recipeName: ev.recipeName,
     recipeIds: ev.recipeIds ? [...ev.recipeIds] : (ev.recipeId ? [ev.recipeId] : undefined),
+    noRecipe: ev.noRecipe,
     notesHtml: ev.notesHtml ?? '',
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : [],
     materials: ev.materials
@@ -1197,6 +1209,7 @@ function handleUpdateDrawerBlock(payload: PlanerDrawerBlock) {
           recipeId: payload.recipeId,
           recipeName: payload.recipeName,
           recipeIds: payload.recipeIds ? [...payload.recipeIds] : undefined,
+          noRecipe: payload.noRecipe,
           notesHtml: payload.notesHtml,
           attachments: payload.attachments?.map(a => ({ ...a })),
           materials: payload.materials?.map(m => ({ ...m })),
@@ -1255,6 +1268,7 @@ async function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
       recipeId: payload.recipeId,
       recipeName: payload.recipeName,
       recipeIds: payload.recipeIds ? [...payload.recipeIds] : undefined,
+      noRecipe: payload.noRecipe,
       notesHtml: payload.notesHtml,
       attachments: payload.attachments?.map(a => ({ ...a })),
       materials: payload.materials?.map(m => ({ ...m })),
@@ -1391,6 +1405,7 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
           peopleUserIds: payload.peopleUserIds,
           recipeId: modalRecipeIds[0],
           recipeIds: modalRecipeIds,
+          noRecipe: payload.noRecipe,
         },
         { includeRevision: true },
       )
@@ -1423,6 +1438,7 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       peopleUserIds: payload.peopleUserIds,
       recipeId: modalRecipeIds[0],
       recipeIds: modalRecipeIds,
+      noRecipe: payload.noRecipe,
     })
     const outcome = await createBlock(writePayload)
     if (outcome.status === 'error') {
@@ -1451,6 +1467,7 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
             recipeId: modalRecipeIds[0],
             recipeName: payload.recipeName,
             recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
+            noRecipe: payload.noRecipe,
           }
         : ev
     )))
@@ -1471,6 +1488,7 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       recipeId: modalRecipeIds[0],
       recipeName: payload.recipeName,
       recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
+      noRecipe: payload.noRecipe,
     },
   ])
 }
@@ -1504,6 +1522,7 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
       recipeId: modalRecipeIds[0],
       recipeName: payload.recipeName,
       recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : [],
+      noRecipe: payload.noRecipe,
       notesHtml: '',
       attachments: [],
       materials: [],
@@ -1529,6 +1548,7 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
             recipeId: modalRecipeIds[0],
             recipeName: payload.recipeName,
             recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
+            noRecipe: payload.noRecipe,
           }
         : ev
     )))
@@ -1549,6 +1569,7 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
         recipeId: modalRecipeIds[0],
         recipeName: payload.recipeName,
         recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
+        noRecipe: payload.noRecipe,
       },
     ])
   }
@@ -1646,6 +1667,7 @@ async function duplicateEventsByIds(ids: string[]) {
     people: [...ev.people],
     peopleUserIds: ev.peopleUserIds ? [...ev.peopleUserIds] : undefined,
     recipeIds: ev.recipeIds ? [...ev.recipeIds] : undefined,
+    noRecipe: ev.noRecipe,
     attachments: ev.attachments ? ev.attachments.map(a => ({ ...a })) : undefined,
     materials: ev.materials ? ev.materials.map(m => ({ ...m })) : undefined,
     preferredCol: undefined,
@@ -3194,9 +3216,16 @@ onBeforeUnmount(() => {
         v-if="activeMobileDay"
         class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-background px-5"
       >
-        <span class="text-sm font-semibold leading-5 text-foreground">
-          {{ activeMobileDay.label }}
-        </span>
+        <div class="flex items-center gap-1">
+          <span class="text-sm font-semibold leading-5 text-foreground">
+            {{ activeMobileDay.label }}
+          </span>
+          <PlanerDayStatus
+            :day-label="activeMobileDay.label"
+            :done="finishedDays.has(activeMobileDay.id)"
+            @update:done="handleDayDone(activeMobileDay.id, $event)"
+          />
+        </div>
         <span class="text-xs font-normal leading-4 text-muted-foreground">
           Tag {{ activeMobileDay.dayNumber }} · {{ activeMobileDay.date }}
         </span>
@@ -3349,9 +3378,17 @@ onBeforeUnmount(() => {
                 {{ day.dayNumber }}
               </span>
               <div class="min-w-0">
-                <p class="truncate text-sm font-medium leading-5">
-                  {{ day.label }}
-                </p>
+                <div class="flex items-center gap-2">
+                  <p class="truncate text-sm font-medium leading-5">
+                    {{ day.label }}
+                  </p>
+                  <PlanerDayStatus
+                    v-if="finishedDays.has(day.id)"
+                    :day-label="day.label"
+                    done
+                    readonly
+                  />
+                </div>
                 <p class="text-xs leading-4 text-muted-foreground">
                   {{ day.date }}
                 </p>
@@ -3404,9 +3441,16 @@ onBeforeUnmount(() => {
               class="flex h-[38px] min-w-[220px] flex-1 items-center justify-between border-r border-border bg-background px-5 last:border-r-0"
               :style="dayColumnStyle"
             >
-              <span class="text-sm font-semibold leading-5 text-foreground">
-                {{ day.label }}
-              </span>
+              <div class="flex items-center gap-1">
+                <span class="text-sm font-semibold leading-5 text-foreground">
+                  {{ day.label }}
+                </span>
+                <PlanerDayStatus
+                  :day-label="day.label"
+                  :done="finishedDays.has(day.id)"
+                  @update:done="handleDayDone(day.id, $event)"
+                />
+              </div>
               <span class="text-xs font-normal leading-4 text-muted-foreground">
                 <template v-if="hasOverflowDays">
                   Tag {{ day.dayNumber }} · {{ day.date }}

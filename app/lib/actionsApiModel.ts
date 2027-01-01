@@ -266,7 +266,17 @@ export interface ActionWritePayload {
   participantMembers?: ActionParticipantMemberApiDto[]
   /** Fehlt die Auswahl, bleibt sie unverändert (beim Anlegen: alle) */
   modules?: ActionModuleKey[]
+  /** Nur beim Anlegen; die AK-Leitung kommt immer dazu */
+  workgroups?: ActionNewWorkgroup[]
   revision?: number
+}
+
+export type ActionWorkgroupResponsibility = 'kitchen' | 'program' | 'material'
+
+export interface ActionNewWorkgroup {
+  name: string
+  icon: string
+  responsibility?: ActionWorkgroupResponsibility
 }
 
 export interface ActionWorkgroupWritePayload {

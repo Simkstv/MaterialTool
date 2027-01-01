@@ -30,6 +30,7 @@ const props = withDefaults(defineProps<{
   ariaLabel?: string
   emptyText?: string
   maxHeight?: string
+  disabled?: boolean
 }>(), {
   selectedId: undefined,
   selectedIds: () => [],
@@ -38,6 +39,7 @@ const props = withDefaults(defineProps<{
   ariaLabel: 'Rezept suchen',
   emptyText: 'Keine Rezepte gefunden',
   maxHeight: '240px',
+  disabled: false,
 })
 
 const emit = defineEmits<{
@@ -97,6 +99,7 @@ function handleSelect(recipe: RecipeOption) {
         type="button"
         variant="outline"
         size="icon"
+        :disabled="props.disabled"
         :aria-label="props.ariaLabel"
       >
         <Search class="size-4" />
@@ -185,12 +188,13 @@ function handleSelect(recipe: RecipeOption) {
       <div
         ref="anchorRef"
         class="flex-1"
-        @click="open = true"
+        @click="open = !props.disabled"
       >
         <SearchInput
           v-model="query"
           :placeholder="props.placeholder"
           :aria-label="props.ariaLabel"
+          :disabled="props.disabled"
           @focus="open = true"
         />
       </div>

@@ -7,8 +7,10 @@ import {
   Trash2,
   UserMinus,
 } from '@lucide/vue'
+import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionTaskOverview from '@/components/aktionen/ActionTaskOverview.vue'
 import PlanerAttachments, { type PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
 import PlanerPeopleList from '@/components/aktionen/PlanerPeopleList.vue'
 import ActionWorkgroupForm, { AK_ICON_OPTIONS, getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
@@ -18,13 +20,10 @@ import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
-import { useDemoInbox } from '@/composables/useDemoInbox'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -40,18 +39,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { formatFileSize } from '@/lib/format'
 import type { ActionItem } from '@/lib/actionsData'
 import { cn } from '@/lib/utils'
-
-export interface ActionOverviewTodo {
-  id: string
-  title: string
-  done: boolean
-  dueDate?: string | null
-}
 
 const props = withDefaults(defineProps<{
   actionTitle: string
@@ -61,7 +52,6 @@ const props = withDefaults(defineProps<{
   acceptedAttachments?: string
   maxAttachmentBytes?: number
   isUploadingAttachment?: boolean
-  todos?: ActionOverviewTodo[]
   canManagePeople?: boolean
 }>(), {
   actionCard: undefined,
@@ -70,9 +60,11 @@ const props = withDefaults(defineProps<{
   acceptedAttachments: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,.gif',
   maxAttachmentBytes: 5 * 1024 * 1024,
   isUploadingAttachment: false,
-  todos: undefined,
   canManagePeople: true,
 })
+
+// Mobil stehen die Aufgaben ganz oben, sonst unter der Aktionskarte
+const isMobile = useMediaQuery('(max-width: 767px)')
 
 const emit = defineEmits<{
   editCard: []
@@ -87,9 +79,6 @@ const emit = defineEmits<{
   filesRejected: [files: File[]]
   addLink: [attachment: PlanerAttachment]
   removeAttachment: [attachmentId: string]
-  createTodo: [title: string]
-  toggleTodo: [payload: { id: string, done: boolean }]
-  removeTodo: [id: string]
 }>()
 
 // ---------------------------------------------------------------------------
@@ -565,81 +554,6 @@ function handleRemoveAttachment(id: string) {
   mockAttachments.value = mockAttachments.value.filter(item => item.id !== id)
 }
 
-// ---------------------------------------------------------------------------
-// Eigene Aufgaben der Aktion
-// ---------------------------------------------------------------------------
-const route = useRoute()
-const demoInbox = useDemoInbox()
-
-const currentDemoActionId = computed(() => {
-  const param = route.params.id
-  return typeof param === 'string' && param.trim() ? param.trim() : 'sommerlager-2027'
-})
-
-const displayedTodos = computed<ActionOverviewTodo[]>(() => {
-  if (props.live) return props.todos ?? []
-  return demoInbox.getCustomTasks(currentDemoActionId.value).map(task => ({
-    id: task.id,
-    title: task.title,
-    done: task.status === 'done',
-  }))
-})
-
-const completedTodoCount = computed(() => displayedTodos.value.filter(item => item.done).length)
-const todoProgressPercent = computed(() =>
-  displayedTodos.value.length === 0 ? 0 : Math.round((completedTodoCount.value / displayedTodos.value.length) * 100),
-)
-
-const isAddingTodo = ref(false)
-const newTodoDraft = ref('')
-const newTodoInputRef = ref<{ $el?: HTMLElement } | null>(null)
-
-function startAddTodo() {
-  isAddingTodo.value = true
-  newTodoDraft.value = ''
-  nextTick(() => {
-    const input = newTodoInputRef.value?.$el?.querySelector('input') ?? newTodoInputRef.value?.$el
-    if (input instanceof HTMLInputElement) input.focus()
-  })
-}
-
-function submitNewTodo() {
-  const trimmed = newTodoDraft.value.trim()
-  if (!trimmed) {
-    isAddingTodo.value = false
-    return
-  }
-  if (props.live) {
-    emit('createTodo', trimmed)
-  }
-  else {
-    demoInbox.addCustomTask(currentDemoActionId.value, props.actionTitle || 'Aktion', trimmed)
-  }
-  newTodoDraft.value = ''
-  isAddingTodo.value = false
-}
-
-function cancelAddTodo() {
-  newTodoDraft.value = ''
-  isAddingTodo.value = false
-}
-
-function removeTodo(id: string) {
-  if (props.live) {
-    emit('removeTodo', id)
-    return
-  }
-  demoInbox.removeTask(id)
-}
-
-function toggleTodo(id: string, checked: boolean | 'indeterminate') {
-  const done = checked === true
-  if (props.live) {
-    emit('toggleTodo', { id, done })
-    return
-  }
-  demoInbox.setTaskDone(id, done)
-}
 </script>
 
 <template>
@@ -648,6 +562,10 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
       <!-- Linke Spalte: zentrierter max-w-Container -->
       <div class="flex min-w-0 flex-1 flex-col items-center lg:px-10 lg:pt-6 xl:px-16">
         <div class="flex w-full max-w-[740px] flex-col gap-8">
+        <div v-if="isMobile" class="flex flex-col gap-4">
+          <ActionTaskOverview variant="mobile" />
+        </div>
+
         <!-- 2. Leitende & Helfende (AKs) -->
         <section class="flex flex-col gap-2.5">
           <div :class="cn('flex flex-wrap items-center justify-between gap-2', dragState && 'pointer-events-none select-none')">
@@ -1007,112 +925,7 @@ function toggleTodo(id: string, checked: boolean | 'indeterminate') {
         </span>
       </button>
 
-      <!-- ToDos -->
-      <Card
-        variant="tonal"
-        class="gap-3 p-4"
-      >
-        <section class="flex flex-col gap-3">
-        <div class="flex items-center gap-3">
-          <h2 class="shrink-0 text-sm font-medium leading-5 text-muted-foreground">
-            ToDos
-          </h2>
-
-          <Progress
-            :model-value="todoProgressPercent"
-            variant="success"
-            size="xs"
-            class="min-w-0 flex-1"
-            :aria-label="`${completedTodoCount} von ${displayedTodos.length} ToDos erledigt`"
-          />
-
-          <span class="shrink-0 text-xs font-medium leading-4 text-muted-foreground tabular-nums">
-            {{ completedTodoCount }}/{{ displayedTodos.length }}
-          </span>
-        </div>
-
-        <div class="flex flex-col">
-          <div class="flex flex-col divide-y divide-border/70">
-            <div
-              v-for="todo in displayedTodos"
-              :key="todo.id"
-              class="group/todo flex min-h-10 items-center justify-between gap-3 py-1.5"
-            >
-              <label
-                :for="`overview-todo-${todo.id}`"
-                class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
-              >
-                <Checkbox
-                  :id="`overview-todo-${todo.id}`"
-                  :model-value="todo.done"
-                  @update:model-value="(val) => toggleTodo(todo.id, val)"
-                />
-                <span class="flex min-w-0 flex-1 flex-col">
-                  <span
-                    :class="cn(
-                      'truncate text-[13px] font-medium leading-4.5',
-                      todo.done ? 'text-muted-foreground line-through' : 'text-foreground',
-                    )"
-                  >
-                    {{ todo.title }}
-                  </span>
-                  <span
-                    v-if="todo.dueDate"
-                    class="text-[11px] leading-3.5 text-muted-foreground tabular-nums"
-                  >
-                    Fällig: {{ todo.dueDate }}
-                  </span>
-                </span>
-              </label>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                class="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/todo:opacity-100 hover:text-destructive focus-visible:opacity-100"
-                :aria-label="`${todo.title} löschen`"
-                @click="removeTodo(todo.id)"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
-
-            <!-- Inline neues ToDo eingeben (Enter oder Blur speichert, Escape bricht ab) -->
-            <form
-              v-if="isAddingTodo"
-              class="flex h-10 items-center gap-2"
-              @submit.prevent="submitNewTodo"
-            >
-              <Input
-                ref="newTodoInputRef"
-                v-model="newTodoDraft"
-                placeholder="Aufgabe eingeben …"
-                aria-label="Neue Aufgabe"
-                class="h-full flex-1 rounded-none border-transparent bg-transparent px-0 py-0 text-[13px] font-medium shadow-none [--field-focus-width:0px] dark:bg-transparent"
-                @blur="submitNewTodo"
-                @keydown.esc.prevent="cancelAddTodo"
-              />
-            </form>
-          </div>
-
-          <div
-            v-if="!isAddingTodo"
-            class="mt-1.5"
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="w-fit"
-              @click="startAddTodo"
-            >
-              <Plus class="size-4" />
-              ToDo hinzufügen
-            </Button>
-          </div>
-        </div>
-        </section>
-      </Card>
+      <ActionTaskOverview v-if="!isMobile" variant="desktop" />
     </aside>
 
     <!-- Floating Wiggle Drag-Preview (wie in ActionPlaner & DraggableRowList) -->

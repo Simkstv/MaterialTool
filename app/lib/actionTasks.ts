@@ -100,16 +100,94 @@ export interface ActionTaskGroups {
   done: ActionTask[]
 }
 
+/** Das Neueste zuerst */
+function completedActionTasks(tasks: readonly ActionTask[]): ActionTask[] {
+  const completedTime = (task: ActionTask) => task.completedAt ? Date.parse(task.completedAt) : 0
+  return tasks.filter(task => task.status === 'done').sort((a, b) => completedTime(b) - completedTime(a))
+}
+
 /** Innerhalb der Gruppen gilt die Reihenfolge des Servers; Erledigtes steht mit dem Neuesten zuerst. */
 export function groupActionTasks(tasks: readonly ActionTask[]): ActionTaskGroups {
   const open = tasks.filter(task => task.status !== 'done')
-  const completedTime = (task: ActionTask) => task.completedAt ? Date.parse(task.completedAt) : 0
   return {
     now: open.filter(task => task.kind === 'auto' && task.status === 'now'),
     custom: open.filter(task => task.kind === 'custom'),
     later: open.filter(task => task.kind === 'auto' && task.status === 'later'),
-    done: tasks.filter(task => task.status === 'done').sort((a, b) => completedTime(b) - completedTime(a)),
+    done: completedActionTasks(tasks),
   }
+}
+
+export interface ActionTaskSection {
+  title: string
+  tasks: ActionTask[]
+}
+
+/** Aufgaben einer einzelnen Aktion: Offenes nach AK, danach eigene Aufgaben, Erledigtes extra. */
+export function groupActionTasksByWorkgroup(tasks: readonly ActionTask[]): { open: ActionTaskSection[], done: ActionTask[] } {
+  const sections = new Map<string, ActionTask[]>()
+  const custom: ActionTask[] = []
+  for (const task of tasks) {
+    if (task.status === 'done') continue
+    if (task.kind === 'custom') {
+      custom.push(task)
+      continue
+    }
+    const title = task.workgroupName ?? 'AK Leitung'
+    sections.set(title, [...(sections.get(title) ?? []), task])
+  }
+  const open = [...sections].map(([title, entries]) => ({ title, tasks: entries }))
+  if (custom.length > 0) open.push({ title: 'Eigene Aufgaben', tasks: custom })
+  return { open, done: completedActionTasks(tasks) }
+}
+
+const PROGRESS_UNITS: Record<string, [singular: string, plural: string]> = {
+  schedule: ['Tag', 'Tagen'],
+  recipes: ['Mahlzeit', 'Mahlzeiten'],
+  shopping: ['Rezept', 'Rezepten'],
+}
+
+function formatTaskProgress(task: ActionTask): string | null {
+  const unit = PROGRESS_UNITS[task.taskKey ?? '']
+  if (!unit || !task.progress || task.progress.total === 0) return task.progressLabel
+  const { current, total } = task.progress
+  return `${current} von ${total} ${total === 1 ? unit[0] : unit[1]}`
+}
+
+/** Zweite Zeile einer Aufgabe innerhalb ihrer Aktion */
+export function formatTaskStatusLine(task: ActionTask): string | undefined {
+  const formatDay = (value: string) => formatDateDe(value, { day: 'numeric', month: 'long' })
+  if (task.status === 'done') return task.completedAt ? `Erledigt am ${formatDay(task.completedAt)}` : 'Erledigt'
+  if (task.kind === 'auto' && task.status === 'now') {
+    return ['Jetzt dran', formatTaskProgress(task)].filter(Boolean).join(' · ')
+  }
+  return task.targetDate ? `bis ${formatDay(task.targetDate)}` : undefined
+}
+
+export interface ActionTaskSuccess {
+  /** `action` oder die ID des AKs */
+  key: string
+  title: string
+}
+
+/** Wer vor dem Beginn mit allem fertig ist. Die Rückgabe kommt erst nach der Aktion und zählt nicht mit. */
+export function listActionTaskSuccesses(tasks: readonly ActionTask[], actionTitle: string): ActionTaskSuccess[] {
+  const relevant = tasks.filter(task => task.taskKey !== 'return')
+  const isReady = (entries: readonly ActionTask[]) =>
+    entries.some(task => task.kind === 'auto') && entries.every(task => task.status === 'done')
+  const successes: ActionTaskSuccess[] = []
+  if (isReady(relevant)) {
+    successes.push({ key: 'action', title: `${actionTitle.replace(/\s+\d{4}$/, '')} ist startklar!` })
+  }
+  const workgroups = new Map<string, string>()
+  for (const task of relevant) {
+    if (task.workgroupId && task.workgroupName) workgroups.set(task.workgroupId, task.workgroupName)
+  }
+  for (const [id, name] of workgroups) {
+    if (isReady(relevant.filter(task => task.workgroupId === id))) {
+      successes.push({ key: id, title: `${name} ist startklar!` })
+    }
+  }
+  return successes
 }
 
 export function countActionTasks(tasks: readonly ActionTask[]): { done: number, total: number } {

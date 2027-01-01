@@ -189,7 +189,7 @@ export const actionApi = {
   async setAutoTaskStatus(
     organizationId: string,
     actionId: string,
-    taskKey: 'print' | 'material' | 'return',
+    taskKey: string,
     status: 'done' | 'not_needed' | null,
   ): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/auto-tasks/${taskKey}`, {
