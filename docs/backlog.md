@@ -210,6 +210,41 @@ Die Dokumente unterscheiden nachgewiesenen Ist-Stand, Soll-Regeln und offene Ent
 
 Definition of Done: Ist-Stand und Befund dokumentiert; erforderliche Korrektur umgesetzt; positive und negative Sicherheitstests bestanden; unabhängiges Review und Regressionstests durchgeführt; AGENTS.md und bei UI-Änderungen docs/design-language.md eingehalten; Änderungen dokumentiert und nach Freigabe in Git übernommen. Bereits vorhandene Schutzmaßnahmen können nach belegter Prüfung ohne Codeänderung abgenommen werden.
 
-# P0 - QR-Scanner & Schadensmeldungen Flow erstellen und umsetzen.
+## P0 - QR-Scanner & Schadensmeldungen Flow erstellen und umsetzen. @benni
 
-# P1 - Stammes- und Toolverwaltung Sortieren
+# P1 – Stammes- und Toolverwaltung
+## P1.1 – Stammesverwaltung
+- [ ] Bestehende Verwaltungsbereiche hinsichtlich ihrer Zuständigkeiten überprüfen und neu strukturieren.
+- [ ] Stammesdaten und Organisationseinstellungen zusammenführen.
+- [ ] Mitgliederverwaltung und Account-Anfragen sinnvoll gruppieren.
+- [ ] Rollen- und Berechtigungsverwaltung zusammenführen.
+- [ ] Stammdatenverwaltung übersichtlich strukturieren.
+- [ ] Organisationsbezogenes Audit-Log integrieren.
+- [ ] Aktuell ausgewählte Organisation eindeutig kenntlich machen.
+## P1.2 – Toolverwaltung
+- [ ] Globale Systemeinstellungen strukturieren.
+- [ ] Plattformbranding, Logo und Favicon zentral verwalten.
+- [ ] Stammesverwaltung auf Plattformebene in „Organisationsverwaltung“ umbenennen, um Verwechslungen zu vermeiden.
+- [ ] Plattformweite Benutzerverwaltung strukturieren.
+- [ ] Account- und Organisationsanfragen sinnvoll gruppieren.
+- [ ] Globale Inhaltsverwaltung überprüfen und strukturieren.
+- [ ] Plattformweites Audit-Log integrieren.
+## P1.3 – Übergreifende Anforderungen
+- [ ] Zuständigkeiten und Berechtigungen beider Verwaltungsbereiche eindeutig voneinander abgrenzen.
+- [ ] Doppelte Funktionen identifizieren und auf ihre Notwendigkeit überprüfen.
+- [ ] Navigation, Tabs und Seitenstruktur vereinheitlichen.
+- [ ] Frontend, Backend und Berechtigungsprüfungen abgleichen.
+- [ ] Bestehende Funktionen durch Regressionstests absichern.
+- [ ] Kompatibilität mit P2 – Sicherheit 2.0 sicherstellen.
+
+
+## P2 – Sicherheit 2.0
+- [ ] Datenschutz- und Sicherheitshinweis: Verpflichtende Kenntnisnahme der Datenschutz- und Vertraulichkeitspflichten durch Plattform- und Organisationsadministratoren bei erstmaliger Rollenzuweisung sowie bei Änderungen des Hinweises.
+- [ ] Organisationsübergreifende Zugriffswarnung: Warnmodal für Plattformadministratoren beim Zugriff auf Organisationen außerhalb ihrer persönlichen Zuweisung.
+- [ ] Verpflichtende Zugriffsbegründung: Angabe eines nachvollziehbaren dienstlichen Grundes vor der Zugriffsfreigabe.
+- [ ] Temporäre Zugriffsfreigabe: Zeitlich begrenzter, organisationsbezogener Zugriff mit serverseitiger Berechtigungsprüfung.
+- [ ] Erweitertes Audit-Logging: Protokollierung organisationsübergreifender Zugriffe sowie durchgeführter Lese-, Änderungs- und Löschvorgänge.
+- [ ] Benachrichtigung: Automatische systeminterne Benachrichtigung der zuständigen Organisationsadministratoren über organisationsfremde administrative Zugriffe einschließlich Zugriffsgrund und Zeitpunkt.
+- [ ] Zugriffshistorie: Organisationsbezogene Einsicht in die protokollierten administrativen Aktivitäten.
+- [ ] Datenschutzgerechte Protokollierung: Festlegung von Aufbewahrungsfristen, Einsichtsberechtigungen und Schutz vor nachträglicher Manipulation.
+- [ ] Sicherheits- und Regressionstests: Überprüfung der Berechtigungsgrenzen, Zugriffsfreigaben, Protokollierung und Benachrichtigungen.
