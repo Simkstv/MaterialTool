@@ -418,9 +418,12 @@ const isModal = computed(() => props.mode === 'modal')
 const { canAccessRoute } = usePermissions()
 const canOpenToolAdministration = computed(() => canAccessRoute('/toolverwaltung'))
 
-async function openToolAdministration() {
+// Auf dem Handy gibt es keine Sidebar, deshalb führt das Profil dorthin.
+const canOpenOrganizationAdministration = computed(() => canAccessRoute('/admin'))
+
+async function openAdministration(path: '/admin' | '/toolverwaltung') {
   emit('close')
-  await navigateTo('/toolverwaltung')
+  await navigateTo(path)
 }
 
 async function handleLogout() {
@@ -549,15 +552,25 @@ async function handleLogout() {
 
       <!-- Tool-Verwaltung & Abmelden im Sidebar-Footer -->
       <div
-        v-if="canOpenToolAdministration || !frontendOnly"
+        v-if="canOpenOrganizationAdministration || canOpenToolAdministration || !frontendOnly"
         class="mt-auto flex flex-col gap-1 pt-2"
       >
         <MobileListWrapper class="md:hidden">
           <MobileListItem
+            v-if="canOpenOrganizationAdministration"
+            type="chevron"
+            label="Stammesverwaltung"
+            @click="openAdministration('/admin')"
+          >
+            <template #leading>
+              <Users class="size-[18px] shrink-0" aria-hidden="true" />
+            </template>
+          </MobileListItem>
+          <MobileListItem
             v-if="canOpenToolAdministration"
             type="chevron"
             label="Tool-Verwaltung"
-            @click="openToolAdministration"
+            @click="openAdministration('/toolverwaltung')"
           >
             <template #leading>
               <Wrench class="size-[18px] shrink-0" aria-hidden="true" />
@@ -581,7 +594,7 @@ async function handleLogout() {
           variant="outline"
           size="sm"
           class="hidden w-full justify-start gap-2.5 md:inline-flex md:px-2.5"
-          @click="openToolAdministration"
+          @click="openAdministration('/toolverwaltung')"
         >
           <Wrench class="size-4" aria-hidden="true" />
           Tool-Verwaltung

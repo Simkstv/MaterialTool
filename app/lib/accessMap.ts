@@ -61,7 +61,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/damages': { scope: 'organization', permissions: ['Damage.view'] },
   '/inventur': { scope: 'organization', permissions: ['Inventory.view'] },
 
-  // Stammesverwaltung: eine Seite, deren Tabs (organizationAdminTabs) jeweils
+  // Stammesverwaltung: eine Seite, deren Bereiche (administrationTabs) jeweils
   // die Regel ihres früheren Einzelpfads behalten.
   '/admin': {
     scope: 'organization',
@@ -83,7 +83,8 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 
-  // Tool-Verwaltung (nur über das Account-Fenster erreichbar, nicht in der Sidebar)
+  // Tool-Verwaltung (nur über das Account-Fenster erreichbar, nicht in der Sidebar).
+  // Auch hier sind die Unterpfade Zugriffsregeln der Bereiche, keine eigenen Seiten.
 
   '/toolverwaltung': {
     scope: 'platform',

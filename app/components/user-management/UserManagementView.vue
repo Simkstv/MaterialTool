@@ -21,11 +21,9 @@ import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/use
 
 const props = defineProps<{ scope: 'platform' | 'organization' }>()
 const { user, activeOrganizationId } = useCurrentUser()
-const { canAccessRoute } = usePermissions()
 const route = useRoute()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
-const canAccessStammAdmin = computed(() => canAccessRoute('/toolverwaltung/StammAdministration'))
 const organizations = ref<ManagedOrganization[]>([])
 const selectedOrg = ref('')
 const organizationId = computed(() => platform.value ? undefined : selectedOrg.value || undefined)
@@ -182,7 +180,6 @@ async function confirm() {
         <SearchInput v-model="search" placeholder="Name oder E-Mail suchen …" :disabled="loading || saving" @keydown.enter="runSearch" />
         <Button variant="outline" :disabled="loading || saving" @click="runSearch">Suchen</Button>
       </div>
-      <Button v-if="platform && canAccessStammAdmin && organizations.length" variant="outline" as-child><NuxtLink to="/toolverwaltung/StammAdministration">Organisationen verwalten</NuxtLink></Button>
       <Button v-if="canManage" :disabled="loading || saving" @click="openCreate"><Plus class="size-4" /> Benutzer anlegen</Button>
     </div>
     <p v-if="organizationError" role="alert" class="text-sm text-destructive">

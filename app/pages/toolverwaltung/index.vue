@@ -1,61 +1,39 @@
 <script setup lang="ts">
-import { Building2, FileText, HousePlus, Settings, Shield, UserPlus, Users } from '@lucide/vue'
+import { computed, ref } from 'vue'
+import AccountRequestsView from '@/components/administration/AccountRequestsView.vue'
+import AdministrationPage from '@/components/administration/AdministrationPage.vue'
+import AuditLogView from '@/components/administration/AuditLogView.vue'
+import PlatformContentPanel from '@/components/administration/PlatformContentPanel.vue'
+import PlatformOrganizationsPanel from '@/components/administration/PlatformOrganizationsPanel.vue'
+import PlatformSystemPanel from '@/components/administration/PlatformSystemPanel.vue'
+import UserManagementView from '@/components/user-management/UserManagementView.vue'
+import { platformAdministration } from '@/lib/administrationTabs'
 
-import PageHeader from '@/components/common/PageHeader.vue'
-import AdministrationSections from '@/components/common/AdministrationSections.vue'
-
-const sections = [
-  {
-    title: 'Benutzerverwaltung',
-    description: 'Benutzerkonten anlegen, Plattformadministratoren verwalten und Konten sperren oder löschen.',
-    path: '/toolverwaltung/UserAdministration',
-    icon: Users,
-  },
-  {
-    title: 'Account-Anfragen',
-    description: 'Anfragen für einen Account in einer bestehenden Organisation genehmigen oder ablehnen.',
-    path: '/toolverwaltung/AccountRequests',
-    icon: UserPlus,
-  },
-  {
-    title: 'Organisationsanfragen',
-    description: 'Angefragte neue Organisationen genehmigen, ablehnen oder die Anfrage löschen.',
-    path: '/toolverwaltung/OrganizationRequests',
-    icon: HousePlus,
-  },
-  {
-    title: 'Organisationsverwaltung',
-    description: 'Verfügbare Stämme ansehen und ihre Mitglieder sowie Organisationsadministratoren verwalten.',
-    path: '/toolverwaltung/StammAdministration',
-    icon: Building2,
-  },
-  {
-    title: 'Tool-Verwaltung',
-    description: 'Globale Registrierungseinstellungen speichern und die Erreichbarkeit der Backend-API überprüfen.',
-    path: '/toolverwaltung/ToolAdministration',
-    icon: Settings,
-  },
-  {
-    title: 'Inhalte und Rechtstexte',
-    description: 'Programmdaten, Datenschutzerklärung, Nutzungsbedingungen und Impressum bearbeiten.',
-    path: '/toolverwaltung/ContentAdministration',
-    icon: FileText,
-  },
-  {
-    title: 'Änderungsprotokoll',
-    description: 'Globale und organisationsbezogene Protokolleinträge einsehen und filtern.',
-    path: '/toolverwaltung/AuditLog',
-    icon: Shield,
-  },
-] as const
-
+const { total, accounts, organizations, refresh } = usePendingPlatformRequestCount()
+const unsavedSections = ref<string[]>([])
+const badges = computed(() => ({
+  'anfragen': total.value || undefined,
+  'anfragen.accounts': accounts.value || undefined,
+  'anfragen.organisationen': organizations.value || undefined,
+  ...Object.fromEntries(unsavedSections.value.map(section => [`inhalte.${section}`, 'Ungespeichert'])),
+}))
 </script>
 
 <template>
-  <PageHeader
-    title="Administration"
-    meta="Verwalte VatiPlani, Organisationen und Benutzerkonten."
-  >
-    <AdministrationSections :sections="sections" />
-  </PageHeader>
+  <AdministrationPage title="Tool-Verwaltung" :area="platformAdministration" :badges="badges">
+    <template #default="{ tab, section }">
+      <PlatformOrganizationsPanel v-if="tab === 'organisationen'" />
+      <UserManagementView v-else-if="tab === 'benutzer'" scope="platform" />
+      <AccountRequestsView
+        v-else-if="tab === 'anfragen'"
+        :key="section"
+        :platform="true"
+        :new-organizations="section === 'organisationen'"
+        @changed="refresh"
+      />
+      <PlatformContentPanel v-else-if="tab === 'inhalte'" :section="section" @unsaved="unsavedSections = $event" />
+      <PlatformSystemPanel v-else-if="tab === 'system'" />
+      <AuditLogView v-else-if="tab === 'protokoll'" :platform="true" />
+    </template>
+  </AdministrationPage>
 </template>

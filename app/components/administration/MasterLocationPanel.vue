@@ -2,16 +2,12 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RefreshCw } from '@lucide/vue'
 import AppModal from '@/components/common/AppModal.vue'
-import MaterialPresetCatalogPanel from '@/components/administration/MaterialPresetCatalogPanel.vue'
-import IngredientCatalogPanel from '@/components/administration/IngredientCatalogPanel.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
-import { categories } from '@/components/material/materialConfig'
 import { masterLocationApi, validLocationName, type MasterLocation } from '@/services/masterLocationApi'
 
 const { user, activeOrganization, frontendOnly } = useCurrentUser()
@@ -118,18 +114,9 @@ onBeforeUnmount(reset)
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col gap-4 py-4">
+  <div class="flex min-h-0 flex-1 flex-col gap-4">
     <p v-if="!allowed" role="status" class="text-sm text-muted-foreground">Wähle eine Organisation mit Stammdaten-Leserechten und aktiver Backend-Verbindung.</p>
     <template v-else>
-      <Card variant="tonal">
-        <CardHeader><CardTitle>Materialkategorien</CardTitle></CardHeader>
-        <CardContent class="flex flex-wrap gap-2">
-          <Badge v-for="category in categories" :key="category.label" variant="secondary">{{ category.label }}</Badge>
-          <p class="w-full text-sm text-muted-foreground">Diese Kategorien sind systemweit fest definiert und nicht veränderbar.</p>
-        </CardContent>
-      </Card>
-      <MaterialPresetCatalogPanel :key="context ?? ''" />
-      <IngredientCatalogPanel :key="'ingredients:' + context" />
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-base font-semibold">Lagerorte</h2>
         <div class="flex flex-wrap items-center gap-2">
