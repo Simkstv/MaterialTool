@@ -46,6 +46,7 @@ public sealed record ActionSummaryDto(
   uint Revision,
   string CreatedAt,
   string UpdatedAt,
+  IReadOnlyList<string> Modules,
   bool IsAssigned = false,
   bool CanAccess = true
 );
@@ -66,6 +67,7 @@ public sealed record ActionWorkgroupDto(
   string Name,
   string Icon,
   string Kind,
+  string? Responsibility,
   bool IsProtected,
   uint Position,
   uint Revision,
@@ -84,6 +86,7 @@ public sealed record ActionTaskDto(
   string? DueDate,
   string? AssignedUserId,
   string? AssignedUserName,
+  string? WorkgroupId,
   uint Position,
   uint Revision,
   string CreatedAt,
@@ -170,6 +173,7 @@ public sealed record ActionDetailDto(
   uint Revision,
   string CreatedAt,
   string UpdatedAt,
+  IReadOnlyList<string> Modules,
   IReadOnlyList<ActionWorkgroupDto> Workgroups,
   IReadOnlyList<ActionTaskDto> Tasks,
   IReadOnlyList<ActionNoteDto> Notes,
@@ -233,6 +237,7 @@ public sealed class ActionWriteRequest
   public uint? HelpersCount { get; init; }
   public string? ParticipantsLabel { get; init; }
   public List<ActionParticipantMemberRequest?>? ParticipantMembers { get; init; }
+  public List<string?>? Modules { get; init; }
   public uint? Revision { get; init; }
 
   public ActionWriteValues Validate(bool updating)
@@ -263,6 +268,7 @@ public sealed class ActionWriteRequest
     var participantsLabel = ActionValidation.OptionalSingleLine(ParticipantsLabel, 80, "Das Teilnehmenden-Label darf maximal 80 Zeichen lang sein.");
     var stickers = ActionValidation.ValidateStickers(Stickers);
     var members = ActionValidation.ValidateParticipantMembers(ParticipantMembers);
+    var modules = Modules is null ? null : ActionModules.Parse(Modules);
 
     if (updating ? Revision is null or 0 : Revision.HasValue)
       throw new AppException(400, "INVALID_ACTION_REVISION", updating ? "Eine gültige Versionsnummer ist erforderlich." : "Beim Erstellen darf keine Versionsnummer übergeben werden.");
@@ -270,7 +276,7 @@ public sealed class ActionWriteRequest
     return new ActionWriteValues(
       title, startDate, endDate, scope, icon, color, stickers,
       locationName, locationAddress, LocationLat, LocationLon,
-      ParticipantsCount, HelpersCount, participantsLabel, members, Revision);
+      ParticipantsCount, HelpersCount, participantsLabel, members, modules, Revision);
   }
 }
 
@@ -290,8 +296,31 @@ public sealed record ActionWriteValues(
   uint? HelpersCount,
   string ParticipantsLabel,
   IReadOnlyList<ActionParticipantMemberDto> ParticipantMembers,
+  ActionModules? Modules,
   uint? Revision
 );
+
+// Bausteine, die eine Aktion nutzt. Fehlen sie in der Anfrage, bleiben sie unverändert (neu: alle an).
+public sealed record ActionModules(bool Planner, bool Shopping, bool Material)
+{
+  public static readonly ActionModules All = new(true, true, true);
+
+  public IReadOnlyList<string> ToKeys()
+  {
+    var keys = new List<string>(3);
+    if (Planner) keys.Add("planner");
+    if (Shopping) keys.Add("shopping");
+    if (Material) keys.Add("material");
+    return keys;
+  }
+
+  internal static ActionModules Parse(List<string?> raw)
+  {
+    if (raw.Count > 3 || raw.Distinct().Count() != raw.Count || raw.Any(key => key is not ("planner" or "shopping" or "material")))
+      throw new AppException(400, "INVALID_ACTION_MODULES", "Ungültige Auswahl der Module.");
+    return new ActionModules(raw.Contains("planner"), raw.Contains("shopping"), raw.Contains("material"));
+  }
+}
 
 public sealed class ActionWorkgroupWriteRequest
 {
@@ -302,6 +331,15 @@ public sealed class ActionWorkgroupWriteRequest
   public uint? Position { get; init; }
   public uint? Revision { get; init; }
 
+  // Fehlt das Feld, gilt der Name; ausdrücklich null entfernt die Zuständigkeit.
+  private readonly string? _responsibility;
+  private readonly bool _hasResponsibility;
+  public string? Responsibility
+  {
+    get => _responsibility;
+    init { _responsibility = value; _hasResponsibility = true; }
+  }
+
   public ActionWorkgroupWriteValues Validate(bool updating)
   {
     var name = ActionValidation.RequireSingleLine(Name, 1, 100, "Der Name des Arbeitskreises muss zwischen 1 und 100 Zeichen lang sein.");
@@ -310,7 +348,9 @@ public sealed class ActionWorkgroupWriteRequest
     var memberIds = MemberIds is null ? null : ActionValidation.ParseUserIdList(MemberIds, 200);
     if (updating ? Revision is null or 0 : Revision.HasValue)
       throw new AppException(400, "INVALID_WORKGROUP_REVISION", "Ungültige Versionsnummer für den Arbeitskreis.");
-    return new ActionWorkgroupWriteValues(name, icon, kind, memberIds, Position, Revision);
+    if (Responsibility is not (null or "program" or "kitchen" or "material"))
+      throw new AppException(400, "INVALID_WORKGROUP_RESPONSIBILITY", "Ungültige Zuständigkeit für den Arbeitskreis.");
+    return new ActionWorkgroupWriteValues(name, icon, kind, memberIds, Position, Revision, Responsibility, _hasResponsibility);
   }
 }
 
@@ -320,8 +360,23 @@ public sealed record ActionWorkgroupWriteValues(
   string Kind,
   IReadOnlyList<ulong>? MemberIds,
   uint? Position,
-  uint? Revision
-);
+  uint? Revision,
+  string? Responsibility,
+  bool HasResponsibility
+)
+{
+  // Nur eigene Arbeitskreise haben eine Zuständigkeit. Ein Standardname legt sie fest,
+  // jeder andere Name lässt sie stehen.
+  internal string? ResolveResponsibility(string kind, string? currentName, string? current)
+  {
+    if (kind != "custom")
+      return Responsibility is null
+        ? null
+        : throw new AppException(400, "INVALID_WORKGROUP_RESPONSIBILITY", "Dieser Arbeitskreis kann keine eigene Zuständigkeit haben.");
+    if (HasResponsibility) return Responsibility;
+    return Name == currentName ? current : ActionValidation.ResponsibilityFromName(Name) ?? current;
+  }
+}
 
 public sealed class ActionWorkgroupMembersRequest
 {
@@ -349,6 +404,15 @@ public sealed class ActionTaskWriteRequest
   public uint? Position { get; init; }
   public uint? Revision { get; init; }
 
+  // Fehlt das Feld beim Ändern, bleibt der Arbeitskreis; ausdrücklich null entfernt ihn.
+  private readonly string? _workgroupId;
+  private readonly bool _hasWorkgroupId;
+  public string? WorkgroupId
+  {
+    get => _workgroupId;
+    init { _workgroupId = value; _hasWorkgroupId = true; }
+  }
+
   public ActionTaskWriteValues Validate(bool updating)
   {
     var title = ActionValidation.RequireSingleLine(Title, 1, 200, "Der Aufgabentitel muss zwischen 1 und 200 Zeichen lang sein.");
@@ -360,7 +424,10 @@ public sealed class ActionTaskWriteRequest
       : ActionValidation.ParsePositiveId(AssignedUserId, "INVALID_USER_ID", "Ungültige Benutzer-ID.");
     if (updating ? Revision is null or 0 : Revision.HasValue)
       throw new AppException(400, "INVALID_TASK_REVISION", "Ungültige Versionsnummer für die Aufgabe.");
-    return new ActionTaskWriteValues(title, IsDone ?? false, dueDate, assignedUserId, Position, Revision);
+    ulong? workgroupId = string.IsNullOrWhiteSpace(WorkgroupId)
+      ? null
+      : ActionValidation.ParsePositiveId(WorkgroupId, "INVALID_WORKGROUP_ID", "Ungültige Arbeitskreis-ID.");
+    return new ActionTaskWriteValues(title, IsDone ?? false, dueDate, assignedUserId, Position, Revision, workgroupId, _hasWorkgroupId);
   }
 }
 
@@ -370,7 +437,9 @@ public sealed record ActionTaskWriteValues(
   DateOnly? DueDate,
   ulong? AssignedUserId,
   uint? Position,
-  uint? Revision
+  uint? Revision,
+  ulong? WorkgroupId,
+  bool HasWorkgroupId
 );
 
 public sealed class ActionNoteWriteRequest
@@ -666,6 +735,21 @@ internal static partial class ActionValidation
     if (!AllowedWorkgroupKinds.Contains(value))
       throw new AppException(400, "INVALID_WORKGROUP_KIND", "Ungültiger Arbeitskreis-Typ.");
     return value;
+  }
+
+  // Dieselben Namen trägt Migration 041 für bestehende Arbeitskreise nach.
+  internal static string? ResponsibilityFromName(string name)
+  {
+    var value = name.Trim().ToLowerInvariant();
+    if (value.StartsWith("ak ", StringComparison.Ordinal) || value.StartsWith("ak-", StringComparison.Ordinal))
+      value = value[3..].Trim();
+    return value switch
+    {
+      "küche" => "kitchen",
+      "programm" => "program",
+      "material" => "material",
+      _ => null,
+    };
   }
 
   internal static IReadOnlyList<ActionStickerDto> ValidateStickers(List<ActionStickerRequest?>? raw)

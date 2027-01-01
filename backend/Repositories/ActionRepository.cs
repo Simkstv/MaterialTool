@@ -192,6 +192,9 @@ public sealed partial class ActionRepository(
     }
   }
 
+  private static ActionModules ReadModules(MySqlDataReader reader, int ordinal) =>
+    new(reader.GetBoolean(ordinal), reader.GetBoolean(ordinal + 1), reader.GetBoolean(ordinal + 2));
+
   private static bool IsActorAssigned(
     ulong actorId,
     ulong? createdByUserId,
@@ -238,7 +241,8 @@ public sealed partial class ActionRepository(
               AND wm.action_id = a.id
               AND wm.user_id = @actor
           ) AS in_workgroup,
-          {ActionAccess.Predicate} AS can_access
+          {ActionAccess.Predicate} AS can_access,
+          a.module_planner, a.module_shopping, a.module_material
         FROM actions a
         WHERE a.organization_id = @org AND a.archived_at IS NULL
         ORDER BY a.start_date ASC, a.id ASC;
@@ -275,6 +279,7 @@ public sealed partial class ActionRepository(
           reader.GetUInt32(15),
           FormatWallClock(reader.GetDateTime(16)),
           FormatWallClock(reader.GetDateTime(17)),
+          ReadModules(reader, 23).ToKeys(),
           IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup),
           canAccess
         ));
@@ -299,11 +304,13 @@ public sealed partial class ActionRepository(
           organization_id, title, start_date, end_date, scope, icon, color, stickers_json,
           location_name, location_address, location_lat, location_lon,
           participants_count, helpers_count, participants_label, participants_json,
+          module_planner, module_shopping, module_material,
           created_by_user_id, revision
         ) VALUES (
           @org, @title, @startDate, @endDate, @scope, @icon, @color, @stickersJson,
           @locationName, @locationAddress, @locationLat, @locationLon,
           @participantsCount, @helpersCount, @participantsLabel, @participantsJson,
+          @modulePlanner, @moduleShopping, @moduleMaterial,
           @actor, 1
         );
         """,
@@ -323,6 +330,9 @@ public sealed partial class ActionRepository(
         ("@helpersCount", values.HelpersCount.HasValue ? (object)values.HelpersCount.Value : DBNull.Value),
         ("@participantsLabel", values.ParticipantsLabel),
         ("@participantsJson", JsonSerializer.Serialize(values.ParticipantMembers, JsonOptions)),
+        ("@modulePlanner", (values.Modules ?? ActionModules.All).Planner),
+        ("@moduleShopping", (values.Modules ?? ActionModules.All).Shopping),
+        ("@moduleMaterial", (values.Modules ?? ActionModules.All).Material),
         ("@actor", actorId));
       await cmd.ExecuteNonQueryAsync(ct);
 
@@ -361,6 +371,9 @@ public sealed partial class ActionRepository(
           helpers_count = @helpersCount,
           participants_label = @participantsLabel,
           participants_json = @participantsJson,
+          module_planner = COALESCE(@modulePlanner, module_planner),
+          module_shopping = COALESCE(@moduleShopping, module_shopping),
+          module_material = COALESCE(@moduleMaterial, module_material),
           revision = revision + 1
         WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
         """,
@@ -380,7 +393,10 @@ public sealed partial class ActionRepository(
         ("@participantsCount", values.ParticipantsCount.HasValue ? (object)values.ParticipantsCount.Value : DBNull.Value),
         ("@helpersCount", values.HelpersCount.HasValue ? (object)values.HelpersCount.Value : DBNull.Value),
         ("@participantsLabel", values.ParticipantsLabel),
-        ("@participantsJson", JsonSerializer.Serialize(values.ParticipantMembers, JsonOptions)));
+        ("@participantsJson", JsonSerializer.Serialize(values.ParticipantMembers, JsonOptions)),
+        ("@modulePlanner", (object?)values.Modules?.Planner ?? DBNull.Value),
+        ("@moduleShopping", (object?)values.Modules?.Shopping ?? DBNull.Value),
+        ("@moduleMaterial", (object?)values.Modules?.Material ?? DBNull.Value));
       await cmd.ExecuteNonQueryAsync(ct);
 
       await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.edit", new { title = values.Title }, ct);
@@ -421,11 +437,12 @@ public sealed partial class ActionRepository(
 
     var position = values.Position ?? await NextPositionAsync(c, t, "action_workgroups", orgId, actionId, ct);
     await using var cmd = Command(c, t, """
-      INSERT INTO action_workgroups (organization_id, action_id, name, icon, kind, is_protected, position, revision)
-      VALUES (@org, @action, @name, @icon, @kind, @protected, @position, 1);
+      INSERT INTO action_workgroups (organization_id, action_id, name, icon, kind, responsibility, is_protected, position, revision)
+      VALUES (@org, @action, @name, @icon, @kind, @responsibility, @protected, @position, 1);
       """,
       ("@org", orgId), ("@action", actionId), ("@name", values.Name),
       ("@icon", values.Icon), ("@kind", values.Kind),
+      ("@responsibility", (object?)values.ResolveResponsibility(values.Kind, null, null) ?? DBNull.Value),
       ("@protected", values.Kind == "other"), ("@position", position));
     await cmd.ExecuteNonQueryAsync(ct);
 
@@ -453,11 +470,12 @@ public sealed partial class ActionRepository(
 
     await using var cmd = Command(c, t, """
       UPDATE action_workgroups
-      SET name = @name, icon = @icon, position = COALESCE(@position, position), revision = revision + 1
+      SET name = @name, icon = @icon, responsibility = @responsibility, position = COALESCE(@position, position), revision = revision + 1
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
       """,
       ("@org", orgId), ("@action", actionId), ("@id", workgroupId),
       ("@name", values.Name), ("@icon", values.Icon),
+      ("@responsibility", (object?)values.ResolveResponsibility(current.Kind, current.Name, current.Responsibility) ?? DBNull.Value),
       ("@position", values.Position.HasValue ? (object)values.Position.Value : DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
 
@@ -532,19 +550,22 @@ public sealed partial class ActionRepository(
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     if (values.AssignedUserId.HasValue)
       await ValidateOrgMembersExistAsync(c, t, orgId, [values.AssignedUserId.Value], ct);
+    if (values.WorkgroupId.HasValue)
+      await ValidateTaskWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId.Value, ct);
 
     var position = values.Position ?? await NextPositionAsync(c, t, "action_tasks", orgId, actionId, ct);
     await using var cmd = Command(c, t, """
       INSERT INTO action_tasks (
-        organization_id, action_id, title, is_done, due_date, assigned_user_id, position, revision, created_by_user_id
+        organization_id, action_id, title, is_done, due_date, assigned_user_id, workgroup_id, position, revision, created_by_user_id
       ) VALUES (
-        @org, @action, @title, @done, @dueDate, @assignee, @position, 1, @actor
+        @org, @action, @title, @done, @dueDate, @assignee, @workgroup, @position, 1, @actor
       );
       """,
       ("@org", orgId), ("@action", actionId), ("@title", values.Title),
       ("@done", values.IsDone),
       ("@dueDate", values.DueDate.HasValue ? (object)FormatDate(values.DueDate.Value) : DBNull.Value),
       ("@assignee", values.AssignedUserId.HasValue ? (object)values.AssignedUserId.Value : DBNull.Value),
+      ("@workgroup", (object?)values.WorkgroupId ?? DBNull.Value),
       ("@position", position), ("@actor", actorId));
     await cmd.ExecuteNonQueryAsync(ct);
 
@@ -563,6 +584,8 @@ public sealed partial class ActionRepository(
       "ACTION_TASK_CONFLICT", "Die Aufgabe wurde zwischenzeitlich geändert.", ct);
     if (values.AssignedUserId.HasValue)
       await ValidateOrgMembersExistAsync(c, t, orgId, [values.AssignedUserId.Value], ct);
+    if (values.WorkgroupId.HasValue)
+      await ValidateTaskWorkgroupAsync(c, t, orgId, actionId, values.WorkgroupId.Value, ct);
 
     await using var cmd = Command(c, t, """
       UPDATE action_tasks SET
@@ -570,6 +593,7 @@ public sealed partial class ActionRepository(
         is_done = @done,
         due_date = @dueDate,
         assigned_user_id = @assignee,
+        workgroup_id = IF(@hasWorkgroup, @workgroup, workgroup_id),
         position = COALESCE(@position, position),
         revision = revision + 1
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
@@ -578,6 +602,7 @@ public sealed partial class ActionRepository(
       ("@title", values.Title), ("@done", values.IsDone),
       ("@dueDate", values.DueDate.HasValue ? (object)FormatDate(values.DueDate.Value) : DBNull.Value),
       ("@assignee", values.AssignedUserId.HasValue ? (object)values.AssignedUserId.Value : DBNull.Value),
+      ("@hasWorkgroup", values.HasWorkgroupId), ("@workgroup", (object?)values.WorkgroupId ?? DBNull.Value),
       ("@position", values.Position.HasValue ? (object)values.Position.Value : DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
 
@@ -1009,6 +1034,18 @@ public sealed partial class ActionRepository(
       throw new AppException(403, "ACTION_LEAD_REQUIRED", "Nur die AK-Leitung darf Arbeitskreise und Personen dieser Aktion verwalten.");
   }
 
+  private static async Task ValidateTaskWorkgroupAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong workgroupId, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT 1 FROM action_workgroups
+      WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
+      """, ("@org", orgId), ("@action", actionId), ("@id", workgroupId));
+    if (await cmd.ExecuteScalarAsync(ct) is null)
+      throw new AppException(400, "INVALID_TASK_WORKGROUP", "Der ausgewählte Arbeitskreis gehört nicht zu dieser Aktion.");
+  }
+
   private static async Task CreateLeadWorkgroupAsync(
     MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong creatorId, CancellationToken ct
   )
@@ -1175,13 +1212,15 @@ public sealed partial class ActionRepository(
     uint? participantsCount, helpersCount;
     uint revision;
     ulong? createdByUserId;
+    ActionModules modules;
 
     await using (var cmd = Command(c, t, """
       SELECT
         title, start_date, end_date, scope, icon, color, stickers_json,
         location_name, location_address, location_lat, location_lon,
         participants_count, helpers_count, participants_label, participants_json,
-        revision, created_at, updated_at, created_by_user_id
+        revision, created_at, updated_at, created_by_user_id,
+        module_planner, module_shopping, module_material
       FROM actions
       WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
       """, ("@org", orgId), ("@id", actionId)))
@@ -1208,6 +1247,7 @@ public sealed partial class ActionRepository(
       createdAt = FormatWallClock(reader.GetDateTime(16));
       updatedAt = FormatWallClock(reader.GetDateTime(17));
       createdByUserId = reader.IsDBNull(18) ? null : reader.GetUInt64(18);
+      modules = ReadModules(reader, 19);
     }
 
     var workgroups = await ReadWorkgroupsAsync(c, t, orgId, actionId, ct);
@@ -1231,7 +1271,7 @@ public sealed partial class ActionRepository(
       locationName, locationAddress, locationLat, locationLon,
       participantsCount, helpersCount, participantsLabel,
       canManagePeople ? participantMembers : RedactParticipantMembers(participantMembers),
-      hasContent, revision, createdAt, updatedAt,
+      hasContent, revision, createdAt, updatedAt, modules.ToKeys(),
       workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned,
       createdByUserId.HasValue ? IdText(createdByUserId.Value) : null
     );
@@ -1266,7 +1306,7 @@ public sealed partial class ActionRepository(
 
     var listResult = new List<ActionWorkgroupDto>();
     await using (var cmd = Command(c, t, """
-      SELECT id, name, icon, kind, is_protected, position, revision, created_at, updated_at
+      SELECT id, name, icon, kind, is_protected, position, revision, created_at, updated_at, responsibility
       FROM action_workgroups
       WHERE organization_id = @org AND action_id = @action AND archived_at IS NULL
       ORDER BY kind = 'lead' DESC, position ASC, id ASC;
@@ -1278,7 +1318,7 @@ public sealed partial class ActionRepository(
         var id = reader.GetUInt64(0);
         listResult.Add(new ActionWorkgroupDto(
           IdText(id), orgText, actionText, reader.GetString(1), reader.GetString(2), reader.GetString(3),
-          reader.GetBoolean(4), reader.GetUInt32(5), reader.GetUInt32(6),
+          reader.IsDBNull(9) ? null : reader.GetString(9), reader.GetBoolean(4), reader.GetUInt32(5), reader.GetUInt32(6),
           memberMap.TryGetValue(id, out var members) ? members : [],
           FormatWallClock(reader.GetDateTime(7)), FormatWallClock(reader.GetDateTime(8))
         ));
@@ -1307,9 +1347,10 @@ public sealed partial class ActionRepository(
       SELECT
         tk.id, tk.title, tk.is_done, tk.due_date, tk.assigned_user_id,
         CONCAT_WS(' ', u.firstname, u.lastname),
-        tk.position, tk.revision, tk.created_at, tk.updated_at
+        tk.position, tk.revision, tk.created_at, tk.updated_at, w.id
       FROM action_tasks tk
       LEFT JOIN users u ON u.id = tk.assigned_user_id
+      LEFT JOIN action_workgroups w ON w.id = tk.workgroup_id AND w.archived_at IS NULL
       WHERE tk.organization_id = @org AND tk.action_id = @action AND tk.archived_at IS NULL
       ORDER BY tk.position ASC, tk.id ASC;
       """, ("@org", orgId), ("@action", actionId));
@@ -1322,6 +1363,7 @@ public sealed partial class ActionRepository(
         IdText(reader.GetUInt64(0)), orgText, actionText, reader.GetString(1), reader.GetBoolean(2),
         reader.IsDBNull(3) ? null : FormatDate(ReadDateOnly(reader, 3)),
         assignedId, string.IsNullOrEmpty(assignedName) ? null : assignedName,
+        reader.IsDBNull(10) ? null : IdText(reader.GetUInt64(10)),
         reader.GetUInt32(6), reader.GetUInt32(7),
         FormatWallClock(reader.GetDateTime(8)), FormatWallClock(reader.GetDateTime(9))
       ));

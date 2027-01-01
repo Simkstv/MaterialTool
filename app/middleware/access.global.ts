@@ -1,5 +1,6 @@
 import { ACTION_JOIN_PATH, readPendingActionJoin } from '@/lib/actionJoinLink'
-import { isProtectedPath } from '@/lib/accessMap'
+import { getModulePath, isProtectedPath } from '@/lib/accessMap'
+import { HOME_ROUTE, isHomeRoute, resolveHomePath } from '@/lib/homePath'
 import {
   PASSWORD_CONFIRMATION_PATH,
   passwordConfirmationTarget,
@@ -17,6 +18,9 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   } = usePermissions()
 
   const { isNavigationEnabled } = useOrganizationModules()
+
+  const canOpen = (path: string) =>
+    canAccessRoute(path) && isNavigationEnabled(getModulePath(path))
 
   const publicRoutes = [
     '/auth/login',
@@ -57,24 +61,22 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
 
   // Bereits angemeldet
   if (authenticated && to.path === '/auth/login') {
-    return navigateTo('/dashboard')
+    return navigateTo(HOME_ROUTE)
   }
 
-  // Nach dem Login zurück zum geöffneten Beitrittslink
-  if (
-    authenticated &&
-    to.path === '/dashboard' &&
-    readPendingActionJoin() &&
-    from.path.startsWith('/auth/')
-  ) {
-    return navigateTo(ACTION_JOIN_PATH, { replace: true })
+  // Startseite des Kontos; nach dem Login zuerst zurück zum geöffneten Beitrittslink
+  if (authenticated && isHomeRoute(to.path)) {
+    if (from.path.startsWith('/auth/') && readPendingActionJoin()) {
+      return navigateTo(ACTION_JOIN_PATH, { replace: true })
+    }
+    return navigateTo(resolveHomePath(canOpen))
   }
 
   // Berechtigungen überprüfen
   if (
     authenticated &&
     isProtectedPath(to.path) &&
-    (!canAccessRoute(to.path) || !isNavigationEnabled(to.path))
+    !canOpen(to.path)
   ) {
     throw createError({
       statusCode: 403,

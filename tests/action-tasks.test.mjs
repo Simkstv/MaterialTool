@@ -1,0 +1,199 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const ts = createRequire(import.meta.url)('typescript')
+function load(path, imports = {}, globals = {}) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8')
+  const module = { exports: {} }
+  runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module, exports: module.exports, AbortController, require: name => imports[name], ...globals })
+  return module.exports
+}
+const format = load('../app/lib/format.ts')
+const {
+  countActionTasks, countDueNow, createActionTasksSession, filterActionTasks, formatTaskHint, groupActionTasks, parseActionTasksResponse,
+} = load('../app/lib/actionTasks.ts', {
+  '@/lib/format': format,
+  '@/lib/news': load('../app/lib/news.ts', { '@/lib/format': format }),
+})
+
+const auto = (id, extra = {}) => ({
+  id, kind: 'auto', taskKey: 'team', title: 'Team aufstellen', actionId: '5', actionTitle: 'Sommerlager',
+  workgroupId: '7', workgroupName: 'AK Leitung', isMine: true, status: 'now', targetDate: '2027-03-14',
+  progress: null, progressLabel: null, completedAt: null, link: '/actions/5?tab=teilnehmer', revision: null, canEdit: false, ...extra,
+})
+const custom = (id, extra = {}) => auto(id, {
+  kind: 'custom', taskKey: null, title: 'Bus anfragen', targetDate: null, link: '/actions/5', revision: 3, canEdit: true, ...extra,
+})
+const response = (items, organizationId = '10') => ({ organizationId, items })
+const ids = items => Array.from(items, entry => entry.id)
+const settle = () => new Promise(resolve => setImmediate(resolve))
+
+function fixture() {
+  let context = { userId: '1', organizationId: '10' }
+  const requests = [], saves = [], states = []
+  const session = createActionTasksSession(() => context, {
+    load: (organizationId, signal) => new Promise((resolve, reject) => requests.push({ organizationId, signal, resolve, reject })),
+    setDone: (organizationId, task, done) => new Promise((resolve, reject) => saves.push({ organizationId, task, done, resolve, reject })),
+  }, state => states.push(state))
+  return {
+    ...session, requests, saves,
+    setContext(next) { context = next },
+    get state() { return states.at(-1) },
+    status(id) { return states.at(-1).items.find(item => item.id === id)?.status },
+    async answer(items, organizationId) { requests.at(-1).resolve(response(items, organizationId)); await settle() },
+  }
+}
+
+test('the response is validated and must belong to the organization', () => {
+  assert.equal(parseActionTasksResponse(response([auto('a', { progress: { current: 2, total: 4 } }), custom('c')]), '10').length, 2)
+  for (const value of [null, [], {}, response([], '20'), { organizationId: '10' }])
+    assert.throws(() => parseActionTasksResponse(value, '10'))
+  for (const extra of [{ id: '' }, { kind: 'other' }, { taskKey: null }, { isMine: 1 }, { status: 'overdue' }, { targetDate: '14.03.2027' },
+    { progress: { current: -1, total: 4 } }, { progress: {} }, { completedAt: 'gestern' }, { link: null }, { link: '//example.org' }, { revision: 2 }])
+    assert.throws(() => parseActionTasksResponse(response([auto('a', extra)]), '10'), JSON.stringify(extra))
+  for (const extra of [{ taskKey: 'team' }, { revision: null }, { canEdit: undefined }])
+    assert.throws(() => parseActionTasksResponse(response([custom('c', extra)]), '10'), JSON.stringify(extra))
+})
+
+test('groups, progress and the navigation count', () => {
+  const tasks = [
+    auto('now'), auto('other', { isMine: false }), custom('own'), auto('later', { status: 'later' }),
+    auto('old', { status: 'done', completedAt: '2026-12-19T17:00:00Z' }), custom('undated', { status: 'done' }),
+    auto('new', { status: 'done', completedAt: '2026-12-28T17:00:00Z' }),
+  ]
+  const all = groupActionTasks(filterActionTasks(tasks, 'all'))
+  assert.deepEqual(ids(all.now), ['now', 'other'])
+  assert.deepEqual(ids(all.custom), ['own'])
+  assert.deepEqual(ids(all.later), ['later'])
+  assert.deepEqual(ids(all.done), ['new', 'old', 'undated'])
+  const mine = filterActionTasks(tasks, 'mine')
+  assert.deepEqual(ids(groupActionTasks(mine).now), ['now'])
+  assert.deepEqual({ ...countActionTasks(mine) }, { done: 3, total: 6 })
+  assert.equal(countDueNow(tasks), 1)
+})
+
+test('the hint shows progress, a date for later tasks or the day it was completed', () => {
+  assert.equal(formatTaskHint(auto('a', { progressLabel: '2 von 4 AKs' })), '2 von 4 AKs')
+  assert.equal(formatTaskHint(auto('a')), undefined)
+  assert.equal(formatTaskHint(auto('a', { status: 'later' })), 'bis 14. März')
+  assert.equal(formatTaskHint(auto('a', { status: 'later', targetDate: null })), undefined)
+  assert.equal(formatTaskHint(auto('a', { status: 'done', completedAt: '2026-12-27T23:30:00Z' })), '28. Dez.')
+  assert.equal(formatTaskHint(auto('a', { status: 'done', progressLabel: '4 von 4 AKs' })), undefined)
+})
+
+test('several views opening together cause one request', async () => {
+  const f = fixture()
+  void f.refresh()
+  void f.refresh()
+  assert.equal(f.requests.length, 1)
+  await f.answer([auto('a')])
+  assert.equal(f.state.status, 'ready')
+  void f.refresh()
+  assert.equal(f.requests.length, 2)
+  assert.equal(f.state.status, 'ready')
+})
+
+test('a custom task is checked at once and keeps the new revision', async () => {
+  const f = fixture()
+  void f.load()
+  await f.answer([custom('c'), auto('a')])
+  const saved = f.setDone('c', true)
+  void f.setDone('c', false)
+  assert.equal(f.status('c'), 'done')
+  assert.equal(f.saves.length, 1)
+  assert.equal(f.saves[0].task.revision, 3)
+
+  // Ein älterer Stand vom Server nimmt das Häkchen nicht zurück
+  void f.load()
+  await f.answer([custom('c')])
+  assert.equal(f.status('c'), 'done')
+
+  f.saves[0].resolve(4)
+  await saved
+  assert.equal(f.state.items[0].revision, 4)
+  assert.equal(f.requests.length, 3)
+  await f.answer([custom('c', { status: 'done', revision: 4 })])
+  assert.equal(f.status('c'), 'done')
+})
+
+test('a failed save restores the task, reloads and reports the error', async () => {
+  const f = fixture()
+  void f.load()
+  await f.answer([custom('c')])
+  const saved = f.setDone('c', true)
+  f.saves[0].reject({ statusCode: 409 })
+  await assert.rejects(saved, { statusCode: 409 })
+  assert.equal(f.status('c'), 'now')
+  assert.equal(f.requests.length, 2)
+})
+
+test('automatic and locked tasks cannot be checked', async () => {
+  const f = fixture()
+  void f.load()
+  await f.answer([auto('a', { canEdit: true }), custom('c', { canEdit: false })])
+  await f.setDone('a', true)
+  await f.setDone('c', true)
+  await f.setDone('missing', true)
+  assert.equal(f.saves.length, 0)
+})
+
+test('late answers of the previous organization are discarded', async () => {
+  const f = fixture()
+  void f.load()
+  await f.answer([custom('c')])
+  const saved = f.setDone('c', true)
+  void f.load()
+  const old = f.requests.at(-1)
+  f.setContext({ userId: '1', organizationId: '20' })
+  f.invalidate()
+  assert.equal(old.signal.aborted, true)
+  assert.equal(f.state.items.length, 0)
+  void f.load()
+  old.resolve(response([custom('old')]))
+  f.saves[0].reject(new Error('offline'))
+  await saved
+  assert.equal(f.state.status, 'loading')
+  await f.answer([custom('new')], '20')
+  assert.deepEqual(ids(f.state.items), ['new'])
+  assert.equal(f.requests.length, 3)
+})
+
+test('errors are shown on the first load, a failed refresh keeps the list', async () => {
+  const f = fixture()
+  void f.load()
+  f.requests[0].reject({ statusCode: 403 })
+  await settle()
+  assert.equal(f.state.status, 'error')
+  assert.match(f.state.error, /keinen Zugriff/)
+  void f.refresh()
+  await f.answer([auto('a')])
+  void f.load()
+  f.requests.at(-1).reject(new Error('offline'))
+  await settle()
+  assert.equal(f.state.status, 'ready')
+  assert.deepEqual(ids(f.state.items), ['a'])
+})
+
+test('saving keeps due date and assignee and uses the revision of the list', async () => {
+  const calls = []
+  const { actionTasksApi } = load('../app/services/actionTasksApi.ts', {
+    '@/lib/actionPlannerModel': { assertUnsignedBigIntId: value => value },
+    '@/lib/actionsApiModel': { mapActionDetail: value => value },
+    '@/services/actionApi': {
+      actionApi: {
+        getById: async () => ({ tasks: [{ id: '9', title: 'Bus anfragen', isDone: false, dueDate: '2027-02-01', assignedUserId: '4', position: 2, revision: 5 }] }),
+        updateTask: async (...args) => { calls.push(args); return { revision: 4 } },
+      },
+    },
+  })
+  assert.equal(await actionTasksApi.setDone('10', custom('custom:9'), true), 4)
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [['10', '5', '9', {
+    title: 'Bus anfragen', isDone: true, dueDate: '2027-02-01', assignedUserId: '4', position: 2, revision: 3,
+  }]])
+  await assert.rejects(actionTasksApi.setDone('10', custom('custom:8'), true))
+})

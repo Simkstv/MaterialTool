@@ -2,6 +2,7 @@
 import type { HTMLAttributes } from 'vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { LoaderCircle } from '@lucide/vue'
+import { HOME_ROUTE } from '@/lib/homePath'
 import { cn } from '@/lib/utils'
 import {
   TOTP_CODE_LENGTH,
@@ -107,7 +108,7 @@ async function handleVerification() {
     code.value = ''
     recoveryCode.value = ''
     await fetchUser()
-    await navigateTo('/dashboard')
+    await navigateTo(HOME_ROUTE)
   } catch (e: unknown) {
     if (controller.signal.aborted) return
     errorMessage.value = twoFactorErrorMessage(

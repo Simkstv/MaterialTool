@@ -412,34 +412,7 @@ public sealed class CookbookRepository(
     {
       if (actionKey is not null)
         await ActionAccess.RequireForKeyAsync(c, t, actorId, orgId, actionKey, ct);
-      var org = orgId.ToString(CultureInfo.InvariantCulture);
-      var lists = new List<ShoppingListBuilder>();
-      await using (var cmd = Command(c, t, """
-        SELECT id, action_key, recipe_entry_keys_json, portion_overrides_json,
-               hidden_ingredient_keys_json, revision, created_at, updated_at
-        FROM shopping_lists
-        WHERE organization_id = @org
-          AND archived_at IS NULL
-          AND (@actionKey IS NULL OR action_key = @actionKey)
-        ORDER BY created_at ASC, id ASC;
-        """, ("@org", orgId), ("@actionKey", (object?)actionKey ?? DBNull.Value)))
-      await using (var reader = await cmd.ExecuteReaderAsync(ct))
-      {
-        while (await reader.ReadAsync(ct))
-        {
-          lists.Add(new ShoppingListBuilder(
-            reader.GetUInt64(0),
-            org,
-            reader.GetString(1),
-            ReadJson<List<string>>(reader.GetString(2)) ?? [],
-            ReadJson<Dictionary<string, uint>>(reader.GetString(3)) ?? new Dictionary<string, uint>(StringComparer.Ordinal),
-            ReadJson<List<string>>(reader.GetString(4)) ?? [],
-            reader.GetUInt32(5),
-            FormatDate(reader.GetDateTime(6)),
-            FormatDate(reader.GetDateTime(7))
-          ));
-        }
-      }
+      var lists = await LoadShoppingListsAsync(c, t, orgId, actionKey is null ? null : [actionKey], ct);
 
       // Ohne Filter nur Listen von Aktionen, zu denen die Person Zugang hat.
       if (actionKey is null && lists.Count > 0)
@@ -450,37 +423,83 @@ public sealed class CookbookRepository(
         lists.RemoveAll(list => lockedKeys.Contains(list.ActionKey));
       }
 
-      if (lists.Count > 0)
-      {
-        var lookup = lists.ToDictionary(l => l.Id);
-        await using var cmd = Command(c, t, """
-          SELECT i.shopping_list_id, i.id, i.item_key, i.is_custom, i.name, i.amount, i.category, i.is_checked, i.position
-          FROM shopping_list_items i
-          JOIN shopping_lists l ON l.organization_id = i.organization_id AND l.id = i.shopping_list_id
-          WHERE i.organization_id = @org
-            AND l.archived_at IS NULL
-            AND (@actionKey IS NULL OR l.action_key = @actionKey)
-          ORDER BY i.shopping_list_id, i.is_custom DESC, i.position ASC, i.id ASC;
-          """, ("@org", orgId), ("@actionKey", (object?)actionKey ?? DBNull.Value));
-        await using var reader = await cmd.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct))
-        {
-          if (!lookup.TryGetValue(reader.GetUInt64(0), out var list)) continue;
-          list.Items.Add(new ShoppingListItemDto(
-            reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture),
-            reader.GetString(2),
-            reader.GetBoolean(3),
-            reader.GetString(4),
-            reader.GetString(5),
-            reader.GetString(6),
-            reader.GetBoolean(7),
-            reader.GetUInt32(8)
-          ));
-        }
-      }
-
-      return new ShoppingListCollectionDto(org, lists.Select(l => l.Build()).ToList());
+      return new ShoppingListCollectionDto(orgId.ToString(CultureInfo.InvariantCulture), lists);
     }, ct);
+
+  // actionKeys null: alle Listen der Organisation. Den Zugang zur Aktion prüft der Aufrufer.
+  private static async Task<List<ShoppingListDto>> LoadShoppingListsAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    IReadOnlyList<string>? actionKeys,
+    CancellationToken ct
+  )
+  {
+    var org = orgId.ToString(CultureInfo.InvariantCulture);
+    var parameters = new List<(string Name, object Value)> { ("@org", orgId) };
+    var keyFilter = "";
+    if (actionKeys is not null)
+    {
+      if (actionKeys.Count == 0) return [];
+      parameters.AddRange(actionKeys.Select((key, i) => ($"@key{i}", (object)key)));
+      keyFilter = $"AND l.action_key IN ({string.Join(", ", actionKeys.Select((_, i) => $"@key{i}"))})";
+    }
+
+    var lists = new List<ShoppingListBuilder>();
+    await using (var cmd = Command(c, t, $"""
+      SELECT l.id, l.action_key, l.recipe_entry_keys_json, l.portion_overrides_json,
+             l.hidden_ingredient_keys_json, l.revision, l.created_at, l.updated_at
+      FROM shopping_lists l
+      WHERE l.organization_id = @org AND l.archived_at IS NULL {keyFilter}
+      ORDER BY l.created_at ASC, l.id ASC;
+      """, [.. parameters]))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        lists.Add(new ShoppingListBuilder(
+          reader.GetUInt64(0),
+          org,
+          reader.GetString(1),
+          ReadJson<List<string>>(reader.GetString(2)) ?? [],
+          ReadJson<Dictionary<string, uint>>(reader.GetString(3)) ?? new Dictionary<string, uint>(StringComparer.Ordinal),
+          ReadJson<List<string>>(reader.GetString(4)) ?? [],
+          reader.GetUInt32(5),
+          FormatDate(reader.GetDateTime(6)),
+          FormatDate(reader.GetDateTime(7))
+        ));
+      }
+    }
+    if (lists.Count == 0) return [];
+
+    var lookup = lists.ToDictionary(l => l.Id);
+    await using (var cmd = Command(c, t, $"""
+      SELECT i.shopping_list_id, i.id, i.item_key, i.is_custom, i.name, i.amount, i.category, i.is_checked, i.position
+      FROM shopping_list_items i
+      JOIN shopping_lists l ON l.organization_id = i.organization_id AND l.id = i.shopping_list_id
+      WHERE i.organization_id = @org AND l.archived_at IS NULL {keyFilter}
+      ORDER BY i.shopping_list_id, i.is_custom DESC, i.position ASC, i.id ASC;
+      """, [.. parameters]))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      while (await reader.ReadAsync(ct))
+      {
+        if (!lookup.TryGetValue(reader.GetUInt64(0), out var list)) continue;
+        list.Items.Add(new ShoppingListItemDto(
+          reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture),
+          reader.GetString(2),
+          reader.GetBoolean(3),
+          reader.GetString(4),
+          reader.GetString(5),
+          reader.GetString(6),
+          reader.GetBoolean(7),
+          reader.GetUInt32(8)
+        ));
+      }
+    }
+
+    return lists.Select(l => l.Build()).ToList();
+  }
 
   public Task<ShoppingListDto> CreateShoppingListAsync(
     ulong actorId,
@@ -642,6 +661,7 @@ public sealed class CookbookRepository(
       return await ReadShoppingListByIdAsync(c, t, orgId, listId, ct);
     }, ct);
 
+  // Aktionen, für die gerade eingekauft wird: ab zwei Tagen vor Beginn bis zum letzten Tag.
   public Task<ShoppingQuickAccessDto> GetShoppingQuickAccessAsync(
     ulong actorId,
     ulong orgId,
@@ -650,53 +670,98 @@ public sealed class CookbookRepository(
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
     {
       var org = orgId.ToString(CultureInfo.InvariantCulture);
-      var actionColumns = await GetTableColumnsAsync(c, t, "actions", ct);
-      if (!actionColumns.Contains("organization_id")
-        || !actionColumns.Contains("id")
-        || !actionColumns.Contains("title")
-        || !actionColumns.Contains("start_date")
-        || !actionColumns.Contains("end_date"))
-      {
-        return new ShoppingQuickAccessDto(org, []);
-      }
-
-      var hasArchivedAt = actionColumns.Contains("archived_at");
-      var archivedClause = hasArchivedAt ? "AND a.archived_at IS NULL" : "";
-      var actions = new List<ShoppingQuickAccessActionDto>();
-      await using var cmd = Command(c, t, $"""
-        SELECT
-          a.id,
-          a.title,
-          a.start_date,
-          a.end_date,
-          COUNT(l.id) AS open_lists_count
+      var today = ActionTaskRules.Today(DateTimeOffset.UtcNow).ToDateTime(TimeOnly.MinValue);
+      var actions = new List<(string Id, string Title, string StartDate, string EndDate)>();
+      await using (var cmd = Command(c, t, $"""
+        SELECT a.id, a.title, a.start_date, a.end_date
         FROM actions a
-        LEFT JOIN shopping_lists l
-          ON l.organization_id = a.organization_id
-         AND l.action_key = CAST(a.id AS CHAR) COLLATE utf8mb4_unicode_ci
-         AND l.archived_at IS NULL
         WHERE a.organization_id = @org
-          {archivedClause}
+          AND a.archived_at IS NULL
+          AND a.module_shopping = 1
+          AND a.start_date <= DATE_ADD(@today, INTERVAL 2 DAY)
+          AND a.end_date >= @today
+          AND EXISTS (
+            SELECT 1 FROM shopping_lists l
+            WHERE l.organization_id = a.organization_id
+              AND l.action_key = CAST(a.id AS CHAR) COLLATE utf8mb4_unicode_ci
+              AND l.archived_at IS NULL
+          )
           AND {ActionAccess.Predicate}
-        GROUP BY a.id, a.title, a.start_date, a.end_date
-        ORDER BY a.start_date ASC, a.id ASC
-        LIMIT 100;
-        """, ("@org", orgId), ("@actor", actorId));
-      await using var reader = await cmd.ExecuteReaderAsync(ct);
+        ORDER BY a.start_date ASC, a.id ASC;
+        """, ("@org", orgId), ("@actor", actorId), ("@today", today)))
+      await using (var reader = await cmd.ExecuteReaderAsync(ct))
+      {
+        while (await reader.ReadAsync(ct))
+          actions.Add((
+            reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+            reader.GetString(1),
+            reader.GetDateTime(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            reader.GetDateTime(3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+      }
+      if (actions.Count == 0) return new ShoppingQuickAccessDto(org, []);
+
+      var actionKeys = actions.Select(a => a.Id).ToList();
+      var lists = (await LoadShoppingListsAsync(c, t, orgId, actionKeys, ct)).ToLookup(l => l.ActionKey);
+      var entries = await LoadPlannedRecipesAsync(c, t, orgId, actionKeys, ct);
+      return new ShoppingQuickAccessDto(org, actions.Select(a => new ShoppingQuickAccessActionDto(
+        a.Id, org, a.Title, a.StartDate, a.EndDate, lists[a.Id].ToList(), entries[a.Id].ToList()
+      )).ToList());
+    }, ct);
+
+  // Geplante Rezepte je Aktion mit dem Schlüssel, den auch die Einkaufslisten verwenden.
+  private static async Task<ILookup<string, ShoppingRecipeEntryDto>> LoadPlannedRecipesAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong orgId,
+    IReadOnlyList<string> actionIds,
+    CancellationToken ct
+  )
+  {
+    var filter = string.Join(", ", actionIds.Select((_, i) => $"@action{i}"));
+    (string, object)[] parameters = [("@org", orgId), .. actionIds.Select((id, i) => ($"@action{i}", (object)id))];
+
+    var ingredients = new Dictionary<ulong, List<RecipeIngredientDto>>();
+    var rows = new List<(string ActionId, ShoppingRecipeEntryDto Entry)>();
+    await using (var cmd = Command(c, t, $"""
+      SELECT p.action_id, p.block_id, p.block_date, r.id, r.name, r.portions
+      FROM ({PlannedRecipes.Sql}) p
+      JOIN recipes r ON r.id = p.recipe_id AND r.archived_at IS NULL
+      WHERE p.action_id IN ({filter})
+      ORDER BY p.block_date, p.start_minutes, p.block_id, p.position, r.id;
+      """, parameters))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
       while (await reader.ReadAsync(ct))
       {
-        actions.Add(new ShoppingQuickAccessActionDto(
-          reader.GetValue(0)?.ToString() ?? "",
-          org,
-          reader.GetString(1),
-          reader.GetDateTime(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-          reader.GetDateTime(3).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-          Convert.ToUInt32(reader.GetValue(4), CultureInfo.InvariantCulture)
-        ));
+        var recipeId = reader.GetUInt64(3);
+        if (!ingredients.TryGetValue(recipeId, out var list)) ingredients[recipeId] = list = [];
+        rows.Add((
+          reader.GetUInt64(0).ToString(CultureInfo.InvariantCulture),
+          new ShoppingRecipeEntryDto(
+            new TaskPlannedRecipe(reader.GetUInt64(1), recipeId, 0).EntryKey,
+            reader.GetDateTime(2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            new ShoppingRecipeDto(
+              recipeId.ToString(CultureInfo.InvariantCulture), reader.GetString(4), reader.GetUInt32(5), list))));
       }
+    }
 
-      return new ShoppingQuickAccessDto(org, actions);
-    }, ct);
+    if (ingredients.Count > 0)
+    {
+      await using var cmd = Command(c, t, $"""
+        SELECT i.recipe_id, i.name, i.amount, i.category, i.ingredient_type
+        FROM recipe_ingredients i
+        WHERE i.recipe_id IN ({string.Join(", ", ingredients.Keys.Select((_, i) => $"@recipe{i}"))})
+        ORDER BY i.recipe_id, i.position;
+        """, [.. ingredients.Keys.Select((id, i) => ($"@recipe{i}", (object)id))]);
+      await using var reader = await cmd.ExecuteReaderAsync(ct);
+      while (await reader.ReadAsync(ct))
+        ingredients[reader.GetUInt64(0)].Add(new RecipeIngredientDto(
+          reader.GetString(1), reader.GetString(2), reader.GetString(3),
+          reader.IsDBNull(4) ? null : reader.GetString(4)));
+    }
+
+    return rows.ToLookup(row => row.ActionId, row => row.Entry);
+  }
 
   private async Task<T> ExecuteCookbookAsync<T>(
     ulong actorId,

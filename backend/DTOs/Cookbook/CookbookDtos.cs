@@ -107,7 +107,21 @@ public sealed record ShoppingQuickAccessActionDto(
   string Title,
   string StartDate,
   string EndDate,
-  uint OpenListsCount
+  IReadOnlyList<ShoppingListDto> Lists,
+  IReadOnlyList<ShoppingRecipeEntryDto> RecipeEntries
+);
+
+public sealed record ShoppingRecipeEntryDto(
+  string Key,
+  string Date,
+  ShoppingRecipeDto Recipe
+);
+
+public sealed record ShoppingRecipeDto(
+  string Id,
+  string Name,
+  uint Portions,
+  IReadOnlyList<RecipeIngredientDto> Ingredients
 );
 
 public sealed record ShoppingQuickAccessDto(

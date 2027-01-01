@@ -1,19 +1,33 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
 import { Check, ChevronRight } from '@lucide/vue'
+import { NuxtLink } from '#components'
 import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
   label: string
+  /** Zweite, kleinere Zeile unter dem Label */
+  description?: string
+  /** Macht die ganze Zeile zum Link */
+  to?: RouteLocationRaw
   value?: string
   type?: 'default' | 'chevron' | 'check' | 'checkbox'
   selected?: boolean
+  /** Erledigter Eintrag: Label und Wert durchgestrichen und gedämpft */
+  completed?: boolean
+  /** Label zurücknehmen, ohne es durchzustreichen */
+  muted?: boolean
   interactive?: boolean
   class?: HTMLAttributes['class']
 }>(), {
+  description: undefined,
+  to: undefined,
   value: undefined,
   type: 'default',
   selected: false,
+  completed: false,
+  muted: false,
   interactive: false,
   class: undefined,
 })
@@ -23,20 +37,23 @@ const emit = defineEmits<{
 }>()
 
 const isOption = computed(() => props.type === 'check' || props.type === 'checkbox')
-const isButton = computed(() => props.interactive || props.type === 'chevron' || isOption.value)
+const isButton = computed(() => !props.to && (props.interactive || props.type === 'chevron' || isOption.value))
+const isClickable = computed(() => Boolean(props.to) || isButton.value)
 </script>
 
 <template>
   <component
-    :is="isButton ? 'button' : 'div'"
+    :is="props.to ? NuxtLink : isButton ? 'button' : 'div'"
+    :to="props.to"
     :type="isButton ? 'button' : undefined"
     :aria-pressed="isOption ? props.selected : undefined"
     :class="cn(
-      'flex min-h-12 w-full items-center justify-between gap-3 rounded-[4px] bg-secondary px-4 py-3.5 text-left transition-colors duration-150',
-      isButton && 'hover:bg-secondary/80 active:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+      'flex min-h-12 w-full items-center justify-between gap-3 rounded-[4px] bg-secondary text-left transition-colors duration-150',
+      props.description ? 'p-3' : 'px-4 py-3.5',
+      isClickable && 'hover:bg-secondary/80 active:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
       props.class,
     )"
-    @click="isButton ? emit('click', $event) : undefined"
+    @click="isClickable ? emit('click', $event) : undefined"
   >
     <div class="flex min-w-0 flex-1 items-center gap-3">
       <span
@@ -57,15 +74,25 @@ const isButton = computed(() => props.interactive || props.type === 'chevron' ||
 
       <slot name="leading" />
 
-      <span
-        :class="cn(
-          'truncate leading-5 text-foreground',
-          isOption ? 'text-[15px]' : 'text-sm',
-          props.type === 'chevron' && 'font-medium',
-          isOption && props.selected && 'font-semibold',
-        )"
-      >
-        {{ props.label }}
+      <span class="flex min-w-0 flex-col">
+        <span
+          :class="cn(
+            'truncate leading-5',
+            props.completed || props.muted ? 'text-muted-foreground' : 'text-foreground',
+            props.completed && 'line-through',
+            isOption ? 'text-[15px]' : 'text-sm',
+            (props.type === 'chevron' || props.description) && 'font-medium',
+            isOption && props.selected && !props.completed && 'font-semibold',
+          )"
+        >
+          {{ props.label }}
+        </span>
+        <span
+          v-if="props.description"
+          class="truncate text-xs leading-4 text-muted-foreground"
+        >
+          {{ props.description }}
+        </span>
       </span>
     </div>
 
@@ -74,8 +101,10 @@ const isButton = computed(() => props.interactive || props.type === 'chevron' ||
         <span
           v-if="props.value"
           :class="cn(
-            'truncate text-sm leading-5 tabular-nums text-muted-foreground',
-            props.type === 'default' && 'font-medium',
+            'truncate tabular-nums text-muted-foreground',
+            props.description ? 'text-xs leading-4' : 'text-sm leading-5',
+            props.type === 'default' && !props.description && 'font-medium',
+            props.completed && 'line-through',
           )"
         >
           {{ props.value }}

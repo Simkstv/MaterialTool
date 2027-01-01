@@ -58,7 +58,7 @@ test('dynamic feature routes map to their module, with path-boundary matching', 
   assert.equal(catalog.getModuleForPath('/Material/Gruppen/'), 'materialGroups')
   assert.equal(catalog.getModuleForPath('/material'), 'material')
   assert.equal(catalog.getModuleForPath('/material-other'), undefined)
-  assert.equal(catalog.getModuleForPath('/dashboard'), undefined)
+  assert.equal(catalog.getModuleForPath('/user'), undefined)
 })
 
 test('no membership or invalid settings fail closed for feature modules', () => {
@@ -69,7 +69,7 @@ test('no membership or invalid settings fail closed for feature modules', () => 
   }
   access.activeOrganization.value = { id: '1', modules: { material: true } }
   assert.equal(access.isModuleEnabled('material'), false)
-  assert.equal(access.isNavigationEnabled('/dashboard'), true)
+  assert.equal(access.isNavigationEnabled('/user'), true)
   assert.equal(access.isNavigationEnabled('/toolverwaltung'), true)
 })
 
@@ -97,18 +97,20 @@ test('material list and material groups remain independently configurable', () =
   assert.equal(access.isNavigationEnabled('/material/gruppen'), false)
 })
 
-const passwordConfirmation = loadTs('../app/lib/passwordConfirmation.ts', {})
+const homePath = loadTs('../app/lib/homePath.ts', { '@/lib/organizationModules': catalog })
+const passwordConfirmation = loadTs('../app/lib/passwordConfirmation.ts', { '@/lib/homePath': homePath })
 
 function middleware({ signedIn = true, permission = true, moduleEnabled = true, confirmed = false, frontendOnly = false, pendingJoin = null } = {}) {
   return loadTs('../app/middleware/access.global.ts', {
-    '@/lib/accessMap': { isProtectedPath: path => path.startsWith('/cookbook') },
+    '@/lib/accessMap': { isProtectedPath: path => /^\/(cookbook|tasks)/.test(path), getModulePath: path => path === '/tasks' ? '/actions' : path },
+    '@/lib/homePath': homePath,
     '@/lib/passwordConfirmation': passwordConfirmation,
     '@/lib/actionJoinLink': { ACTION_JOIN_PATH: '/beitreten', readPendingActionJoin: () => pendingJoin },
   }, {
     defineNuxtRouteMiddleware: callback => callback,
     useCurrentUser: () => ({ fetchUser: async () => signedIn, frontendOnly }),
-    usePermissions: () => ({ canAccessRoute: () => permission }),
-    useOrganizationModules: () => ({ isNavigationEnabled: () => moduleEnabled }),
+    usePermissions: () => ({ canAccessRoute: path => typeof permission === 'function' ? permission(path) : permission }),
+    useOrganizationModules: () => ({ isNavigationEnabled: path => typeof moduleEnabled === 'function' ? moduleEnabled(path) : moduleEnabled }),
     usePasswordConfirmationState: () => ({ value: { seconds: confirmed ? 60 : 0 } }),
     navigateTo: path => path,
     createError: data => Object.assign(new Error(data.statusMessage), data),
@@ -121,16 +123,34 @@ test('direct route access requires both permission and an enabled module', async
   await assert.rejects(middleware({ permission: false })(to), { statusCode: 403 })
   assert.equal(await middleware()(to), undefined)
   assert.equal(await middleware({ signedIn: false })(to), '/auth/login')
-  assert.equal(await middleware({ moduleEnabled: false })({ path: '/dashboard' }), undefined)
+  assert.equal(await middleware({ moduleEnabled: false })({ path: '/user' }), undefined)
+  await assert.rejects(middleware({ moduleEnabled: path => path !== '/actions' })({ path: '/tasks' }), { statusCode: 403 })
+  assert.equal(await middleware({ moduleEnabled: path => path === '/actions' })({ path: '/tasks' }), undefined)
 })
 
 test('an opened join link survives the login', async () => {
-  const dashboard = { path: '/dashboard' }
+  const home = { path: '/' }
   const login = { path: '/auth/login' }
   assert.equal(await middleware({ signedIn: false })({ path: '/beitreten' }, login), undefined)
-  assert.equal(await middleware({ pendingJoin: {} })(dashboard, login), '/beitreten')
-  assert.equal(await middleware({ pendingJoin: {} })(dashboard, { path: '/actions' }), undefined)
-  assert.equal(await middleware()(dashboard, login), undefined)
+  assert.equal(await middleware({ pendingJoin: {} })(home, login), '/beitreten')
+  assert.equal(await middleware({ pendingJoin: {} })(home, { path: '/auth/2fa' }), '/beitreten')
+  assert.equal(await middleware({ pendingJoin: {} })(home, { path: '/actions' }), '/actions')
+  assert.equal(await middleware()(home, login), '/actions')
+})
+
+test('home and old dashboard links lead to an accessible page without a loop', async () => {
+  const from = { path: '/' }
+  const accounts = [
+    [{}, '/actions'],
+    [{ moduleEnabled: path => path !== '/actions' }, '/cookbook'],
+    [{ permission: path => path === '/user' }, '/user'],
+  ]
+  for (const [options, expected] of accounts) {
+    for (const path of ['/', '/dashboard', '/dashboard/']) assert.equal(await middleware(options)({ path }, from), expected, path)
+    assert.equal(await middleware(options)({ path: expected }, from), undefined)
+  }
+  assert.equal(await middleware()({ path: '/auth/login' }, from), '/')
+  for (const path of ['/', '/dashboard']) assert.equal(await middleware({ signedIn: false })({ path }, from), '/auth/login')
 })
 
 test('administration opens only after the password was confirmed', async () => {

@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
-import FilterMenu, { type FilterMenuGroup } from '@/components/common/FilterMenu.vue'
+import FilterMenu, { type FilterMenuGroup, type FilterMenuOption } from '@/components/common/FilterMenu.vue'
+import MobileFilterModal from '@/components/common/MobileFilterModal.vue'
+import MobileSearchFilterBar from '@/components/common/MobileSearchFilterBar.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
@@ -10,6 +12,8 @@ import { useMaterialGroups } from '@/composables/useMaterialGroups'
 import { useMaterialInventory } from '@/composables/useMaterialInventory'
 import { useMaterialPresets } from '@/composables/useMaterialPresets'
 import { usePermissions } from '@/composables/usePermissions'
+import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
+import { collectSingleMaterials, matchesMaterialFilters } from '@/lib/materialFilter'
 import { isMaterialRevision, validMaterialWrite } from '@/lib/materialWrite'
 import { validMaterialPreset, type MaterialPresetWritePayload } from '@/lib/materialPreset'
 import { findInventoryMaterial } from '@/lib/materialHierarchy'
@@ -80,6 +84,8 @@ const statusOptions: Array<{
 
 const activeTab = ref('alles')
 const search = ref('')
+const mobileSearchFocused = ref(false)
+const mobileFilterOpen = ref(false)
 
 const locationFilter = ref<string[]>([])
 const statusFilter = ref<MaterialStatus[]>([])
@@ -206,6 +212,54 @@ const filterGroups = computed<FilterMenuGroup[]>(() => [
     })),
   },
 ])
+
+// Ohne Backend liegt der Bestand im selben Zustand, den auch MaterialTable verwendet
+const demoMaterials = frontendOnly
+  ? useScopedFeatureState<Material[]>('materials', () => [])
+  : ref<Material[]>([])
+
+const searchedMaterials = computed(() =>
+  collectSingleMaterials(tableItems.value ?? demoMaterials.value).filter(material =>
+    matchesMaterialFilters(material, {
+      category: activeTab.value,
+      search: search.value,
+      locations: [],
+      statuses: [],
+    }),
+  ),
+)
+
+function countMaterials({ locations = locationFilter.value, statuses = statusFilter.value }: {
+  locations?: string[]
+  statuses?: MaterialStatus[]
+} = {}): number {
+  return searchedMaterials.value.filter(material =>
+    matchesMaterialFilters(material, { category: 'alles', search: '', locations, statuses }),
+  ).length
+}
+
+function withLocationCounts(options: FilterMenuOption[]): FilterMenuOption[] {
+  return options.map(option => option.children?.length
+    ? { ...option, children: withLocationCounts(option.children) }
+    : { ...option, count: countMaterials({ locations: [option.value] }) })
+}
+
+/** Mobiles Filter-Sheet: dieselben Optionen, zusätzlich mit Trefferzahlen. */
+const mobileFilterGroups = computed<FilterMenuGroup[]>(() => filterGroups.value.map(group => ({
+  ...group,
+  options: group.key === 'location'
+    ? withLocationCounts(group.options)
+    : group.options.map(option => ({
+        ...option,
+        count: countMaterials({ statuses: [option.value as MaterialStatus] }),
+      })),
+})))
+
+const activeFilterCount = computed(() => locationFilter.value.length + statusFilter.value.length)
+const mobileSubmitLabel = computed(() => {
+  const count = countMaterials()
+  return `${count} ${count === 1 ? 'Material' : 'Materialien'} anzeigen`
+})
 
 function toggleFilter({ groupKey, value }: { groupKey: string, value: string }) {
   if (groupKey === 'location') {
@@ -430,6 +484,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
     :title="title"
     :tabs="tabs"
     :show-border="false"
+    :hide-tab-actions-on-mobile="mode === 'items'"
   >
     <!-- Header Actions -->
     <template #actions>
@@ -497,7 +552,7 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
 
     <!-- Page Content -->
     <div
-      class="flex min-h-0 w-full min-w-0 flex-1 gap-4"
+      class="flex min-h-0 w-full min-w-0 flex-1 gap-4 max-md:pb-20"
     >
       <!-- Materialtabelle -->
       <div
@@ -530,6 +585,28 @@ async function handleCreateFromPreset(payload: MaterialPresetCreatePayload) {
         />
       </div>
     </div>
+
+    <!-- Mobile: Suche und Filter unten -->
+    <MobileSearchFilterBar
+      v-if="mode === 'items' && !mobileFilterOpen && !createModalOpen && !presetModalOpen"
+      v-model="search"
+      v-model:focused="mobileSearchFocused"
+      placeholder="Material suchen…"
+      aria-label="Suche nach Material"
+      :filter-count="activeFilterCount"
+      collapsible
+      @filter-click="mobileFilterOpen = true"
+    />
+
+    <MobileFilterModal
+      v-if="mode === 'items'"
+      v-model:open="mobileFilterOpen"
+      :groups="mobileFilterGroups"
+      description="Material nach Lagerort und Status filtern"
+      :submit-label="mobileSubmitLabel"
+      @toggle="toggleFilter"
+      @reset="resetFilters"
+    />
 
     <MaterialCreateModal
       v-if="mode === 'items'"

@@ -54,6 +54,9 @@ export const ACTION_API_ICONS = [
   'hammer',
 ] as const satisfies readonly ActionIconKey[]
 
+export const ACTION_API_MODULES = ['planner', 'shopping', 'material'] as const
+export type ActionModuleKey = (typeof ACTION_API_MODULES)[number]
+
 export const WORKGROUP_API_ICONS = [
   'shield',
   'utensils',
@@ -129,6 +132,7 @@ export interface ActionSummaryApiDto {
   isAssigned?: boolean
   /** false: nur die Karte ist sichtbar, hinein geht es mit dem Code der AK-Leitung */
   canAccess?: boolean
+  modules: ActionModuleKey[]
   revision: number
   createdAt: string
   updatedAt: string
@@ -260,6 +264,8 @@ export interface ActionWritePayload {
   helpersCount?: number | null
   participantsLabel?: string
   participantMembers?: ActionParticipantMemberApiDto[]
+  /** Fehlt die Auswahl, bleibt sie unverändert (beim Anlegen: alle) */
+  modules?: ActionModuleKey[]
   revision?: number
 }
 
@@ -345,6 +351,7 @@ const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
 const scopeSet = new Set<string>(ACTION_API_SCOPES)
 const colorSet = new Set<string>(ACTION_API_COLORS)
 const iconSet = new Set<string>(ACTION_API_ICONS)
+const moduleSet = new Set<string>(ACTION_API_MODULES)
 const workgroupKindSet = new Set<string>(WORKGROUP_API_KINDS)
 const attachmentTypeSet = new Set<string>(ALLOWED_ATTACHMENT_CONTENT_TYPES)
 
@@ -505,6 +512,11 @@ function mapSticker(value: unknown): ActionStickerApiDto {
   }
 }
 
+function mapModules(value: unknown): ActionModuleKey[] {
+  if (!Array.isArray(value) || value.some(key => !moduleSet.has(key))) invalidResponse()
+  return [...value]
+}
+
 function mapParticipantMember(value: unknown): ActionParticipantMemberApiDto {
   const row = asObject(value)
   const userId = row.userId == null ? null : asBigIntString(row.userId)
@@ -557,6 +569,7 @@ export function mapActionSummary(payload: unknown, organizationId: string): Acti
     hasContent: row.hasContent,
     isAssigned: typeof row.isAssigned === 'boolean' ? row.isAssigned : false,
     canAccess: row.canAccess !== false,
+    modules: mapModules(row.modules),
     revision: asUint(row.revision, false),
     createdAt: asString(row.createdAt),
     updatedAt: asString(row.updatedAt),
@@ -901,6 +914,7 @@ export function toActionSummary(detail: ActionDetailApiDto): ActionSummaryApiDto
     hasContent: detail.hasContent,
     isAssigned: detail.isAssigned,
     canAccess: detail.canAccess,
+    modules: detail.modules,
     revision: detail.revision,
     createdAt: detail.createdAt,
     updatedAt: detail.updatedAt,

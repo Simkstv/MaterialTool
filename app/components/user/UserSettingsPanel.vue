@@ -9,7 +9,6 @@ import {
   KeyRound,
   Palette,
   Smartphone,
-  ChevronRight,
   Pencil,
   Check,
   Info,
@@ -25,6 +24,8 @@ import {
 
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import MobileBackButton from '@/components/common/MobileBackButton.vue'
+import MobileListItem from '@/components/common/MobileListItem.vue'
+import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
 import AppInstallPanel from '@/components/user/AppInstallPanel.vue'
 import ThemePreviewCard from '@/components/user/ThemePreviewCard.vue'
 import { Badge } from '@/components/ui/badge'
@@ -497,17 +498,36 @@ async function handleLogout() {
             {{ group.label }}
           </span>
 
+          <MobileListWrapper class="md:hidden">
+            <MobileListItem
+              v-for="section in group.items"
+              :key="section.id"
+              type="chevron"
+              :label="section.label"
+              :description="section.subtitle"
+              @click="selectSection(section.id)"
+            >
+              <template #leading>
+                <span
+                  class="flex size-9 shrink-0 items-center justify-center rounded-md bg-background"
+                  aria-hidden="true"
+                >
+                  <component :is="section.icon" class="size-[18px]" />
+                </span>
+              </template>
+            </MobileListItem>
+          </MobileListWrapper>
+
           <button
             v-for="section in group.items"
             :key="section.id"
             type="button"
             :class="cn(
-              'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors outline-none',
+              'hidden w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left transition-colors outline-none md:flex',
               'focus-visible:ring-2 focus-visible:ring-ring',
-              'md:gap-2.5 md:rounded-md md:px-2.5 md:py-1.5',
               activeSection === section.id
-                ? 'bg-muted/70 text-foreground md:bg-background md:font-medium md:shadow-xs md:ring-1 md:ring-border/60'
-                : 'text-foreground hover:bg-muted/60 md:text-muted-foreground md:hover:text-foreground',
+                ? 'bg-background font-medium text-foreground shadow-xs ring-1 ring-border/60'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
             )"
             :aria-current="activeSection === section.id ? 'true' : undefined"
             @click="selectSection(section.id)"
@@ -520,20 +540,9 @@ async function handleLogout() {
               )"
               aria-hidden="true"
             />
-
-            <div class="flex min-w-0 flex-1 flex-col">
-              <span class="truncate text-sm leading-5">
-                {{ section.label }}
-              </span>
-              <span class="truncate text-xs font-normal text-muted-foreground md:hidden">
-                {{ section.subtitle }}
-              </span>
-            </div>
-
-            <ChevronRight
-              class="size-4 shrink-0 text-muted-foreground md:hidden"
-              aria-hidden="true"
-            />
+            <span class="min-w-0 flex-1 truncate text-sm leading-5">
+              {{ section.label }}
+            </span>
           </button>
         </div>
       </nav>
@@ -543,12 +552,35 @@ async function handleLogout() {
         v-if="canOpenToolAdministration || !frontendOnly"
         class="mt-auto flex flex-col gap-1 pt-2"
       >
+        <MobileListWrapper class="md:hidden">
+          <MobileListItem
+            v-if="canOpenToolAdministration"
+            type="chevron"
+            label="Tool-Verwaltung"
+            @click="openToolAdministration"
+          >
+            <template #leading>
+              <Wrench class="size-[18px] shrink-0" aria-hidden="true" />
+            </template>
+          </MobileListItem>
+          <MobileListItem
+            v-if="!frontendOnly"
+            interactive
+            label="Abmelden"
+            @click="handleLogout"
+          >
+            <template #leading>
+              <LogOut class="size-[18px] shrink-0" aria-hidden="true" />
+            </template>
+          </MobileListItem>
+        </MobileListWrapper>
+
         <Button
           v-if="canOpenToolAdministration"
           type="button"
           variant="outline"
           size="sm"
-          class="w-full justify-start gap-2.5 px-3 md:px-2.5"
+          class="hidden w-full justify-start gap-2.5 md:inline-flex md:px-2.5"
           @click="openToolAdministration"
         >
           <Wrench class="size-4" aria-hidden="true" />
@@ -560,7 +592,7 @@ async function handleLogout() {
           type="button"
           variant="ghost"
           size="sm"
-          class="w-full justify-start gap-2.5 px-3 text-muted-foreground hover:bg-destructive/10 hover:text-destructive md:px-2.5"
+          class="hidden w-full justify-start gap-2.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive md:inline-flex md:px-2.5"
           @click="handleLogout"
         >
           <LogOut class="size-4" aria-hidden="true" />

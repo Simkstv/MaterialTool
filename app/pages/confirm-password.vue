@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import PasswordConfirmationForm from '@/components/auth/PasswordConfirmationForm.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { HOME_ROUTE } from '@/lib/homePath'
 import { passwordConfirmationTarget } from '@/lib/passwordConfirmation'
 
 const formId = 'password-confirmation'
@@ -24,7 +25,7 @@ function proceed() {
         <PasswordConfirmationForm v-model:loading="loading" :form-id="formId" @confirmed="proceed" />
       </CardContent>
       <CardFooter class="justify-end gap-2">
-        <Button type="button" variant="ghost" :disabled="loading" @click="navigateTo('/dashboard')">
+        <Button type="button" variant="ghost" :disabled="loading" @click="navigateTo(HOME_ROUTE)">
           Abbrechen
         </Button>
         <Button type="submit" :form="formId" :disabled="loading">

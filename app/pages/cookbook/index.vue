@@ -48,18 +48,27 @@ const recipeModalOpen = ref(false)
 const editingRecipe = ref<RecipeOption | null>(null)
 
 const activeFilterCount = computed(() => selectedDietForms.value.length + selectedTags.value.length)
+/** Trefferzahlen gelten innerhalb von Kategorie, Suche und der übrigen Filter. */
 const mobileFilterGroups = computed<FilterMenuGroup[]>(() => [
   {
     key: 'diet',
     label: 'Ernährungsform',
     values: selectedDietForms.value,
-    options: RECIPE_DIET_FORMS.map(dietForm => ({ value: dietForm, label: dietForm })),
+    options: RECIPE_DIET_FORMS.map(dietForm => ({
+      value: dietForm,
+      label: dietForm,
+      count: countRecipes({ dietForms: [dietForm] }),
+    })),
   },
   {
     key: 'tag',
     label: 'Unverträglichkeiten & Tags',
     values: selectedTags.value,
-    options: availableTags.value.map(tag => ({ value: tag, label: tag })),
+    options: availableTags.value.map(tag => ({
+      value: tag,
+      label: tag,
+      count: countRecipes({ tags: [...new Set([...selectedTags.value, tag])] }),
+    })),
   },
 ])
 const hasFilters = computed(() => activeFilterCount.value > 0)
@@ -90,18 +99,11 @@ function resetFilterSheet() {
   selectedTags.value = []
 }
 
-const filteredRecipes = computed(() => {
+const searchedRecipes = computed(() => {
   const q = search.value.trim().toLowerCase()
   return recipes.value.filter((recipe) => {
     if (activeTab.value !== 'alle' && recipe.category !== activeTab.value) {
       return false
-    }
-    if (selectedDietForms.value.length > 0 && !selectedDietForms.value.includes(recipe.dietForm)) {
-      return false
-    }
-    if (selectedTags.value.length > 0) {
-      const matchesAll = selectedTags.value.every(tag => recipe.tags.includes(tag))
-      if (!matchesAll) return false
     }
     if (q) {
       const matchesMeta = matchesFuzzyQuery(q, [
@@ -118,6 +120,22 @@ const filteredRecipes = computed(() => {
     return true
   })
 })
+
+function filterRecipes({ dietForms = selectedDietForms.value, tags = selectedTags.value }: {
+  dietForms?: RecipeDietForm[]
+  tags?: string[]
+} = {}) {
+  return searchedRecipes.value.filter(recipe =>
+    (dietForms.length === 0 || dietForms.includes(recipe.dietForm))
+    && tags.every(tag => recipe.tags.includes(tag)),
+  )
+}
+
+const filteredRecipes = computed(() => filterRecipes())
+
+function countRecipes(override: Parameters<typeof filterRecipes>[0]): number {
+  return filterRecipes(override).length
+}
 
 function resetAllQueries() {
   activeTab.value = 'alle'
@@ -312,7 +330,7 @@ function handleRecipeClick(recipe: RecipeOption) {
     </div>
   </PageHeader>
 
-  <!-- Mobile: Volles tonales Suchfeld + separater Filter-FAB (Pixel-Pattern) -->
+  <!-- Mobile: Suche und Filter unten, wie in der Aktionsübersicht -->
   <MobileSearchFilterBar
     v-if="!isAnyRecipeModalOpen && !mobileFilterOpen"
     v-model="search"
@@ -320,10 +338,11 @@ function handleRecipeClick(recipe: RecipeOption) {
     placeholder="Rezepte suchen…"
     aria-label="Rezepte suchen"
     :filter-count="activeFilterCount"
+    collapsible
     @filter-click="mobileFilterOpen = true"
   />
 
-  <!-- Mobile: Filter Bottom Sheet (MobileModal + M3 MobileChip 40px) -->
+  <!-- Mobile: Filter Bottom Sheet mit Trefferzahlen -->
   <MobileFilterModal
     v-model:open="mobileFilterOpen"
     :groups="mobileFilterGroups"

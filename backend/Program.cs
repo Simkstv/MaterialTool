@@ -47,7 +47,7 @@ builder.Services.AddScoped<ActionPlannerRepository>();
 builder.Services.AddScoped<CookbookRepository>();
 builder.Services.AddScoped<ScannerDamageRepository>();
 builder.Services.AddScoped<AuditLogRepository>();
-builder.Services.AddScoped<DashboardRepository>();
+builder.Services.AddScoped<NewsRepository>();
 
 // --------------------------------------------------
 // Services

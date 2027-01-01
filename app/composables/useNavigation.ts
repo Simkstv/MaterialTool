@@ -36,12 +36,8 @@ export function useNavigation() {
         }]
       })
 
-    // Navigationseinträge zusammenführen (Allgemein -> Module -> Verwaltung)
-    const items = [
-      ...systemItems.filter(item => item.group === 'Allgemein'),
-      ...organizationModules,
-      ...systemItems.filter(item => item.group !== 'Allgemein'),
-    ]
+    // Navigationseinträge zusammenführen (Module -> Verwaltung)
+    const items = [...organizationModules, ...systemItems]
 
     // Navigation gruppieren
     const groups = new Map<string, NavigationGroup>()

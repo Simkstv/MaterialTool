@@ -143,7 +143,7 @@ export const MOCK_ACTIONS: ActionItem[] = [
     icon: 'utensils',
     color: 'mint',
     hasContent: false,
-    isAssigned: false,
+    isAssigned: true,
   },
   {
     id: 'sommerlager-2028',

@@ -101,7 +101,7 @@ const yearGroups = computed<YearGroup[]>(() => {
         key,
         year,
         monthIndex,
-        label: GERMAN_MONTHS[monthIndex]!.toUpperCase(),
+        label: GERMAN_MONTHS[monthIndex]!,
         entries,
       })
     }
@@ -273,9 +273,9 @@ onBeforeUnmount(() => {
         )"
       >
 
-        <!-- Uniform uppercase month row with centered inline hairline; + Termin appears only on hover -->
+        <!-- Month row with centered inline hairline; + Termin appears only on hover -->
         <div class="flex min-h-6 items-center gap-3">
-          <span class="shrink-0 text-[11px] font-semibold leading-4 tracking-[0.06em] text-muted-foreground/75">
+          <span class="shrink-0 text-[13px] font-medium leading-[18px] text-muted-foreground md:text-sm md:leading-5">
             {{ block.label }}
           </span>
           <div class="h-px flex-1 bg-border/80" aria-hidden="true" />

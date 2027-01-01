@@ -4,6 +4,7 @@ import { toast } from 'vue-sonner'
 import { Building2, Check, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 
 import { getOrganizationLogo } from '@/lib/commonVariables'
+import { HOME_ROUTE } from '@/lib/homePath'
 
 import {
   DropdownMenu,
@@ -27,6 +28,10 @@ const router = useRouter()
 const switchingOrganization = ref(false)
 const activeOrganizationLogo = computed(() => getOrganizationLogo(activeOrganization.value?.logoKey))
 
+// The profile belongs to the account and shows no organization data. It is open
+// to every account, so leaving the old organization never ends in a 403.
+const NEUTRAL_PATH = '/user'
+
 async function changeOrganization(id: string) {
   if (switchingOrganization.value || id === activeOrganization.value?.id) return
   if (!organizations.value.some(org => org.id === id)) return
@@ -36,9 +41,9 @@ async function changeOrganization(id: string) {
   try {
     // Leave the previous organization's page before applying its replacement.
     // The global route middleware revalidates the account on navigation.
-    if (router.currentRoute.value.path !== '/dashboard') {
-      const failure = await router.replace('/dashboard')
-      if (failure || router.currentRoute.value.path !== '/dashboard') return
+    if (router.currentRoute.value.path !== NEUTRAL_PATH) {
+      const failure = await router.replace(NEUTRAL_PATH)
+      if (failure || router.currentRoute.value.path !== NEUTRAL_PATH) return
     } else if (!await fetchUser()) {
       await router.replace('/auth/login')
       return
@@ -47,7 +52,9 @@ async function changeOrganization(id: string) {
     // The membership or signed-in account may have changed during the request.
     if (user.value.id !== accountId || !selectOrganization(id)) {
       toast.error('Diese Organisation ist für dein Konto nicht mehr verfügbar.')
+      return
     }
+    await router.replace(HOME_ROUTE)
   } catch {
     toast.error('Die Organisation konnte nicht gewechselt werden.')
   } finally {

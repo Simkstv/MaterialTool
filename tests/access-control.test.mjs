@@ -28,7 +28,7 @@ function loadTs(relativePath, imports) {
 }
 
 const accessMap = loadTs('../app/lib/accessMap.ts', {
-  '@lucide/vue': { LayoutGrid: {}, Shield: {}, Users: {} },
+  '@lucide/vue': { Users: {} },
 })
 
 function context({ signedIn = true, platformRoles = [], platformPermissions = [], organization = null } = {}) {
@@ -47,17 +47,16 @@ const member = (...permissions) => ({ id: '1', roles: ['Mitglied'], permissions 
 const admin = (...permissions) => ({ id: '2', roles: ['OrganizationAdmin'], permissions })
 
 const routes = ['/material', '/material/gruppen', '/cookbook', '/cookbook/123/print',
-  '/scanner', '/damages', '/actions', '/actions/123', '/inventur', '/stammdata',
+  '/scanner', '/damages', '/actions', '/actions/123', '/tasks', '/news', '/inventur', '/stammdata',
   '/admin', '/admin/UserManagement', '/admin/OrganisationsManagement', '/admin/Roles']
 
 test('unauthenticated accounts cannot access application routes', () => {
   const access = context({ signedIn: false, organization: admin('Material.all') })
-  for (const route of ['/dashboard', '/user', ...routes]) assert.equal(access.canAccessRoute(route), false, route)
+  for (const route of ['/user', ...routes]) assert.equal(access.canAccessRoute(route), false, route)
 })
 
-test('authenticated accounts without a membership retain dashboard and profile access', () => {
+test('authenticated accounts without a membership retain profile access', () => {
   const access = context()
-  assert.equal(access.canAccessRoute('/dashboard'), true)
   assert.equal(access.canAccessRoute('/user'), true)
   for (const route of routes) assert.equal(access.canAccessRoute(route), false, route)
 })
@@ -127,6 +126,9 @@ test('changing membership changes route permissions immediately; stale flattened
 test('action detail requires a membership and unknown protected subroutes fail closed', () => {
   const access = context({ organization: member() })
   assert.equal(access.canAccessRoute('/actions/123'), true)
+  assert.equal(access.canAccessRoute('/tasks'), true)
+  assert.equal(access.canAccessRoute('/news'), true)
+  assert.equal(access.canAccessRoute('/tasks/unknown'), false)
   assert.equal(access.canAccessRoute('/actions/123/unknown'), false)
   assert.equal(access.canAccessRoute('/admin/unknown'), false)
   assert.equal(access.canAccessRoute('/material/unknown'), false)
@@ -192,6 +194,12 @@ test('organization administration opens as soon as one of its tabs is accessible
   assert.equal(context({ platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin'), true)
   assert.equal(context({ organization: member('Material.view', 'User.all') }).canAccessRoute('/admin'), false)
   assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/admin'), false)
+})
+
+test('tasks belong to the actions module and have no sidebar entry', () => {
+  assert.equal(accessMap.getModulePath('/Tasks/'), '/actions')
+  assert.equal(accessMap.getModulePath('/cookbook'), '/cookbook')
+  assert.equal(accessMap.accessMap['/tasks'].navigation, undefined)
 })
 
 test('sidebar administration consists of the organization page only', () => {

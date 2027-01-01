@@ -14,10 +14,11 @@ import {
   SendHorizontal,
   X,
 } from '@lucide/vue'
+import ActionPacklistRows from '@/components/aktionen/ActionPacklistRows.vue'
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
+import MobileFab from '@/components/common/MobileFab.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +38,6 @@ import {
   buildMaterialListExportFilename,
   formatMaterialListAsCsv,
   formatMaterialListAsText,
-  formatMaterialQuantity,
   MATERIAL_PLANNER_GROUP_META,
   parseQuickMaterialItem,
   type MaterialPlannerGroupKey,
@@ -439,46 +439,12 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Eigene Materialliste oben (Prio 1) -->
-          <ul
+          <ActionPacklistRows
             v-if="openOwnItems.length > 0"
-            class="divide-y divide-border/70 border-b border-border/70"
-          >
-            <li
-              v-for="item in openOwnItems"
-              :key="item.key"
-            >
-              <button
-                type="button"
-                class="flex min-h-[56px] w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/40 md:px-5"
-                @click="handleToggle(item.key)"
-              >
-                <Checkbox
-                  :model-value="isVisuallyChecked(item.key)"
-                  class="pointer-events-none shrink-0"
-                  aria-hidden="true"
-                />
-                <div class="min-w-0 flex-1">
-                  <p
-                    :class="cn(
-                      'truncate text-sm font-medium',
-                      isVisuallyChecked(item.key) ? 'text-muted-foreground line-through' : 'text-foreground',
-                    )"
-                  >
-                    {{ item.name }}
-                  </p>
-                  <p
-                    v-if="item.subtitle"
-                    class="truncate text-xs text-muted-foreground"
-                  >
-                    {{ item.subtitle }}
-                  </p>
-                </div>
-                <span class="shrink-0 text-sm font-semibold tabular-nums text-foreground">
-                  {{ formatMaterialQuantity(item.quantity) }}
-                </span>
-              </button>
-            </li>
-          </ul>
+            :items="openOwnItems"
+            :is-checked="isVisuallyChecked"
+            @toggle="handleToggle"
+          />
 
           <!-- Durchgängige, einklappbare Leisten für Programm, Essen, Sonstiges -->
           <section
@@ -490,7 +456,7 @@ onBeforeUnmount(() => {
               type="button"
               :aria-expanded="groupExpanded[group.key]"
               :class="cn(
-                'sticky top-0 z-10 flex w-full cursor-pointer items-center justify-between gap-2 border-b px-4 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-5',
+                'sticky top-0 z-10 flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 border-b px-4 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-0 md:px-5',
                 group.meta.stripBgClass,
                 group.meta.stripTextClass,
                 group.meta.stripBorderClass,
@@ -511,46 +477,12 @@ onBeforeUnmount(() => {
               </span>
             </button>
 
-            <ul
+            <ActionPacklistRows
               v-if="groupExpanded[group.key]"
-              class="divide-y divide-border/70 border-b border-border/70"
-            >
-              <li
-                v-for="item in group.items"
-                :key="item.key"
-              >
-                <button
-                  type="button"
-                  class="flex min-h-[56px] w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/40 md:px-5"
-                  @click="handleToggle(item.key)"
-                >
-                  <Checkbox
-                    :model-value="isVisuallyChecked(item.key)"
-                    class="pointer-events-none shrink-0"
-                    aria-hidden="true"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <p
-                      :class="cn(
-                        'truncate text-sm font-medium',
-                        isVisuallyChecked(item.key) ? 'text-muted-foreground line-through' : 'text-foreground',
-                      )"
-                    >
-                      {{ item.name }}
-                    </p>
-                    <p
-                      v-if="item.subtitle"
-                      class="truncate text-xs text-muted-foreground"
-                    >
-                      {{ item.subtitle }}
-                    </p>
-                  </div>
-                  <span class="shrink-0 text-sm font-semibold tabular-nums text-foreground">
-                    {{ formatMaterialQuantity(item.quantity) }}
-                  </span>
-                </button>
-              </li>
-            </ul>
+              :items="group.items"
+              :is-checked="isVisuallyChecked"
+              @toggle="handleToggle"
+            />
           </section>
 
           <!-- Abgehakte Einträge (Google-Keep-Stil ganz unten) -->
@@ -560,7 +492,7 @@ onBeforeUnmount(() => {
           >
             <button
               type="button"
-              class="flex w-full cursor-pointer items-center justify-between gap-2 border-b border-border bg-muted/55 px-4 py-2.5 text-left text-muted-foreground transition-colors hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:px-5"
+              class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 border-b border-border bg-muted/55 px-4 py-2.5 text-left text-muted-foreground transition-colors hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-0 md:px-5"
               :aria-expanded="checkedExpanded"
               @click="checkedExpanded = !checkedExpanded"
             >
@@ -578,56 +510,36 @@ onBeforeUnmount(() => {
               </span>
             </button>
 
-            <ul
+            <ActionPacklistRows
               v-if="checkedExpanded"
-              class="divide-y divide-border/70 border-b border-border/70"
-            >
-              <li
-                v-for="item in checkedItems"
-                :key="item.key"
-              >
-                <button
-                  type="button"
-                  class="flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-muted/30 md:px-5"
-                  @click="handleToggle(item.key)"
-                >
-                  <Checkbox
-                    :model-value="true"
-                    class="pointer-events-none shrink-0"
-                    aria-hidden="true"
-                  />
-                  <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium text-muted-foreground line-through">
-                      {{ item.name }}
-                    </p>
-                    <p
-                      v-if="item.subtitle"
-                      class="truncate text-xs text-muted-foreground/80"
-                    >
-                      {{ item.subtitle }}
-                    </p>
-                  </div>
-                  <span class="shrink-0 text-sm font-semibold tabular-nums text-muted-foreground">
-                    {{ formatMaterialQuantity(item.quantity) }}
-                  </span>
-                </button>
-              </li>
-            </ul>
+              :items="checkedItems"
+              :is-checked="isVisuallyChecked"
+              packed
+              @toggle="handleToggle"
+            />
           </section>
         </div>
       </div>
 
       <!-- Floating Action Button unten rechts (exakt wie ShoppingListDetail.vue) -->
-      <Button
-        v-if="!isQuickAddOpen"
-        type="button"
-        size="icon-lg"
-        class="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 size-14 shadow-lg md:right-5 md:bottom-5"
-        aria-label="Material hinzufügen"
-        @click="openQuickAdd"
-      >
-        <Plus class="size-6" />
-      </Button>
+      <template v-if="!isQuickAddOpen">
+        <MobileFab
+          label="Material hinzufügen"
+          class="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 md:hidden"
+          @click="openQuickAdd"
+        >
+          <Plus />
+        </MobileFab>
+        <Button
+          type="button"
+          size="icon-lg"
+          class="absolute right-5 bottom-5 z-20 hidden shadow-lg md:inline-flex"
+          aria-label="Material hinzufügen"
+          @click="openQuickAdd"
+        >
+          <Plus class="size-6" />
+        </Button>
+      </template>
 
       <!-- Floating Quick-Add-Eingabeleiste ohne Balken-Hintergrund -->
       <form

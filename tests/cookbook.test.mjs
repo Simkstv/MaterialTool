@@ -226,6 +226,31 @@ test('DTO mappers preserve exact BIGINTs and reject cross-organization payloads'
   const quick = mapShoppingQuickAccess({ organizationId: ORG, actions: [] }, ORG)
   assert.deepEqual(quick.actions, [])
   assert.throws(() => mapShoppingQuickAccess({ organizationId: OTHER_ORG, actions: [] }, ORG))
+
+  const quickAction = {
+    id: '7',
+    organizationId: ORG,
+    title: 'Maifahrt',
+    startDate: '2027-05-14',
+    endDate: '2027-05-16',
+    lists: [sampleShoppingListDto()],
+    recipeEntries: [{
+      key: `3-${RECIPE_ID}`,
+      date: '2027-05-14',
+      recipe: {
+        id: RECIPE_ID,
+        name: 'Linsencurry',
+        portions: 10,
+        ingredients: [{ name: 'Rote Linsen', amount: '750 g', category: 'Nudeln, Reis & Co.', type: 'Vegan' }],
+      },
+    }],
+  }
+  const mapped = mapShoppingQuickAccess({ organizationId: ORG, actions: [quickAction] }, ORG).actions[0]
+  assert.equal(mapped.lists[0].id, LIST_ID)
+  assert.equal(mapped.recipeEntries[0].key, `3-${RECIPE_ID}`)
+  assert.equal(mapped.recipeEntries[0].recipe.ingredients[0].name, 'Rote Linsen')
+  assert.throws(() => mapShoppingQuickAccess({ organizationId: ORG, actions: [{ ...quickAction, lists: undefined }] }, ORG))
+  assert.throws(() => mapShoppingQuickAccess({ organizationId: ORG, actions: [{ ...quickAction, organizationId: OTHER_ORG }] }, ORG))
 })
 
 test('write validators enforce fields, limits, revisions, and image rules', () => {

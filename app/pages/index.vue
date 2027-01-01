@@ -1,10 +1,8 @@
 <script setup lang="ts">
+// Nur Einstiegspunkt: `access.global.ts` leitet auf die Startseite oder zum Login weiter.
 definePageMeta({
   layout: 'auth',
-})
-
-await navigateTo('/auth/login', {
-  replace: true,
+  alias: ['/dashboard'],
 })
 </script>
 

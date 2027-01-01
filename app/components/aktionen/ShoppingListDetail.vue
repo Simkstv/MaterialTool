@@ -20,6 +20,7 @@ import {
 } from '@lucide/vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
+import MobileFab from '@/components/common/MobileFab.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -763,7 +764,7 @@ function handleDownloadCsv() {
             <!-- Offene Zutaten nach Kategorien -->
             <div
               v-if="uncheckedGroups.length > 0"
-              class="divide-y divide-border"
+              class="md:divide-y md:divide-border"
             >
               <section
                 v-for="catGroup in uncheckedGroups"
@@ -788,7 +789,7 @@ function handleDownloadCsv() {
                   </div>
                 </div>
 
-                <ul class="divide-y divide-border/60">
+                <ul class="mx-4 my-3 flex flex-col gap-0.5 overflow-hidden rounded-xl md:m-0 md:block md:divide-y md:divide-border/60 md:overflow-visible md:rounded-none">
                   <ShoppingListIngredientRow
                     v-for="item in catGroup.items"
                     :key="item.key"
@@ -810,7 +811,7 @@ function handleDownloadCsv() {
             >
               <button
                 type="button"
-                class="flex w-full cursor-pointer items-center justify-between gap-2 bg-brand-mint/25 px-4 py-2.5 text-left transition-colors hover:bg-brand-mint/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:px-5"
+                class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-brand-mint/25 px-4 py-2.5 text-left transition-colors hover:bg-brand-mint/40 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-mint-ring md:min-h-0 md:px-5"
                 :aria-expanded="checkedExpanded"
                 @click="checkedExpanded = !checkedExpanded"
               >
@@ -827,7 +828,7 @@ function handleDownloadCsv() {
 
               <ul
                 v-if="checkedExpanded"
-                class="divide-y divide-border/60"
+                class="mx-4 my-3 flex flex-col gap-0.5 overflow-hidden rounded-xl md:m-0 md:block md:divide-y md:divide-border/60 md:overflow-visible md:rounded-none"
               >
                 <ShoppingListIngredientRow
                   v-for="item in checkedItems"
@@ -844,17 +845,26 @@ function handleDownloadCsv() {
         </div>
 
         <!-- Floating Action Button unten rechts (weicht bei aktivem Mobile-Toast sanft nach oben aus) -->
-        <Button
-          v-if="!isQuickAddOpen"
-          type="button"
-          size="icon-lg"
-          class="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 size-14 shadow-lg transition-transform duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:right-5 md:bottom-5"
-          :style="toastLiftPx > 0 ? { transform: `translateY(-${toastLiftPx}px)` } : undefined"
-          aria-label="Artikel hinzufügen"
-          @click="openQuickAdd"
-        >
-          <Plus class="size-6" />
-        </Button>
+        <template v-if="!isQuickAddOpen">
+          <MobileFab
+            label="Artikel hinzufügen"
+            class="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 transition-[background-color,scale,transform] duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:hidden"
+            :style="toastLiftPx > 0 ? { transform: `translateY(-${toastLiftPx}px)` } : undefined"
+            @click="openQuickAdd"
+          >
+            <Plus />
+          </MobileFab>
+          <Button
+            type="button"
+            size="icon-lg"
+            class="absolute right-5 bottom-5 z-20 hidden shadow-lg transition-transform duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:inline-flex"
+            :style="toastLiftPx > 0 ? { transform: `translateY(-${toastLiftPx}px)` } : undefined"
+            aria-label="Artikel hinzufügen"
+            @click="openQuickAdd"
+          >
+            <Plus class="size-6" />
+          </Button>
+        </template>
 
         <!-- Floating Eingabeleiste ohne Balken-Hintergrund (folgt per visualViewport über die Mobile-Tastatur) -->
         <form

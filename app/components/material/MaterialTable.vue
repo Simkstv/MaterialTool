@@ -45,7 +45,7 @@ import {
   resolveMaterialIcon,
   statusStyles,
 } from './materialConfig'
-import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
+import { collectSingleMaterials, matchesMaterialFilters } from '@/lib/materialFilter'
 import materialEmptyBoat from '@/assets/img/emptyStates/material-empty-1.jpg'
 import materialEmptyPepps from '@/assets/img/emptyStates/material-empty-pepps.png'
 
@@ -238,29 +238,12 @@ function toggleExpanded(id: number) {
 // Filtering
 
 function matchesFilters(material: Material) {
-  const searchableFields = [
-    material.name,
-    material.inventoryNumber,
-    material.belongsTo,
-    material.location,
-    categories[material.category].label,
-    material.status,
-    material.nextBooking?.actionName,
-    material.nextBooking?.dateRange,
-  ]
-
-  return (
-    (activeTab.value === 'alles' ||
-      material.category === activeTab.value) &&
-
-    matchesFuzzyQuery(search.value, searchableFields) &&
-
-    (selectedLocations.value.length === 0 ||
-      selectedLocations.value.some(loc => material.location.toLowerCase() === loc.toLowerCase())) &&
-
-    (selectedStatuses.value.length === 0 ||
-      selectedStatuses.value.includes(material.status))
-  )
+  return matchesMaterialFilters(material, {
+    category: activeTab.value,
+    search: search.value,
+    locations: selectedLocations.value,
+    statuses: selectedStatuses.value,
+  })
 }
 
 function filterMaterialTree(material: Material): Material | null {
@@ -276,20 +259,6 @@ function filterMaterialTree(material: Material): Material | null {
     ...material,
     children,
   }
-}
-
-function collectSingleMaterials(items: Material[]): Material[] {
-  const result: Material[] = []
-  for (const item of items) {
-    const hasChildren = Boolean(item.children?.length)
-    if (!item.isContainer && !hasChildren) {
-      result.push({ ...item, children: undefined })
-    }
-    if (hasChildren) {
-      result.push(...collectSingleMaterials(item.children!))
-    }
-  }
-  return result
 }
 
 const filteredMaterials = computed(() => {

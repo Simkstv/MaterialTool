@@ -185,6 +185,20 @@ export const actionApi = {
     })
   },
 
+  /** Nur für automatische Aufgaben; `null` öffnet die Aufgabe wieder */
+  async setAutoTaskStatus(
+    organizationId: string,
+    actionId: string,
+    taskKey: 'print' | 'material' | 'return',
+    status: 'done' | 'not_needed' | null,
+  ): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/auto-tasks/${taskKey}`, {
+      ...mutationOptions(),
+      method: 'PUT',
+      body: { status },
+    })
+  },
+
   async createNote(
     organizationId: string,
     actionId: string,

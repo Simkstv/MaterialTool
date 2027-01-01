@@ -1,0 +1,315 @@
+using System.Data;
+using System.Globalization;
+using System.Text.Json;
+using Backend.DTOs.Action;
+using Backend.DTOs.Organization;
+using Backend.Exceptions;
+using Backend.Services;
+using MySqlConnector;
+
+namespace Backend.Repositories;
+
+// Aufgaben über alle Aktionen: die automatischen rechnet ActionTaskRules aus, gespeichert wird nur,
+// was jemand von Hand gesetzt hat. Jede Abfrage lädt ihre Daten für alle Aktionen auf einmal.
+public sealed partial class ActionRepository
+{
+  private const string UtcFormat = "yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'";
+
+  private sealed record TaskAction(
+    ulong Id, string Title, DateOnly StartDate, DateOnly EndDate, bool HasLocation, bool HasParticipantsCount, ActionModules Modules
+  );
+
+  private sealed record CustomTaskRow(
+    ulong Id, ulong ActionId, string Title, bool IsDone, DateOnly? DueDate, ulong? AssignedUserId, ulong? WorkgroupId, uint Revision
+  );
+
+  private sealed record ShoppingState(int Count, HashSet<string> EntryKeys);
+
+  public async Task<TaskOverviewDto> GetTaskOverviewAsync(ulong actorId, ulong orgId, CancellationToken ct = default)
+  {
+    await using var c = await databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+    var disabled = await OrganizationAccess.RequireMemberAsync(c, t, actorId, orgId, ct);
+    if ((disabled & OrganizationModulePolicy.Actions) != 0)
+      throw new AppException(403, "MODULE_DISABLED", "Das Modul Aktionen ist für diese Organisation nicht aktiviert.");
+
+    var today = ActionTaskRules.Today(DateTimeOffset.UtcNow);
+    var materialEnabled = (disabled & OrganizationModulePolicy.Material) == 0;
+    var cookbookEnabled = (disabled & OrganizationModulePolicy.Cookbook) == 0;
+
+    var actions = await LoadTaskActionsAsync(c, t, actorId, orgId, today, materialEnabled, ct);
+    if (actions.Count == 0) return new TaskOverviewDto(IdText(orgId), []);
+
+    var workgroups = await LoadTaskWorkgroupsAsync(c, t, actorId, orgId, ct);
+    var states = await LoadTaskStatesAsync(c, t, orgId, ct);
+    var customTasks = await LoadCustomTasksAsync(c, t, orgId, today, ct);
+    var blocks = await LoadTaskBlocksAsync(c, t, orgId, today, ct);
+    var recipes = await LoadPlannedRecipesAsync(c, t, orgId, null, today, ct);
+    var shopping = cookbookEnabled ? await LoadShoppingStatesAsync(c, t, orgId, today, ct) : [];
+    await t.CommitAsync(ct);
+
+    var items = new List<(int Group, TaskItemDto Item)>();
+    foreach (var action in actions)
+    {
+      var groups = workgroups[action.Id].ToList();
+      var lists = shopping.GetValueOrDefault(action.Id);
+      var facts = new ActionTaskFacts
+      {
+        StartDate = action.StartDate,
+        EndDate = action.EndDate,
+        HasLocation = action.HasLocation,
+        HasParticipantsCount = action.HasParticipantsCount,
+        PlannerEnabled = action.Modules.Planner,
+        ShoppingEnabled = action.Modules.Shopping,
+        MaterialEnabled = action.Modules.Material && materialEnabled,
+        CookbookEnabled = cookbookEnabled,
+        Workgroups = groups,
+        Blocks = blocks[action.Id].ToList(),
+        Recipes = recipes[action.Id].ToList(),
+        ShoppingListCount = lists?.Count ?? 0,
+        ShoppingEntryKeys = lists?.EntryKeys ?? [],
+        States = states[action.Id].ToDictionary(s => s.Key, s => s.State, StringComparer.Ordinal),
+      };
+      items.AddRange(ActionTaskRules.Evaluate(facts, today).Select(task => ToItem(action, task)));
+      items.AddRange(customTasks[action.Id].Select(task => ToItem(action, task, groups, actorId)));
+    }
+
+    return new TaskOverviewDto(IdText(orgId), items
+      .OrderBy(i => i.Group)
+      .ThenBy(i => i.Item.TargetDate is null)
+      .ThenBy(i => i.Item.TargetDate, StringComparer.Ordinal)
+      .ThenBy(i => i.Item.ActionTitle, StringComparer.Ordinal)
+      .Select(i => i.Item)
+      .ToList());
+  }
+
+  private static (int Group, TaskItemDto Item) ToItem(TaskAction action, AutoTask task)
+  {
+    var group = task.Status switch { ActionTaskRules.Now => 0, ActionTaskRules.Later => 2, _ => 3 };
+    var link = $"/actions/{IdText(action.Id)}" + (task.Tab is null ? "" : $"?tab={task.Tab}");
+    return (group, new TaskItemDto(
+      $"auto:{IdText(action.Id)}:{task.Key}", "auto", task.Key, task.Title, IdText(action.Id), action.Title,
+      task.Workgroup is null ? null : IdText(task.Workgroup.Id), task.Workgroup?.Name, task.Workgroup?.HasActor ?? false,
+      task.Status, FormatDate(task.TargetDate),
+      task.Progress is null ? null : new TaskProgressDto(task.Progress.Current, task.Progress.Total), task.ProgressLabel,
+      task.CompletedAtUtc?.ToString(UtcFormat, CultureInfo.InvariantCulture),
+      link, null, ActionTaskRules.CanSetDone(task.Key)));
+  }
+
+  private static (int Group, TaskItemDto Item) ToItem(
+    TaskAction action, CustomTaskRow task, IReadOnlyList<TaskWorkgroup> workgroups, ulong actorId
+  )
+  {
+    // Ein archivierter Arbeitskreis taucht in der Liste nicht mehr auf und zählt nicht.
+    var workgroup = task.WorkgroupId is null ? null : workgroups.FirstOrDefault(w => w.Id == task.WorkgroupId);
+    return (task.IsDone ? 3 : 1, new TaskItemDto(
+      $"custom:{IdText(task.Id)}", "custom", null, task.Title, IdText(action.Id), action.Title,
+      workgroup is null ? null : IdText(workgroup.Id), workgroup?.Name,
+      task.AssignedUserId == actorId || workgroup?.HasActor == true,
+      task.IsDone ? ActionTaskRules.Done : ActionTaskRules.Now,
+      task.DueDate is null ? null : FormatDate(task.DueDate.Value), null, null, null,
+      $"/actions/{IdText(action.Id)}", task.Revision, true));
+  }
+
+  // Laufende und kommende Aktionen; vergangene nur, solange noch Material zurückkommen kann.
+  private static async Task<List<TaskAction>> LoadTaskActionsAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, DateOnly today, bool materialEnabled, CancellationToken ct
+  )
+  {
+    var result = new List<TaskAction>();
+    await using var cmd = Command(c, t, $"""
+      SELECT a.id, a.title, a.start_date, a.end_date,
+        (a.location_name <> '' OR a.location_address <> ''), COALESCE(a.participants_count, 0) > 0,
+        a.module_planner, a.module_shopping, a.module_material
+      FROM actions a
+      WHERE a.organization_id = @org AND a.archived_at IS NULL
+        AND (a.end_date >= @today OR (a.module_material = 1 AND @material = 1))
+        AND {ActionAccess.Predicate};
+      """, ("@org", orgId), ("@actor", actorId), ("@today", FormatDate(today)), ("@material", materialEnabled));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      result.Add(new TaskAction(
+        reader.GetUInt64(0), reader.GetString(1), ReadDateOnly(reader, 2), ReadDateOnly(reader, 3),
+        Convert.ToBoolean(reader.GetValue(4), CultureInfo.InvariantCulture),
+        Convert.ToBoolean(reader.GetValue(5), CultureInfo.InvariantCulture),
+        ReadModules(reader, 6)));
+    return result;
+  }
+
+  private static async Task<ILookup<ulong, TaskWorkgroup>> LoadTaskWorkgroupsAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, CancellationToken ct
+  )
+  {
+    var rows = new List<(ulong ActionId, TaskWorkgroup Workgroup)>();
+    await using var cmd = Command(c, t, """
+      SELECT w.action_id, w.id, w.name, w.kind, w.responsibility,
+        COUNT(u.id), COALESCE(MAX(u.id = @actor), 0)
+      FROM action_workgroups w
+      JOIN actions a ON a.organization_id = w.organization_id AND a.id = w.action_id AND a.archived_at IS NULL
+      LEFT JOIN action_workgroup_members wm ON wm.organization_id = w.organization_id
+        AND wm.action_id = w.action_id AND wm.workgroup_id = w.id
+      LEFT JOIN organization_members m ON m.organization_id = wm.organization_id
+        AND m.user_id = wm.user_id AND m.status = 'active'
+      LEFT JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
+      WHERE w.organization_id = @org AND w.archived_at IS NULL
+      GROUP BY w.action_id, w.id, w.name, w.kind, w.responsibility, w.position
+      ORDER BY w.position, w.id;
+      """, ("@org", orgId), ("@actor", actorId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      rows.Add((reader.GetUInt64(0), new TaskWorkgroup(
+        reader.GetUInt64(1), reader.GetString(2), reader.GetString(3),
+        reader.IsDBNull(4) ? null : reader.GetString(4),
+        Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture),
+        Convert.ToBoolean(reader.GetValue(6), CultureInfo.InvariantCulture))));
+    return rows.ToLookup(r => r.ActionId, r => r.Workgroup);
+  }
+
+  private static async Task<ILookup<ulong, (string Key, TaskState State)>> LoadTaskStatesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, CancellationToken ct
+  )
+  {
+    var rows = new List<(ulong ActionId, (string, TaskState) State)>();
+    await using var cmd = Command(c, t, """
+      SELECT action_id, task_key, status, fingerprint, set_at
+      FROM action_task_states WHERE organization_id = @org;
+      """, ("@org", orgId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      rows.Add((reader.GetUInt64(0), (reader.GetString(1), new TaskState(
+        reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetDateTime(4)))));
+    return rows.ToLookup(r => r.ActionId, r => r.State);
+  }
+
+  private static async Task<ILookup<ulong, CustomTaskRow>> LoadCustomTasksAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, DateOnly today, CancellationToken ct
+  )
+  {
+    var rows = new List<CustomTaskRow>();
+    await using var cmd = Command(c, t, """
+      SELECT tk.id, tk.action_id, tk.title, tk.is_done, tk.due_date, tk.assigned_user_id, tk.workgroup_id, tk.revision
+      FROM action_tasks tk
+      JOIN actions a ON a.organization_id = tk.organization_id AND a.id = tk.action_id
+        AND a.archived_at IS NULL AND a.end_date >= @today
+      WHERE tk.organization_id = @org AND tk.archived_at IS NULL
+      ORDER BY tk.position, tk.id;
+      """, ("@org", orgId), ("@today", FormatDate(today)));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      rows.Add(new CustomTaskRow(
+        reader.GetUInt64(0), reader.GetUInt64(1), reader.GetString(2), reader.GetBoolean(3),
+        reader.IsDBNull(4) ? null : ReadDateOnly(reader, 4),
+        reader.IsDBNull(5) ? null : reader.GetUInt64(5),
+        reader.IsDBNull(6) ? null : reader.GetUInt64(6),
+        reader.GetUInt32(7)));
+    return rows.ToLookup(r => r.ActionId);
+  }
+
+  private static async Task<ILookup<ulong, TaskPlannerBlock>> LoadTaskBlocksAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, DateOnly today, CancellationToken ct
+  )
+  {
+    var rows = new List<(ulong ActionId, TaskPlannerBlock Block)>();
+    await using var cmd = Command(c, t, """
+      SELECT b.action_id, b.id, b.block_date, b.start_minutes, b.end_minutes, b.block_type = 'Essen'
+      FROM action_planner_blocks b
+      JOIN actions a ON a.organization_id = b.organization_id AND a.id = b.action_id
+        AND a.archived_at IS NULL AND a.start_date > @today
+      WHERE b.organization_id = @org AND b.archived_at IS NULL;
+      """, ("@org", orgId), ("@today", FormatDate(today)));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      rows.Add((reader.GetUInt64(0), new TaskPlannerBlock(
+        reader.GetUInt64(1), ReadDateOnly(reader, 2), reader.GetUInt16(3), reader.GetUInt16(4),
+        Convert.ToBoolean(reader.GetValue(5), CultureInfo.InvariantCulture))));
+    return rows.ToLookup(r => r.ActionId, r => r.Block);
+  }
+
+  // Archivierte Rezepte kann niemand mehr einkaufen oder drucken, sie zählen nicht.
+  // Mit actionId nur diese eine Aktion, sonst alle, die nach after beginnen.
+  private static async Task<ILookup<ulong, TaskPlannedRecipe>> LoadPlannedRecipesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong? actionId, DateOnly? after, CancellationToken ct
+  )
+  {
+    var rows = new List<(ulong ActionId, TaskPlannedRecipe Recipe)>();
+    await using var cmd = Command(c, t, $"""
+      SELECT p.action_id, p.block_id, r.id, r.revision
+      FROM ({PlannedRecipes.Sql}) p
+      JOIN actions a ON a.organization_id = @org AND a.id = p.action_id AND a.archived_at IS NULL
+      JOIN recipes r ON r.id = p.recipe_id AND r.archived_at IS NULL
+      WHERE (@action IS NULL OR a.id = @action) AND (@after IS NULL OR a.start_date > @after);
+      """,
+      ("@org", orgId),
+      ("@action", (object?)actionId ?? DBNull.Value),
+      ("@after", after is null ? DBNull.Value : FormatDate(after.Value)));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      rows.Add((reader.GetUInt64(0), new TaskPlannedRecipe(reader.GetUInt64(1), reader.GetUInt64(2), reader.GetUInt32(3))));
+    return rows.ToLookup(r => r.ActionId, r => r.Recipe);
+  }
+
+  private static async Task<Dictionary<ulong, ShoppingState>> LoadShoppingStatesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, DateOnly today, CancellationToken ct
+  )
+  {
+    var result = new Dictionary<ulong, ShoppingState>();
+    await using var cmd = Command(c, t, """
+      SELECT a.id, l.recipe_entry_keys_json
+      FROM shopping_lists l
+      JOIN actions a ON a.organization_id = l.organization_id
+        AND l.action_key = CAST(a.id AS CHAR) COLLATE utf8mb4_unicode_ci
+        AND a.archived_at IS NULL AND a.start_date > @today
+      WHERE l.organization_id = @org AND l.archived_at IS NULL;
+      """, ("@org", orgId), ("@today", FormatDate(today)));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+    {
+      var actionId = reader.GetUInt64(0);
+      var current = result.GetValueOrDefault(actionId) ?? new ShoppingState(0, new HashSet<string>(StringComparer.Ordinal));
+      try
+      {
+        current.EntryKeys.UnionWith(JsonSerializer.Deserialize<List<string>>(reader.GetString(1), JsonOptions) ?? []);
+      }
+      catch (JsonException)
+      {
+        // Unlesbare Altdaten zählen als Liste ohne Rezepte.
+      }
+      result[actionId] = current with { Count = current.Count + 1 };
+    }
+    return result;
+  }
+
+  // status null: wieder offen. „Gedruckt“ gilt nur für die Rezepte in ihrem jetzigen Stand.
+  public Task SetAutoTaskAsync(
+    ulong actorId, ulong orgId, ulong actionId, string taskKey, string? status, CancellationToken ct = default
+  ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
+  {
+    await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    if (status is null)
+    {
+      await using var delete = Command(c, t, """
+        DELETE FROM action_task_states
+        WHERE organization_id = @org AND action_id = @action AND task_key = @key;
+        """, ("@org", orgId), ("@action", actionId), ("@key", taskKey));
+      await delete.ExecuteNonQueryAsync(ct);
+    }
+    else
+    {
+      var fingerprint = taskKey == "print" && status == ActionTaskRules.Done
+        ? ActionTaskRules.RecipeFingerprint((await LoadPlannedRecipesAsync(c, t, orgId, actionId, null, ct))[actionId])
+        : null;
+      await using var upsert = Command(c, t, """
+        INSERT INTO action_task_states (organization_id, action_id, task_key, status, fingerprint, set_by_user_id, set_at)
+        VALUES (@org, @action, @key, @status, @fingerprint, @actor, UTC_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE status = VALUES(status), fingerprint = VALUES(fingerprint),
+          set_by_user_id = VALUES(set_by_user_id), set_at = VALUES(set_at);
+        """,
+        ("@org", orgId), ("@action", actionId), ("@key", taskKey), ("@status", status),
+        ("@fingerprint", (object?)fingerprint ?? DBNull.Value), ("@actor", actorId));
+      await upsert.ExecuteNonQueryAsync(ct);
+    }
+
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.auto_task.set", new { taskKey, status }, ct);
+    return true;
+  }, ct);
+}

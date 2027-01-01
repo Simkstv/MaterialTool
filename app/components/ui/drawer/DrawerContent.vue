@@ -7,6 +7,7 @@ import {
   DrawerContent,
   DrawerHandle,
   DrawerPortal,
+  injectDrawerRootContext,
   useForwardPropsEmits,
 } from "reka-ui"
 import DrawerOverlay from "./DrawerOverlay.vue"
@@ -26,7 +27,8 @@ const delegatedProps = reactiveOmit(props, "class", "showOverlay", "showHandle")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
-useBackGestureClose()
+const { open } = injectDrawerRootContext()
+useBackGestureClose(undefined, open)
 </script>
 
 <template>

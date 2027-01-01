@@ -53,10 +53,9 @@ import {
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
+import type { ActionModuleKey } from '@/lib/actionsApiModel'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
-
-export type ActionModuleKey = 'planner' | 'shopping' | 'material'
 
 export interface ActionFormInitialValues {
   id?: string

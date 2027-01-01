@@ -14,6 +14,7 @@ import {
 } from '@/lib/actionJoinLink'
 import { formatActionApiError, mapActionSummary } from '@/lib/actionsApiModel'
 import { formatDateDe } from '@/lib/format'
+import { HOME_ROUTE } from '@/lib/homePath'
 import { actionApi } from '@/services/actionApi'
 
 definePageMeta({
@@ -141,8 +142,8 @@ onBeforeUnmount(() => {
         </div>
       </CardContent>
       <CardFooter v-if="status !== 'loading'" class="justify-end gap-2">
-        <Button variant="ghost" :disabled="joining" @click="navigateTo('/dashboard')">
-          {{ status === 'ready' ? 'Abbrechen' : 'Zur Übersicht' }}
+        <Button variant="ghost" :disabled="joining" @click="navigateTo(HOME_ROUTE)">
+          {{ status === 'ready' ? 'Abbrechen' : 'Zur Startseite' }}
         </Button>
         <Button v-if="status === 'ready'" :disabled="joining" @click="join">
           {{ joining ? 'Wird geprüft ...' : 'Beitreten' }}
