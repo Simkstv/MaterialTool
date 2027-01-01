@@ -4,6 +4,7 @@ import type { SidebarProps } from '@/components/ui/sidebar'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useNavigation } from '@/composables/useNavigation'
 
+import BrandLogo from '@/components/common/BrandLogo.vue'
 import NavMain from '@/components/navigation/NavMain.vue'
 import NavRecentActions from '@/components/navigation/NavRecentActions.vue'
 import NavStammSwitcher from '@/components/navigation/NavStammSwitcher.vue'
@@ -22,6 +23,7 @@ const props = withDefaults(defineProps<SidebarProps>(), {
 })
 
 const { sidebarUser } = useCurrentUser()
+const programData = useProgramData()
 const { mainNavigation, adminNavigation } = useNavigation()
 </script>
 
@@ -30,6 +32,7 @@ const { mainNavigation, adminNavigation } = useNavigation()
 
     <!-- Stamm-Auswahl & Sidebar-Toggle -->
     <SidebarHeader class="p-2.5 pb-1.5 group-data-[collapsible=icon]:p-2">
+      <BrandLogo :name="programData.name" collapse-in-sidebar />
       <NavStammSwitcher />
     </SidebarHeader>
 
