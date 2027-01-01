@@ -31,8 +31,48 @@ public sealed class ActionPlannerRepository(
         IdText(actionId),
         metadata.DateRange,
         metadata.ParticipantSummary,
-        blocks);
+        blocks,
+        await LoadDayStatesAsync(c, t, orgId, actionId, ct));
     }, ct);
+
+  // isDone null: Der Stand ergibt sich wieder aus den Blöcken.
+  public Task SetDayStateAsync(
+    ulong actorId, ulong orgId, ulong actionId, DateOnly day, bool? isDone, CancellationToken ct = default
+  ) =>
+    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
+    {
+      var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
+      EnsureBlockDateWithinAction(day, metadata.DateRange);
+
+      await using var cmd = isDone is null
+        ? Command(c, t, """
+          DELETE FROM action_planner_day_states
+          WHERE organization_id = @org AND action_id = @action AND day_date = @day;
+          """, ("@org", orgId), ("@action", actionId), ("@day", FormatDate(day)))
+        : Command(c, t, """
+          INSERT INTO action_planner_day_states (organization_id, action_id, day_date, is_done, set_by_user_id, set_at)
+          VALUES (@org, @action, @day, @done, @actor, UTC_TIMESTAMP(6))
+          ON DUPLICATE KEY UPDATE is_done = VALUES(is_done),
+            set_by_user_id = VALUES(set_by_user_id), set_at = VALUES(set_at);
+          """, ("@org", orgId), ("@action", actionId), ("@day", FormatDate(day)), ("@done", isDone.Value), ("@actor", actorId));
+      await cmd.ExecuteNonQueryAsync(ct);
+      return true;
+    }, ct);
+
+  private static async Task<List<ActionPlannerDayStateDto>> LoadDayStatesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    var result = new List<ActionPlannerDayStateDto>();
+    await using var cmd = Command(c, t, """
+      SELECT day_date, is_done FROM action_planner_day_states
+      WHERE organization_id = @org AND action_id = @action ORDER BY day_date;
+      """, ("@org", orgId), ("@action", actionId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      result.Add(new ActionPlannerDayStateDto(FormatDate(DateOnly.FromDateTime(reader.GetDateTime(0))), reader.GetBoolean(1)));
+    return result;
+  }
 
   public Task<ActionPlannerBlockDto> CreateBlockAsync(
     ulong actorId,
@@ -56,11 +96,11 @@ public sealed class ActionPlannerRepository(
       await using var cmd = Command(c, t, """
         INSERT INTO action_planner_blocks (
           organization_id, action_id, block_date, start_minutes, end_minutes,
-          title, block_type, workgroup_id, recipe_id, notes_html, preferred_col,
+          title, block_type, workgroup_id, recipe_id, no_recipe, notes_html, preferred_col,
           revision, created_by_user_id, updated_by_user_id
         ) VALUES (
           @org, @action, @date, @start, @end,
-          @title, @type, @workgroup, @recipe, @notes, @col,
+          @title, @type, @workgroup, @recipe, COALESCE(@noRecipe, FALSE), @notes, @col,
           1, @actor, @actor
         );
         """,
@@ -73,6 +113,7 @@ public sealed class ActionPlannerRepository(
         ("@type", values.BlockType),
         ("@workgroup", values.WorkgroupId),
         ("@recipe", values.RecipeId),
+        ("@noRecipe", values.NoRecipe),
         ("@notes", values.NotesHtml),
         ("@col", values.PreferredCol),
         ("@actor", actorId));
@@ -140,6 +181,7 @@ public sealed class ActionPlannerRepository(
             block_type = @type,
             workgroup_id = @workgroup,
             recipe_id = @recipe,
+            no_recipe = COALESCE(@noRecipe, no_recipe),
             notes_html = @notes,
             preferred_col = @col,
             updated_by_user_id = @actor,
@@ -161,6 +203,7 @@ public sealed class ActionPlannerRepository(
         ("@type", values.BlockType),
         ("@workgroup", values.WorkgroupId),
         ("@recipe", values.RecipeId),
+        ("@noRecipe", values.NoRecipe),
         ("@notes", values.NotesHtml),
         ("@col", values.PreferredCol),
         ("@actor", actorId));
@@ -1629,7 +1672,8 @@ public sealed class ActionPlannerRepository(
         b.preferred_col,
         b.revision,
         b.created_at,
-        b.updated_at
+        b.updated_at,
+        b.no_recipe
       FROM action_planner_blocks b
       {recipeJoin}
       WHERE b.organization_id = @org
@@ -1655,7 +1699,8 @@ public sealed class ActionPlannerRepository(
           reader.IsDBNull(10) ? null : reader.GetInt32(10),
           reader.GetUInt32(11),
           reader.GetDateTime(12),
-          reader.GetDateTime(13)));
+          reader.GetDateTime(13),
+          reader.GetBoolean(14)));
       }
     }
 
@@ -1861,7 +1906,8 @@ public sealed class ActionPlannerRepository(
         customMaterialsByBlock[row.Id],
         recipeIds,
         blockRecipes,
-        attachmentsByBlock[row.Id]);
+        attachmentsByBlock[row.Id],
+        row.NoRecipe);
     }).ToList();
   }
 
@@ -1879,7 +1925,8 @@ public sealed class ActionPlannerRepository(
     int? PreferredCol,
     uint Revision,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    bool NoRecipe
   );
 
   private static async Task AuditBlockAsync(

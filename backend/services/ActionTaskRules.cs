@@ -8,7 +8,7 @@ public sealed record TaskWorkgroup(
   ulong Id, string Name, string Kind, string? Responsibility, int ActiveMembers, bool HasActor
 );
 
-public sealed record TaskPlannerBlock(ulong Id, DateOnly Date, int StartMinutes, int EndMinutes, bool IsMeal);
+public sealed record TaskPlannerBlock(ulong Id, DateOnly Date, int StartMinutes, int EndMinutes, bool IsMeal, bool NoRecipe = false);
 
 public sealed record TaskPlannedRecipe(ulong BlockId, ulong RecipeId, uint Revision)
 {
@@ -34,6 +34,8 @@ public sealed record ActionTaskFacts
   public bool CookbookEnabled { get; init; } = true;
   public IReadOnlyList<TaskWorkgroup> Workgroups { get; init; } = [];
   public IReadOnlyList<TaskPlannerBlock> Blocks { get; init; } = [];
+  // Von Hand gesetzte Tage gehen den Blöcken vor.
+  public IReadOnlyDictionary<DateOnly, bool> DayStates { get; init; } = new Dictionary<DateOnly, bool>();
   public IReadOnlyList<TaskPlannedRecipe> Recipes { get; init; } = [];
   public int ShoppingListCount { get; init; }
   public IReadOnlySet<string> ShoppingEntryKeys { get; init; } = new HashSet<string>();
@@ -77,13 +79,15 @@ public static class ActionTaskRules
   public static DateOnly Today(DateTimeOffset now) =>
     DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Berlin).DateTime);
 
-  public static IReadOnlyList<AutoTask> Evaluate(ActionTaskFacts facts, DateOnly today)
+  // wholeAction: In der Aktion selbst bleibt Erledigtes auch nach dem Beginn stehen,
+  // und die Rückgabe ist schon vorher zu sehen.
+  public static IReadOnlyList<AutoTask> Evaluate(ActionTaskFacts facts, DateOnly today, bool wholeAction = false)
   {
     var tasks = new List<AutoTask>();
     var start = facts.StartDate;
 
     // Ab dem ersten Aktionstag ist die Planung vorbei.
-    if (today < start)
+    if (today < start || wholeAction)
     {
       var (teamDone, teamProgress) = Team(facts);
       Add("team", "Team aufstellen", "lead", start.AddMonths(-6), teamDone, teamProgress, "teilnehmer",
@@ -117,7 +121,7 @@ public static class ActionTaskRules
         Add("material", "Materialliste zusammenstellen", "material", start.AddDays(-21), IsSetDone("material"), null, "materiallist");
     }
 
-    if (today > facts.EndDate && facts.MaterialEnabled)
+    if ((today > facts.EndDate || wholeAction) && facts.MaterialEnabled)
       Add("return", "Material zurückbringen", "material", facts.EndDate.AddDays(7), IsSetDone("return"), null, "materiallist");
 
     return tasks;
@@ -133,7 +137,9 @@ public static class ActionTaskRules
     {
       facts.States.TryGetValue(key, out var state);
       if (state?.Status == NotNeeded) return;
-      var status = done ? Done : key == "return" || IsDue(target, start, today) ? Now : Later;
+      if (!done && key != "return" && today >= start) return;
+      var isDue = key == "return" ? today > facts.EndDate : IsDue(target, start, today);
+      var status = done ? Done : isDue ? Now : Later;
       tasks.Add(new AutoTask(
         key, title, Responsible(facts.Workgroups, responsibility), status, target, progress, progressLabel,
         done && CanSetDone(key) ? state?.SetAtUtc : null, tab));
@@ -172,13 +178,15 @@ public static class ActionTaskRules
   {
     var byDate = facts.Blocks.ToLookup(b => b.Date);
     if (facts.StartDate == facts.EndDate)
-      return new TaskProgress(byDate[facts.StartDate].Count() >= 2 ? 1 : 0, 1);
+      return new TaskProgress(IsDone(facts.StartDate, byDate[facts.StartDate].Count() >= 2) ? 1 : 0, 1);
 
     var total = facts.EndDate.DayNumber - facts.StartDate.DayNumber + 1;
     var filled = 0;
     for (var day = facts.StartDate; day <= facts.EndDate; day = day.AddDays(1))
-      if (IsDayFilled(byDate[day], isFirst: day == facts.StartDate, isLast: day == facts.EndDate)) filled++;
+      if (IsDone(day, IsDayFilled(byDate[day], isFirst: day == facts.StartDate, isLast: day == facts.EndDate))) filled++;
     return new TaskProgress(filled, total);
+
+    bool IsDone(DateOnly day, bool filledByBlocks) => facts.DayStates.GetValueOrDefault(day, filledByBlocks);
   }
 
   // Am Anreisetag zählt die Zeit ab dem ersten, am Abreisetag die bis zum letzten Block.
@@ -201,7 +209,7 @@ public static class ActionTaskRules
     var meals = facts.Blocks.Where(b => b.IsMeal).ToList();
     if (meals.Count == 0) return null;
     var withRecipe = facts.Recipes.Select(r => r.BlockId).ToHashSet();
-    return new TaskProgress(meals.Count(b => withRecipe.Contains(b.Id)), meals.Count);
+    return new TaskProgress(meals.Count(b => b.NoRecipe || withRecipe.Contains(b.Id)), meals.Count);
   }
 
   // null: Es sind keine Rezepte geplant, dann reicht irgendeine Liste.

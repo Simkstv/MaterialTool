@@ -363,6 +363,15 @@ public sealed class ActionController(
     return NoContent();
   }
 
+  // Alle Aufgaben dieser Aktion, automatische und eigene.
+  [HttpGet("{actionId}/tasks")]
+  public async Task<IActionResult> GetTasks(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    return Ok(await actionRepository.GetTaskOverviewAsync(userId, organizationId, actionId, ct));
+  }
+
   // Status einer automatischen Aufgabe: von Hand erledigt, für alle nicht nötig oder wieder offen.
   [HttpPut("{actionId}/auto-tasks/{taskKey}")]
   [RequestSizeLimit(1_000)]

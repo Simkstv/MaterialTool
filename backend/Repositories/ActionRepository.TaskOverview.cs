@@ -25,7 +25,10 @@ public sealed partial class ActionRepository
 
   private sealed record ShoppingState(int Count, HashSet<string> EntryKeys);
 
-  public async Task<TaskOverviewDto> GetTaskOverviewAsync(ulong actorId, ulong orgId, CancellationToken ct = default)
+  // Mit actionId die vollständige Liste dieser einen Aktion, sonst was in allen Aktionen ansteht.
+  public async Task<TaskOverviewDto> GetTaskOverviewAsync(
+    ulong actorId, ulong orgId, ulong? actionId = null, CancellationToken ct = default
+  )
   {
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -37,15 +40,18 @@ public sealed partial class ActionRepository
     var materialEnabled = (disabled & OrganizationModulePolicy.Material) == 0;
     var cookbookEnabled = (disabled & OrganizationModulePolicy.Cookbook) == 0;
 
-    var actions = await LoadTaskActionsAsync(c, t, actorId, orgId, today, materialEnabled, ct);
+    var actions = await LoadTaskActionsAsync(c, t, actorId, orgId, actionId, today, materialEnabled, ct);
+    if (actions.Count == 0 && actionId is not null)
+      throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
     if (actions.Count == 0) return new TaskOverviewDto(IdText(orgId), []);
 
     var workgroups = await LoadTaskWorkgroupsAsync(c, t, actorId, orgId, ct);
     var states = await LoadTaskStatesAsync(c, t, orgId, ct);
-    var customTasks = await LoadCustomTasksAsync(c, t, orgId, today, ct);
-    var blocks = await LoadTaskBlocksAsync(c, t, orgId, today, ct);
-    var recipes = await LoadPlannedRecipesAsync(c, t, orgId, null, today, ct);
-    var shopping = cookbookEnabled ? await LoadShoppingStatesAsync(c, t, orgId, today, ct) : [];
+    var customTasks = await LoadCustomTasksAsync(c, t, orgId, actionId, today, ct);
+    var blocks = await LoadTaskBlocksAsync(c, t, orgId, actionId, today, ct);
+    var dayStates = await LoadDayStatesAsync(c, t, orgId, actionId, today, ct);
+    var recipes = await LoadPlannedRecipesAsync(c, t, orgId, actionId, actionId is null ? today : null, ct);
+    var shopping = cookbookEnabled ? await LoadShoppingStatesAsync(c, t, orgId, actionId, today, ct) : [];
     await t.CommitAsync(ct);
 
     var items = new List<(int Group, TaskItemDto Item)>();
@@ -65,12 +71,13 @@ public sealed partial class ActionRepository
         CookbookEnabled = cookbookEnabled,
         Workgroups = groups,
         Blocks = blocks[action.Id].ToList(),
+        DayStates = dayStates[action.Id].ToDictionary(d => d.Date, d => d.IsDone),
         Recipes = recipes[action.Id].ToList(),
         ShoppingListCount = lists?.Count ?? 0,
         ShoppingEntryKeys = lists?.EntryKeys ?? [],
         States = states[action.Id].ToDictionary(s => s.Key, s => s.State, StringComparer.Ordinal),
       };
-      items.AddRange(ActionTaskRules.Evaluate(facts, today).Select(task => ToItem(action, task)));
+      items.AddRange(ActionTaskRules.Evaluate(facts, today, wholeAction: actionId is not null).Select(task => ToItem(action, task)));
       items.AddRange(customTasks[action.Id].Select(task => ToItem(action, task, groups, actorId)));
     }
 
@@ -113,7 +120,7 @@ public sealed partial class ActionRepository
 
   // Laufende und kommende Aktionen; vergangene nur, solange noch Material zurückkommen kann.
   private static async Task<List<TaskAction>> LoadTaskActionsAsync(
-    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, DateOnly today, bool materialEnabled, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong? actionId, DateOnly today, bool materialEnabled, CancellationToken ct
   )
   {
     var result = new List<TaskAction>();
@@ -123,9 +130,10 @@ public sealed partial class ActionRepository
         a.module_planner, a.module_shopping, a.module_material
       FROM actions a
       WHERE a.organization_id = @org AND a.archived_at IS NULL
-        AND (a.end_date >= @today OR (a.module_material = 1 AND @material = 1))
+        AND (a.id = @action OR (@action IS NULL
+          AND (a.end_date >= @today OR (a.module_material = 1 AND @material = 1))))
         AND {ActionAccess.Predicate};
-      """, ("@org", orgId), ("@actor", actorId), ("@today", FormatDate(today)), ("@material", materialEnabled));
+      """, ("@org", orgId), ("@actor", actorId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)), ("@material", materialEnabled));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     while (await reader.ReadAsync(ct))
       result.Add(new TaskAction(
@@ -182,7 +190,7 @@ public sealed partial class ActionRepository
   }
 
   private static async Task<ILookup<ulong, CustomTaskRow>> LoadCustomTasksAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, DateOnly today, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong? actionId, DateOnly today, CancellationToken ct
   )
   {
     var rows = new List<CustomTaskRow>();
@@ -190,10 +198,10 @@ public sealed partial class ActionRepository
       SELECT tk.id, tk.action_id, tk.title, tk.is_done, tk.due_date, tk.assigned_user_id, tk.workgroup_id, tk.revision
       FROM action_tasks tk
       JOIN actions a ON a.organization_id = tk.organization_id AND a.id = tk.action_id
-        AND a.archived_at IS NULL AND a.end_date >= @today
+        AND a.archived_at IS NULL AND (a.id = @action OR (@action IS NULL AND a.end_date >= @today))
       WHERE tk.organization_id = @org AND tk.archived_at IS NULL
       ORDER BY tk.position, tk.id;
-      """, ("@org", orgId), ("@today", FormatDate(today)));
+      """, ("@org", orgId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     while (await reader.ReadAsync(ct))
       rows.Add(new CustomTaskRow(
@@ -206,23 +214,41 @@ public sealed partial class ActionRepository
   }
 
   private static async Task<ILookup<ulong, TaskPlannerBlock>> LoadTaskBlocksAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, DateOnly today, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong? actionId, DateOnly today, CancellationToken ct
   )
   {
     var rows = new List<(ulong ActionId, TaskPlannerBlock Block)>();
     await using var cmd = Command(c, t, """
-      SELECT b.action_id, b.id, b.block_date, b.start_minutes, b.end_minutes, b.block_type = 'Essen'
+      SELECT b.action_id, b.id, b.block_date, b.start_minutes, b.end_minutes, b.block_type = 'Essen', b.no_recipe
       FROM action_planner_blocks b
       JOIN actions a ON a.organization_id = b.organization_id AND a.id = b.action_id
-        AND a.archived_at IS NULL AND a.start_date > @today
+        AND a.archived_at IS NULL AND (a.id = @action OR (@action IS NULL AND a.start_date > @today))
       WHERE b.organization_id = @org AND b.archived_at IS NULL;
-      """, ("@org", orgId), ("@today", FormatDate(today)));
+      """, ("@org", orgId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     while (await reader.ReadAsync(ct))
       rows.Add((reader.GetUInt64(0), new TaskPlannerBlock(
         reader.GetUInt64(1), ReadDateOnly(reader, 2), reader.GetUInt16(3), reader.GetUInt16(4),
-        Convert.ToBoolean(reader.GetValue(5), CultureInfo.InvariantCulture))));
+        Convert.ToBoolean(reader.GetValue(5), CultureInfo.InvariantCulture), reader.GetBoolean(6))));
     return rows.ToLookup(r => r.ActionId, r => r.Block);
+  }
+
+  private static async Task<ILookup<ulong, (DateOnly Date, bool IsDone)>> LoadDayStatesAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong? actionId, DateOnly today, CancellationToken ct
+  )
+  {
+    var rows = new List<(ulong ActionId, (DateOnly, bool) State)>();
+    await using var cmd = Command(c, t, """
+      SELECT d.action_id, d.day_date, d.is_done
+      FROM action_planner_day_states d
+      JOIN actions a ON a.organization_id = d.organization_id AND a.id = d.action_id
+        AND a.archived_at IS NULL AND (a.id = @action OR (@action IS NULL AND a.start_date > @today))
+      WHERE d.organization_id = @org;
+      """, ("@org", orgId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+      rows.Add((reader.GetUInt64(0), (ReadDateOnly(reader, 1), reader.GetBoolean(2))));
+    return rows.ToLookup(r => r.ActionId, r => r.State);
   }
 
   // Archivierte Rezepte kann niemand mehr einkaufen oder drucken, sie zählen nicht.
@@ -249,7 +275,7 @@ public sealed partial class ActionRepository
   }
 
   private static async Task<Dictionary<ulong, ShoppingState>> LoadShoppingStatesAsync(
-    MySqlConnection c, MySqlTransaction t, ulong orgId, DateOnly today, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong? actionId, DateOnly today, CancellationToken ct
   )
   {
     var result = new Dictionary<ulong, ShoppingState>();
@@ -258,14 +284,14 @@ public sealed partial class ActionRepository
       FROM shopping_lists l
       JOIN actions a ON a.organization_id = l.organization_id
         AND l.action_key = CAST(a.id AS CHAR) COLLATE utf8mb4_unicode_ci
-        AND a.archived_at IS NULL AND a.start_date > @today
+        AND a.archived_at IS NULL AND (a.id = @action OR (@action IS NULL AND a.start_date > @today))
       WHERE l.organization_id = @org AND l.archived_at IS NULL;
-      """, ("@org", orgId), ("@today", FormatDate(today)));
+      """, ("@org", orgId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     while (await reader.ReadAsync(ct))
     {
-      var actionId = reader.GetUInt64(0);
-      var current = result.GetValueOrDefault(actionId) ?? new ShoppingState(0, new HashSet<string>(StringComparer.Ordinal));
+      var id = reader.GetUInt64(0);
+      var current = result.GetValueOrDefault(id) ?? new ShoppingState(0, new HashSet<string>(StringComparer.Ordinal));
       try
       {
         current.EntryKeys.UnionWith(JsonSerializer.Deserialize<List<string>>(reader.GetString(1), JsonOptions) ?? []);
@@ -274,7 +300,7 @@ public sealed partial class ActionRepository
       {
         // Unlesbare Altdaten zählen als Liste ohne Rezepte.
       }
-      result[actionId] = current with { Count = current.Count + 1 };
+      result[id] = current with { Count = current.Count + 1 };
     }
     return result;
   }

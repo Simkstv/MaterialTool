@@ -338,6 +338,8 @@ public sealed partial class ActionRepository(
 
       var actionId = checked((ulong)cmd.LastInsertedId);
       await CreateLeadWorkgroupAsync(c, t, orgId, actionId, actorId, ct);
+      foreach (var (index, workgroup) in values.Workgroups.Index())
+        await InsertWorkgroupAsync(c, t, orgId, actionId, workgroup, (uint)index + 1, ct);
       await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.create", new { title = values.Title, startDate = FormatDate(values.StartDate), endDate = FormatDate(values.EndDate), scope = values.Scope }, ct);
       return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
@@ -436,17 +438,7 @@ public sealed partial class ActionRepository(
     await ValidateOrgMembersExistAsync(c, t, orgId, memberIds, ct);
 
     var position = values.Position ?? await NextPositionAsync(c, t, "action_workgroups", orgId, actionId, ct);
-    await using var cmd = Command(c, t, """
-      INSERT INTO action_workgroups (organization_id, action_id, name, icon, kind, responsibility, is_protected, position, revision)
-      VALUES (@org, @action, @name, @icon, @kind, @responsibility, @protected, @position, 1);
-      """,
-      ("@org", orgId), ("@action", actionId), ("@name", values.Name),
-      ("@icon", values.Icon), ("@kind", values.Kind),
-      ("@responsibility", (object?)values.ResolveResponsibility(values.Kind, null, null) ?? DBNull.Value),
-      ("@protected", values.Kind == "other"), ("@position", position));
-    await cmd.ExecuteNonQueryAsync(ct);
-
-    var workgroupId = checked((ulong)cmd.LastInsertedId);
+    var workgroupId = await InsertWorkgroupAsync(c, t, orgId, actionId, values, position, ct);
     await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, workgroupId, memberIds, ct);
     await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.create", new { workgroupId = IdText(workgroupId), name = values.Name }, ct);
     return await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
@@ -1044,6 +1036,22 @@ public sealed partial class ActionRepository(
       """, ("@org", orgId), ("@action", actionId), ("@id", workgroupId));
     if (await cmd.ExecuteScalarAsync(ct) is null)
       throw new AppException(400, "INVALID_TASK_WORKGROUP", "Der ausgewählte Arbeitskreis gehört nicht zu dieser Aktion.");
+  }
+
+  private static async Task<ulong> InsertWorkgroupAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ActionWorkgroupWriteValues values, uint position, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      INSERT INTO action_workgroups (organization_id, action_id, name, icon, kind, responsibility, is_protected, position, revision)
+      VALUES (@org, @action, @name, @icon, @kind, @responsibility, @protected, @position, 1);
+      """,
+      ("@org", orgId), ("@action", actionId), ("@name", values.Name),
+      ("@icon", values.Icon), ("@kind", values.Kind),
+      ("@responsibility", (object?)values.ResolveResponsibility(values.Kind, null, null) ?? DBNull.Value),
+      ("@protected", values.Kind == "other"), ("@position", position));
+    await cmd.ExecuteNonQueryAsync(ct);
+    return checked((ulong)cmd.LastInsertedId);
   }
 
   private static async Task CreateLeadWorkgroupAsync(

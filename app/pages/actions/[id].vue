@@ -69,7 +69,7 @@ import {
   type ActionIconKey,
 } from '@/lib/actionAppearance'
 import type { ActionSticker } from '@/lib/actionStickers'
-import { moduleKeysToTabValues, tabValueToModuleKey } from '@/lib/actionModules'
+import { defaultActionModules, moduleKeysToTabValues, tabValueToModuleKey } from '@/lib/actionModules'
 import { formatFileSize } from '@/lib/format'
 import type { Material } from '@/components/material/materialConfig'
 import { cn } from '@/lib/utils'
@@ -595,7 +595,7 @@ const settingsInitialValues = ref<ActionFormInitialValues>({
   color: DEFAULT_ACTION_APPEARANCE.color,
   locationName: '',
   stickers: [],
-  modules: ['planner', 'shopping'],
+  modules: defaultActionModules(),
 })
 
 function openSettingsModal() {

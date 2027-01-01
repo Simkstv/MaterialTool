@@ -35,6 +35,7 @@ import { TabsContent } from '@/components/ui/tabs'
 import {
   DEFAULT_ACTION_APPEARANCE,
 } from '@/lib/actionAppearance'
+import { defaultActionModules } from '@/lib/actionModules'
 import {
   buildPreselectedMonthDates,
   normalizeActionStickersForApi,
@@ -454,7 +455,7 @@ const createInitialValues = ref<ActionFormInitialValues>({
   icon: DEFAULT_ACTION_APPEARANCE.icon,
   color: DEFAULT_ACTION_APPEARANCE.color,
   stickers: [],
-  modules: ['planner', 'shopping'],
+  modules: defaultActionModules(),
 })
 
 function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
@@ -470,7 +471,7 @@ function openCreateDialog(preselect?: { year: number, monthIndex: number }) {
     icon: DEFAULT_ACTION_APPEARANCE.icon,
     color: DEFAULT_ACTION_APPEARANCE.color,
     stickers: [],
-    modules: ['planner', 'shopping'],
+    modules: defaultActionModules(),
   }
   createFormError.value = ''
   createModalOpen.value = true

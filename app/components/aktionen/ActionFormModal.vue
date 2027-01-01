@@ -53,6 +53,7 @@ import {
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
+import { defaultActionModules } from '@/lib/actionModules'
 import type { ActionModuleKey } from '@/lib/actionsApiModel'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
@@ -141,7 +142,7 @@ const form = reactive({
   icon: DEFAULT_ACTION_APPEARANCE.icon as ActionIconKey,
   color: DEFAULT_ACTION_APPEARANCE.color as ActionColorKey,
   stickers: [] as ActionSticker[],
-  modules: ['planner', 'shopping'] as ActionModuleKey[],
+  modules: defaultActionModules(),
 })
 
 const stickersOpen = ref(false)
@@ -296,7 +297,7 @@ watch(
     form.icon = props.initialValues.icon
     form.color = props.initialValues.color
     form.stickers = (props.initialValues.stickers ?? []).map(s => ({ ...s }))
-    form.modules = props.initialValues.modules ? [...props.initialValues.modules] : ['planner', 'shopping']
+    form.modules = props.initialValues.modules ? [...props.initialValues.modules] : defaultActionModules()
     stickersOpen.value = false
     datePopoverOpen.value = false
     isLocationDropdownOpen.value = false

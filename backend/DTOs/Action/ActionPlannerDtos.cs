@@ -97,15 +97,26 @@ public sealed record ActionPlannerBlockDto(
   IReadOnlyList<ActionPlannerBlockCustomMaterialDto> CustomMaterials,
   IReadOnlyList<string> RecipeIds,
   IReadOnlyList<ActionPlannerBlockRecipeDto> Recipes,
-  IReadOnlyList<ActionPlannerBlockAttachmentDto> Attachments
+  IReadOnlyList<ActionPlannerBlockAttachmentDto> Attachments,
+  bool NoRecipe
 );
+
+// Von Hand gesetzt; ohne Eintrag ergibt sich der Stand eines Tages aus seinen Blöcken.
+public sealed record ActionPlannerDayStateDto(string Date, bool IsDone);
+
+public sealed class ActionPlannerDayStateRequest
+{
+  // null: wieder automatisch.
+  public bool? IsDone { get; init; }
+}
 
 public sealed record ActionPlannerResponseDto(
   string OrganizationId,
   string ActionId,
   ActionPlannerDateRangeDto? DateRange,
   ActionPlannerParticipantSummaryDto? ParticipantSummary,
-  IReadOnlyList<ActionPlannerBlockDto> Blocks
+  IReadOnlyList<ActionPlannerBlockDto> Blocks,
+  IReadOnlyList<ActionPlannerDayStateDto> DayStates
 );
 
 public sealed record ActionPlannerPersonOptionDto(
@@ -171,6 +182,8 @@ public sealed class ActionPlannerBlockWriteRequest
   public string? WorkgroupId { get; init; }
   public string? RecipeId { get; init; }
   public List<string>? RecipeIds { get; init; }
+  // Fehlt das Feld beim Ändern, bleibt der Stand.
+  public bool? NoRecipe { get; init; }
   public string? NotesHtml { get; init; }
   public int? PreferredCol { get; init; }
   public uint? Revision { get; init; }
@@ -211,7 +224,8 @@ public sealed class ActionPlannerBlockWriteRequest
       revision,
       peopleUserIds,
       materials,
-      customMaterials);
+      customMaterials,
+      blockType != "Essen" || recipeIds.Count > 0 ? false : NoRecipe);
   }
 }
 
@@ -349,7 +363,8 @@ public sealed record ActionPlannerBlockWriteValues(
   uint Revision,
   IReadOnlyList<ulong> PeopleUserIds,
   IReadOnlyList<ActionPlannerMaterialWriteValues> Materials,
-  IReadOnlyList<ActionPlannerCustomMaterialWriteValues> CustomMaterials
+  IReadOnlyList<ActionPlannerCustomMaterialWriteValues> CustomMaterials,
+  bool? NoRecipe
 );
 
 public sealed record ActionPlannerBlockMoveValues(
