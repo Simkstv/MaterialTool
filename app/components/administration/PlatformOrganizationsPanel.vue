@@ -2,7 +2,6 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowRight, Archive, Building2, ImagePlus, Lock, Pencil, Plus, RefreshCw, Settings2, Unlock } from '@lucide/vue'
 
-import PageHeader from '@/components/common/PageHeader.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { Input } from '@/components/ui/input'
@@ -481,118 +480,108 @@ onBeforeUnmount(resetOrganizationContext)
 </script>
 
 <template>
-  <PageHeader
-    title="Organisationsverwaltung"
-    meta="Stämme und ihre Benutzerverwaltung."
-    show-back
-    parent-label="Administration"
-    parent-to="/toolverwaltung"
-    @back="navigateTo('/toolverwaltung')"
-  >
-    <template #actions>
-      <Button v-if="platformAdmin" :disabled="saving || loading || detailsLoading || statusSaving" @click="openCreate">
-        <Plus class="size-4" aria-hidden="true" /> Organisation anlegen
-      </Button>
-    </template>
-    <div class="flex flex-col gap-4 py-4">
-      <p v-if="statusNotice" role="status" class="text-sm text-muted-foreground">{{ statusNotice }}</p>
-      <p v-if="statusError" role="alert" class="text-sm text-destructive">{{ statusError }}</p>
-      <p v-if="statusSaving" role="status" class="text-sm text-muted-foreground">Organisationsstatus wird gespeichert …</p>
-      <p v-if="detailsNotice" role="status" class="text-sm text-muted-foreground">{{ detailsNotice }}</p>
-      <p v-if="detailsError" role="alert" class="text-sm text-destructive">{{ detailsError }}</p>
-      <p v-if="detailsLoading" role="status" class="text-sm text-muted-foreground">Organisationsdaten werden geladen …</p>
-      <p v-if="logoNotice" role="status" class="text-sm text-muted-foreground">{{ logoNotice }}</p>
-      <p v-if="moduleNotice" role="status" class="text-sm text-muted-foreground">{{ moduleNotice }}</p>
-      <Card v-if="created && platformAdmin" variant="tonal">
-        <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
-          <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
-          <Button as-child variant="outline" size="sm">
-            <NuxtLink :to="{ path: '/admin', query: { tab: 'mitglieder', organizationId: created.id } }">
-              Mitglieder verwalten <ArrowRight class="size-4" aria-hidden="true" />
-            </NuxtLink>
-          </Button>
-        </CardContent>
-      </Card>
-      <Card variant="tonal">
-        <CardHeader>
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="flex flex-col gap-1">
-              <CardTitle>Organisationen</CardTitle>
-              <CardDescription>Aktive, gesperrte und archivierte Organisationen.</CardDescription>
-            </div>
-            <Badge v-if="loaded" variant="secondary">{{ activeCount }} aktiv</Badge>
+  <div class="flex flex-col gap-4 py-4">
+    <p v-if="statusNotice" role="status" class="text-sm text-muted-foreground">{{ statusNotice }}</p>
+    <p v-if="statusError" role="alert" class="text-sm text-destructive">{{ statusError }}</p>
+    <p v-if="statusSaving" role="status" class="text-sm text-muted-foreground">Organisationsstatus wird gespeichert …</p>
+    <p v-if="detailsNotice" role="status" class="text-sm text-muted-foreground">{{ detailsNotice }}</p>
+    <p v-if="detailsError" role="alert" class="text-sm text-destructive">{{ detailsError }}</p>
+    <p v-if="detailsLoading" role="status" class="text-sm text-muted-foreground">Organisationsdaten werden geladen …</p>
+    <p v-if="logoNotice" role="status" class="text-sm text-muted-foreground">{{ logoNotice }}</p>
+    <p v-if="moduleNotice" role="status" class="text-sm text-muted-foreground">{{ moduleNotice }}</p>
+    <Card v-if="created && platformAdmin" variant="tonal">
+      <CardContent class="flex flex-wrap items-center justify-between gap-3" role="status">
+        <span class="text-sm">Organisation „{{ created.name }}“ wurde angelegt.</span>
+        <Button as-child variant="outline" size="sm">
+          <NuxtLink :to="{ path: '/admin', query: { tab: 'mitglieder', organizationId: created.id } }">
+            Mitglieder verwalten <ArrowRight class="size-4" aria-hidden="true" />
+          </NuxtLink>
+        </Button>
+      </CardContent>
+    </Card>
+    <Card variant="tonal">
+      <CardHeader>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex flex-col gap-1">
+            <CardTitle>Organisationen</CardTitle>
+            <CardDescription>Aktive, gesperrte und archivierte Organisationen.</CardDescription>
           </div>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-4">
-          <p v-if="!canRead" class="text-sm text-muted-foreground">
-            Du hast keine Leserechte für die Organisationsliste.
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge v-if="loaded" variant="secondary">{{ activeCount }} aktiv</Badge>
+            <Button v-if="platformAdmin" :disabled="saving || loading || detailsLoading || statusSaving" @click="openCreate">
+              <Plus class="size-4" aria-hidden="true" /> Organisation anlegen
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent class="flex flex-col gap-4">
+        <p v-if="!canRead" class="text-sm text-muted-foreground">
+          Du hast keine Leserechte für die Organisationsliste.
+        </p>
+        <template v-else>
+          <div class="flex flex-wrap items-center gap-2">
+            <SearchInput v-model="search" placeholder="Organisation suchen …" clearable wrapper-class="min-w-0 flex-1" />
+            <Button variant="outline" :disabled="loading || saving || statusSaving" @click="loadOrganizations">
+              <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
+            </Button>
+          </div>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Organisationsstatus filtern">
+            <Button v-for="filter in statusFilters" :key="filter.value" size="sm"
+              :variant="statusFilter === filter.value ? 'secondary' : 'ghost'"
+              :aria-pressed="statusFilter === filter.value" @click="statusFilter = filter.value">
+              {{ filter.label }}
+            </Button>
+          </div>
+          <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
+          <p v-else-if="loading" role="status" class="text-sm text-muted-foreground">Organisationen werden geladen …</p>
+          <p v-else-if="loaded && !filteredOrganizations.length" class="text-sm text-muted-foreground">
+            {{ organizations.length ? 'Keine passenden Organisationen gefunden.' : 'Keine Organisationen vorhanden.' }}
           </p>
-          <template v-else>
-            <div class="flex flex-wrap items-center gap-2">
-              <SearchInput v-model="search" placeholder="Organisation suchen …" clearable wrapper-class="min-w-0 flex-1" />
-              <Button variant="outline" :disabled="loading || saving || statusSaving" @click="loadOrganizations">
-                <RefreshCw class="size-4" aria-hidden="true" /> Aktualisieren
-              </Button>
-            </div>
-            <div class="flex flex-wrap gap-2" role="group" aria-label="Organisationsstatus filtern">
-              <Button v-for="filter in statusFilters" :key="filter.value" size="sm"
-                :variant="statusFilter === filter.value ? 'secondary' : 'ghost'"
-                :aria-pressed="statusFilter === filter.value" @click="statusFilter = filter.value">
-                {{ filter.label }}
-              </Button>
-            </div>
-            <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-            <p v-else-if="loading" role="status" class="text-sm text-muted-foreground">Organisationen werden geladen …</p>
-            <p v-else-if="loaded && !filteredOrganizations.length" class="text-sm text-muted-foreground">
-              {{ organizations.length ? 'Keine passenden Organisationen gefunden.' : 'Keine Organisationen vorhanden.' }}
-            </p>
-            <div v-if="!error && filteredOrganizations.length" class="rounded-lg border bg-background">
-              <template v-for="(org, index) in filteredOrganizations" :key="org.id">
-                <Separator v-if="index > 0" />
-                <div class="flex flex-wrap items-center gap-3 p-4">
-                  <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
-                    <img v-if="org.status === 'active' && getOrganizationLogo(org.logoKey)" :src="getOrganizationLogo(org.logoKey) ?? undefined" alt="" class="size-full object-contain" />
-                    <Building2 v-else class="size-5 text-muted-foreground" aria-hidden="true" />
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <span class="break-words text-sm font-medium">{{ org.name }}</span>
-                    <div class="mt-1">
-                      <Badge :variant="org.status === 'suspended' ? 'destructive' : 'secondary'">{{ statusLabels[org.status] }}</Badge>
-                    </div>
-                  </div>
-                  <template v-if="platformAdmin && org.status === 'active'">
-                  <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openDetails(org)">
-                     <Pencil class="size-4" aria-hidden="true" /> Bearbeiten
-                   </Button>
-                   <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openLogo(org)">
-                    <ImagePlus class="size-4" aria-hidden="true" /> {{ org.logoKey ? 'Bild ändern' : 'Bild hochladen' }}
-                  </Button>
-                  <Button variant="outline" size="sm" :disabled="saving || loading || modulesSaving || statusSaving" @click="openModules(org)">
-                    <Settings2 class="size-4" aria-hidden="true" /> Module
-                  </Button>
-                  <Button as-child variant="outline" size="sm">
-                    <NuxtLink :to="{ path: '/admin', query: { tab: 'mitglieder', organizationId: org.id } }">
-                      Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
-                    </NuxtLink>
-                  </Button>
-                  <Button variant="destructive" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'suspended')">
-                    <Lock class="size-4" aria-hidden="true" /> Sperren
-                  </Button>
-                  </template>
-                  <Button v-if="platformAdmin && org.status !== 'archived'" variant="outline" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'archived')">
-                    <Archive class="size-4" aria-hidden="true" /> Archivieren
-                  </Button>
-                  <Button v-if="platformAdmin && org.status !== 'active'" variant="outline" size="sm" :disabled="loading || saving || statusSaving" @click="openStatus(org, 'active')">
-                    <Unlock class="size-4" aria-hidden="true" /> Reaktivieren
-                  </Button>
+          <div v-if="!error && filteredOrganizations.length" class="rounded-lg border bg-background">
+            <template v-for="(org, index) in filteredOrganizations" :key="org.id">
+              <Separator v-if="index > 0" />
+              <div class="flex flex-wrap items-center gap-3 p-4">
+                <div class="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-background">
+                  <img v-if="org.status === 'active' && getOrganizationLogo(org.logoKey)" :src="getOrganizationLogo(org.logoKey) ?? undefined" alt="" class="size-full object-contain" />
+                  <Building2 v-else class="size-5 text-muted-foreground" aria-hidden="true" />
                 </div>
-              </template>
-            </div>
-          </template>
-        </CardContent>
-      </Card>
-
-    </div>
+                <div class="min-w-0 flex-1">
+                  <span class="break-words text-sm font-medium">{{ org.name }}</span>
+                  <div class="mt-1">
+                    <Badge :variant="org.status === 'suspended' ? 'destructive' : 'secondary'">{{ statusLabels[org.status] }}</Badge>
+                  </div>
+                </div>
+                <template v-if="platformAdmin && org.status === 'active'">
+                <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openDetails(org)">
+                   <Pencil class="size-4" aria-hidden="true" /> Bearbeiten
+                 </Button>
+                 <Button variant="outline" size="sm" :disabled="saving || loading || detailsLoading || statusSaving" @click="openLogo(org)">
+                  <ImagePlus class="size-4" aria-hidden="true" /> {{ org.logoKey ? 'Bild ändern' : 'Bild hochladen' }}
+                </Button>
+                <Button variant="outline" size="sm" :disabled="saving || loading || modulesSaving || statusSaving" @click="openModules(org)">
+                  <Settings2 class="size-4" aria-hidden="true" /> Module
+                </Button>
+                <Button as-child variant="outline" size="sm">
+                  <NuxtLink :to="{ path: '/admin', query: { tab: 'mitglieder', organizationId: org.id } }">
+                    Mitglieder <ArrowRight class="size-4" aria-hidden="true" />
+                  </NuxtLink>
+                </Button>
+                <Button variant="destructive" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'suspended')">
+                  <Lock class="size-4" aria-hidden="true" /> Sperren
+                </Button>
+                </template>
+                <Button v-if="platformAdmin && org.status !== 'archived'" variant="outline" size="sm" :disabled="loading || saving || statusSaving || detailsLoading || modulesSaving" @click="openStatus(org, 'archived')">
+                  <Archive class="size-4" aria-hidden="true" /> Archivieren
+                </Button>
+                <Button v-if="platformAdmin && org.status !== 'active'" variant="outline" size="sm" :disabled="loading || saving || statusSaving" @click="openStatus(org, 'active')">
+                  <Unlock class="size-4" aria-hidden="true" /> Reaktivieren
+                </Button>
+              </div>
+            </template>
+          </div>
+        </template>
+      </CardContent>
+    </Card>
     <ConfirmDialog
       v-if="platformAdmin"
       v-model:open="statusOpen"
@@ -708,5 +697,5 @@ onBeforeUnmount(resetOrganizationContext)
         </template>
       </div>
     </AppModal>
-  </PageHeader>
+  </div>
 </template>

@@ -40,7 +40,7 @@ const { canAccessRoute } = usePermissions()
     <p v-else class="text-sm text-muted-foreground" role="status">Wähle eine Organisation aus, um ihre Angaben und Module anzusehen.</p>
     <div v-if="user.platformRoles.includes('PlatformAdmin') && canAccessRoute('/toolverwaltung/StammAdministration')">
       <Button variant="outline" as-child>
-        <NuxtLink to="/toolverwaltung/StammAdministration">Organisationen bearbeiten <ArrowRight class="size-4" aria-hidden="true" /></NuxtLink>
+        <NuxtLink to="/toolverwaltung?tab=organisationen">Organisationen bearbeiten <ArrowRight class="size-4" aria-hidden="true" /></NuxtLink>
       </Button>
     </div>
   </div>

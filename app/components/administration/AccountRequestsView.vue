@@ -37,6 +37,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   newOrganizations: false,
 })
+/** Nach jeder Entscheidung, damit Zähler außerhalb der Liste stimmen. */
+const emit = defineEmits<{ changed: [] }>()
 const { user, activeOrganizationId, frontendOnly } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
 
@@ -170,6 +172,7 @@ async function deleteRequest() {
     failure = accountRequestErrorMessage(e, 'Die Anfrage konnte nicht gelöscht werden.')
   }
   saving.value = false
+  emit('changed')
   await load()
   if (failure) error.value = failure
 }
@@ -187,6 +190,7 @@ async function approve() {
     failure = accountRequestErrorMessage(e, 'Die Account-Anfrage konnte nicht genehmigt werden.')
   }
   saving.value = false
+  emit('changed')
   await load()
   if (failure) error.value = failure
 }
@@ -206,6 +210,7 @@ async function approveNewOrganization() {
     createError.value = accountRequestErrorMessage(e, 'Die Organisation konnte nicht angelegt werden.')
   }
   saving.value = false
+  emit('changed')
   await load()
 }
 
@@ -227,6 +232,7 @@ async function reject() {
     rejectError.value = accountRequestErrorMessage(e, 'Die Anfrage konnte nicht abgelehnt werden.')
   }
   saving.value = false
+  emit('changed')
   await load()
 }
 

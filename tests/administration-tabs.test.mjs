@@ -1,0 +1,86 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const ts = createRequire(import.meta.url)('typescript')
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+function load(path, imports = {}) {
+  const { outputText } = ts.transpileModule(read(path), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const module = { exports: {} }
+  runInNewContext(outputText, { module, exports: module.exports, require: name => imports[name] ?? {} })
+  return module.exports
+}
+const { getAccessRule } = load('app/lib/accessMap.ts')
+const {
+  organizationAdministration, platformAdministration, resolveAdministrationLocation, visibleAdministrationTabs,
+} = load('app/lib/administrationTabs.ts', { './legalDocuments': load('app/lib/legalDocuments.ts') })
+
+const all = area => visibleAdministrationTabs(area, () => true)
+const values = tabs => JSON.parse(JSON.stringify(tabs.map(tab => tab.value)))
+const at = (area, query, tabs = all(area)) => {
+  const found = resolveAdministrationLocation(tabs, query, area.aliases)
+  return found && `${found.tab.value}/${found.section.value}`
+}
+
+test('both areas show the agreed tabs', () => {
+  assert.deepEqual(values(all(organizationAdministration)),
+    ['organisation', 'mitglieder', 'rollen', 'stammdaten', 'protokoll'])
+  assert.deepEqual(values(all(platformAdministration)),
+    ['organisationen', 'benutzer', 'anfragen', 'inhalte', 'system', 'protokoll'])
+})
+
+test('organization sections use organization rules, platform sections use platform rules', () => {
+  const check = (area, scope) => {
+    for (const { accessPath } of area.tabs.flatMap(tab => tab.sections))
+      assert.equal(getAccessRule(accessPath)?.scope, scope, accessPath)
+  }
+  check(organizationAdministration, 'organization')
+  check(platformAdministration, 'platform')
+})
+
+test('tabs without an accessible section disappear and cannot be opened by address', () => {
+  const tabs = visibleAdministrationTabs(organizationAdministration, section => section.accessPath === '/admin/AuditLog')
+  assert.deepEqual(values(tabs), ['protokoll'])
+  assert.equal(at(organizationAdministration, { tab: 'rollen' }, tabs), 'protokoll/protokoll')
+  assert.equal(at(organizationAdministration, { tab: 'anfragen' }, tabs), 'protokoll/protokoll')
+  assert.equal(at(organizationAdministration, {}, []), null)
+})
+
+test('a blocked section falls back to the first accessible one of the same tab', () => {
+  const tabs = visibleAdministrationTabs(organizationAdministration, section => section.value !== 'zutaten')
+  assert.equal(at(organizationAdministration, { tab: 'stammdaten', bereich: 'zutaten' }, tabs), 'stammdaten/lagerorte')
+  assert.equal(at(organizationAdministration, { tab: 'stammdaten', bereich: 'kategorien' }, tabs), 'stammdaten/kategorien')
+  assert.equal(at(platformAdministration, { tab: ['inhalte'], bereich: 'x' }), 'organisationen/organisationen')
+  assert.equal(at(organizationAdministration, { tab: 'constructor' }), 'organisation/organisation')
+})
+
+test('earlier tab values and page addresses still lead to their content', () => {
+  assert.equal(at(organizationAdministration, { tab: 'uebersicht' }), 'organisation/organisation')
+  assert.equal(at(organizationAdministration, { tab: 'anfragen' }), 'mitglieder/anfragen')
+
+  const redirects = [...read('nuxt.config.ts').matchAll(/'(\/[^']+)': \{ redirect: '([^']+)' \}/g)]
+  for (const area of [organizationAdministration, platformAdministration]) {
+    const root = area === organizationAdministration ? '/admin' : '/toolverwaltung'
+    for (const tab of area.tabs) {
+      for (const path of new Set(tab.sections.map(section => section.accessPath))) {
+        const target = redirects.find(([, from]) => from === path)?.[2]
+        assert.ok(target?.startsWith(`${root}?`), path)
+        const query = Object.fromEntries(new URL(target, 'http://x').searchParams)
+        const found = resolveAdministrationLocation(all(area), query, area.aliases)
+        assert.equal(found.tab.value, tab.value, path)
+        assert.equal(found.section.accessPath, path)
+        assert.equal(existsSync(new URL(`../app/pages${path}.vue`, import.meta.url)), false, path)
+      }
+    }
+  }
+})
+
+test('the organization name stays visible in the Stammesverwaltung and phones can reach it', () => {
+  assert.match(read('app/pages/admin/index.vue'), /<template v-if="!cameFromOrganizations" #meta>\s*<OrganizationIdentity/)
+  assert.match(read('app/pages/admin/index.vue'), /<OrganizationIdentity class="pt-3 md:hidden"/)
+  assert.match(read('app/components/user/UserSettingsPanel.vue'), /openAdministration\('\/admin'\)/)
+})
