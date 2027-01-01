@@ -2,7 +2,6 @@
 import { ref } from 'vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import TaskList from '@/components/inbox/TaskList.vue'
-import TaskProgress from '@/components/inbox/TaskProgress.vue'
 import { TabsContent } from '@/components/ui/tabs'
 import { ACTION_TASK_SCOPES, type ActionTaskScope } from '@/lib/actionTasks'
 
@@ -17,11 +16,6 @@ const scope = ref<ActionTaskScope>('mine')
     sticky-tab-nav
     mobile-variant="tonal"
   >
-    <template #actions>
-      <!-- Der Kopf rückt Icon-Buttons an den Rand, die Zahl bleibt auf der Kante der Kacheln -->
-      <TaskProgress :scope="scope" class="mr-1 md:mr-0" />
-    </template>
-
     <TabsContent
       v-for="option in ACTION_TASK_SCOPES"
       :key="option.value"
