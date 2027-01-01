@@ -13,40 +13,23 @@ import OrganizationRolesPanel from '@/components/administration/OrganizationRole
 import UserManagementView from '@/components/user-management/UserManagementView.vue'
 import { organizationAdministration } from '@/lib/administrationTabs'
 
-const organizationsPath = '/toolverwaltung?tab=organisationen'
-
-const route = useRoute()
 const { activeOrganization } = useCurrentUser()
-const { canAccessRoute } = usePermissions()
 
 const pendingRequests = usePendingAccountRequestCount()
 const badges = computed(() => {
   const count = pendingRequests.value || undefined
   return { 'mitglieder': count, 'mitglieder.anfragen': count }
 })
-
-// Platform admins arrive here from the organization list of the
-// Tool-Verwaltung when they manage the members of any organization.
-const cameFromOrganizations = computed(() =>
-  typeof route.query.organizationId === 'string' && canAccessRoute('/toolverwaltung/StammAdministration'),
-)
 </script>
 
 <template>
-  <AdministrationPage
-    title="Stammesverwaltung"
-    :area="organizationAdministration"
-    :badges="badges"
-    :show-back="cameFromOrganizations"
-    parent-label="Organisationen"
-    :parent-to="organizationsPath"
-  >
-    <template v-if="!cameFromOrganizations" #meta>
-      <OrganizationIdentity :name="activeOrganization?.name" :logo-key="activeOrganization?.logoKey" />
+  <AdministrationPage title="Stammesverwaltung" :area="organizationAdministration" :badges="badges">
+    <template #meta>
+      <OrganizationIdentity selected :name="activeOrganization?.name" :logo-key="activeOrganization?.logoKey" />
     </template>
     <!-- Der Seitenkopf blendet Zusatzangaben auf dem Handy aus. -->
-    <template v-if="!cameFromOrganizations" #context>
-      <OrganizationIdentity class="pt-3 md:hidden" :name="activeOrganization?.name" :logo-key="activeOrganization?.logoKey" />
+    <template #context>
+      <OrganizationIdentity selected class="pt-3 md:hidden" :name="activeOrganization?.name" :logo-key="activeOrganization?.logoKey" />
     </template>
 
     <template #default="{ tab, section }">

@@ -86,7 +86,7 @@ test('platform wildcard is scoped and does not grant organization permissions', 
 test('organization admin routes require actual role or global platform admin', () => {
   assert.equal(context({ organization: member('User.all') }).canAccessRoute('/admin/UserManagement'), false)
   assert.equal(context({ organization: admin('User.view') }).canAccessRoute('/admin/UserManagement'), true)
-  const access = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.users.view'] })
+  const access = context({ organization: member(), platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.users.view'] })
   assert.equal(access.canAccessRoute('/admin/UserManagement'), true)
   assert.equal(access.canAccessRoute('/toolverwaltung/UserAdministration'), true)
   assert.equal(access.canAccessRoute('/material'), false)
@@ -141,7 +141,7 @@ test('role administration requires an organization system admin or platform admi
   assert.equal(context({ organization: member('User.all', 'Role.all') }).canAccessRoute('/admin/Roles'), false)
   assert.equal(context({ organization: admin() }).canAccessRoute('/admin/Roles'), true)
   assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/admin/Roles'), false)
-  assert.equal(context({ platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin/Roles'), true)
+  assert.equal(context({ organization: member(), platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin/Roles'), true)
   const access = context({ organization: admin() })
   access.currentUser.activeOrganization.value = member('Role.all')
   assert.equal(access.canAccessRoute('/admin/Roles'), false)
@@ -191,7 +191,7 @@ test('organization administration opens as soon as one of its tabs is accessible
   assert.equal(context({ organization: member('MasterData.view') }).canAccessRoute('/admin'), true)
   assert.equal(context({ organization: member('AuditLog.view') }).canAccessRoute('/admin'), true)
   assert.equal(context({ organization: admin() }).canAccessRoute('/admin'), true)
-  assert.equal(context({ platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin'), true)
+  assert.equal(context({ organization: member(), platformRoles: ['PlatformAdmin'] }).canAccessRoute('/admin'), true)
   assert.equal(context({ organization: member('Material.view', 'User.all') }).canAccessRoute('/admin'), false)
   assert.equal(context({ platformPermissions: ['Platform.all'] }).canAccessRoute('/admin'), false)
 })
@@ -207,4 +207,28 @@ test('sidebar administration consists of the organization page only', () => {
     .filter(([, entry]) => entry.navigation?.group === 'Verwaltung')
     .map(([path]) => path)
   assert.deepEqual(paths, ['/admin'])
+})
+
+test('the Stammesverwaltung needs a selected organization, even for tool admins', () => {
+  const access = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.all', 'Organization.all'] })
+  for (const path of ['/admin', '/admin/UserManagement', '/admin/Roles', '/admin/AccountRequests'])
+    assert.equal(access.canAccessRoute(path), false, path)
+})
+
+test('other organizations open only in the Tool-Verwaltung', () => {
+  const page = '/toolverwaltung/organisationen/12'
+  const management = '/toolverwaltung/OrganizationManagement'
+  const organizationAdmin = context({ organization: admin('Organization.all', 'User.all') })
+  assert.equal(organizationAdmin.canAccessRoute(page), false)
+  assert.equal(organizationAdmin.canAccessRoute(management), false)
+
+  const reader = context({ platformPermissions: ['Organization.view'] })
+  assert.equal(reader.canAccessRoute(page), true)
+  assert.equal(reader.canAccessRoute(management), false)
+
+  const toolAdmin = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Organization.view'] })
+  assert.equal(toolAdmin.canAccessRoute(page), true)
+  assert.equal(toolAdmin.canAccessRoute(management), true)
+  assert.equal(toolAdmin.canAccessRoute('/toolverwaltung/organisationen'), false)
+  assert.equal(toolAdmin.canAccessRoute(`${page}/unknown`), false)
 })

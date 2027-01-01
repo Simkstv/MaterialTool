@@ -12,14 +12,19 @@ import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { auditLogApi, type AuditScope, type AuditEntry, type AuditQuery, type AuditDetail, type AuditOrganization } from '@/services/auditLogApi'
 import { auditDateRangeValid, formatAuditTime } from '@/lib/auditLog'
 
-const props = defineProps<{ platform: boolean }>()
+const props = defineProps<{
+  platform: boolean
+  /** Nur in der Tool-Verwaltung: auf eine Organisation festgelegt, ohne Auswahl. */
+  organizationId?: string
+}>()
 const { user, activeOrganization, frontendOnly } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
 const route = computed(() => props.platform ? '/toolverwaltung/AuditLog' : '/admin/AuditLog')
 const allowed = computed(() => !frontendOnly && canAccessRoute(route.value))
 const context = computed(() => allowed.value
   ? JSON.stringify([user.value.id, props.platform ? 'platform' : activeOrganization.value?.id ?? null]) : null)
-const organization = ref('all')
+const defaultOrganization = props.organizationId ?? 'all'
+const organization = ref(defaultOrganization)
 const organizations = ref<AuditOrganization[]>([])
 const actions = ref<string[]>([])
 const blank = (): AuditQuery => ({ search: '', action: '', from: '', to: '' })
@@ -55,7 +60,7 @@ const columns = [
   { key: 'action', label: 'Aktion', colClass: 'w-64' },
   { key: 'target', label: 'Ziel', colClass: 'w-40' },
   { key: 'details', label: 'Details', colClass: 'w-28' },
-]
+].filter(column => column.key !== 'org' || !props.organizationId)
 function message(e: unknown, fallback: string) {
   const data = (e as { data?: { message?: unknown; detail?: unknown } })?.data
   return typeof data?.detail === 'string' ? data.detail : typeof data?.message === 'string' ? data.message : fallback
@@ -86,7 +91,7 @@ function reset() {
   clearRows()
   filterGeneration++
   filterController?.abort()
-  organization.value = 'all'
+  organization.value = defaultOrganization
   organizations.value = []
   actions.value = []
   draft.value = blank()
@@ -162,7 +167,7 @@ function apply() {
 function resetFilters() {
   draft.value = blank()
   applied.value = blank()
-  if (organization.value !== 'all') organization.value = 'all'
+  if (organization.value !== defaultOrganization) organization.value = defaultOrganization
   else { void loadFilters(); void load() }
 }
 async function showDetail(id: string) {
@@ -216,7 +221,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
           <Label for="audit-search">Suche</Label>
           <SearchInput id="audit-search" v-model="draft.search" aria-label="Suche nach Aktion, Person oder Ziel" placeholder="Aktion, Person, Ziel …" />
         </div>
-        <div v-if="platform" class="flex flex-col gap-2">
+        <div v-if="platform && !organizationId" class="flex flex-col gap-2">
           <Label for="audit-org">Organisation</Label>
           <Select v-model="organization">
             <SelectTrigger id="audit-org"><SelectValue /></SelectTrigger>
@@ -257,7 +262,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         <TableBody>
           <TableRow v-for="entry in rows" :key="entry.id" class="h-14">
             <TableCell class="whitespace-normal">{{ formatAuditTime(entry.recordedAt) }}</TableCell>
-            <TableCell class="break-words whitespace-normal">{{ entry.organizationName || (entry.organizationId ? 'Organisation ' + entry.organizationId : 'Plattform') }}</TableCell>
+            <TableCell v-if="!organizationId" class="break-words whitespace-normal">{{ entry.organizationName || (entry.organizationId ? 'Organisation ' + entry.organizationId : 'Plattform') }}</TableCell>
             <TableCell class="break-words whitespace-normal">{{ entry.actorName || (entry.actorId ? 'Benutzer ' + entry.actorId : 'Nicht angemeldet / System') }}</TableCell>
             <TableCell class="break-all whitespace-normal">{{ entry.action }}</TableCell>
             <TableCell class="break-all whitespace-normal">{{ [entry.targetType, entry.targetId].filter(Boolean).join(' · ') || '—' }}</TableCell>

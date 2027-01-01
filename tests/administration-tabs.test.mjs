@@ -16,7 +16,7 @@ function load(path, imports = {}) {
 }
 const { getAccessRule } = load('app/lib/accessMap.ts')
 const {
-  organizationAdministration, platformAdministration, resolveAdministrationLocation, visibleAdministrationTabs,
+  organizationAdministration, platformAdministration, platformOrganizationAdministration, platformOrganizationPath, resolveAdministrationLocation, visibleAdministrationTabs,
 } = load('app/lib/administrationTabs.ts', { './legalDocuments': load('app/lib/legalDocuments.ts') })
 
 const all = area => visibleAdministrationTabs(area, () => true)
@@ -80,7 +80,31 @@ test('earlier tab values and page addresses still lead to their content', () => 
 })
 
 test('the organization name stays visible in the Stammesverwaltung and phones can reach it', () => {
-  assert.match(read('app/pages/admin/index.vue'), /<template v-if="!cameFromOrganizations" #meta>\s*<OrganizationIdentity/)
-  assert.match(read('app/pages/admin/index.vue'), /<OrganizationIdentity class="pt-3 md:hidden"/)
+  assert.match(read('app/pages/admin/index.vue'), /<template #meta>\s*<OrganizationIdentity/)
+  assert.match(read('app/pages/admin/index.vue'), /<OrganizationIdentity selected class="pt-3 md:hidden"/)
   assert.match(read('app/components/user/UserSettingsPanel.vue'), /openAdministration\('\/admin'\)/)
+})
+
+test('each organization has its own page in the Tool-Verwaltung', () => {
+  assert.equal(platformOrganizationPath('12'), '/toolverwaltung/organisationen/12')
+  assert.equal(platformOrganizationPath('../admin'), '/toolverwaltung/organisationen/..%2Fadmin')
+  assert.deepEqual(values(all(platformOrganizationAdministration(true))), ['daten', 'module', 'mitglieder', 'protokoll'])
+  // The backend refuses modules and members of suspended or archived organizations.
+  assert.deepEqual(values(all(platformOrganizationAdministration(false))), ['daten', 'protokoll'])
+  for (const tab of platformOrganizationAdministration(true).tabs)
+    assert.equal(getAccessRule(tab.sections[0].accessPath)?.scope, 'platform', tab.value)
+})
+
+test('the Stammesverwaltung never picks another organization', () => {
+  const members = read('app/components/user-management/UserManagementView.vue')
+  assert.match(members, /props\.organization \?\? activeOrganization\.value/)
+  assert.doesNotMatch(members, /route\.query|managed-org/)
+  assert.doesNotMatch(read('app/pages/admin/index.vue'), /:?organization(-id|Id)?=/)
+})
+
+test('cancelling a guarded tab change does not ask again when the focus returns to the tab', () => {
+  const page = read('app/components/administration/AdministrationPage.vue')
+  assert.match(page, /tab-activation="manual"/)
+  assert.match(page, /activation-mode="manual"/)
+  assert.match(read('app/components/common/PageHeader.vue'), /:activation-mode="tabActivation"/)
 })
