@@ -33,11 +33,24 @@ public sealed partial class UserRepository
     return result;
   }
 
+  // Only names the administration shows anyway. Materials, recipes and actions have their own
+  // read rights, so the audit log keeps showing their number.
+  private const string AuditTargetName = """
+    CASE a.target_type
+      WHEN 'user' THEN (SELECT CONCAT(tu.firstname, ' ', tu.lastname) FROM users tu
+        WHERE tu.id = CAST(a.target_id AS UNSIGNED) AND tu.deleted_at IS NULL)
+      WHEN 'role' THEN (SELECT tr.name FROM roles tr
+        WHERE tr.id = CAST(a.target_id AS UNSIGNED) AND tr.organization_id = a.organization_id)
+      WHEN 'organization' THEN o.name
+      WHEN 'master_data_location' THEN (SELECT tl.name FROM master_data_locations tl
+        WHERE tl.id = CAST(a.target_id AS UNSIGNED) AND tl.organization_id = a.organization_id)
+    END
+    """;
   private const string AuditSelect = """
     SELECT a.id, a.organization_id, o.name AS organization_name,
       a.actor_user_id, CONCAT(u.firstname, ' ', u.lastname) AS actor_name,
-      a.action, a.target_type, a.target_id, a.created_at
-    """;
+      a.action, a.target_type, a.target_id, a.created_at,
+    """ + "\n" + AuditTargetName + " AS target_name";
   private const string AuditFrom = """
     FROM audit_logs a
     LEFT JOIN organizations o ON o.id = a.organization_id
@@ -56,7 +69,7 @@ public sealed partial class UserRepository
   private static AuditEntryDto ReadAuditEntry(MySqlDataReader r) => new(
     IdText(r.GetUInt64("id")), AuditId(r, "organization_id"), AuditText(r, "organization_name"),
     AuditId(r, "actor_user_id"), AuditText(r, "actor_name"), r.GetString("action"),
-    AuditText(r, "target_type"), AuditText(r, "target_id"),
+    AuditText(r, "target_type"), AuditText(r, "target_id"), AuditText(r, "target_name"),
     // DATETIME has no zone. Preserve recorded fields instead of falsely marking legacy values UTC.
     r.GetDateTime("created_at").ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff", CultureInfo.InvariantCulture));
 
@@ -75,9 +88,12 @@ public sealed partial class UserRepository
     {
       var search = query.Search?.Trim() ?? "";
       var action = query.Action?.Trim() ?? "";
+      // Keys whose German label matches the search; the labels live in the frontend only.
+      var searchActions = search.Length == 0 ? "" : query.SearchActions ?? "";
       var from = AuditDate(query.From);
       var to = AuditDate(query.To);
       if (search.Length > 150 || action.Length > 150 || query.PageSize is < 1 or > 100
+          || searchActions.Length > 8000 || !Regex.IsMatch(searchActions, @"\A[A-Za-z0-9_.,]*\z")
           || query.BeforeId == 0 || (from.HasValue && to.HasValue && from.Value > to.Value))
         throw AdminError(400, "INVALID_AUDIT_FILTER", "Bitte überprüfe die Filter und den Datumsbereich.");
 
@@ -88,14 +104,18 @@ public sealed partial class UserRepository
         AND (@from IS NULL OR a.created_at >= @from)
         AND (@to IS NULL OR a.created_at < @to)
         AND (@search = '' OR LOCATE(@search, a.action) > 0
+          OR FIND_IN_SET(a.action, @searchActions) > 0
           OR LOCATE(@search, COALESCE(a.target_type, '')) > 0
           OR LOCATE(@search, COALESCE(a.target_id, '')) > 0
           OR LOCATE(@search, COALESCE(CONCAT(u.firstname, ' ', u.lastname), '')) > 0
           OR LOCATE(@search, COALESCE(CAST(a.actor_user_id AS CHAR), '')) > 0
-          OR LOCATE(@search, COALESCE(o.name, '')) > 0)
+          OR LOCATE(@search, COALESCE(o.name, '')) > 0
+          OR LOCATE(@search, COALESCE(
+        """ + AuditTargetName + """
+          , '')) > 0)
         ORDER BY a.id DESC LIMIT @limit;
         """, ("@platform", platform), ("@org", org), ("@before", query.BeforeId),
-        ("@search", search), ("@action", action), ("@from", from),
+        ("@search", search), ("@searchActions", searchActions), ("@action", action), ("@from", from),
         ("@to", to?.AddDays(1)), ("@limit", query.PageSize + 1));
       var rows = new List<AuditEntryDto>();
       await using var reader = await cmd.ExecuteReaderAsync(ct);
@@ -132,18 +152,45 @@ public sealed partial class UserRepository
       await using var cmd = Cmd(c, t, AuditSelect + """
         , a.details IS NOT NULL AS has_details,
         CASE WHEN OCTET_LENGTH(a.details) <= 32768
-          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Organization.modules.update', 'Platform.settings.update',
+          AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Role.migrate', 'Organization.modules.update', 'Platform.settings.update',
             'Auth.login.failed', 'Auth.login.throttled')
           THEN a.details ELSE NULL END AS safe_candidate
         """ + "\n" + AuditFrom + "\nWHERE " + AuditScope + " AND a.id = @id;",
         ("@platform", platform), ("@org", org), ("@id", id));
-      await using var reader = await cmd.ExecuteReaderAsync(ct);
-      if (!await reader.ReadAsync(ct))
-        throw AdminError(404, "AUDIT_NOT_FOUND", "Der Protokolleintrag wurde nicht gefunden.");
-      var entry = ReadAuditEntry(reader);
-      var details = ProjectAuditDetails(entry.Action, AuditText(reader, "safe_candidate"));
-      return new AuditDetailDto(entry, details, reader.GetBoolean("has_details") && details is null);
+      AuditEntryDto entry;
+      Dictionary<string, object>? details;
+      bool restricted;
+      await using (var reader = await cmd.ExecuteReaderAsync(ct))
+      {
+        if (!await reader.ReadAsync(ct))
+          throw AdminError(404, "AUDIT_NOT_FOUND", "Der Protokolleintrag wurde nicht gefunden.");
+        entry = ReadAuditEntry(reader);
+        details = ProjectAuditDetails(entry.Action, AuditText(reader, "safe_candidate"));
+        restricted = reader.GetBoolean("has_details") && details is null;
+      }
+      if (details is not null) await DescribeAuditDetailsAsync(c, t, details, ct);
+      return new AuditDetailDto(entry, details, restricted);
     }, ct);
+
+  // Replaces the stored member ID and permission keys by what the administration calls them.
+  private static async Task DescribeAuditDetailsAsync(MySqlConnection c, MySqlTransaction t,
+    Dictionary<string, object> details, CancellationToken ct)
+  {
+    if (details.Remove("memberId", out var memberId))
+    {
+      await using var cmd = Cmd(c, t,
+        "SELECT CONCAT(firstname, ' ', lastname) FROM users WHERE id = @id AND deleted_at IS NULL;",
+        ("@id", ulong.Parse((string)memberId, CultureInfo.InvariantCulture)));
+      details["member"] = await cmd.ExecuteScalarAsync(ct) as string ?? $"Benutzer Nr. {memberId}";
+    }
+    if (!details.ContainsKey("added")) return;
+    var descriptions = new Dictionary<string, string>(StringComparer.Ordinal);
+    await using (var cmd = Cmd(c, t, "SELECT permission_key, description FROM permissions WHERE scope = 'Organization';"))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+      while (await reader.ReadAsync(ct)) descriptions[reader.GetString(0)] = reader.GetString(1);
+    foreach (var key in new[] { "added", "removed" })
+      details[key] = ((string[])details[key]).Select(item => descriptions.GetValueOrDefault(item, item)).ToArray();
+  }
 
   private static Dictionary<string, object>? ProjectAuditDetails(string action, string? raw)
   {
@@ -178,6 +225,13 @@ public sealed partial class UserRepository
             || !ulong.TryParse(member.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
             || id == 0) return null;
         result["memberId"] = IdText(id);
+      }
+      else if (action == "Role.migrate")
+      {
+        foreach (var key in new[] { "removedRole", "role" })
+          if (root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+              && value.GetString() is { Length: > 0 and <= 150 } name)
+            result[key] = name;
       }
       else if (action is "Auth.login.failed" or "Auth.login.throttled")
       {
