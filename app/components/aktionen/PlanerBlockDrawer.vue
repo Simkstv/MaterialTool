@@ -245,6 +245,7 @@ const deleteDialogOpen = ref(false)
 const moreMenuOpen = ref(false)
 const copyFeedback = ref(false)
 const recipeModalOpen = ref(false)
+const { canCreateRecipes } = useRecipePermissions()
 const recipeDetailModalOpen = ref(false)
 const detailRecipe = ref<RecipeOption | null>(null)
 const recipeOpen = ref(false)
@@ -2071,6 +2072,7 @@ function confirmDelete() {
                   @toggle="toggleRecipe"
                 />
                 <Button
+                  v-if="canCreateRecipes"
                   type="button"
                   variant="outline"
                   class="shrink-0"
