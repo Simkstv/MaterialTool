@@ -19,16 +19,23 @@ import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import { isValidPassword } from '@/lib/passwordPolicy'
 import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/userManagement'
 
-const props = defineProps<{ scope: 'platform' | 'organization' }>()
-const { user, activeOrganizationId } = useCurrentUser()
-const route = useRoute()
+const props = defineProps<{
+  scope: 'platform' | 'organization'
+  /** Nur in der Tool-Verwaltung: diese statt der ausgewählten Organisation. */
+  organization?: { id: string; name: string }
+}>()
+const { user, activeOrganization } = useCurrentUser()
+const { canAccessRoute } = usePermissions()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
+// Auswahl für neue Mitgliedschaften, nur in der plattformweiten Liste.
 const organizations = ref<ManagedOrganization[]>([])
-const selectedOrg = ref('')
-const organizationId = computed(() => platform.value ? undefined : selectedOrg.value || undefined)
+const managedOrganization = computed(() => platform.value ? undefined : props.organization ?? activeOrganization.value ?? undefined)
+const organizationId = computed(() => managedOrganization.value?.id)
 const realtimeTarget = computed(() => {
   const orgId = organizationId.value
+  // Live-Ereignisse gibt es nur für eigene Mitgliedschaften.
+  if (!user.value.organizations.some(org => org.id === orgId)) return null
   if (platform.value || !orgId || !isValidRealtimeId(orgId)) return null
   return { organizationId: orgId }
 })
@@ -40,9 +47,8 @@ useRealtimeEvents({
     }
   },
 })
-const canManage = computed(() => platform.value ? platformAdmin.value :
-  organizations.value.some(org => org.id === selectedOrg.value) &&
-  (platformAdmin.value || selectedOrg.value === activeOrganizationId.value))
+const canManage = computed(() => platform.value || props.organization ? platformAdmin.value
+  : !!organizationId.value && canAccessRoute('/admin/UserManagement'))
 const rows = ref<ManagedUser[]>([])
 const cursor = ref<string | null>(null)
 const search = ref('')
@@ -52,7 +58,6 @@ const saving = ref(false)
 const error = ref('')
 const organizationError = ref('')
 const modalError = ref('')
-const ready = ref(false)
 let loadVersion = 0
 const columns = [
   { key: 'name', label: 'Benutzer', colClass: 'w-2/5' },
@@ -89,8 +94,8 @@ function message(e: unknown) {
   return response.data?.detail || (response.statusCode === 403 ? 'Du hast keine Berechtigung für diese Aktion.' : 'Die Anfrage konnte nicht abgeschlossen werden.')
 }
 async function load(append = false) {
-  if (!platform.value && !organizationId.value) { rows.value = []; cursor.value = null; return }
   const version = ++loadVersion
+  if (!platform.value && !organizationId.value) { rows.value = []; cursor.value = null; loading.value = false; return }
   loading.value = true; error.value = ''
   if (!append) { rows.value = []; cursor.value = null }
   try {
@@ -103,37 +108,19 @@ async function load(append = false) {
 }
 async function initialize() {
   if (loading.value || saving.value) return
-  ready.value = false
-  loading.value = true; error.value = ''; organizationError.value = ''
-  try {
-    const available = await api.organizations()
-    // Platform admins intentionally manage any organization via the global
-    // administration. Organization admins work only in the current context.
-    organizations.value = platform.value || platformAdmin.value
-      ? available
-      : available.filter(org => org.id === activeOrganizationId.value)
-    if (!platform.value) {
-      const requested = route.query.organizationId
-      if (typeof requested === 'string') {
-        selectedOrg.value = organizations.value.some(org => org.id === requested) ? requested : ''
-        if (!selectedOrg.value) organizationError.value = 'Die ausgewählte Organisation ist nicht verfügbar. Bitte wähle eine freigegebene Organisation.'
-      } else {
-        selectedOrg.value = organizations.value.find(org => org.id === activeOrganizationId.value)?.id
-          ?? organizations.value[0]?.id ?? ''
-      }
+  organizationError.value = ''
+  if (platform.value) {
+    loading.value = true
+    try { organizations.value = await api.organizations() }
+    catch (e) {
+      organizations.value = []
+      organizationError.value = message(e)
     }
-  } catch (e) {
-    organizations.value = []
-    organizationError.value = message(e)
-    if (!platform.value) selectedOrg.value = ''
   }
-  try {
-    await load()
-    ready.value = true
-  } finally { loading.value = false }
+  await load()
 }
 onMounted(initialize)
-watch(selectedOrg, () => { if (ready.value) { organizationError.value = ''; search.value = ''; appliedSearch.value = ''; void load() } })
+watch(organizationId, () => { modalOpen.value = false; confirmationOpen.value = false; search.value = ''; appliedSearch.value = ''; void load() })
 watch(modalOpen, open => { if (!open) { form.value.initialPassword = ''; modalError.value = '' } })
 function runSearch() { appliedSearch.value = search.value.trim(); void load() }
 function openCreate() { mode.value = 'create'; editing.value = null; form.value = blankForm(); form.value.organizationId = organizationId.value ?? ''; modalError.value = ''; modalOpen.value = true }
@@ -169,14 +156,7 @@ async function confirm() {
 <template>
   <div class="flex min-w-0 flex-col gap-4 py-4">
     <div class="flex flex-wrap items-end gap-3">
-      <div v-if="!platform && organizations.length" class="flex min-w-48 flex-col gap-2">
-        <Label for="managed-org">Organisation</Label>
-        <Select v-model="selectedOrg" :disabled="loading || saving || modalOpen || confirmationOpen">
-          <SelectTrigger id="managed-org"><SelectValue placeholder="Organisation auswählen" /></SelectTrigger>
-          <SelectContent><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent>
-        </Select>
-      </div>
-      <div v-if="platform || selectedOrg" class="flex flex-1 items-center gap-2">
+      <div v-if="platform || organizationId" class="flex flex-1 items-center gap-2">
         <SearchInput v-model="search" placeholder="Name oder E-Mail suchen …" :disabled="loading || saving" @keydown.enter="runSearch" />
         <Button variant="outline" :disabled="loading || saving" @click="runSearch">Suchen</Button>
       </div>
@@ -186,9 +166,9 @@ async function confirm() {
       {{ organizationError }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button>
     </p>
     <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }} <Button variant="outline" size="sm" :disabled="loading || saving" @click="initialize">Erneut versuchen</Button></p>
-    <p v-if="!platform && ready && !organizationError && !organizations.length" class="text-sm text-muted-foreground">Du verwaltest derzeit keine aktive Organisation.</p>
+    <p v-if="!platform && !organizationId" class="text-sm text-muted-foreground">Wähle eine Organisation aus, um ihre Mitglieder zu verwalten.</p>
     <p v-if="loading && !rows.length" role="status" class="text-sm text-muted-foreground">Benutzer werden geladen …</p>
-    <DataTable v-if="platform || selectedOrg" :columns="columns" :empty="!rows.length" table-class="min-w-[640px]">
+    <DataTable v-if="platform || organizationId" :columns="columns" :empty="!rows.length" table-class="min-w-[640px]">
       <template #empty>
         <div class="flex flex-col items-center gap-2 p-8 text-muted-foreground"><Users class="size-6" /><span>{{ loading ? 'Wird geladen …' : error ? 'Daten nicht verfügbar' : 'Keine Benutzer gefunden' }}</span></div>
       </template>
@@ -224,7 +204,7 @@ async function confirm() {
         </template>
         <template v-if="mode !== 'edit'">
           <div v-if="platform" class="flex flex-col gap-2"><Label for="admin-org">Organisation</Label><Select :model-value="form.organizationId || 'none'" @update:model-value="value => { form.organizationId = value === 'none' ? '' : String(value); if (!form.organizationId) form.organizationAdmin = false }"><SelectTrigger id="admin-org"><SelectValue placeholder="Organisation wählen" /></SelectTrigger><SelectContent><SelectItem v-if="mode === 'create'" value="none">Keine Organisation</SelectItem><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent></Select></div>
-          <p v-else class="text-sm text-muted-foreground">Organisation: {{ organizations.find(org => org.id === selectedOrg)?.name }}</p>
+          <p v-else class="text-sm text-muted-foreground">Organisation: {{ managedOrganization?.name }}</p>
           <div v-if="!platform || form.organizationId" class="flex items-center justify-between gap-3"><Label for="admin-org-role">Organisationsadministrator</Label><Switch id="admin-org-role" v-model="form.organizationAdmin" /></div>
           <div v-if="platform && mode === 'create'" class="flex items-center justify-between gap-3"><Label for="admin-platform-role">Plattformadministrator</Label><Switch id="admin-platform-role" v-model="form.platformAdmin" /></div>
           <p v-if="form.platformAdmin" class="text-sm text-destructive">Dieser Benutzer erhält globale Administrationsrechte.</p>

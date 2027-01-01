@@ -3,9 +3,10 @@ import { ArrowRight } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { platformOrganizationPath } from '@/lib/administrationTabs'
 import { organizationModules } from '@/lib/organizationModules'
 
-const { activeOrganization, user } = useCurrentUser()
+const { activeOrganization } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
 </script>
 
@@ -38,9 +39,9 @@ const { canAccessRoute } = usePermissions()
       </Card>
     </template>
     <p v-else class="text-sm text-muted-foreground" role="status">Wähle eine Organisation aus, um ihre Angaben und Module anzusehen.</p>
-    <div v-if="user.platformRoles.includes('PlatformAdmin') && canAccessRoute('/toolverwaltung/StammAdministration')">
+    <div v-if="activeOrganization && canAccessRoute(platformOrganizationPath(activeOrganization.id))">
       <Button variant="outline" as-child>
-        <NuxtLink to="/toolverwaltung?tab=organisationen">Organisationen bearbeiten <ArrowRight class="size-4" aria-hidden="true" /></NuxtLink>
+        <NuxtLink :to="platformOrganizationPath(activeOrganization.id)">In der Tool-Verwaltung bearbeiten <ArrowRight class="size-4" aria-hidden="true" /></NuxtLink>
       </Button>
     </div>
   </div>

@@ -56,9 +56,13 @@ export function usePermissions() {
 
     if (rule.anyOfRoutes) return rule.anyOfRoutes.some(canAccessRoute)
 
-    // This exception is limited to the organization admin routes; it does
-    // not grant platform admins blanket access to organization feature data.
-    if (rule.allowPlatformAdmin && currentUser.value.platformRoles.includes('PlatformAdmin')) {
+    const isPlatformAdmin = currentUser.value.platformRoles.includes('PlatformAdmin')
+    if (rule.requiredPlatformRole && !isPlatformAdmin) return false
+
+    // This exception is limited to the organization admin routes of the active
+    // organization; it does not grant platform admins blanket access to
+    // organization feature data.
+    if (rule.allowPlatformAdmin && isPlatformAdmin && activeOrganization.value) {
       return true
     }
 
