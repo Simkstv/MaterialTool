@@ -63,7 +63,7 @@ function isValidRecentAction(value: unknown): value is RecentActionItem {
 
 function isValidStoredVisit(value: unknown): value is StoredActionVisit {
   if (!isValidRecentAction(value)) return false
-  const item = value as Record<string, unknown>
+  const item: RecentActionItem & { visitTimestamps?: unknown } = value
   return (
     Array.isArray(item.visitTimestamps) &&
     item.visitTimestamps.every(ts => typeof ts === 'string')

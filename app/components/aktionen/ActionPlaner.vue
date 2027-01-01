@@ -945,7 +945,7 @@ function toAnchorRect(rect?: DOMRect | null): PlanerAnchorRect | null {
 }
 
 const editDrawerOpen = ref(false)
-const editDrawerInitialTab = ref<PlanerBlockIndicatorTab | undefined>(undefined)
+const editDrawerInitialTab = ref<PlanerBlockIndicatorTab | 'recipe' | undefined>(undefined)
 const editDrawerBlockId = ref<string | null>(null)
 const editDrawerCreateBlock = ref<PlanerDrawerBlock | null>(null)
 const isDrawerCreateMode = computed(() => editDrawerCreateBlock.value !== null)
@@ -1135,7 +1135,7 @@ function handleRecreateFromDeletedBlock(payload: PlanerDrawerBlock) {
   handleCreateDrawerBlock(payload)
 }
 
-function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null, initialTab?: PlanerBlockIndicatorTab) {
+function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null, initialTab?: PlanerBlockIndicatorTab | 'recipe') {
   editDrawerInitialTab.value = initialTab
   editDrawerBlockId.value = ev.id
   editDrawerOpen.value = true
@@ -1159,7 +1159,7 @@ watch(
     const target = events.value.find(ev => ev.id === rawBlockId)
     if (!target) return
     const rawTab = route.query.drawerTab
-    const validTab: PlanerBlockIndicatorTab | undefined
+    const validTab: PlanerBlockIndicatorTab | 'recipe' | undefined
       = rawTab === 'material' || rawTab === 'overview' || rawTab === 'recipe'
         ? rawTab
         : undefined
@@ -1262,14 +1262,14 @@ async function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
   ])
 }
 
-function openCreateModal(event: MouseEvent) {
+function openCreateModal(event?: MouseEvent) {
   const defaultDayId = days.value[visibleStartIndex.value]?.id ?? days.value[0]?.id
   if (!defaultDayId) return
   if (isMobileViewport.value) {
     openCreateDrawer(defaultDayId, 10 * 60, 11 * 60 + 30)
     return
   }
-  editAnchorRect.value = toAnchorRect((event.currentTarget as HTMLElement | null)?.getBoundingClientRect())
+  editAnchorRect.value = toAnchorRect((event?.currentTarget as HTMLElement | null | undefined)?.getBoundingClientRect())
   editModalBlock.value = {
     dayId: defaultDayId,
     title: '',
@@ -1336,8 +1336,8 @@ async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
   let endMinutes = Math.min(DAY_END_MINUTES, slotStart + 60)
 
   if (!isSlotOccupied) {
-    let gapStart = effectiveDayStartMinutes.value
-    let gapEnd = DAY_END_MINUTES
+    let gapStart: number = effectiveDayStartMinutes.value
+    let gapEnd: number = DAY_END_MINUTES
     for (const ev of dayEvents) {
       if (ev.endMinutes <= slotStart && ev.endMinutes > gapStart) {
         gapStart = ev.endMinutes

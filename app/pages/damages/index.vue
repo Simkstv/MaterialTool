@@ -338,7 +338,7 @@ onMounted(async () => {
             </button>
             <MaterialIconWrapper
               v-else
-              :icon="resolveMaterialIcon({ id: report.materialId, name: report.materialName, category: report.materialCategory, quantity: report.materialQuantity, location: report.materialLocation, status: report.materialCurrentStatus })"
+              :icon="resolveMaterialIcon({ name: report.materialName, category: report.materialCategory })"
               class="size-11"
             />
 

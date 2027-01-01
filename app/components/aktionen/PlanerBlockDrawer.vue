@@ -542,8 +542,9 @@ watch(
     }
     hydrateDraftFromBlock(props.block)
     isLocalDirty.value = false
-    const defaultTab = draft.value.type === 'Essen' ? 'recipe' : 'overview'
-    activeTab.value = props.initialTab && (props.initialTab !== 'recipe' || draft.value.type === 'Essen')
+    const isMeal = props.block.type === 'Essen'
+    const defaultTab = isMeal ? 'recipe' : 'overview'
+    activeTab.value = props.initialTab && (props.initialTab !== 'recipe' || isMeal)
       ? props.initialTab
       : defaultTab
     resetPeoplePicker()
@@ -1663,7 +1664,7 @@ function confirmDelete() {
                   title="Verantwortliche hinzufügen"
                   description="Suche und wähle eine oder mehrere verantwortliche Personen aus."
                   align="start"
-                  :anchor="peopleRowRef"
+                  :anchor="peopleRowRef ?? undefined"
                   :side-offset="6"
                   content-class="w-76 overflow-hidden p-0"
                   drawer-content-class="h-[75dvh]"

@@ -97,7 +97,7 @@ export function useCardTilt(
   function onPointerMove(event: PointerEvent) {
     if (!options.enabled.value || reducedMotion) return
     const raw = cardRef.value
-    const el = raw && '$el' in raw ? raw.$el : raw
+    const el = raw instanceof HTMLElement ? raw : raw?.$el
     if (!el || typeof el.getBoundingClientRect !== 'function') return
     const rect = el.getBoundingClientRect()
     if (!rect.width || !rect.height) return

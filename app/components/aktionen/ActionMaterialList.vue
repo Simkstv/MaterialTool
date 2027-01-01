@@ -775,7 +775,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
                 type="button"
                 class="flex w-full items-center gap-2.5 border-t border-border px-2 py-2 text-left transition-colors hover:bg-accent hover:text-accent-foreground"
                 @mousedown.prevent
-                @click="submitCustomDraft"
+                @click="submitCustomDraft()"
               >
                 <span class="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-foreground">
                   <Plus class="size-3.5" />
