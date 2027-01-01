@@ -210,6 +210,18 @@ Die Dokumente unterscheiden nachgewiesenen Ist-Stand, Soll-Regeln und offene Ent
 
 Definition of Done: Ist-Stand und Befund dokumentiert; erforderliche Korrektur umgesetzt; positive und negative Sicherheitstests bestanden; unabhängiges Review und Regressionstests durchgeführt; AGENTS.md und bei UI-Änderungen docs/design-language.md eingehalten; Änderungen dokumentiert und nach Freigabe in Git übernommen. Bereits vorhandene Schutzmaßnahmen können nach belegter Prüfung ohne Codeänderung abgenommen werden.
 
-# P0 - QR-Scanner & Schadensmeldungen Flow erstellen und umsetzen.
+## P0 - QR-Scanner & Schadensmeldungen Flow erstellen und umsetzen. @benni
 
-# P1 - Stammes- und Toolverwaltung Sortieren
+## P1 - Stammes- und Toolverwaltung Sortieren
+
+
+## P2 – Sicherheit 2.0
+- [ ] Datenschutz- und Sicherheitshinweis: Verpflichtende Kenntnisnahme der Datenschutz- und Vertraulichkeitspflichten durch Plattform- und Organisationsadministratoren bei erstmaliger Rollenzuweisung sowie bei Änderungen des Hinweises.
+- [ ] Organisationsübergreifende Zugriffswarnung: Warnmodal für Plattformadministratoren beim Zugriff auf Organisationen außerhalb ihrer persönlichen Zuweisung.
+- [ ] Verpflichtende Zugriffsbegründung: Angabe eines nachvollziehbaren dienstlichen Grundes vor der Zugriffsfreigabe.
+- [ ] Temporäre Zugriffsfreigabe: Zeitlich begrenzter, organisationsbezogener Zugriff mit serverseitiger Berechtigungsprüfung.
+- [ ] Erweitertes Audit-Logging: Protokollierung organisationsübergreifender Zugriffe sowie durchgeführter Lese-, Änderungs- und Löschvorgänge.
+- [ ] Benachrichtigung: Automatische systeminterne Benachrichtigung der zuständigen Organisationsadministratoren über organisationsfremde administrative Zugriffe einschließlich Zugriffsgrund und Zeitpunkt.
+- [ ] Zugriffshistorie: Organisationsbezogene Einsicht in die protokollierten administrativen Aktivitäten.
+- [ ] Datenschutzgerechte Protokollierung: Festlegung von Aufbewahrungsfristen, Einsichtsberechtigungen und Schutz vor nachträglicher Manipulation.
+- [ ] Sicherheits- und Regressionstests: Überprüfung der Berechtigungsgrenzen, Zugriffsfreigaben, Protokollierung und Benachrichtigungen.
