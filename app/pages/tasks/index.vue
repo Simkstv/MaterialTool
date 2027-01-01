@@ -5,7 +5,7 @@ import TaskList from '@/components/inbox/TaskList.vue'
 import { TabsContent } from '@/components/ui/tabs'
 import { ACTION_TASK_SCOPES, type ActionTaskScope } from '@/lib/actionTasks'
 
-const scope = ref<ActionTaskScope>('mine')
+const scope = ref<ActionTaskScope>('urgent')
 </script>
 
 <template>

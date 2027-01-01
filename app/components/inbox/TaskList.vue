@@ -9,7 +9,7 @@ import TaskCount from '@/components/inbox/TaskCount.vue'
 import TaskDoneSection from '@/components/inbox/TaskDoneSection.vue'
 import TaskListItem from '@/components/inbox/TaskListItem.vue'
 import { useActionTasks } from '@/composables/useActionTasks'
-import { filterActionTasks, groupActionTasksByAction, type ActionTaskScope } from '@/lib/actionTasks'
+import { groupActionTasksByAction, type ActionTaskScope } from '@/lib/actionTasks'
 
 const props = defineProps<{
   scope: ActionTaskScope
@@ -23,8 +23,10 @@ const emit = defineEmits<{
 
 const { state, reload, setDone } = useActionTasks()
 
-const actions = computed(() => groupActionTasksByAction(filterActionTasks(state.value.items, props.scope)))
+const actions = computed(() => groupActionTasksByAction(state.value.items, props.scope))
 const hasOpenTasks = computed(() => actions.value.some(action => action.open.length > 0))
+/** Nichts Dringendes heißt noch nicht, dass alles erledigt ist */
+const hasOtherTasks = computed(() => state.value.items.some(task => task.isMine && task.status !== 'done'))
 </script>
 
 <template>
@@ -39,10 +41,10 @@ const hasOpenTasks = computed(() => actions.value.some(action => action.open.len
     <div v-if="!hasOpenTasks" class="py-12">
       <EmptyState
         compact
-        title="Alles erledigt!"
-        :description="props.scope === 'mine'
-          ? 'Neue Aufgaben aus deinen AKs erscheinen hier.'
-          : 'Neue Aufgaben aus deinen Aktionen erscheinen hier.'"
+        :title="hasOtherTasks ? 'Nichts Dringendes!' : 'Alles erledigt!'"
+        :description="hasOtherTasks
+          ? 'Deine weiteren Aufgaben findest du unter „Alle“.'
+          : 'Neue Aufgaben aus deinen AKs erscheinen hier.'"
       >
         <template #media>
           <span class="flex size-9 items-center justify-center rounded-full bg-brand-mint-solid text-background" aria-hidden="true">
@@ -57,7 +59,7 @@ const hasOpenTasks = computed(() => actions.value.some(action => action.open.len
         <h2 class="min-w-0 truncate text-sm font-medium leading-5 text-foreground">
           {{ action.title }}
         </h2>
-        <TaskCount :done="action.done.length" :total="action.open.length + action.done.length" class="shrink-0" />
+        <TaskCount :done="action.counts.done" :total="action.counts.total" class="shrink-0" />
       </div>
 
       <InboxGroup v-if="action.open.length > 0" :variant="props.variant">
@@ -66,7 +68,7 @@ const hasOpenTasks = computed(() => actions.value.some(action => action.open.len
           :key="task.id"
           :task="task"
           :variant="props.variant"
-          :show-workgroup="props.scope === 'all'"
+          :scope="props.scope"
           @navigate="emit('navigate')"
           @update:done="setDone(task.id, $event)"
         />
@@ -78,7 +80,7 @@ const hasOpenTasks = computed(() => actions.value.some(action => action.open.len
           :key="task.id"
           :task="task"
           :variant="props.variant"
-          :show-workgroup="props.scope === 'all'"
+          :scope="props.scope"
           @navigate="emit('navigate')"
           @update:done="setDone(task.id, $event)"
         />

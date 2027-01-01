@@ -9,7 +9,7 @@ import { ACTION_TASK_SCOPES, type ActionTaskScope } from '@/lib/actionTasks'
 const open = defineModel<boolean>('open', { required: true })
 
 const { refresh } = useActionTasks()
-const scope = ref<ActionTaskScope>('mine')
+const scope = ref<ActionTaskScope>('urgent')
 
 watch(open, (isOpen) => {
   if (isOpen) void refresh()

@@ -15,7 +15,7 @@ function load(path, imports = {}, globals = {}) {
 }
 const format = load('../app/lib/format.ts')
 const {
-  countActionTasks, countDueNow, createActionTasksSession, filterActionTasks, formatTaskDetails, formatTaskHint, formatTaskStatusLine,
+  countActionTasks, countDueNow, createActionTasksSession, formatTaskDetails, formatTaskHint, formatTaskStatusLine,
   groupActionTasksByAction,
   groupActionTasksByWorkgroup, listActionTaskSuccesses, parseActionTasksResponse,
 } = load('../app/lib/actionTasks.ts', {
@@ -66,7 +66,7 @@ test('progress and the navigation count', () => {
   const tasks = [
     auto('now'), auto('other', { isMine: false }), custom('own'), auto('later', { status: 'later' }), auto('done', { status: 'done' }),
   ]
-  assert.deepEqual({ ...countActionTasks(filterActionTasks(tasks, 'mine')) }, { done: 1, total: 4 })
+  assert.deepEqual({ ...countActionTasks(tasks) }, { done: 1, total: 5 })
   assert.equal(countDueNow(tasks), 1)
 })
 
@@ -82,18 +82,37 @@ test('tasks are grouped by action, the nearest task and its action come first', 
     auto('summer-done-new', at('3', 'Sommerlager', '2026-01-01', { status: 'done', completedAt: '2026-12-28T17:00:00Z' })),
     auto('whitsun-overdue', at('4', 'Pfingstlager', '2026-11-14')),
     auto('same-title', at('5', 'Sommerlager', '2027-06-01')),
-  ])
+    auto('not-mine', at('4', 'Pfingstlager', '2026-01-01', { isMine: false })),
+  ], 'all')
   assert.deepEqual(ids(groups.map(group => ({ id: group.actionId }))), ['4', '3', '5', '2', '1'])
   assert.deepEqual(ids(groups[1].open), ['summer-near', 'summer-late', 'summer-undated'])
   assert.deepEqual(ids(groups[1].done), ['summer-done-new', 'summer-done-old'])
   assert.equal(groups[4].open.length, 0)
+  assert.deepEqual(ids(groups[0].open), ['whitsun-overdue'])
+  assert.deepEqual({ ...groups[1].counts }, { done: 2, total: 5 })
 })
 
-test('the row names due date and workgroup, the hint progress or completion', () => {
-  assert.equal(formatTaskDetails(auto('a'), false), 'Jetzt dran · bis 14. März')
-  assert.equal(formatTaskDetails(auto('a', { status: 'later' }), true), 'bis 14. März · AK Leitung')
-  assert.equal(formatTaskDetails(custom('a'), false), '')
-  assert.equal(formatTaskDetails(auto('a', { status: 'done' }), true), 'AK Leitung')
+test('urgent shows own tasks that are due now, the counter still covers the whole action', () => {
+  const tasks = [
+    auto('late', { targetDate: '2027-03-14' }), auto('soon', { targetDate: '2027-02-01' }),
+    auto('later', { status: 'later', targetDate: '2027-01-01' }), custom('own', { targetDate: '2026-12-01' }),
+    auto('done', { status: 'done' }), auto('other', { isMine: false }),
+    auto('not-urgent', { actionId: '6', status: 'later' }), auto('first', { actionId: '7', targetDate: '2027-01-15' }),
+  ]
+  const groups = groupActionTasksByAction(tasks, 'urgent')
+  assert.deepEqual(Array.from(groups, group => group.actionId), ['7', '5'])
+  assert.deepEqual(ids(groups[1].open), ['soon', 'late'])
+  assert.equal(groups[1].done.length, 0)
+  assert.deepEqual({ ...groups[1].counts }, { done: 1, total: 5 })
+  assert.equal(countDueNow(tasks), groups.reduce((sum, group) => sum + group.open.length, 0))
+})
+
+test('the row names the due date, the hint progress or completion', () => {
+  assert.equal(formatTaskDetails(auto('a'), 'all'), 'Jetzt dran · bis 14. März')
+  assert.equal(formatTaskDetails(auto('a'), 'urgent'), 'bis 14. März')
+  assert.equal(formatTaskDetails(auto('a', { status: 'later' }), 'all'), 'bis 14. März')
+  assert.equal(formatTaskDetails(custom('a'), 'all'), undefined)
+  assert.equal(formatTaskDetails(auto('a', { status: 'done' }), 'all'), undefined)
   assert.equal(formatTaskHint(auto('a', { progressLabel: '2 von 4 AKs' })), '2 von 4 AKs')
   assert.equal(formatTaskHint(auto('a', { status: 'later' })), undefined)
   assert.equal(formatTaskHint(auto('a', { status: 'done', completedAt: '2026-12-27T23:30:00Z' })), '28. Dez.')
