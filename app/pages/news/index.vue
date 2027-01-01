@@ -7,6 +7,7 @@ import { HOME_ROUTE } from '@/lib/homePath'
 
 definePageMeta({
   hideMobileBottomNav: true,
+  fixedMobileLayout: true,
 })
 
 const router = useRouter()
@@ -23,7 +24,7 @@ function goBack() {
 </script>
 
 <template>
-  <div class="flex min-h-full flex-col">
+  <div class="flex min-h-0 flex-1 flex-col md:min-h-full md:flex-none">
     <header class="sticky -top-5 z-30 -mx-5 -mt-5 flex min-h-[calc(env(safe-area-inset-top)+4rem)] shrink-0 items-center border-b border-border bg-background px-4 pt-[env(safe-area-inset-top)] md:-top-4 md:-mx-4 md:-mt-4">
       <MobileBackHeader @back="goBack">
         <h1 class="truncate text-base font-semibold leading-6 text-foreground">
@@ -32,7 +33,7 @@ function goBack() {
       </MobileBackHeader>
     </header>
 
-    <div class="-mx-1 pt-4 pb-6 md:mx-0">
+    <div class="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-y-none px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:mx-0 md:flex-none md:overflow-visible md:px-0 md:pb-6">
       <NewsList :state="state" variant="mobile" @retry="reload" />
     </div>
   </div>

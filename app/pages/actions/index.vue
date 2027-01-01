@@ -54,6 +54,10 @@ import {
 } from '@/lib/actionsData'
 import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 
+definePageMeta({
+  mobileSearchBar: true,
+})
+
 type ViewMode = 'cards' | 'agenda'
 type ActionStatusFilter = 'mine' | 'planning'
 
@@ -253,9 +257,7 @@ watch(viewMode, (mode, prevMode) => {
   }
 })
 
-const isLeaving = ref(false)
 onBeforeRouteLeave(() => {
-  isLeaving.value = true
   cancelPendingRestoreRaf()
   saveCurrentScrollPosition()
 })
@@ -694,27 +696,23 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     </div>
 
     <!-- Mobile: Suche, Filter und Einkaufen unten -->
-    <ClientOnly>
-      <Teleport to="body">
-        <MobileSearchFilterBar
-          v-if="!mobileFilterOpen && !createModalOpen && joinTarget === null && !isLeaving"
-          v-model="searchQuery"
-          v-model:focused="mobileSearchFocused"
-          placeholder="Aktion suchen…"
-          aria-label="Aktionen durchsuchen"
-          :filter-count="activeFilterCount"
-          collapsible
-          @filter-click="mobileFilterOpen = true"
-        >
-          <template
-            v-if="openShoppingGroups.length > 0"
-            #trailing
-          >
-            <ShoppingQuickAccess :groups="openShoppingGroups" />
-          </template>
-        </MobileSearchFilterBar>
-      </Teleport>
-    </ClientOnly>
+    <MobileSearchFilterBar
+      v-if="!mobileFilterOpen && !createModalOpen && joinTarget === null"
+      v-model="searchQuery"
+      v-model:focused="mobileSearchFocused"
+      placeholder="Aktion suchen…"
+      aria-label="Aktionen durchsuchen"
+      :filter-count="activeFilterCount"
+      collapsible
+      @filter-click="mobileFilterOpen = true"
+    >
+      <template
+        v-if="openShoppingGroups.length > 0"
+        #trailing
+      >
+        <ShoppingQuickAccess :groups="openShoppingGroups" />
+      </template>
+    </MobileSearchFilterBar>
 
     <MobileFilterModal
       v-model:open="mobileFilterOpen"

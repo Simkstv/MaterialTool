@@ -26,6 +26,10 @@ import {
   type RecipeOption,
 } from '@/composables/useRecipes'
 
+definePageMeta({
+  mobileSearchBar: true,
+})
+
 const route = useRoute()
 const router = useRouter()
 const { recipes, recipesBusy, availableTags, addRecipe, updateRecipe, deleteRecipe, findRecipe } = useRecipes()
@@ -328,62 +332,62 @@ function handleRecipeClick(recipe: RecipeOption) {
         @action="hasActiveQuery ? resetAllQueries() : handleCreateClick()"
       />
     </div>
+
+    <!-- Mobile: Suche und Filter unten, wie in der Aktionsübersicht -->
+    <MobileSearchFilterBar
+      v-if="!isAnyRecipeModalOpen && !mobileFilterOpen"
+      v-model="search"
+      v-model:focused="mobileSearchFocused"
+      placeholder="Rezepte suchen…"
+      aria-label="Rezepte suchen"
+      :filter-count="activeFilterCount"
+      collapsible
+      @filter-click="mobileFilterOpen = true"
+    />
+
+    <!-- Mobile: Filter Bottom Sheet mit Trefferzahlen -->
+    <MobileFilterModal
+      v-model:open="mobileFilterOpen"
+      :groups="mobileFilterGroups"
+      description="Rezepte nach Ernährungsform und Tags filtern"
+      :submit-label="`${filteredRecipes.length} ${filteredRecipes.length === 1 ? 'Rezept' : 'Rezepte'} anzeigen`"
+      @toggle="handleMobileFilterToggle"
+      @reset="resetFilterSheet"
+    />
+
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition-opacity duration-150 ease-out"
+        enter-from-class="opacity-0"
+        enter-to-class="opacity-100"
+        leave-active-class="transition-opacity duration-150 ease-in"
+        leave-from-class="opacity-100"
+        leave-to-class="opacity-0"
+      >
+        <div
+          v-if="isAnyRecipeModalOpen"
+          class="fixed inset-0 z-40 bg-black/80"
+          aria-hidden="true"
+        />
+      </Transition>
+    </Teleport>
+
+    <RecipeDetailModal
+      v-model:open="detailModalOpen"
+      :recipe="selectedRecipe"
+      :show-overlay="false"
+      show-delete
+      @edit="handleEditRecipe"
+      @delete="handleDeleteRecipe"
+    />
+
+    <RecipeModal
+      v-model:open="recipeModalOpen"
+      :recipe="editingRecipe"
+      :loading="recipesBusy"
+      :show-overlay="false"
+      @save="handleSave"
+      @delete="handleDeleteRecipe"
+    />
   </PageHeader>
-
-  <!-- Mobile: Suche und Filter unten, wie in der Aktionsübersicht -->
-  <MobileSearchFilterBar
-    v-if="!isAnyRecipeModalOpen && !mobileFilterOpen"
-    v-model="search"
-    v-model:focused="mobileSearchFocused"
-    placeholder="Rezepte suchen…"
-    aria-label="Rezepte suchen"
-    :filter-count="activeFilterCount"
-    collapsible
-    @filter-click="mobileFilterOpen = true"
-  />
-
-  <!-- Mobile: Filter Bottom Sheet mit Trefferzahlen -->
-  <MobileFilterModal
-    v-model:open="mobileFilterOpen"
-    :groups="mobileFilterGroups"
-    description="Rezepte nach Ernährungsform und Tags filtern"
-    :submit-label="`${filteredRecipes.length} ${filteredRecipes.length === 1 ? 'Rezept' : 'Rezepte'} anzeigen`"
-    @toggle="handleMobileFilterToggle"
-    @reset="resetFilterSheet"
-  />
-
-  <Teleport to="body">
-    <Transition
-      enter-active-class="transition-opacity duration-150 ease-out"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="transition-opacity duration-150 ease-in"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
-      <div
-        v-if="isAnyRecipeModalOpen"
-        class="fixed inset-0 z-40 bg-black/80"
-        aria-hidden="true"
-      />
-    </Transition>
-  </Teleport>
-
-  <RecipeDetailModal
-    v-model:open="detailModalOpen"
-    :recipe="selectedRecipe"
-    :show-overlay="false"
-    show-delete
-    @edit="handleEditRecipe"
-    @delete="handleDeleteRecipe"
-  />
-
-  <RecipeModal
-    v-model:open="recipeModalOpen"
-    :recipe="editingRecipe"
-    :loading="recipesBusy"
-    :show-overlay="false"
-    @save="handleSave"
-    @delete="handleDeleteRecipe"
-  />
 </template>
