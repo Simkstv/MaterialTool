@@ -30,6 +30,7 @@ public sealed partial class UserRepository
     ulong actorId, ulong organizationId, string? rawName, CancellationToken ct) =>
     WriteAdmin<OrganizationRoleDto>(actorId, organizationId, async (c, t) =>
     {
+      await RequireRoleDefinitionScope(c, t, actorId, organizationId, ct);
       var name = ValidateCustomRoleName(rawName);
       await EnsureUniqueRoleName(c, t, organizationId, name, null, ct);
 
@@ -93,6 +94,18 @@ public sealed partial class UserRepository
       reader.GetString(2), reader.GetBoolean(3));
   }
 
+  // Which roles exist and what they may do is decided inside the organization. Platform admins
+  // manage members everywhere, but change roles only where they are an active member themselves.
+  private static async Task RequireRoleDefinitionScope(MySqlConnection c, MySqlTransaction t,
+    ulong actor, ulong org, CancellationToken ct)
+  {
+    // WriteAdmin has already required an organization admin or platform admin.
+    if (await Number(c, t, """
+      SELECT COUNT(*) FROM organization_members
+      WHERE organization_id = @org AND user_id = @actor AND status = 'active';
+      """, ct, ("@org", org), ("@actor", actor)) != 1) throw Denied();
+  }
+
   private static Task WriteRoleAudit(MySqlConnection c, MySqlTransaction t,
     ulong actor, ulong org, ulong roleId, string action, ulong? memberId, CancellationToken ct) =>
     Exec(c, t, """
@@ -106,6 +119,7 @@ public sealed partial class UserRepository
     ulong roleId, string? rawName, string? expectedName, CancellationToken ct) =>
     WriteAdmin<OrganizationRoleDto>(actorId, org, async (c, t) =>
     {
+      await RequireRoleDefinitionScope(c, t, actorId, org, ct);
       var role = await RequireCustomRole(c, t, org, roleId, ct);
       if (!string.Equals(role.Name, expectedName, StringComparison.Ordinal))
         throw AdminError(409, "ROLE_CONFLICT", "Die Rolle wurde zwischenzeitlich geändert. Aktualisiere die Liste.");
@@ -123,6 +137,7 @@ public sealed partial class UserRepository
     CancellationToken ct) =>
     WriteAdmin<bool>(actorId, org, async (c, t) =>
     {
+      await RequireRoleDefinitionScope(c, t, actorId, org, ct);
       await RequireCustomRole(c, t, org, roleId, ct);
       if (await Number(c, t, """
         SELECT COUNT(*) FROM organization_member_roles WHERE organization_id = @org AND role_id = @role;

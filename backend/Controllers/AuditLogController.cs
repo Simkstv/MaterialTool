@@ -16,14 +16,14 @@ public sealed class AuditLogController(UserRepository users) : ControllerBase
   [HttpGet("api/organizations/{organizationId}/audit-log")]
   public Task<IActionResult> OrganizationList(ulong organizationId, [FromQuery] string? search,
     [FromQuery] string? action, [FromQuery] string? from, [FromQuery] string? to,
-    [FromQuery] ulong? beforeId, [FromQuery] int pageSize = 50, CancellationToken ct = default) =>
-    List(false, organizationId, new(search, action, from, to, beforeId, pageSize), ct);
+    [FromQuery] ulong? beforeId, [FromQuery] string? searchActions, [FromQuery] int pageSize = 50, CancellationToken ct = default) =>
+    List(false, organizationId, new(search, action, from, to, beforeId, pageSize, searchActions), ct);
 
   [HttpGet("api/platform/audit-log")]
   public Task<IActionResult> PlatformList([FromQuery] ulong? organizationId, [FromQuery] string? search,
     [FromQuery] string? action, [FromQuery] string? from, [FromQuery] string? to,
-    [FromQuery] ulong? beforeId, [FromQuery] int pageSize = 50, CancellationToken ct = default) =>
-    List(true, organizationId, new(search, action, from, to, beforeId, pageSize), ct);
+    [FromQuery] ulong? beforeId, [FromQuery] string? searchActions, [FromQuery] int pageSize = 50, CancellationToken ct = default) =>
+    List(true, organizationId, new(search, action, from, to, beforeId, pageSize, searchActions), ct);
 
   [HttpGet("api/organizations/{organizationId}/audit-log/filters")]
   public Task<IActionResult> OrganizationFilters(ulong organizationId, CancellationToken ct) =>

@@ -101,6 +101,11 @@ test('account requests: organization admins see their own page, only the platfor
   assert.equal(platform.canAccessRoute('/toolverwaltung/AccountRequests'), true)
   assert.equal(platform.canAccessRoute('/toolverwaltung/OrganizationRequests'), true)
   assert.equal(access.canAccessRoute('/toolverwaltung/OrganizationRequests'), false)
+  // The backend decides by role; reading users is not enough.
+  const reader = context({ platformPermissions: ['Platform.users.view', 'Platform.all'] })
+  assert.equal(reader.canAccessRoute('/toolverwaltung/UserAdministration'), true)
+  assert.equal(reader.canAccessRoute('/toolverwaltung/AccountRequests'), false)
+  assert.equal(reader.canAccessRoute('/toolverwaltung/OrganizationRequests'), false)
 })
 
 test('scanner and print routes require all necessary permissions', () => {
@@ -232,3 +237,71 @@ test('other organizations open only in the Tool-Verwaltung', () => {
   assert.equal(toolAdmin.canAccessRoute('/toolverwaltung/organisationen'), false)
   assert.equal(toolAdmin.canAccessRoute(`${page}/unknown`), false)
 })
+
+// One row per line of the agreed responsibility table: who may open it, and the guard the backend runs.
+const repository = name => readFileSync(new URL(`../backend/Repositories/${name}.cs`, import.meta.url), 'utf8')
+const method = (file, name) => {
+  const source = repository(file)
+  const start = source.search(new RegExp(`(?:public|private)[^\\n]*\\b${name}(?:<T>)?\\(`))
+  assert.notEqual(start, -1, name)
+  const next = source.slice(start + 1).search(/\n  (?:public|private|internal) /)
+  return next === -1 ? source.slice(start) : source.slice(start, start + 1 + next)
+}
+const platformOnly = /WriteAdmin<[^(]+\(\s*actor(?:Id)?,\s*null,|WriteAdmin\(actor,null,/
+const ownOrganization = /WriteAdmin<[^(]+\(\s*actor(?:Id)?,\s*org(?:anizationId)?,|WriteAdmin\(actor,org,/
+const responsibilities = [
+  { task: 'name, description and logo',
+    organization: '/admin/OrganizationDetails', platform: '/toolverwaltung/OrganizationManagement',
+    guards: [['UserRepository.OrganizationCreation', 'UpdateOrganizationDetailsAsync', /actorId, platform \? null : organizationId/],
+      ['UserRepository.OrganizationCreation', 'UpdateOrganizationDetailsAsync', /!platform && slug != previous\.Slug\) throw Denied/],
+      ['UserRepository.OrganizationLogo', 'UpdateOrganizationLogoAsync', /actorId, platform \? null : organizationId/]] },
+  { task: 'modules, suspending and archiving',
+    platform: '/toolverwaltung/OrganizationManagement',
+    guards: [['UserRepository.OrganizationModules', 'UpdateOrganizationModulesAsync', platformOnly],
+      ['UserRepository.OrganizationCreation', 'UpdateOrganizationStatusAsync', platformOnly]] },
+  { task: 'members and their roles',
+    organization: '/admin/UserManagement', platform: '/toolverwaltung/OrganizationManagement',
+    guards: [['UserRepository.OrganizationRoles', 'SetMemberRolesAsync', ownOrganization],
+      ['UserRepository.Management', 'RemoveOrganizationMemberAsync', ownOrganization]] },
+  { task: 'role definitions, for tool admins only in their own organization',
+    organization: '/admin/Roles',
+    guards: [['OrganizationRoles', 'CreateOrganizationRoleAsync'], ['OrganizationRoles', 'RenameOrganizationRoleAsync'],
+      ['OrganizationRoles', 'DeleteOrganizationRoleAsync'],
+      ['OrganizationRolePermissions', 'UpdateOrganizationRolePermissionsAsync']]
+      .map(([file, name]) => [`UserRepository.${file}`, name, /await RequireRoleDefinitionScope\(/]) },
+  { task: 'account requests',
+    organization: '/admin/AccountRequests', platform: '/toolverwaltung/AccountRequests',
+    guards: [['AccountRequestRepository', 'ListForOrganizationAsync', /RequireOrgScopeAsync/],
+      ['AccountRequestRepository', 'ListForPlatformAsync', /IsPlatformAdminAsync[\s\S]*throw Denied/]] },
+  { task: 'requests for new organizations',
+    platform: '/toolverwaltung/OrganizationRequests',
+    guards: [['AccountRequestRepository', 'ApproveNewOrganizationAsync', /IsPlatformAdminAsync[\s\S]*throw Denied/],
+      ['AccountRequestRepository', 'DeleteNewOrganizationRequestAsync', /IsPlatformAdminAsync[\s\S]*throw Denied/]] },
+  { task: 'locking and deleting accounts, naming tool admins',
+    platform: '/toolverwaltung/UserAdministration',
+    guards: ['SetGlobalStatusAsync', 'SetGlobalAdminAsync', 'DeleteGlobalUserAsync']
+      .map(name => ['UserRepository.Management', name, platformOnly]) },
+  { task: 'audit log',
+    organization: '/admin/AuditLog', platform: '/toolverwaltung/AuditLog',
+    guards: [['UserRepository.AuditRead', 'ReadAuditAsync', /p\.organization_id = @org AND p\.permission_key IN \('AuditLog\.view'/]] },
+]
+for (const { task, organization, platform, guards } of responsibilities) {
+  test(`responsibility: ${task}`, () => {
+    const organizationAdmin = context({ organization: admin('AuditLog.all', 'User.all', 'Organization.all') })
+    const toolAdmin = context({ platformRoles: ['PlatformAdmin'], platformPermissions: ['Platform.all', 'Organization.all'] })
+    const leader = context({ organization: member('Cookbook.all', 'Material.all') })
+    if (organization) {
+      assert.equal(accessMap.getAccessRule(organization).scope, 'organization')
+      assert.equal(organizationAdmin.canAccessRoute(organization), true)
+      assert.equal(leader.canAccessRoute(organization), false)
+      // Without a membership the tool admin has no own organization to manage here.
+      assert.equal(toolAdmin.canAccessRoute(organization), false)
+    }
+    if (platform) {
+      assert.equal(toolAdmin.canAccessRoute(platform), true)
+      assert.equal(organizationAdmin.canAccessRoute(platform), false)
+      assert.equal(leader.canAccessRoute(platform), false)
+    }
+    for (const [file, name, guard] of guards) assert.match(method(file, name), guard, name)
+  })
+}
