@@ -296,7 +296,7 @@ function computePanelAnchor(year: number): Record<string, string> {
     const cx = Math.round(gridRect.left + gridRect.width / 2)
     return {
       left: `${cx}px`,
-      width: panelW ? `${panelW}px` : undefined,
+      ...(panelW ? { width: `${panelW}px` } : {}),
       maxWidth: 'calc(100vw - 3rem)',
     }
   }

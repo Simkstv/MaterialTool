@@ -132,19 +132,19 @@ export function parseIngredientLine(
     const remainingCells: string[] = []
 
     for (const cell of cells) {
-      const matchedCategory = !parsedCategory ? matchPastedCategory(cell) : null
+      const matchedCategory: string | null = !parsedCategory ? matchPastedCategory(cell) : null
       if (matchedCategory) {
         parsedCategory = matchedCategory
         continue
       }
 
-      const matchedType = !parsedType ? matchPastedType(cell, options.ingredientTypes) : null
+      const matchedType: string | null = !parsedType ? matchPastedType(cell, options.ingredientTypes) : null
       if (matchedType) {
         parsedType = matchedType
         continue
       }
 
-      const matchedUnit = !parsedUnit ? normalizePastedUnit(cell) : null
+      const matchedUnit: string | null = !parsedUnit ? normalizePastedUnit(cell) : null
       if (matchedUnit) {
         parsedUnit = matchedUnit
         continue
