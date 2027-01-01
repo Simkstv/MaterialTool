@@ -93,28 +93,51 @@ export function filterActionTasks(tasks: readonly ActionTask[], scope: ActionTas
   return tasks.filter(task => scope === 'all' || task.isMine)
 }
 
-export interface ActionTaskGroups {
-  now: ActionTask[]
-  custom: ActionTask[]
-  later: ActionTask[]
-  done: ActionTask[]
-}
-
 /** Das Neueste zuerst */
 function completedActionTasks(tasks: readonly ActionTask[]): ActionTask[] {
   const completedTime = (task: ActionTask) => task.completedAt ? Date.parse(task.completedAt) : 0
   return tasks.filter(task => task.status === 'done').sort((a, b) => completedTime(b) - completedTime(a))
 }
 
-/** Innerhalb der Gruppen gilt die Reihenfolge des Servers; Erledigtes steht mit dem Neuesten zuerst. */
-export function groupActionTasks(tasks: readonly ActionTask[]): ActionTaskGroups {
-  const open = tasks.filter(task => task.status !== 'done')
-  return {
-    now: open.filter(task => task.kind === 'auto' && task.status === 'now'),
-    custom: open.filter(task => task.kind === 'custom'),
-    later: open.filter(task => task.kind === 'auto' && task.status === 'later'),
-    done: completedActionTasks(tasks),
+export interface ActionTaskActionGroup {
+  actionId: string
+  title: string
+  open: ActionTask[]
+  done: ActionTask[]
+}
+
+/** Der früheste Termin zuerst, Aufgaben ohne Termin am Ende */
+function compareTargetDates(a: string | null, b: string | null): number {
+  if (a === b) return 0
+  if (a === null) return 1
+  if (b === null) return -1
+  return a < b ? -1 : 1
+}
+
+/**
+ * Aufgaben je Aktion, die nächste zuerst. Die Aktion mit der nächsten offenen Aufgabe steht oben,
+ * Aktionen ohne offene Aufgaben stehen am Ende.
+ */
+export function groupActionTasksByAction(tasks: readonly ActionTask[]): ActionTaskActionGroup[] {
+  const actions = new Map<string, ActionTask[]>()
+  for (const task of tasks) {
+    const entries = actions.get(task.actionId)
+    if (entries) entries.push(task)
+    else actions.set(task.actionId, [task])
   }
+  return [...actions]
+    .map(([actionId, entries]) => ({
+      actionId,
+      title: entries[0]!.actionTitle,
+      open: entries
+        .filter(task => task.status !== 'done')
+        .sort((a, b) => compareTargetDates(a.targetDate, b.targetDate)),
+      done: completedActionTasks(entries),
+    }))
+    .sort((a, b) =>
+      Number(a.open.length === 0) - Number(b.open.length === 0)
+      || compareTargetDates(a.open[0]?.targetDate ?? null, b.open[0]?.targetDate ?? null)
+      || a.title.localeCompare(b.title, 'de'))
 }
 
 export interface ActionTaskSection {
@@ -194,20 +217,25 @@ export function countActionTasks(tasks: readonly ActionTask[]): { done: number, 
   return { done: tasks.filter(task => task.status === 'done').length, total: tasks.length }
 }
 
-/** Zähler in der Navigation: Umfang der Gruppe „Jetzt dran“ unter „Meine“. */
+/** Zähler in der Navigation: eigene automatische Aufgaben, die „Jetzt dran“ sind. */
 export function countDueNow(tasks: readonly ActionTask[]): number {
   return tasks.filter(task => task.kind === 'auto' && task.isMine && task.status === 'now').length
 }
 
 /** Kurzer Hinweis am rechten Rand der Zeile. */
 export function formatTaskHint(task: ActionTask): string | undefined {
-  if (task.status === 'done') {
-    return task.completedAt ? formatDateDe(task.completedAt, { day: 'numeric', month: 'short' }) : undefined
-  }
-  if (task.progressLabel) return task.progressLabel
-  return task.status === 'later' && task.targetDate
-    ? `bis ${formatDateDe(task.targetDate, { day: 'numeric', month: 'long' })}`
-    : undefined
+  if (task.status !== 'done') return task.progressLabel ?? undefined
+  return task.completedAt ? formatDateDe(task.completedAt, { day: 'numeric', month: 'short' }) : undefined
+}
+
+/** Zweite Zeile einer Aufgabe in der Übersicht aller Aktionen */
+export function formatTaskDetails(task: ActionTask, showWorkgroup: boolean): string {
+  const isOpen = task.status !== 'done'
+  return [
+    isOpen && task.kind === 'auto' && task.status === 'now' && 'Jetzt dran',
+    isOpen && task.targetDate && `bis ${formatDateDe(task.targetDate, { day: 'numeric', month: 'short' })}`,
+    showWorkgroup && task.workgroupName,
+  ].filter(Boolean).join(' · ')
 }
 
 /**

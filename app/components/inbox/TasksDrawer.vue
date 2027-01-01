@@ -2,7 +2,6 @@
 import { ref, watch } from 'vue'
 import InboxDrawer from '@/components/inbox/InboxDrawer.vue'
 import TaskList from '@/components/inbox/TaskList.vue'
-import TaskProgress from '@/components/inbox/TaskProgress.vue'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActionTasks } from '@/composables/useActionTasks'
 import { ACTION_TASK_SCOPES, type ActionTaskScope } from '@/lib/actionTasks'
@@ -24,9 +23,6 @@ watch(open, (isOpen) => {
       title="Aufgaben"
       description="Aufgaben aus deinen Aktionen."
     >
-      <template #actions>
-        <TaskProgress :scope="scope" />
-      </template>
       <template #toolbar>
         <TabsList variant="nav" aria-label="Aufgaben filtern">
           <TabsTrigger v-for="option in ACTION_TASK_SCOPES" :key="option.value" :value="option.value" variant="nav">
