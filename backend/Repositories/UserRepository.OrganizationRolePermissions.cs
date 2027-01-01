@@ -55,6 +55,7 @@ public sealed partial class UserRepository
     ulong roleId, UpdateOrganizationRolePermissionsRequest request, CancellationToken ct) =>
     WriteAdmin<bool>(actorId, org, async (c, t) =>
     {
+      await RequireRoleDefinitionScope(c, t, actorId, org, ct);
       await RequireCustomRole(c, t, org, roleId, ct);
       var catalog = await ReadRolePermissionCatalog(c, t, org, roleId, ct);
       var allowed = catalog.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);

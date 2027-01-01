@@ -3,17 +3,14 @@ import { computed } from 'vue'
 import InboxListItem, { type InboxVariant } from '@/components/inbox/InboxListItem.vue'
 import TaskRing from '@/components/inbox/TaskRing.vue'
 import { Checkbox } from '@/components/ui/checkbox'
-import { formatTaskHint, type ActionTask } from '@/lib/actionTasks'
+import { formatTaskDetails, formatTaskHint, type ActionTask, type ActionTaskScope } from '@/lib/actionTasks'
 import { cn } from '@/lib/utils'
 
-const props = withDefaults(defineProps<{
+const props = defineProps<{
   task: ActionTask
   variant: InboxVariant
-  /** AK hinter der Aktion nennen */
-  showWorkgroup?: boolean
-}>(), {
-  showWorkgroup: false,
-})
+  scope: ActionTaskScope
+}>()
 
 const emit = defineEmits<{
   navigate: []
@@ -21,9 +18,6 @@ const emit = defineEmits<{
 }>()
 
 const isDone = computed(() => props.task.status === 'done')
-const details = computed(() =>
-  [props.task.actionTitle, props.showWorkgroup && props.task.workgroupName].filter(Boolean).join(' · '),
-)
 </script>
 
 <template>
@@ -45,7 +39,7 @@ const details = computed(() =>
     <InboxListItem
       :variant="props.variant"
       :label="props.task.title"
-      :description="details"
+      :description="formatTaskDetails(props.task, props.scope)"
       :value="formatTaskHint(props.task)"
       :to="props.task.link"
       :muted="isDone"

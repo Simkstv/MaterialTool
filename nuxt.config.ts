@@ -123,14 +123,21 @@ export default defineNuxtConfig({
     componentDir: '@/components/ui',
   },
 
-  // Frühere Einzelseiten sind jetzt Tabs der Stammesverwaltung
+  // Frühere Einzelseiten sind jetzt Tabs der Stammes- und Tool-Verwaltung
   routeRules: {
     '/stammdata': { redirect: '/admin?tab=stammdaten' },
-    '/admin/OrganisationsManagement': { redirect: '/admin?tab=uebersicht' },
+    '/admin/OrganisationsManagement': { redirect: '/admin?tab=organisation' },
     '/admin/UserManagement': { redirect: '/admin?tab=mitglieder' },
-    '/admin/AccountRequests': { redirect: '/admin?tab=anfragen' },
+    '/admin/AccountRequests': { redirect: '/admin?tab=mitglieder&bereich=anfragen' },
     '/admin/Roles': { redirect: '/admin?tab=rollen' },
     '/admin/AuditLog': { redirect: '/admin?tab=protokoll' },
+    '/toolverwaltung/StammAdministration': { redirect: '/toolverwaltung?tab=organisationen' },
+    '/toolverwaltung/UserAdministration': { redirect: '/toolverwaltung?tab=benutzer' },
+    '/toolverwaltung/AccountRequests': { redirect: '/toolverwaltung?tab=anfragen&bereich=accounts' },
+    '/toolverwaltung/OrganizationRequests': { redirect: '/toolverwaltung?tab=anfragen&bereich=organisationen' },
+    '/toolverwaltung/ContentAdministration': { redirect: '/toolverwaltung?tab=inhalte' },
+    '/toolverwaltung/ToolAdministration': { redirect: '/toolverwaltung?tab=system' },
+    '/toolverwaltung/AuditLog': { redirect: '/toolverwaltung?tab=protokoll' },
   },
 
   // Runtime Configuration

@@ -1,3 +1,5 @@
+import { auditActionsMatching } from '@/lib/auditLabels'
+
 export interface AuditEntry {
   id: string
   organizationId: string | null
@@ -7,6 +9,8 @@ export interface AuditEntry {
   action: string
   targetType: string | null
   targetId: string | null
+  /** Nur für Benutzer, Rollen, Organisationen und Lagerorte, solange es sie noch gibt. */
+  targetName: string | null
   recordedAt: string
 }
 export interface AuditPage { items: AuditEntry[]; nextCursor: string | null }
@@ -25,7 +29,8 @@ function organizationQuery(scope: AuditScope) {
 export const auditLogApi = {
   list: (scope: AuditScope, filters: AuditQuery, beforeId?: string, signal?: AbortSignal) =>
     $fetch<AuditPage>(path(scope), {
-      query: { ...organizationQuery(scope), search: filters.search || undefined, action: filters.action || undefined,
+      query: { ...organizationQuery(scope), search: filters.search || undefined,
+        searchActions: auditActionsMatching(filters.search).join(',') || undefined, action: filters.action || undefined,
         from: filters.from || undefined, to: filters.to || undefined, beforeId, pageSize: 50 },
       cache: 'no-store', retry: 0, signal,
     }),

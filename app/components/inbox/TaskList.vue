@@ -5,10 +5,11 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import InboxGroup from '@/components/inbox/InboxGroup.vue'
 import type { InboxVariant } from '@/components/inbox/InboxListItem.vue'
 import InboxStatus from '@/components/inbox/InboxStatus.vue'
+import TaskCount from '@/components/inbox/TaskCount.vue'
 import TaskDoneSection from '@/components/inbox/TaskDoneSection.vue'
 import TaskListItem from '@/components/inbox/TaskListItem.vue'
 import { useActionTasks } from '@/composables/useActionTasks'
-import { filterActionTasks, groupActionTasks, type ActionTaskScope } from '@/lib/actionTasks'
+import { groupActionTasksByAction, type ActionTaskScope } from '@/lib/actionTasks'
 
 const props = defineProps<{
   scope: ActionTaskScope
@@ -22,12 +23,10 @@ const emit = defineEmits<{
 
 const { state, reload, setDone } = useActionTasks()
 
-const groups = computed(() => groupActionTasks(filterActionTasks(state.value.items, props.scope)))
-const openSections = computed(() => [
-  { title: 'Jetzt dran', tasks: groups.value.now, highlighted: true },
-  { title: 'Eigene Aufgaben', tasks: groups.value.custom, highlighted: false },
-  { title: 'Später', tasks: groups.value.later, highlighted: false },
-].filter(section => section.tasks.length > 0))
+const actions = computed(() => groupActionTasksByAction(state.value.items, props.scope))
+const hasOpenTasks = computed(() => actions.value.some(action => action.open.length > 0))
+/** Nichts Dringendes heißt noch nicht, dass alles erledigt ist */
+const hasOtherTasks = computed(() => state.value.items.some(task => task.isMine && task.status !== 'done'))
 </script>
 
 <template>
@@ -39,13 +38,13 @@ const openSections = computed(() => [
   />
 
   <div v-else class="flex flex-col gap-6">
-    <div v-if="openSections.length === 0" class="py-12">
+    <div v-if="!hasOpenTasks" class="py-12">
       <EmptyState
         compact
-        title="Alles erledigt!"
-        :description="props.scope === 'mine'
-          ? 'Neue Aufgaben aus deinen AKs erscheinen hier.'
-          : 'Neue Aufgaben aus deinen Aktionen erscheinen hier.'"
+        :title="hasOtherTasks ? 'Nichts Dringendes!' : 'Alles erledigt!'"
+        :description="hasOtherTasks
+          ? 'Deine weiteren Aufgaben findest du unter „Alle“.'
+          : 'Neue Aufgaben aus deinen AKs erscheinen hier.'"
       >
         <template #media>
           <span class="flex size-9 items-center justify-center rounded-full bg-brand-mint-solid text-background" aria-hidden="true">
@@ -55,34 +54,37 @@ const openSections = computed(() => [
       </EmptyState>
     </div>
 
-    <InboxGroup
-      v-for="section in openSections"
-      :key="section.title"
-      :variant="props.variant"
-      :title="section.title"
-      :highlighted="section.highlighted"
-    >
-      <TaskListItem
-        v-for="task in section.tasks"
-        :key="task.id"
-        :task="task"
-        :variant="props.variant"
-        :show-workgroup="props.scope === 'all'"
-        @navigate="emit('navigate')"
-        @update:done="setDone(task.id, $event)"
-      />
-    </InboxGroup>
+    <section v-for="action in actions" :key="action.actionId" class="flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="min-w-0 truncate text-sm font-medium leading-5 text-foreground">
+          {{ action.title }}
+        </h2>
+        <TaskCount :done="action.counts.done" :total="action.counts.total" class="shrink-0" />
+      </div>
 
-    <TaskDoneSection v-if="groups.done.length > 0" :variant="props.variant" :count="groups.done.length">
-      <TaskListItem
-        v-for="task in groups.done"
-        :key="task.id"
-        :task="task"
-        :variant="props.variant"
-        :show-workgroup="props.scope === 'all'"
-        @navigate="emit('navigate')"
-        @update:done="setDone(task.id, $event)"
-      />
-    </TaskDoneSection>
+      <InboxGroup v-if="action.open.length > 0" :variant="props.variant">
+        <TaskListItem
+          v-for="task in action.open"
+          :key="task.id"
+          :task="task"
+          :variant="props.variant"
+          :scope="props.scope"
+          @navigate="emit('navigate')"
+          @update:done="setDone(task.id, $event)"
+        />
+      </InboxGroup>
+
+      <TaskDoneSection v-if="action.done.length > 0" :variant="props.variant" :count="action.done.length">
+        <TaskListItem
+          v-for="task in action.done"
+          :key="task.id"
+          :task="task"
+          :variant="props.variant"
+          :scope="props.scope"
+          @navigate="emit('navigate')"
+          @update:done="setDone(task.id, $event)"
+        />
+      </TaskDoneSection>
+    </section>
   </div>
 </template>

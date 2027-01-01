@@ -7,24 +7,36 @@ import SearchInput from '@/components/common/SearchInput.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { auditLogApi, type AuditScope, type AuditEntry, type AuditQuery, type AuditDetail, type AuditOrganization } from '@/services/auditLogApi'
+import { auditActionLabel, auditDetailRows, auditTargetLabel, groupAuditActions } from '@/lib/auditLabels'
 import { auditDateRangeValid, formatAuditTime } from '@/lib/auditLog'
 
-const props = defineProps<{ platform: boolean }>()
+const props = defineProps<{
+  platform: boolean
+  /** Nur in der Tool-Verwaltung: auf eine Organisation festgelegt, ohne Auswahl. */
+  organizationId?: string
+}>()
 const { user, activeOrganization, frontendOnly } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
 const route = computed(() => props.platform ? '/toolverwaltung/AuditLog' : '/admin/AuditLog')
 const allowed = computed(() => !frontendOnly && canAccessRoute(route.value))
 const context = computed(() => allowed.value
   ? JSON.stringify([user.value.id, props.platform ? 'platform' : activeOrganization.value?.id ?? null]) : null)
-const organization = ref('all')
+const defaultOrganization = props.organizationId ?? 'all'
+const organization = ref(defaultOrganization)
 const organizations = ref<AuditOrganization[]>([])
 const actions = ref<string[]>([])
+const actionGroups = computed(() => groupAuditActions(actions.value))
 const blank = (): AuditQuery => ({ search: '', action: '', from: '', to: '' })
 const draft = ref<AuditQuery>(blank())
 const applied = ref<AuditQuery>(blank())
+// Select kennt keinen leeren Wert.
+const selectedAction = computed({
+  get: () => draft.value.action || 'all',
+  set: (value) => { draft.value.action = value === 'all' ? '' : value },
+})
 const rows = ref<AuditEntry[]>([])
 const cursor = ref<string | null>(null)
 const loading = ref(false)
@@ -48,6 +60,8 @@ const scope = computed<AuditScope | null>(() => {
   const id = activeOrganization.value?.id
   return id ? { platform: false, organizationId: id } : null
 })
+// Nur die plattformweite Liste enthält mehrere Organisationen.
+const showOrganization = props.platform && !props.organizationId
 const columns = [
   { key: 'time', label: 'Protokollzeit', colClass: 'w-48' },
   { key: 'org', label: 'Organisation', colClass: 'w-44' },
@@ -55,7 +69,7 @@ const columns = [
   { key: 'action', label: 'Aktion', colClass: 'w-64' },
   { key: 'target', label: 'Ziel', colClass: 'w-40' },
   { key: 'details', label: 'Details', colClass: 'w-28' },
-]
+].filter(column => column.key !== 'org' || showOrganization)
 function message(e: unknown, fallback: string) {
   const data = (e as { data?: { message?: unknown; detail?: unknown } })?.data
   return typeof data?.detail === 'string' ? data.detail : typeof data?.message === 'string' ? data.message : fallback
@@ -86,7 +100,7 @@ function reset() {
   clearRows()
   filterGeneration++
   filterController?.abort()
-  organization.value = 'all'
+  organization.value = defaultOrganization
   organizations.value = []
   actions.value = []
   draft.value = blank()
@@ -162,7 +176,7 @@ function apply() {
 function resetFilters() {
   draft.value = blank()
   applied.value = blank()
-  if (organization.value !== 'all') organization.value = 'all'
+  if (organization.value !== defaultOrganization) organization.value = defaultOrganization
   else { void loadFilters(); void load() }
 }
 async function showDetail(id: string) {
@@ -216,10 +230,10 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
           <Label for="audit-search">Suche</Label>
           <SearchInput id="audit-search" v-model="draft.search" aria-label="Suche nach Aktion, Person oder Ziel" placeholder="Aktion, Person, Ziel …" />
         </div>
-        <div v-if="platform" class="flex flex-col gap-2">
+        <div v-if="platform && !organizationId" class="flex flex-col gap-2">
           <Label for="audit-org">Organisation</Label>
           <Select v-model="organization">
-            <SelectTrigger id="audit-org"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="audit-org" class="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Alle inkl. globale Ereignisse</SelectItem>
               <SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem>
@@ -227,9 +241,17 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
           </Select>
         </div>
         <div class="flex flex-col gap-2">
-          <Label for="audit-action">Aktion (exakter Schlüssel)</Label>
-          <Input id="audit-action" v-model="draft.action" list="audit-action-options" maxlength="150" placeholder="Alle Aktionen" />
-          <datalist id="audit-action-options"><option v-for="action in actions" :key="action" :value="action" /></datalist>
+          <Label for="audit-action">Aktion</Label>
+          <Select v-model="selectedAction">
+            <SelectTrigger id="audit-action" class="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Alle Aktionen</SelectItem>
+              <SelectGroup v-for="group in actionGroups" :key="group.label">
+                <SelectLabel>{{ group.label }}</SelectLabel>
+                <SelectItem v-for="action in group.actions" :key="action.key" :value="action.key">{{ action.label }}</SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </div>
         <div class="flex flex-col gap-2">
           <Label for="audit-from">Von (inklusive)</Label>
@@ -247,20 +269,20 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
           </Button>
         </div>
       </form>
-      <p class="text-xs text-muted-foreground">Datumsfilter und Anzeige beziehen sich auf die gespeicherte Protokollzeit. Bei älteren Einträgen ohne Zeitzonenkennung kann sie von der Berliner Ortszeit abweichen. Neueste Eintrags-ID zuerst.</p>
+      <p class="text-xs text-muted-foreground">Neueste Einträge zuerst. Bei älteren Einträgen kann die Uhrzeit von der Berliner Ortszeit abweichen.</p>
       <p v-if="filtersError" role="alert" class="text-sm text-destructive">{{ filtersError }}</p>
       <p v-if="error" role="alert" class="text-sm text-destructive">{{ error }}</p>
-      <DataTable :columns="columns" :empty="!rows.length" table-class="min-w-[72rem]">
+      <DataTable :columns="columns" :empty="!rows.length" :table-class="showOrganization ? 'min-w-[72rem]' : 'min-w-[60rem]'">
         <template #empty>
           <p class="p-6 text-center text-sm text-muted-foreground" role="status">{{ loading ? 'Einträge werden geladen …' : error ? 'Keine Einträge verfügbar.' : 'Keine passenden Einträge gefunden.' }}</p>
         </template>
         <TableBody>
           <TableRow v-for="entry in rows" :key="entry.id" class="h-14">
             <TableCell class="whitespace-normal">{{ formatAuditTime(entry.recordedAt) }}</TableCell>
-            <TableCell class="break-words whitespace-normal">{{ entry.organizationName || (entry.organizationId ? 'Organisation ' + entry.organizationId : 'Plattform') }}</TableCell>
+            <TableCell v-if="showOrganization" class="break-words whitespace-normal">{{ entry.organizationName || (entry.organizationId ? 'Organisation ' + entry.organizationId : 'Plattform') }}</TableCell>
             <TableCell class="break-words whitespace-normal">{{ entry.actorName || (entry.actorId ? 'Benutzer ' + entry.actorId : 'Nicht angemeldet / System') }}</TableCell>
-            <TableCell class="break-all whitespace-normal">{{ entry.action }}</TableCell>
-            <TableCell class="break-all whitespace-normal">{{ [entry.targetType, entry.targetId].filter(Boolean).join(' · ') || '—' }}</TableCell>
+            <TableCell class="break-words whitespace-normal">{{ auditActionLabel(entry.action) }}</TableCell>
+            <TableCell class="break-words whitespace-normal">{{ auditTargetLabel(entry) }}</TableCell>
             <TableCell><Button size="sm" variant="outline" :aria-label="'Details zu Eintrag ' + entry.id" @click="showDetail(entry.id)">Details</Button></TableCell>
           </TableRow>
         </TableBody>
@@ -277,16 +299,22 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         <dl class="grid gap-3 text-sm sm:grid-cols-2">
           <div><dt class="text-muted-foreground">Eintrag</dt><dd class="break-all">{{ detail.entry.id }}</dd></div>
           <div><dt class="text-muted-foreground">Protokollzeit</dt><dd>{{ formatAuditTime(detail.entry.recordedAt) }}</dd></div>
-          <div><dt class="text-muted-foreground">Organisation</dt><dd class="break-words">{{ detail.entry.organizationName || (detail.entry.organizationId ? 'Organisation ' + detail.entry.organizationId : 'Plattform') }} · {{ detail.entry.organizationId || '—' }}</dd></div>
-          <div><dt class="text-muted-foreground">Ausgeführt von</dt><dd class="break-words">{{ detail.entry.actorName || 'Nicht angemeldet / System' }} · {{ detail.entry.actorId || '—' }}</dd></div>
-          <div><dt class="text-muted-foreground">Aktion</dt><dd class="break-all">{{ detail.entry.action }}</dd></div>
-          <div><dt class="text-muted-foreground">Ziel</dt><dd class="break-all">{{ [detail.entry.targetType, detail.entry.targetId].filter(Boolean).join(' · ') || '—' }}</dd></div>
+          <div><dt class="text-muted-foreground">Organisation</dt><dd class="break-words">{{ detail.entry.organizationName || (detail.entry.organizationId ? 'Organisation ' + detail.entry.organizationId : 'Plattform') }}</dd></div>
+          <div><dt class="text-muted-foreground">Ausgeführt von</dt><dd class="break-words">{{ detail.entry.actorName || (detail.entry.actorId ? 'Benutzer ' + detail.entry.actorId : 'Nicht angemeldet / System') }}</dd></div>
+          <div><dt class="text-muted-foreground">Aktion</dt><dd class="break-words">{{ auditActionLabel(detail.entry.action) }}</dd></div>
+          <div><dt class="text-muted-foreground">Ziel</dt><dd class="break-words">{{ auditTargetLabel(detail.entry) }}</dd></div>
+          <div><dt class="text-muted-foreground">Technische Kennung</dt><dd class="break-all">{{ detail.entry.action }}</dd></div>
         </dl>
         <div v-if="detail.details" class="flex flex-col gap-2">
           <h3 class="text-sm font-semibold">Änderungsdetails</h3>
-          <pre class="whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{{ JSON.stringify(detail.details, null, 2) }}</pre>
+          <dl class="grid gap-3 text-sm sm:grid-cols-2">
+            <div v-for="row in auditDetailRows(detail.details)" :key="row.label">
+              <dt class="text-muted-foreground">{{ row.label }}</dt>
+              <dd v-for="value in row.values" :key="value" class="break-words">{{ value }}</dd>
+            </div>
+          </dl>
         </div>
-        <p v-else class="text-sm text-muted-foreground">{{ detail.detailsRestricted ? 'Zusätzliche Rohdaten werden aus Datenschutz- und Sicherheitsgründen nicht angezeigt.' : 'Keine weiteren Details gespeichert.' }}</p>
+        <p v-else class="text-sm text-muted-foreground">{{ detail.detailsRestricted ? 'Weitere Details werden aus Datenschutz- und Sicherheitsgründen nicht angezeigt.' : 'Keine weiteren Details gespeichert.' }}</p>
       </div>
     </AppModal>
   </div>

@@ -2,6 +2,8 @@ import type { CreateOrganizationRequest, CreatedOrganization, UpdateOrganization
 import type { OrganizationModuleSettings } from '@/lib/organizationModules'
 import { realtimeClientHeaders } from '@/lib/realtimeEvents'
 
+type OrganizationScope = 'platform' | 'organization'
+
 export const organizationApi = {
   create: (request: CreateOrganizationRequest) => $fetch<CreatedOrganization>('/api/platform/organizations', {
     method: 'POST',
@@ -15,8 +17,10 @@ export const organizationApi = {
     }),
   getDetails: (organizationId: string) =>
     $fetch<CreatedOrganization>(`/api/platform/organizations/${encodeURIComponent(organizationId)}`, { cache: 'no-store', retry: 0 }),
-  updateDetails: (organizationId: string, request: UpdateOrganizationDetailsRequest) =>
-    $fetch<CreatedOrganization>(`/api/platform/organizations/${encodeURIComponent(organizationId)}`, {
+  updateDetails: (organizationId: string, request: UpdateOrganizationDetailsRequest, scope: OrganizationScope) =>
+    $fetch<CreatedOrganization>(scope === 'platform'
+      ? `/api/platform/organizations/${encodeURIComponent(organizationId)}`
+      : `/api/organizations/${encodeURIComponent(organizationId)}/details`, {
       method: 'PUT', body: request, headers: realtimeClientHeaders(), retry: 0,
     }),
   getModules: (organizationId: string) =>
@@ -25,8 +29,8 @@ export const organizationApi = {
     $fetch<OrganizationModuleSettings>(`/api/platform/organizations/${encodeURIComponent(organizationId)}/modules`, {
       method: 'PUT', body: { settings, expected }, headers: realtimeClientHeaders(), retry: 0,
     }),
-  updateLogo: (organizationId: string, logoPngBase64: string) =>
-    $fetch<{ logoKey: string }>(`/api/platform/organizations/${encodeURIComponent(organizationId)}/logo`, {
+  updateLogo: (organizationId: string, logoPngBase64: string, scope: OrganizationScope) =>
+    $fetch<{ logoKey: string }>(`/api${scope === 'platform' ? '/platform' : ''}/organizations/${encodeURIComponent(organizationId)}/logo`, {
       method: 'PUT', body: { logoPngBase64 }, headers: realtimeClientHeaders(), retry: 0,
     }),
 }

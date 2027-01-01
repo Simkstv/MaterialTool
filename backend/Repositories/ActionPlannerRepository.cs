@@ -678,7 +678,7 @@ public sealed class ActionPlannerRepository(
           u.email,
           u.avatar_key,
           (
-            SELECT GROUP_CONCAT(r.role_key ORDER BY r.role_key SEPARATOR ', ')
+            SELECT GROUP_CONCAT(r.name ORDER BY r.is_system DESC, r.name SEPARATOR ', ')
             FROM organization_member_roles mr
             JOIN roles r ON r.id = mr.role_id AND r.organization_id = mr.organization_id
             WHERE mr.organization_id = m.organization_id AND mr.user_id = m.user_id

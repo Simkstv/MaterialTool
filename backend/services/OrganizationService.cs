@@ -41,11 +41,11 @@ public sealed class OrganizationService(UserRepository users)
     users.GetOrganizationDetailsAsync(actorId, organizationId, ct);
 
   public Task<CreatedOrganizationDto> UpdateDetailsAsync(ulong actorId, ulong organizationId,
-    UpdateOrganizationDetailsRequest request, CancellationToken ct)
+    UpdateOrganizationDetailsRequest request, CancellationToken ct, bool platform = true)
   {
     var (name, slug, description) = ValidateDetails(request.Name, request.Slug, request.Description);
     if (request.Expected is null) throw Invalid("Die ursprünglichen Organisationsdaten fehlen.");
-    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, request.Expected, ct);
+    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, request.Expected, ct, platform);
   }
 
   internal static (string Name, string Slug, string? Description) ValidateDetails(
@@ -69,12 +69,12 @@ public sealed class OrganizationService(UserRepository users)
   }
 
   public async Task<string> UpdateLogoAsync(ulong actorId, ulong organizationId,
-    UpdateOrganizationLogoRequest request, CancellationToken ct)
+    UpdateOrganizationLogoRequest request, CancellationToken ct, bool platform = true)
   {
-    await users.ValidateAdminScopeAsync(actorId, null, ct);
+    await users.ValidateAdminScopeAsync(actorId, platform ? null : organizationId, ct);
     var logo = OrganizationLogo.Decode(request.LogoPngBase64)
       ?? throw Invalid("Bitte wähle ein Organisationsbild aus.");
-    return await users.UpdateOrganizationLogoAsync(actorId, organizationId, logo, ct);
+    return await users.UpdateOrganizationLogoAsync(actorId, organizationId, logo, ct, platform);
   }
 
   public Task<byte[]?> GetLogoAsync(ulong actorId, ulong organizationId, CancellationToken ct) =>

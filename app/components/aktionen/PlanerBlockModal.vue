@@ -139,6 +139,7 @@ const peopleInputRef = ref<HTMLInputElement | null>(null)
 const recipeOpen = ref(false)
 const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
+const { canCreateRecipes } = useRecipePermissions()
 
 function isPersonSelected(person: PersonOption): boolean {
   return form.peopleUserIds.includes(person.id)
@@ -468,6 +469,7 @@ function removeBlock() {
               />
 
               <Button
+                v-if="canCreateRecipes"
                 type="button"
                 variant="outline"
                 class="shrink-0"

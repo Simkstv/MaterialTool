@@ -1,63 +1,51 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AccountRequestsView from '@/components/administration/AccountRequestsView.vue'
+import AdministrationPage from '@/components/administration/AdministrationPage.vue'
 import AuditLogView from '@/components/administration/AuditLogView.vue'
-import MasterDataPanel from '@/components/administration/MasterDataPanel.vue'
+import IngredientCatalogPanel from '@/components/administration/IngredientCatalogPanel.vue'
+import MasterLocationPanel from '@/components/administration/MasterLocationPanel.vue'
+import MaterialCategoryPanel from '@/components/administration/MaterialCategoryPanel.vue'
+import MaterialPresetCatalogPanel from '@/components/administration/MaterialPresetCatalogPanel.vue'
+import OrganizationIdentity from '@/components/administration/OrganizationIdentity.vue'
 import OrganizationOverviewPanel from '@/components/administration/OrganizationOverviewPanel.vue'
 import OrganizationRolesPanel from '@/components/administration/OrganizationRolesPanel.vue'
-import PageHeader from '@/components/common/PageHeader.vue'
 import UserManagementView from '@/components/user-management/UserManagementView.vue'
-import { organizationAdminTabs } from '@/lib/organizationAdminTabs'
+import { organizationAdministration } from '@/lib/administrationTabs'
 
-const organizationsPath = '/toolverwaltung/StammAdministration'
-
-const route = useRoute()
-const router = useRouter()
 const { activeOrganization } = useCurrentUser()
-const { canAccessRoute } = usePermissions()
 
 const pendingRequests = usePendingAccountRequestCount()
-const tabs = computed(() => organizationAdminTabs
-  .filter(tab => canAccessRoute(tab.accessPath))
-  .map(tab => ({
-    ...tab,
-    badge: tab.value === 'anfragen' ? pendingRequests.value || undefined : undefined,
-  })))
-
-// The URL is the single source of truth. Tabs without access are never
-// rendered, even when they are requested directly through the query.
-const activeTab = computed<string>({
-  get: () => (tabs.value.find(tab => tab.value === route.query.tab) ?? tabs.value[0])?.value ?? '',
-  set: (tab) => {
-    // organizationId belongs to the member list only; the other tabs always
-    // show the active organization.
-    if (tab !== activeTab.value) void router.replace({ query: { tab } })
-  },
+const badges = computed(() => {
+  const count = pendingRequests.value || undefined
+  return { 'mitglieder': count, 'mitglieder.anfragen': count }
 })
-
-// Platform admins arrive here from the organization list of the
-// Tool-Verwaltung when they manage the members of any organization.
-const cameFromOrganizations = computed(() =>
-  typeof route.query.organizationId === 'string' && canAccessRoute(organizationsPath),
-)
 </script>
 
 <template>
-  <PageHeader
-    v-model="activeTab"
-    title="Stammesverwaltung"
-    :meta="cameFromOrganizations ? undefined : activeOrganization?.name ?? 'Keine Organisation ausgewählt'"
-    :tabs="tabs"
-    :show-back="cameFromOrganizations"
-    parent-label="Organisationsverwaltung"
-    :parent-to="organizationsPath"
-    @back="navigateTo(organizationsPath)"
-  >
-    <OrganizationOverviewPanel v-if="activeTab === 'uebersicht'" />
-    <UserManagementView v-else-if="activeTab === 'mitglieder'" scope="organization" />
-    <AccountRequestsView v-else-if="activeTab === 'anfragen'" :platform="false" />
-    <OrganizationRolesPanel v-else-if="activeTab === 'rollen'" />
-    <MasterDataPanel v-else-if="activeTab === 'stammdaten'" />
-    <AuditLogView v-else-if="activeTab === 'protokoll'" :platform="false" />
-  </PageHeader>
+  <AdministrationPage title="Stammesverwaltung" :area="organizationAdministration" :badges="badges">
+    <template #meta>
+      <OrganizationIdentity selected :name="activeOrganization?.name" :logo-key="activeOrganization?.logoKey" />
+    </template>
+    <!-- Der Seitenkopf blendet Zusatzangaben auf dem Handy aus. -->
+    <template #context>
+      <OrganizationIdentity selected class="pt-3 md:hidden" :name="activeOrganization?.name" :logo-key="activeOrganization?.logoKey" />
+    </template>
+
+    <template #default="{ tab, section }">
+      <OrganizationOverviewPanel v-if="tab === 'organisation'" />
+      <template v-else-if="tab === 'mitglieder'">
+        <AccountRequestsView v-if="section === 'anfragen'" :platform="false" />
+        <UserManagementView v-else scope="organization" />
+      </template>
+      <OrganizationRolesPanel v-else-if="tab === 'rollen' && activeOrganization" :key="activeOrganization.id" :organization-id="activeOrganization.id" />
+      <div v-else-if="tab === 'stammdaten'" :key="activeOrganization?.id" class="flex min-h-0 flex-1 flex-col py-4">
+        <MaterialPresetCatalogPanel v-if="section === 'materialvorlagen'" />
+        <IngredientCatalogPanel v-else-if="section === 'zutaten'" />
+        <MaterialCategoryPanel v-else-if="section === 'kategorien'" />
+        <MasterLocationPanel v-else />
+      </div>
+      <AuditLogView v-else-if="tab === 'protokoll'" :platform="false" />
+    </template>
+  </AdministrationPage>
 </template>

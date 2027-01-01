@@ -33,6 +33,7 @@ const emit = defineEmits<{
 <template>
   <MobileListItem
     v-if="props.variant === 'mobile'"
+    detailed
     :label="props.label"
     :description="props.description"
     :value="props.value"

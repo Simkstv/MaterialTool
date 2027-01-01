@@ -33,6 +33,7 @@ definePageMeta({
 const route = useRoute()
 const router = useRouter()
 const { recipes, recipesBusy, availableTags, addRecipe, updateRecipe, deleteRecipe, findRecipe } = useRecipes()
+const { canCreateRecipes, canDeleteRecipes } = useRecipePermissions()
 
 const tabs = [
   { label: 'Alle', value: 'alle', icon: LayoutGrid },
@@ -238,7 +239,7 @@ function handleRecipeClick(recipe: RecipeOption) {
     mobile-variant="tonal"
     class="gap-2 md:gap-4 md:pb-3"
   >
-    <template #actions>
+    <template v-if="canCreateRecipes" #actions>
       <!-- Mobile: Rezept hinzufügen oben rechts im Sticky-Header -->
       <Button
         type="button"
@@ -327,8 +328,10 @@ function handleRecipeClick(recipe: RecipeOption) {
         :title="hasActiveQuery ? 'Keine passenden Rezepte gefunden' : 'Noch keine Rezepte vorhanden'"
         :description="hasActiveQuery
           ? 'Passe deine Suche, Kategorie oder Filter an, um Rezepte zu sehen.'
-          : 'Lege dein erstes Rezept an, um es im Kochbuch und im Planer zu nutzen.'"
-        :action-label="hasActiveQuery ? 'Filter zurücksetzen' : 'Rezept hinzufügen'"
+          : canCreateRecipes
+            ? 'Lege dein erstes Rezept an, um es im Kochbuch und im Planer zu nutzen.'
+            : 'Sobald jemand ein Rezept anlegt, findest du es hier.'"
+        :action-label="hasActiveQuery ? 'Filter zurücksetzen' : canCreateRecipes ? 'Rezept hinzufügen' : undefined"
         @action="hasActiveQuery ? resetAllQueries() : handleCreateClick()"
       />
     </div>
@@ -376,7 +379,7 @@ function handleRecipeClick(recipe: RecipeOption) {
       v-model:open="detailModalOpen"
       :recipe="selectedRecipe"
       :show-overlay="false"
-      show-delete
+      :show-delete="canDeleteRecipes"
       @edit="handleEditRecipe"
       @delete="handleDeleteRecipe"
     />

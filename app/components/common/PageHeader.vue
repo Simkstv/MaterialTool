@@ -32,6 +32,8 @@ const props = withDefaults(defineProps<{
   title: string
   meta?: string
   tabs?: PageTab[]
+  /** `manual`, wenn ein Tabwechsel abgelehnt werden kann: Fokus allein wechselt dann nicht. */
+  tabActivation?: 'automatic' | 'manual'
   showBorder?: boolean
   showTabNav?: boolean
   stickyTabNav?: boolean
@@ -47,6 +49,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   meta: undefined,
   tabs: () => [],
+  tabActivation: 'automatic',
   showBorder: true,
   showTabNav: true,
   stickyTabNav: false,
@@ -179,6 +182,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Tabs
+    :activation-mode="tabActivation"
     v-model="selectedTab"
     :class="cn(
       'flex w-full min-w-0 flex-col gap-0 md:min-h-0 md:flex-1',

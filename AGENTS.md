@@ -98,9 +98,10 @@ Nach jeder Code- oder UI-Änderung **nicht einfach aufhören**, sondern aktiv pr
    - Build / Typprüfung / Dev-Server testen (z. B. `npm run build` oder laufenden Dev-Server mit `npm run dev` / `npm run dev:frontend` prüfen).
    - Prüfen, dass keine TypeScript-, Vite-, Nuxt- oder Browser-Console-Fehler auftreten.
 2. **Visuelle & Figma-Prüfung:**
-   - **Browser-Präferenz (Dia Browser):** Für Browser-Tests und visuelle Prüfungen immer den **Dia Browser** verwenden (nicht Google Chrome).
+   - **Browser-Präferenz (je nach Betriebssystem):** Für Browser-Tests und visuelle Prüfungen auf **macOS** immer den **Dia Browser** verwenden, auf **Windows** immer **Google Chrome**.
      - **Zugriff über MCP:** Direkt über den MCP-Server `chrome_devtools_9222` arbeiten (`list_pages`, `take_snapshot`, `take_screenshot`, `click`, `evaluate_script`, `list_console_messages` usw. über `call_mcp_tool`). **Nicht** den `browser`-Subagent starten — dieser sucht fest nach Google Chromes `DevToolsActivePort` und schlägt bei Dia fehl.
-     - Falls `chrome_devtools_9222` nicht erreichbar ist, nicht blind Chrome starten oder wiederholt abfragen, sondern transparent melden.
+     - **Einrichtung unter Windows:** Der Eintrag in `.mcp.json` enthält den macOS-Pfad zu Dia. Unter Windows den Server deshalb einmalig lokal überschreiben (`.mcp.json` nicht ändern): `claude mcp add chrome_devtools_9222 --scope local -- cmd /c npx -y chrome-devtools-mcp@latest --autoConnect`. Danach in Chrome unter `chrome://inspect/#remote-debugging` Remote Debugging aktivieren und die Sitzung neu starten.
+     - Falls `chrome_devtools_9222` nicht erreichbar ist, nicht blind einen Browser starten oder wiederholt abfragen, sondern transparent melden.
    - Bei UI-Änderungen die umgesetzte Ansicht im Browser prüfen (inkl. Responsiveness, Spacing, Kontrast, Light/Dark Mode, Hover-/Active-/Focus-Zustände).
    - Wenn eine Figma-Vorlage existiert: Screenshot bzw. Design-Details direkt mit der umgesetzten UI vergleichen und Abweichungen beheben (oder transparent benennen).
 3. **Ehrlich berichten:**

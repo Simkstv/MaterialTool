@@ -1,6 +1,6 @@
 namespace Backend.DTOs.Organization;
 
-public sealed record OrganizationRoleDto(string Id, string RoleKey, string Name, bool IsSystem);
+public sealed record OrganizationRoleDto(string Id, string RoleKey, string Name, bool IsSystem, int MemberCount = 0);
 public sealed record CreateOrganizationRoleRequest(string? Name);
 public sealed record RenameOrganizationRoleRequest(string? Name, string? ExpectedName);
 public sealed record SetOrganizationRoleMemberRequest(bool? Assigned);

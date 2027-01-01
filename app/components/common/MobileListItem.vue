@@ -9,6 +9,8 @@ const props = withDefaults(defineProps<{
   label: string
   /** Zweite, kleinere Zeile unter dem Label */
   description?: string
+  /** Maße und Schrift einer Zeile mit Beschreibung, auch wenn sie fehlt */
+  detailed?: boolean
   /** Macht die ganze Zeile zum Link */
   to?: RouteLocationRaw
   value?: string
@@ -22,6 +24,7 @@ const props = withDefaults(defineProps<{
   class?: HTMLAttributes['class']
 }>(), {
   description: undefined,
+  detailed: false,
   to: undefined,
   value: undefined,
   type: 'default',
@@ -36,6 +39,7 @@ const emit = defineEmits<{
   click: [event: MouseEvent]
 }>()
 
+const isDetailed = computed(() => props.detailed || Boolean(props.description))
 const isOption = computed(() => props.type === 'check' || props.type === 'checkbox')
 const isButton = computed(() => !props.to && (props.interactive || props.type === 'chevron' || isOption.value))
 const isClickable = computed(() => Boolean(props.to) || isButton.value)
@@ -49,7 +53,7 @@ const isClickable = computed(() => Boolean(props.to) || isButton.value)
     :aria-pressed="isOption ? props.selected : undefined"
     :class="cn(
       'flex min-h-12 w-full items-center justify-between gap-3 rounded-[4px] bg-secondary text-left transition-colors duration-150',
-      props.description ? 'p-3' : 'px-4 py-3.5',
+      isDetailed ? 'p-3' : 'px-4 py-3.5',
       isClickable && 'hover:bg-secondary/80 active:bg-secondary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
       props.class,
     )"
@@ -81,7 +85,7 @@ const isClickable = computed(() => Boolean(props.to) || isButton.value)
             props.completed || props.muted ? 'text-muted-foreground' : 'text-foreground',
             props.completed && 'line-through',
             isOption ? 'text-[15px]' : 'text-sm',
-            (props.type === 'chevron' || props.description) && 'font-medium',
+            (props.type === 'chevron' || isDetailed) && 'font-medium',
             isOption && props.selected && !props.completed && 'font-semibold',
           )"
         >
@@ -102,8 +106,8 @@ const isClickable = computed(() => Boolean(props.to) || isButton.value)
           v-if="props.value"
           :class="cn(
             'truncate tabular-nums text-muted-foreground',
-            props.description ? 'text-xs leading-4' : 'text-sm leading-5',
-            props.type === 'default' && !props.description && 'font-medium',
+            isDetailed ? 'text-xs leading-4' : 'text-sm leading-5',
+            props.type === 'default' && !isDetailed && 'font-medium',
             props.completed && 'line-through',
           )"
         >

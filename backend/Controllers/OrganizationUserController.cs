@@ -38,9 +38,10 @@ public sealed class OrganizationUserController(
   [HttpPut("{id}")]
   public async Task<IActionResult> Update(ulong organizationId,ulong id,UpdateUserRequest request,CancellationToken ct)
   { if(!Actor(out var a))return Unauthorized();var result=await users.UpdateAsync(a,organizationId,id,request,ct);PublishUserChanged(organizationId,a,id.ToString());return Ok(result); }
-  [HttpPatch("{id}/organization-admin")]
-  public async Task<IActionResult> SetOrganizationAdmin(ulong organizationId,ulong id,SetAdminRequest request,CancellationToken ct)
-  { if(!Actor(out var a))return Unauthorized();var result=await users.SetOrganizationAdminAsync(a,organizationId,id,request,ct);PublishUserChanged(organizationId,a,id.ToString());return Ok(result); }
+  [HttpPut("{id}/roles")]
+  [RequestSizeLimit(16_384)]
+  public async Task<IActionResult> SetRoles(ulong organizationId,ulong id,SetMemberRolesRequest request,CancellationToken ct)
+  { if(!Actor(out var a))return Unauthorized();var result=await users.SetMemberRolesAsync(a,organizationId,id,request,ct);PublishUserChanged(organizationId,a,id.ToString());return Ok(result); }
   [HttpDelete("{id}")]
   public async Task<IActionResult> Remove(ulong organizationId,ulong id,CancellationToken ct)
   { if(!Actor(out var a))return Unauthorized();await users.RemoveMemberAsync(a,organizationId,id,ct);PublishUserChanged(organizationId,a,id.ToString());return NoContent(); }

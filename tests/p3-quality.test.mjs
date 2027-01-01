@@ -40,5 +40,5 @@ test('existing settings, role protection and audit scope remain present', () => 
   assert.match(read('backend/Repositories/UserRepository.OrganizationRolePermissions.cs'), /RequireCustomRole/)
   assert.match(read('backend/Repositories/UserRepository.AuditRead.cs'), /@platform = 0 AND a.organization_id = @org/)
   assert.match(read('backend/Repositories/UserRepository.MasterLocations.cs'), /LOCATION_CONFLICT/)
-  assert.match(read('app/lib/organizationAdminTabs.ts'), /accessPath: '\/stammdata'/)
+  assert.match(read('app/lib/administrationTabs.ts'), /accessPath: '\/stammdata'/)
 })

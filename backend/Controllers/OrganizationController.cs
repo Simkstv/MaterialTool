@@ -68,14 +68,25 @@ public sealed class OrganizationController(
 
   [HttpPut("{organizationId}")]
   [RequestSizeLimit(24_000)]
-  public async Task<IActionResult> UpdateDetails(
-    ulong organizationId, [FromBody] UpdateOrganizationDetailsRequest request, CancellationToken ct)
+  public Task<IActionResult> UpdateDetails(
+    ulong organizationId, [FromBody] UpdateOrganizationDetailsRequest request, CancellationToken ct) =>
+    SaveDetails(organizationId, request, platform: true, ct);
+
+  // Administrators of this organization; the slug stays with the platform.
+  [HttpPut("~/api/organizations/{organizationId}/details")]
+  [RequestSizeLimit(24_000)]
+  public Task<IActionResult> UpdateOwnDetails(
+    ulong organizationId, [FromBody] UpdateOrganizationDetailsRequest request, CancellationToken ct) =>
+    SaveDetails(organizationId, request, platform: false, ct);
+
+  private async Task<IActionResult> SaveDetails(
+    ulong organizationId, UpdateOrganizationDetailsRequest request, bool platform, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
       return Unauthorized();
     if (organizationId == 0) return BadRequest();
 
-    var updated = await organizations.UpdateDetailsAsync(actorId, organizationId, request, ct);
+    var updated = await organizations.UpdateDetailsAsync(actorId, organizationId, request, ct, platform);
     realtimeBroker.Publish("organization.details.changed", organizationId,
       actorUserId: actorId, clientId: ReadClientId());
     return Ok(updated);
@@ -83,13 +94,23 @@ public sealed class OrganizationController(
 
   [HttpPut("{organizationId}/logo")]
   [RequestSizeLimit(600_000)]
-  public async Task<IActionResult> UpdateLogo(
-    ulong organizationId, [FromBody] UpdateOrganizationLogoRequest request, CancellationToken ct)
+  public Task<IActionResult> UpdateLogo(
+    ulong organizationId, [FromBody] UpdateOrganizationLogoRequest request, CancellationToken ct) =>
+    SaveLogo(organizationId, request, platform: true, ct);
+
+  [HttpPut("~/api/organizations/{organizationId}/logo")]
+  [RequestSizeLimit(600_000)]
+  public Task<IActionResult> UpdateOwnLogo(
+    ulong organizationId, [FromBody] UpdateOrganizationLogoRequest request, CancellationToken ct) =>
+    SaveLogo(organizationId, request, platform: false, ct);
+
+  private async Task<IActionResult> SaveLogo(
+    ulong organizationId, UpdateOrganizationLogoRequest request, bool platform, CancellationToken ct)
   {
     if (!ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId) || actorId == 0)
       return Unauthorized();
 
-    var logoKey = await organizations.UpdateLogoAsync(actorId, organizationId, request, ct);
+    var logoKey = await organizations.UpdateLogoAsync(actorId, organizationId, request, ct, platform);
     realtimeBroker.Publish(
       "organization.logo.changed",
       organizationId,

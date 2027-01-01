@@ -57,15 +57,55 @@ test('backend source guard: shared transaction, exact tenant, protected roles, d
   assert.match(management, /FOR UPDATE;[\s\S]*?RequireScope\(c,t,actor,org,true,ct\)/)
   assert.match(repo, /WHERE organization_id = @org AND id = @role FOR UPDATE/)
   assert.match(repo, /role\.IsSystem \|\| !role\.RoleKey\.StartsWith\("custom-", StringComparison\.Ordinal\)/)
-  for (const method of ['RenameOrganizationRoleAsync', 'DeleteOrganizationRoleAsync', 'ListOrganizationRoleMembersAsync', 'SetOrganizationRoleMemberAsync']) {
-    const section = repo.slice(repo.indexOf(method)).split(/\n  public Task</)[0]
-    assert.match(section, /WriteAdmin</)
-    assert.match(section, /RequireCustomRole\(c, t, org, roleId, ct\)/)
+  // Only custom roles can be changed, every role of the organization can be assigned.
+  for (const [method, check] of [
+    ['RenameOrganizationRoleAsync', 'RequireCustomRole'], ['DeleteOrganizationRoleAsync', 'RequireCustomRole'],
+    ['ListOrganizationRoleMembersAsync', 'RequireRole'], ['SetOrganizationRoleMemberAsync', 'RequireRole'],
+    ['SetMemberRolesAsync', 'RequireRole'],
+  ]) {
+    const section = repo.slice(repo.indexOf(method)).split(/\n  (?:public|private) /)[0]
+    assert.match(section, /WriteAdmin</, method)
+    assert.ok(section.includes(`${check}(c, t, org, roleId, ct)`), method)
   }
+  for (const method of ['SetOrganizationRoleMemberAsync', 'SetMemberRolesAsync']) {
+    const section = repo.slice(repo.indexOf(method)).split(/\n  (?:public|private) /)[0]
+    assert.match(section, /FindAdminUser\(c, t, org, memberId, ct\)[\s\S]*EnsureMemberHasRole/, method)
+  }
+  assert.match(repo, /if \(role\.IsSystem\)[\s\S]*?if \(!assigned\) await ProtectOrgAdmin/)
   assert.match(repo, /ROLE_IN_USE[\s\S]*?DELETE FROM roles WHERE organization_id = @org AND id = @role/)
-  assert.match(repo, /m\.organization_id = @org AND m\.user_id = @member[\s\S]*?m\.status = 'active'/)
-  assert.match(repo, /if \(exists == assigned\) return false/)
+  assert.match(repo, /assigned && \(!member\.IsActive \|\| member\.MembershipStatus != "active"\)/)
+  assert.match(repo, /== assigned\) return false/)
   assert.match(repo, /Role\.assign.*Role\.revoke/)
   assert.match(controller, /!request\.Assigned\.HasValue/)
   assert.match(controller, /\[Authorize\]/)
+})
+
+test('migration 044 leaves four standard roles and keeps everyone who held a removed one', () => {
+  const sql = read('../backend/sql/migrations/044_organization_roles.sql')
+  assert.match(sql, /^SET NAMES utf8mb4;/)
+  const grant = sql.indexOf('INSERT IGNORE INTO organization_member_roles')
+  const log = sql.indexOf("'Role.migrate'")
+  const remove = sql.indexOf('DELETE r FROM roles')
+  assert.ok(grant > 0 && grant < log && log < remove)
+  // New members get this key in the backend, so only the display name changes.
+  assert.match(sql, /UPDATE roles SET name = 'Leiter' WHERE role_key = 'Mitglied'/)
+  assert.doesNotMatch(sql, /SET role_key/)
+  assert.match(read('../backend/Repositories/UserRepository.Management.cs'), /SetOrgRole\(c,t,org,id,"Mitglied",true,ct\)/)
+})
+
+test('organization admins save their own details without the slug or foreign organizations', () => {
+  const controller = read('../backend/Controllers/OrganizationController.cs')
+  assert.match(controller, /\[RequirePasswordConfirmation\]/)
+  assert.match(controller, /HttpPut\("~\/api\/organizations\/\{organizationId\}\/details"\)[\s\S]*?platform: false/)
+  assert.match(controller, /HttpPut\("~\/api\/organizations\/\{organizationId\}\/logo"\)[\s\S]*?platform: false/)
+  const details = read('../backend/Repositories/UserRepository.OrganizationCreation.cs')
+  assert.match(details, /WriteAdmin<CreatedOrganizationDto>\(actorId, platform \? null : organizationId/)
+  assert.match(details, /if \(!platform && slug != previous\.Slug\) throw Denied\(\)/)
+  assert.match(read('../backend/Repositories/UserRepository.OrganizationLogo.cs'), /WriteAdmin<string>\(actorId, platform \? null : organizationId/)
+})
+
+test('migration 045 lets everyone except Leser create recipes and correct their own', () => {
+  const sql = read('../backend/sql/migrations/045_recipe_rights.sql')
+  assert.equal(sql.match(/IN \('Cookbook\.create', 'Cookbook\.edit'\)/g).length, 2)
+  assert.equal(sql.match(/role_key IN \('Materialwart', 'Mitglied'\)/g).length, 2)
 })

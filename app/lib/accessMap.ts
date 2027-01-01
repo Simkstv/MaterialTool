@@ -9,7 +9,9 @@ export interface AccessRule {
   permissions: string[]
   mode?: 'all' | 'any'
   requiredOrganizationRole?: 'OrganizationAdmin'
+  /** Gilt auch für Tool-Admins, aber nur in der ausgewählten Organisation. */
   allowPlatformAdmin?: boolean
+  requiredPlatformRole?: 'PlatformAdmin'
   /** Zugriff, sobald mindestens eine dieser Routen freigegeben ist. */
   anyOfRoutes?: string[]
 }
@@ -32,7 +34,8 @@ export type AccessMapEntry = {
 )
 
 // The organization user-management API authorizes the actual system admin
-// role, not just User.view. Platform admins can manage organizations globally.
+// role, not just User.view. Platform admins manage other organizations only
+// below /toolverwaltung/organisationen.
 const organizationAdminRule: AccessRule = {
   scope: 'organization',
   permissions: [],
@@ -61,7 +64,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/damages': { scope: 'organization', permissions: ['Damage.view'] },
   '/inventur': { scope: 'organization', permissions: ['Inventory.view'] },
 
-  // Stammesverwaltung: eine Seite, deren Tabs (organizationAdminTabs) jeweils
+  // Stammesverwaltung: eine Seite, deren Bereiche (administrationTabs) jeweils
   // die Regel ihres früheren Einzelpfads behalten.
   '/admin': {
     scope: 'organization',
@@ -80,10 +83,13 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/admin/UserManagement': organizationAdminRule,
   '/admin/AccountRequests': organizationAdminRule,
   '/admin/Roles': organizationAdminRule,
+  // Kein eigener Tab: Name, Beschreibung und Bild im Tab „Organisation“ ändern.
+  '/admin/OrganizationDetails': organizationAdminRule,
   '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 
-  // Tool-Verwaltung (nur über das Account-Fenster erreichbar, nicht in der Sidebar)
+  // Tool-Verwaltung (nur über das Account-Fenster erreichbar, nicht in der Sidebar).
+  // Auch hier sind die Unterpfade Zugriffsregeln der Bereiche, keine eigenen Seiten.
 
   '/toolverwaltung': {
     scope: 'platform',
@@ -113,14 +119,24 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
     permissions: ['Organization.view'],
   },
 
+  // Module und Mitglieder beliebiger Organisationen; das Backend verlangt die Rolle selbst.
+  '/toolverwaltung/OrganizationManagement': {
+    scope: 'platform',
+    permissions: ['Organization.view'],
+    requiredPlatformRole: 'PlatformAdmin',
+  },
+
+  // Anfragen sehen und entscheiden darf im Backend nur die Rolle selbst, nicht das Leserecht für Benutzer.
   '/toolverwaltung/AccountRequests': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
+    requiredPlatformRole: 'PlatformAdmin',
   },
 
   '/toolverwaltung/OrganizationRequests': {
     scope: 'platform',
     permissions: ['Platform.users.view'],
+    requiredPlatformRole: 'PlatformAdmin',
   },
 
   '/toolverwaltung/UserAdministration': {
@@ -146,6 +162,10 @@ const normalizedAccessMap = new Map(
 // A print route additionally requires the dedicated Cookbook.print permission.
 const dynamicAccessRules: { pattern: RegExp; rule: AccessRule }[] = [
   { pattern: /^\/actions\/[^/]+$/, rule: actionMembershipRule },
+  {
+    pattern: /^\/toolverwaltung\/organisationen\/[^/]+$/,
+    rule: { scope: 'platform', permissions: ['Organization.view'] },
+  },
   {
     pattern: /^\/cookbook\/[^/]+\/print$/,
     rule: { scope: 'organization', permissions: ['Cookbook.view', 'Cookbook.print'] },

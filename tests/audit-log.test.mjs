@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
@@ -18,7 +18,13 @@ function load(path, globals = {}) {
 const format = load('../app/lib/format.ts')
 const { auditDateRangeValid, formatAuditTime } = load('../app/lib/auditLog.ts', { require: () => format })
 const calls = []
+const modules = load('../app/lib/organizationModules.ts', { require: () => ({}) })
+const legal = load('../app/lib/legalDocuments.ts')
+const labels = load('../app/lib/auditLabels.ts', {
+  require: name => name === './legalDocuments' ? legal : modules,
+})
 const { auditLogApi } = load('../app/services/auditLogApi.ts', {
+  require: () => labels,
   $fetch: async (url, options) => { calls.push({ url, options }); return {} },
 })
 test('date bounds use actual calendar dates including leap years and DST days', () => {
@@ -40,6 +46,7 @@ test('API separates platform and tenant routes and keeps unsigned bigint IDs as 
   assert.equal(calls[0].url, '/api/organizations/' + id + '/audit-log')
   assert.equal(calls[0].options.query.beforeId, id)
   assert.equal(calls[0].options.query.to, filters.to)
+  assert.equal(calls[0].options.query.searchActions, undefined)
   assert.equal(calls[0].options.query.organizationId, undefined)
   assert.equal(calls[1].url, calls[0].url + '/filters')
   assert.equal(calls[2].url, calls[0].url + '/' + id)
@@ -68,4 +75,48 @@ test('backend source guards enforce authorization, scope, bounded queries and sa
   assert.match(r, /ProjectAuditDetails\(entry\.Action, AuditText\(reader, "safe_candidate"\)\)/)
   assert.match(r, /if \(platform\)[\s\S]*?SELECT id, name FROM organizations/)
   assert.doesNotMatch(r, /SELECT\s+a\.\*/)
+})
+
+test('every action the backend writes has a German label', () => {
+  const root = new URL('..', import.meta.url).pathname
+  const source = globSync('backend/{Controllers,services,Repositories}/**/*.cs', { cwd: root })
+    .concat(globSync('backend/sql/migrations/*.sql', { cwd: root })).map(file => read('../' + file)).join('\n')
+  const permissions = new Set([...read('../backend/sql/materialtool.sql')
+    .matchAll(/\(\d+, '([A-Za-z.]+)', '[A-Za-z]+', '[^']*', '(?:Organization|Platform)'\)/g)].map(match => match[1]))
+  const written = new Set([...source.matchAll(
+    /["']((?:Auth|User|Role|Organization|Platform|MasterData|Action|ActionPlannerBlock|Cookbook|Material[A-Za-z]*|QRCode|Damage)(?:\.[A-Za-z0-9_]+)+)["']/g,
+  )].map(match => match[1]))
+  for (const status of ['active', 'suspended', 'archived']) written.add(`Organization.status.${status}`)
+  assert.ok(written.size > 120)
+  const missing = [...written].filter(key => !permissions.has(key) && labels.auditActionLabel(key) === key)
+  assert.deepEqual(missing, [])
+  assert.equal(labels.auditActionLabel('Role.assign'), 'Rolle zugewiesen')
+  assert.equal(labels.auditActionLabel('Old.key'), 'Old.key')
+})
+test('filter groups and search use the displayed labels', () => {
+  const groups = labels.groupAuditActions(['Role.assign', 'Old.key', 'Role.create'])
+  assert.deepEqual(JSON.parse(JSON.stringify(groups)), [
+    { label: 'Rollen und Berechtigungen', actions: [
+      { key: 'Role.create', label: 'Rolle erstellt' }, { key: 'Role.assign', label: 'Rolle zugewiesen' }] },
+    { label: 'Weitere', actions: [{ key: 'Old.key', label: 'Old.key' }] },
+  ])
+  assert.deepEqual([...labels.auditActionsMatching(' ROLLE zugew')], ['Role.assign'])
+  assert.equal(labels.auditActionsMatching(' ').length, 0)
+  // The backend accepts at most 8000 characters of this shape.
+  const widest = labels.auditActionsMatching('e').join(',')
+  assert.ok(widest.length < 6000)
+  assert.match(widest, /^[A-Za-z0-9_.,]*$/)
+})
+test('targets and details read as text', () => {
+  const target = (targetType, targetId, targetName = null) => labels.auditTargetLabel({ targetType, targetId, targetName })
+  assert.equal(target('role', '4', 'Materialwart'), 'Rolle „Materialwart“')
+  assert.equal(target('role', '4'), 'Rolle Nr. 4')
+  assert.equal(target('platform_settings', '1'), 'Systemeinstellungen')
+  assert.equal(target('platform_content', 'impressum'), 'Impressum')
+  assert.equal(target(null, null), '—')
+  assert.deepEqual(JSON.parse(JSON.stringify(labels.auditDetailRows({ added: ['Kann Rezepte erstellen'], removed: [], cookbook: false }))), [
+    { label: 'Hinzugefügte Berechtigungen', values: ['Kann Rezepte erstellen'] },
+    { label: 'Entfernte Berechtigungen', values: ['Keine'] },
+    { label: 'Kochbuch', values: ['Inaktiv'] },
+  ])
 })
