@@ -50,6 +50,23 @@ public sealed class ScannerDamageController(
     return Ok(await repository.LookupByCodeAsync(actorId, organizationId, code ?? string.Empty, ct));
   }
 
+  [HttpGet("scanner/actions")]
+  public async Task<IActionResult> GetActions(ulong organizationId, CancellationToken ct)
+  {
+    if (!TryActor(out var actorId)) return Unauthorized();
+    if (organizationId == 0) throw InvalidOrg();
+    return Ok(await repository.GetActionsAsync(actorId, organizationId, ct));
+  }
+
+  [HttpGet("scanner/actions/{actionId}/open-items")]
+  public async Task<IActionResult> GetOpenItems(ulong organizationId, string actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var actorId)) return Unauthorized();
+    if (organizationId == 0) throw InvalidOrg();
+    var parsedActionId = ScannerDamageValidation.ParseRequiredBigIntId(actionId, "Aktions-ID");
+    return Ok(await repository.GetOpenItemsAsync(actorId, organizationId, parsedActionId, ct));
+  }
+
   [HttpPut("scanner/materials/{materialId}/qr-code")]
   [RequestSizeLimit(8_192)]
   public async Task<IActionResult> AssignQrCode(
@@ -120,9 +137,48 @@ public sealed class ScannerDamageController(
     return Ok(result);
   }
 
+  [HttpPost("scanner/returns/{returnId}/undo")]
+  [RequestSizeLimit(8_192)]
+  public async Task<IActionResult> UndoReturn(
+    ulong organizationId,
+    string returnId,
+    [FromBody] UndoMaterialReturnRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var actorId)) return Unauthorized();
+    if (organizationId == 0) throw InvalidOrg();
+    var parsedReturnId = ScannerDamageValidation.ParseRequiredBigIntId(returnId, "Rückgabe-ID");
+    var result = await repository.UndoReturnAsync(actorId, organizationId, parsedReturnId, request, ct);
+    var actionId = ulong.TryParse(result.Action?.Id, out var parsedAid) ? parsedAid : (ulong?)null;
+    PublishEvent("scanner.return.changed", organizationId, actionId, parsedReturnId.ToString(), actorId, OrganizationModulePolicy.Scanner);
+    PublishEvent("material.changed", organizationId, null, result.Material.Id.ToString(), actorId, OrganizationModulePolicy.Material);
+    if (result.ArchivedDamageReportId is not null)
+      PublishEvent("damage.changed", organizationId, actionId, result.ArchivedDamageReportId, actorId, OrganizationModulePolicy.Damages);
+    return Ok(result);
+  }
+
   // --------------------------------------------------
   // Damage report endpoints
   // --------------------------------------------------
+
+  [HttpPost("damages/{damageId}/undo")]
+  [RequestSizeLimit(8_192)]
+  public async Task<IActionResult> UndoDamage(
+    ulong organizationId,
+    string damageId,
+    [FromBody] UndoDamageReportRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var actorId)) return Unauthorized();
+    if (organizationId == 0) throw InvalidOrg();
+    var parsedDamageId = ScannerDamageValidation.ParseRequiredBigIntId(damageId, "Schadens-ID");
+    var materialId = await repository.UndoDamageAsync(actorId, organizationId, parsedDamageId, request, ct);
+    PublishEvent("damage.changed", organizationId, null, parsedDamageId.ToString(), actorId, OrganizationModulePolicy.Damages);
+    PublishEvent("material.changed", organizationId, null, materialId.ToString(), actorId, OrganizationModulePolicy.Material);
+    return NoContent();
+  }
 
   [HttpGet("damages")]
   public async Task<IActionResult> GetDamages(

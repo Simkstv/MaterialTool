@@ -12,8 +12,10 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import PhotoPreviewDialog from '@/components/common/PhotoPreviewDialog.vue'
 import MaterialIconWrapper from '@/components/material/MaterialIconWrapper.vue'
 import { resolveMaterialIcon } from '@/components/material/materialConfig'
+import ScannerActionCard from '@/components/scanner/ScannerActionCard.vue'
 import ScannerCamera from '@/components/scanner/ScannerCamera.vue'
 import ScannerItemSheet, { type ScannerIssueInput } from '@/components/scanner/ScannerItemSheet.vue'
+import ScannerOpenItemsSheet from '@/components/scanner/ScannerOpenItemsSheet.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,13 +26,21 @@ import { useCurrentUser } from '@/composables/useCurrentUser'
 import {
   useMaterialReturn,
   type MaterialReturnRecord,
+  type ReportedDamage,
   type ReturnStatusOption,
   type ReturnableMaterial,
 } from '@/composables/useMaterialReturn'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { usePermissions } from '@/composables/usePermissions'
 import { formatDateDe, formatDateTimeShort, formatTimeShort } from '@/lib/format'
-import { ALLOWED_RETURN_STATUSES, extractCodeFromQrPayload, isBigIntId } from '@/lib/scannerDamagesModel'
+import {
+  ALLOWED_RETURN_STATUSES,
+  extractCodeFromQrPayload,
+  isBigIntId,
+  isReturnUndoable,
+  returnProgressText,
+  type LiveScannerAction,
+} from '@/lib/scannerDamagesModel'
 
 const route = useRoute()
 const { user, fullName } = useCurrentUser()
@@ -41,14 +51,18 @@ const {
   frontendOnly,
   materials,
   recentEntries,
-  damageReports,
   returnsState,
+  actionsState,
+  scannerActions,
   isSubmitting,
   isLookingUp,
   lastError,
   scannerContext,
   damagesContext,
   canReportDamage,
+  openActionsFor,
+  loadActions,
+  loadOpenItems,
   loadReturns,
   loadDamages,
   lookupByCode,
@@ -56,6 +70,8 @@ const {
   submitReturn,
   reportDamage,
   correctReturn,
+  undoReturn,
+  undoDamage,
 } = useMaterialReturn()
 
 // Die Kamera startet von selbst und darf deshalb nur laufen, wo der Scanner auch sichtbar ist
@@ -63,17 +79,23 @@ const isMobile = useMediaQuery('(max-width: 767px)')
 
 /** Dauer der Schließanimation; vorher würde der Zurück-Schritt des alten Sheets das neue treffen */
 const SHEET_CLOSE_MS = 250
+/** Länger als üblich, damit „Rückgängig“ beim Einräumen noch erreichbar ist */
+const UNDO_TOAST_MS = 6000
 
 const itemSheetRef = ref<InstanceType<typeof ScannerItemSheet> | null>(null)
 const itemSheetOpen = ref(false)
 const selectedMaterial = ref<ReturnableMaterial | null>(null)
 const selectedEntry = ref<MaterialReturnRecord | null>(null)
+const selectedActionId = ref<string | null>(null)
 const isLoadingEntry = ref(false)
 let entryTicket = 0
 
 const codeSheetOpen = ref(false)
 const codeInput = ref('')
 const codeError = ref('')
+
+const openItemsSheetOpen = ref(false)
+const openItemsActionId = ref<string | null>(null)
 
 const photoPreviewOpen = ref(false)
 
@@ -91,7 +113,7 @@ const scannerDisabled = computed(() => !frontendOnly && !isModuleEnabled('scanne
 const canAssignQr = computed(() => !frontendOnly && hasPermission('QRCode.assign'))
 const isPaused = computed(() =>
   itemSheetOpen.value || codeSheetOpen.value || correctionModalOpen.value
-  || qrModalOpen.value || photoPreviewOpen.value || isLookingUp.value,
+  || qrModalOpen.value || openItemsSheetOpen.value || photoPreviewOpen.value || isLookingUp.value,
 )
 
 const liveActionId = computed(() => {
@@ -100,28 +122,39 @@ const liveActionId = computed(() => {
 })
 
 const sheetTitle = computed(() => selectedEntry.value?.materialName ?? selectedMaterial.value?.name ?? 'Material')
-const canReturn = computed(() => {
-  const status = selectedMaterial.value?.status
-  if (status === 'Außer Haus') return true
-  // Vorläufig: Aktionen setzen „Außer Haus“ noch nicht, gebuchtes Material steht deshalb auf „Im Lager“.
-  // Ein schon zurückgegebener Eintrag aus „Zuletzt“ braucht den Button nicht noch einmal.
-  const isReturnedEntry = Boolean(selectedEntry.value && !selectedEntry.value.reportedOnly)
-  return status === 'Im Lager' && !isReturnedEntry
+/** Ein Eintrag aus „Zuletzt“, der die Rückgabe schon zeigt */
+const isReturnedEntry = computed(() => Boolean(selectedEntry.value && !selectedEntry.value.reportedOnly))
+const actionOptions = computed(() =>
+  selectedMaterial.value && !isReturnedEntry.value ? openActionsFor(selectedMaterial.value) : [],
+)
+const sheetAction = computed<LiveScannerAction | null>(() => {
+  if (isReturnedEntry.value) {
+    return scannerActions.value.find(action => action.id === selectedEntry.value?.actionId) ?? null
+  }
+  const preferredId = selectedActionId.value ?? liveActionId.value
+  return actionOptions.value.find(action => action.id === preferredId) ?? actionOptions.value[0] ?? null
 })
+const openItemsAction = computed(() => scannerActions.value.find(action => action.id === openItemsActionId.value) ?? null)
+const canReturn = computed(() =>
+  !isReturnedEntry.value && (Boolean(sheetAction.value) || selectedMaterial.value?.status === 'Außer Haus'),
+)
+const canUndoEntry = computed(() => {
+  const entry = selectedEntry.value
+  return Boolean(entry && isOwnEntry(entry) && isReturnUndoable(entry))
+})
+/** Solange sich die Rückgabe zurücknehmen lässt, braucht es keine Korrektur */
 const canCorrectEntry = computed(() => {
   const entry = selectedEntry.value
-  if (frontendOnly || !entry || entry.reportedOnly || entry.correctedByReturnId || !entry.revision) return false
+  if (canUndoEntry.value || frontendOnly || !entry || entry.reportedOnly || entry.correctedByReturnId || !entry.revision) return false
   return hasPermission('Material.edit') || isOwnEntry(entry)
 })
 
-const knownDamages = computed(() => damageReports.value
-  .filter(report => report.materialId === selectedMaterial.value?.id && report.repairStatus !== 'resolved')
-  .map(report => ({
-    id: report.id,
-    status: report.materialStatus,
-    issueTags: report.issueTags,
-    note: report.description,
-  })))
+const knownDamages = computed(() => (selectedMaterial.value?.knownDamages ?? []).map(damage => ({
+  id: damage.id,
+  status: damage.materialStatus,
+  issueTags: damage.issueTags,
+  note: damage.description,
+})))
 
 function isOwnEntry(entry: MaterialReturnRecord): boolean {
   return frontendOnly || Boolean(entry.returnedByUserId && entry.returnedByUserId === user.value.id)
@@ -153,6 +186,7 @@ function openMaterial(material: ReturnableMaterial) {
   entryTicket += 1
   selectedEntry.value = null
   selectedMaterial.value = material
+  selectedActionId.value = null
   isLoadingEntry.value = false
   itemSheetOpen.value = true
 }
@@ -195,6 +229,7 @@ async function openEntry(entry: MaterialReturnRecord) {
   const ticket = ++entryTicket
   selectedEntry.value = entry
   selectedMaterial.value = null
+  selectedActionId.value = null
   itemSheetOpen.value = true
 
   if (frontendOnly) {
@@ -211,14 +246,19 @@ async function openEntry(entry: MaterialReturnRecord) {
   isLoadingEntry.value = false
 }
 
+function openOpenItems(action: LiveScannerAction) {
+  openItemsActionId.value = action.id
+  openItemsSheetOpen.value = true
+}
+
 async function saveReturn(issue?: ScannerIssueInput) {
   const material = selectedMaterial.value
   if (!material || isSubmitting.value) return
   try {
-    await submitReturn({
+    const { record, action } = await submitReturn({
       materialId: material.id,
       materialRevision: material.revision,
-      actionId: liveActionId.value,
+      actionId: sheetAction.value?.id,
       status: issue?.type.status ?? 'Im Lager',
       returnedQuantity: issue ? undefined : material.targetQuantity ?? material.quantity,
       issueTags: issue?.type.issueTags ?? [],
@@ -230,7 +270,11 @@ async function saveReturn(issue?: ScannerIssueInput) {
     })
     itemSheetRef.value?.releasePhoto()
     itemSheetOpen.value = false
-    toast.success(issue ? 'Zurück und gemeldet' : `${material.name} ist zurück`)
+    toast.success(issue ? 'Zurück und gemeldet' : `${material.name} ist zurück`, {
+      description: returnProgressText(action),
+      duration: UNDO_TOAST_MS,
+      action: { label: 'Rückgängig', onClick: () => void revertReturn(record) },
+    })
   }
   catch (error) {
     toast.error(error instanceof Error ? error.message : 'Rückgabe konnte nicht gespeichert werden.')
@@ -241,9 +285,9 @@ async function saveReport(issue: ScannerIssueInput) {
   const material = selectedMaterial.value
   if (!material || isSubmitting.value) return
   try {
-    await reportDamage({
+    const report = await reportDamage({
       material,
-      actionId: liveActionId.value,
+      actionId: sheetAction.value?.id,
       status: issue.type.status,
       issueTags: issue.type.issueTags,
       note: issue.note,
@@ -252,10 +296,38 @@ async function saveReport(issue: ScannerIssueInput) {
     })
     itemSheetRef.value?.releasePhoto()
     itemSheetOpen.value = false
-    toast.success('Mangel gemeldet')
+    toast.success('Mangel gemeldet', {
+      duration: UNDO_TOAST_MS,
+      action: { label: 'Rückgängig', onClick: () => void revertReport(report) },
+    })
   }
   catch (error) {
     toast.error(error instanceof Error ? error.message : 'Der Mangel konnte nicht gemeldet werden.')
+  }
+}
+
+async function revertReturn(entry: MaterialReturnRecord) {
+  if (isSubmitting.value) return
+  try {
+    const { isAway, action } = await undoReturn(entry)
+    itemSheetOpen.value = false
+    toast.success(isAway ? `${entry.materialName} ist wieder unterwegs` : 'Rückgabe zurückgenommen', {
+      description: returnProgressText(action),
+    })
+  }
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : 'Die Rückgabe konnte nicht rückgängig gemacht werden.')
+  }
+}
+
+async function revertReport(report: ReportedDamage) {
+  if (isSubmitting.value) return
+  try {
+    await undoDamage(report)
+    toast.success('Meldung zurückgenommen')
+  }
+  catch (error) {
+    toast.error(error instanceof Error ? error.message : 'Die Meldung konnte nicht zurückgenommen werden.')
   }
 }
 
@@ -328,14 +400,15 @@ async function submitQrAssignment() {
 }
 
 // Beim schnellen Weiterscannen läge der letzte Hinweis sonst über den Buttons des Sheets
-watch([itemSheetOpen, codeSheetOpen], ([isItemOpen, isCodeOpen]) => {
-  if (isItemOpen || isCodeOpen) toast.dismiss()
+watch([itemSheetOpen, codeSheetOpen, openItemsSheetOpen], (states) => {
+  if (states.some(Boolean)) toast.dismiss()
 })
 
 async function loadHistory() {
   if (frontendOnly) return
   await Promise.all([
     scannerContext.value ? loadReturns(liveActionId.value) : undefined,
+    scannerContext.value ? loadActions() : undefined,
     damagesContext.value ? loadDamages() : undefined,
   ])
 }
@@ -385,6 +458,29 @@ onMounted(async () => {
               Code eingeben
             </Button>
           </div>
+
+          <section
+            v-if="scannerActions.length || actionsState.status === 'error'"
+            class="flex flex-col gap-2"
+            aria-label="Offene Aktionen"
+          >
+            <div v-if="actionsState.status === 'error'" class="rounded-xl bg-secondary">
+              <EmptyState compact title="Aktionen nicht geladen" :description="actionsState.error">
+                <template #actions>
+                  <Button variant="outline" size="sm" @click="loadActions">
+                    <RefreshCw />
+                    Erneut laden
+                  </Button>
+                </template>
+              </EmptyState>
+            </div>
+            <ScannerActionCard
+              v-for="action in scannerActions"
+              :key="action.id"
+              :action="action"
+              @click="openOpenItems(action)"
+            />
+          </section>
 
           <section class="flex flex-col gap-2" aria-labelledby="scanner-recent-title">
             <div class="flex items-center justify-between gap-2">
@@ -480,6 +576,8 @@ onMounted(async () => {
         :material="selectedMaterial"
         :entry="selectedEntry"
         :entry-meta="selectedEntry ? entryMeta(selectedEntry) : ''"
+        :action="sheetAction"
+        :action-options="actionOptions"
         :known-damages="knownDamages"
         :loading="isLoadingEntry"
         :submitting="isSubmitting"
@@ -487,12 +585,21 @@ onMounted(async () => {
         :can-report="canReportDamage"
         :can-assign-qr="canAssignQr"
         :can-correct="canCorrectEntry"
+        :can-undo="canUndoEntry"
         @return="saveReturn()"
         @report="saveReport"
         @report-and-return="saveReturn"
         @view-photo="photoPreviewOpen = true"
         @assign-qr="openQrModal"
         @correct="openCorrectionModal"
+        @undo="selectedEntry && revertReturn(selectedEntry)"
+        @select-action="selectedActionId = $event"
+      />
+
+      <ScannerOpenItemsSheet
+        v-model:open="openItemsSheetOpen"
+        :action="openItemsAction"
+        :load="loadOpenItems"
       />
 
       <AppModal

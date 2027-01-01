@@ -301,3 +301,61 @@ test('stale responses are aborted and ignored after organization or account chan
   assert.equal(f.state.status, 'idle')
   assert.equal(f.state.data, null)
 })
+
+const scannerAction = (extra = {}) => ({
+  id: otherBigId, title: 'Sommerlager', icon: 'tent', color: 'indigo', total: 15, returned: 12, ...extra,
+})
+
+test('maps open actions, known damages and the progress after a return', () => {
+  const material = model.mapScannerMaterial(scannerMaterial({
+    actions: [scannerAction(), scannerAction({ id: bigId, total: null, returned: null })],
+    knownDamages: [{ id: bigId, materialStatus: 'Beschädigt', issueTags: ['riss_bruch'], description: 'Naht offen' }],
+  }), org)
+  assert.equal(material.actions[0].total, 15)
+  assert.equal(material.actions[1].total, null)
+  assert.equal(material.knownDamages[0].description, 'Naht offen')
+  assert.equal(model.mapScannerMaterial(scannerMaterial(), org).actions.length, 0)
+
+  assert.equal(model.openItemsText(scannerAction()), '3 offen')
+  assert.equal(model.openItemsText(scannerAction({ returned: 15 })), 'Alles zurück')
+  assert.equal(model.openItemsText(scannerAction({ total: null, returned: null })), '')
+  assert.equal(model.returnProgressText(scannerAction({ returned: 13 })), 'Noch 2 offen')
+  assert.equal(model.returnProgressText(scannerAction({ returned: 15 })), 'Sommerlager ist komplett')
+  assert.equal(model.returnProgressText(scannerAction({ total: null, returned: null })), undefined)
+  assert.equal(model.returnProgressText(null), undefined)
+})
+
+test('rejects action data of another organization or with impossible counts', () => {
+  assert.equal(model.mapScannerActionList({ organizationId: org, items: [scannerAction()] }, org).length, 1)
+  assert.throws(() => model.mapScannerActionList({ organizationId: '2', items: [] }, org))
+  assert.throws(() => model.mapScannerAction(scannerAction({ returned: 16 })))
+  assert.throws(() => model.mapScannerAction(scannerAction({ returned: null })))
+
+  const items = [{ materialId: 12, name: 'Kothe 1', category: 'zelt', location: 'Regal A1' }]
+  assert.equal(model.mapScannerOpenItems({ organizationId: org, actionId: bigId, items }, org, bigId)[0].name, 'Kothe 1')
+  assert.throws(() => model.mapScannerOpenItems({ organizationId: org, actionId: otherBigId, items }, org, bigId))
+})
+
+test('maps the undo response and limits undo to recent, uncorrected returns', () => {
+  const response = { material: scannerMaterial(), action: scannerAction({ returned: 11 }), archivedDamageReportId: bigId }
+  const undone = model.mapUndoReturnResponse(response, org)
+  assert.equal(undone.archivedDamageReportId, bigId)
+  assert.equal(model.returnProgressText(undone.action), 'Noch 4 offen')
+  assert.equal(model.mapUndoReturnResponse({ material: scannerMaterial() }, org).action, null)
+  assert.throws(() => model.mapUndoReturnResponse({ ...response, archivedDamageReportId: 'x' }, org))
+  assert.throws(() => model.mapUndoReturnResponse(response, '2'))
+
+  const now = Date.parse('2026-08-01T20:00:00Z')
+  const entry = (extra = {}) => ({ returnedAt: '2026-08-01T09:00:00Z', ...extra })
+  assert.equal(model.isReturnUndoable(entry(), now), true)
+  assert.equal(model.isReturnUndoable(entry({ returnedAt: '2026-08-01T08:00:00Z' }), now), false)
+  assert.equal(model.isReturnUndoable(entry({ reportedOnly: true }), now), false)
+  assert.equal(model.isReturnUndoable(entry({ correctedByReturnId: bigId }), now), false)
+  assert.equal(model.isReturnUndoable(entry({ correctionReason: 'Falsch' }), now), false)
+})
+
+test('shows the reason the server gives in its problem details', () => {
+  const reason = 'Rückgaben lassen sich nur 12 Stunden lang rückgängig machen.'
+  assert.equal(model.scannerDamageErrorMessage({ statusCode: 409, data: { title: 'Conflict', detail: reason } }), reason)
+  assert.match(model.scannerDamageErrorMessage({ statusCode: 409, data: {} }), /zwischenzeitlich geändert/)
+})

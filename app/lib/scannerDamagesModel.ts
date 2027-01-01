@@ -77,7 +77,34 @@ export const REPAIR_STATUS_LABELS: Record<RepairStatus, string> = {
   resolved: 'Behoben',
 }
 
+/** `total` und `returned` fehlen ohne Zugang zur Aktion */
+export interface LiveScannerAction {
+  id: string
+  title: string
+  icon: string
+  color: string
+  total: number | null
+  returned: number | null
+}
+
+export interface LiveScannerOpenItem {
+  materialId: number
+  name: string
+  category: MaterialCategory
+  location: string
+}
+
+export interface LiveKnownDamage {
+  id: string
+  materialStatus: MaterialStatus
+  issueTags: ReturnIssueTag[]
+  description: string
+}
+
 export interface LiveScannerMaterial {
+  /** Aktionen, für die das Material noch zurück muss; nur beim Nachschlagen gefüllt */
+  actions: LiveScannerAction[]
+  knownDamages: LiveKnownDamage[]
   id: number
   organizationId: string
   parentId: number | null
@@ -178,6 +205,15 @@ export interface LiveCreateReturnResponse {
   returnEntry: LiveMaterialReturn
   material: LiveScannerMaterial
   damageReport: LiveDamageReport | null
+  /** Stand der Aktion nach der Rückgabe */
+  action: LiveScannerAction | null
+}
+
+export interface LiveUndoReturnResponse {
+  material: LiveScannerMaterial
+  /** Stand der Aktion, nachdem die Rückgabe zurückgenommen wurde */
+  action: LiveScannerAction | null
+  archivedDamageReportId: string | null
 }
 
 export interface DamagePhotoUploadPayload {
@@ -370,6 +406,76 @@ function asIssueTags(value: unknown, message: string): ReturnIssueTag[] {
   })
 }
 
+export function mapScannerAction(payload: unknown): LiveScannerAction {
+  const msg = 'Die Aktionsdaten sind ungültig.'
+  const obj = asObject(payload, msg)
+  if (!isBigIntId(obj.id)) throw new Error(msg)
+  const total = obj.total === null || obj.total === undefined ? null : asUint32(obj.total, msg)
+  const returned = obj.returned === null || obj.returned === undefined ? null : asUint32(obj.returned, msg)
+  if ((total === null) !== (returned === null) || (returned ?? 0) > (total ?? 0)) throw new Error(msg)
+  return {
+    id: obj.id,
+    title: asString(obj.title, msg),
+    icon: asString(obj.icon, msg),
+    color: asString(obj.color, msg),
+    total,
+    returned,
+  }
+}
+
+export function mapScannerActionList(payload: unknown, organizationId: string): LiveScannerAction[] {
+  assertOrgId(organizationId)
+  const msg = 'Die Aktionen sind ungültig oder gehören zu einer anderen Organisation.'
+  const obj = asObject(payload, msg)
+  if (obj.organizationId !== organizationId || !Array.isArray(obj.items)) throw new Error(msg)
+  return obj.items.map(mapScannerAction)
+}
+
+export function mapScannerOpenItems(payload: unknown, organizationId: string, actionId: string): LiveScannerOpenItem[] {
+  assertOrgId(organizationId)
+  const msg = 'Das offene Material ist ungültig oder gehört zu einer anderen Aktion.'
+  const obj = asObject(payload, msg)
+  if (obj.organizationId !== organizationId || obj.actionId !== actionId || !Array.isArray(obj.items)) throw new Error(msg)
+  return obj.items.map((raw) => {
+    const item = asObject(raw, msg)
+    const category = asString(item.category, msg)
+    if (!ALLOWED_CATEGORIES.includes(category as MaterialCategory)) throw new Error(msg)
+    return {
+      materialId: asPositiveUint32(item.materialId, msg),
+      name: asString(item.name, msg),
+      category: category as MaterialCategory,
+      location: asString(item.location, msg),
+    }
+  })
+}
+
+function mapKnownDamage(payload: unknown): LiveKnownDamage {
+  const msg = 'Die bekannten Mängel sind ungültig.'
+  const obj = asObject(payload, msg)
+  const status = asString(obj.materialStatus, msg)
+  if (!isBigIntId(obj.id) || !ALLOWED_MATERIAL_STATUSES.includes(status as MaterialStatus)) throw new Error(msg)
+  return {
+    id: obj.id,
+    materialStatus: status as MaterialStatus,
+    issueTags: asIssueTags(obj.issueTags, msg),
+    description: asString(obj.description, msg),
+  }
+}
+
+/** „3 offen“ oder „Alles zurück“; leer, wenn der Stand nicht sichtbar ist */
+export function openItemsText(action: Pick<LiveScannerAction, 'total' | 'returned'>): string {
+  if (action.total === null || action.returned === null) return ''
+  const open = action.total - action.returned
+  return open > 0 ? `${open} offen` : 'Alles zurück'
+}
+
+/** Zweite Zeile der Bestätigung nach einer Rückgabe */
+export function returnProgressText(action: LiveScannerAction | null): string | undefined {
+  if (!action || action.total === null || action.returned === null) return undefined
+  const open = action.total - action.returned
+  return open > 0 ? `Noch ${open} offen` : `${action.title} ist komplett`
+}
+
 export function mapScannerMaterial(payload: unknown, organizationId: string): LiveScannerMaterial {
   assertOrgId(organizationId)
   const msg = 'Die Materialantwort ist ungültig oder gehört zu einer anderen Organisation.'
@@ -405,6 +511,8 @@ export function mapScannerMaterial(payload: unknown, organizationId: string): Li
     revision: asPositiveUint32(obj.revision, msg),
     isContainer: obj.isContainer,
     children,
+    actions: Array.isArray(obj.actions) ? obj.actions.map(mapScannerAction) : [],
+    knownDamages: Array.isArray(obj.knownDamages) ? obj.knownDamages.map(mapKnownDamage) : [],
   }
 }
 
@@ -579,7 +687,36 @@ export function mapCreateReturnResponse(payload: unknown, organizationId: string
     damageReport: obj.damageReport === null || obj.damageReport === undefined
       ? null
       : mapDamageReport(obj.damageReport, organizationId),
+    action: obj.action === null || obj.action === undefined ? null : mapScannerAction(obj.action),
   }
+}
+
+export function mapUndoReturnResponse(payload: unknown, organizationId: string): LiveUndoReturnResponse {
+  assertOrgId(organizationId)
+  const msg = 'Die Antwort zur zurückgenommenen Rückgabe konnte nicht validiert werden.'
+  const obj = asObject(payload, msg)
+  return {
+    material: mapScannerMaterial(obj.material, organizationId),
+    action: obj.action === null || obj.action === undefined ? null : mapScannerAction(obj.action),
+    archivedDamageReportId: asNullableBigIntId(obj.archivedDamageReportId, msg),
+  }
+}
+
+/** Muss zu UndoHours im Backend passen. */
+export const UNDO_WINDOW_MS = 12 * 60 * 60 * 1000
+
+/** Ob eine eigene Rückgabe noch zurückgenommen werden kann. Verbindlich prüft das der Server. */
+export function isReturnUndoable(
+  entry: {
+    returnedAt: string
+    reportedOnly?: boolean
+    correctedByReturnId?: string | null
+    correctionReason?: string | null
+  },
+  now = Date.now(),
+): boolean {
+  return !entry.reportedOnly && !entry.correctedByReturnId && !entry.correctionReason
+    && now - Date.parse(entry.returnedAt) < UNDO_WINDOW_MS
 }
 
 export function scannerDamageErrorMessage(
@@ -589,9 +726,10 @@ export function scannerDamageErrorMessage(
   const failure = error as {
     statusCode?: number
     status?: number
-    data?: { message?: string; code?: string }
+    data?: { detail?: string; message?: string }
   } | null
-  const serverMessage = typeof failure?.data?.message === 'string' ? failure.data.message.trim() : ''
+  const rawMessage = failure?.data?.detail ?? failure?.data?.message
+  const serverMessage = typeof rawMessage === 'string' ? rawMessage.trim() : ''
   const code = failure?.statusCode ?? failure?.status
   switch (code) {
     case 400:
