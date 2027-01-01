@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import UnsavedChangesGuard from '@/components/administration/UnsavedChangesGuard.vue'
 import LegalDocumentForm from '@/components/administration/LegalDocumentForm.vue'
 import BrandingForm from '@/components/administration/BrandingForm.vue'
 import { platformBrandingApi, type PlatformBranding } from '@/services/platformBrandingApi'
@@ -52,42 +52,12 @@ async function load() {
   finally { if (current === controller) loading.value = false }
 }
 
-// Ungespeicherte Texte vor dem Verlassen und Neuladen schützen.
-const confirmOpen = ref(false)
-let pendingAction: (() => void) | null = null
-let leaving = false
-function guard(action: () => void) {
-  if (!dirty.value) return action()
-  pendingAction = action
-  confirmOpen.value = true
-}
-function confirmDiscard() {
-  const action = pendingAction
-  pendingAction = null
-  action?.()
-}
-function guardNavigation(to: { fullPath: string }) {
-  if (leaving || !dirty.value || !context.value) return true
-  guard(() => {
-    leaving = true
-    void navigateTo(to.fullPath)
-  })
-  return false
-}
-onBeforeRouteLeave(guardNavigation)
 // Bereiche von „Inhalte“ behalten ihre Entwürfe, ein anderer Tab verwirft sie.
-onBeforeRouteUpdate(to => to.query.tab === 'inhalte' || guardNavigation(to))
-function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value) event.preventDefault()
-}
+const guard = ref<InstanceType<typeof UnsavedChangesGuard> | null>(null)
 
-onMounted(() => {
-  window.addEventListener('beforeunload', warnBeforeUnload)
-  void load()
-})
+onMounted(load)
 watch(context, () => { void load() })
 onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', warnBeforeUnload)
   controller?.abort()
   controller = undefined
   emit('unsaved', [])
@@ -97,7 +67,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-col gap-4 py-4">
     <div v-if="canView">
-      <Button variant="outline" size="sm" :disabled="loading" @click="guard(load)">Neu laden</Button>
+      <Button variant="outline" size="sm" :disabled="loading" @click="guard?.guard(load)">Neu laden</Button>
     </div>
 
     <div>
@@ -131,12 +101,6 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <ConfirmDialog
-      v-model:open="confirmOpen"
-      title="Änderungen verwerfen?"
-      description="Deine ungespeicherten Änderungen gehen verloren."
-      confirm-label="Verwerfen"
-      @confirm="confirmDiscard"
-    />
+    <UnsavedChangesGuard ref="guard" :dirty="dirty && !!context" :keeps="to => to.query.tab === 'inhalte'" />
   </div>
 </template>

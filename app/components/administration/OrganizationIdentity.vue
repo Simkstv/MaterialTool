@@ -3,7 +3,12 @@ import { computed } from 'vue'
 import { Building2 } from '@lucide/vue'
 import { getOrganizationLogo } from '@/lib/commonVariables'
 
-const props = defineProps<{ name?: string; logoKey?: string | null }>()
+const props = defineProps<{
+  name?: string
+  logoKey?: string | null
+  /** Nennt Screenreadern die Bedeutung, wenn der Name für die ausgewählte Organisation steht. */
+  selected?: boolean
+}>()
 const logo = computed(() => getOrganizationLogo(props.logoKey))
 </script>
 
@@ -14,7 +19,7 @@ const logo = computed(() => getOrganizationLogo(props.logoKey))
       <Building2 v-else class="size-4 text-muted-foreground" aria-hidden="true" />
     </span>
     <span class="truncate font-medium text-foreground">
-      <span class="sr-only">Ausgewählte Organisation: </span>{{ name ?? 'Keine Organisation ausgewählt' }}
+      <span v-if="selected" class="sr-only">Ausgewählte Organisation: </span>{{ name ?? 'Keine Organisation ausgewählt' }}
     </span>
   </span>
 </template>

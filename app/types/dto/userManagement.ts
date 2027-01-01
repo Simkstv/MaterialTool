@@ -12,6 +12,8 @@ export interface ManagedUser {
   isOrganizationAdmin: boolean
   membershipStatus: string | null
   organizations: string
+  /** Rollen in der angefragten Organisation, leer in der plattformweiten Liste. */
+  roles: { id: string; name: string }[]
 }
 export interface ManagedUserPage { items: ManagedUser[]; nextCursor: string | null }
 export interface UserForm { firstName: string; lastName: string; email: string; initialPassword: string; organizationId: string; organizationAdmin: boolean; platformAdmin: boolean }

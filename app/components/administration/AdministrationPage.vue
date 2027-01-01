@@ -58,6 +58,7 @@ const activeSection = computed<string>({
     v-model="activeTab"
     :title="title"
     :tabs="headerTabs"
+    tab-activation="manual"
     :show-back="showBack"
     :parent-label="parentLabel"
     :parent-to="parentTo"
@@ -69,7 +70,7 @@ const activeSection = computed<string>({
 
     <slot name="context" />
 
-    <Tabs v-if="location && location.tab.sections.length > 1" v-model="activeSection" class="min-w-0 shrink-0 pt-4">
+    <Tabs v-if="location && location.tab.sections.length > 1" v-model="activeSection" activation-mode="manual" class="min-w-0 shrink-0 pt-4">
       <div class="scrollbar-hidden -mx-5 overflow-x-auto px-5 md:mx-0 md:px-0">
         <TabsList :aria-label="`Bereiche: ${location.tab.label}`">
           <TabsTrigger v-for="section in location.tab.sections" :key="section.value" :value="section.value">

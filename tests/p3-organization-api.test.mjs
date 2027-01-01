@@ -23,11 +23,20 @@ test('organization detail updates send the original snapshot and never retry wri
   const { api, calls } = setup()
   const expected = { name: 'Old', slug: 'old', description: null }
   const body = { name: 'New', slug: 'new', description: 'Updated', expected }
-  await api.updateDetails('18446744073709551615', body)
+  await api.updateDetails('18446744073709551615', body, 'platform')
   assert.equal(calls[0].url, '/api/platform/organizations/18446744073709551615')
   assert.equal(calls[0].options.method, 'PUT')
   assert.equal(calls[0].options.body, body)
   assert.equal(calls[0].options.retry, 0)
+})
+test('organization admins save through the routes of their own organization', async () => {
+  const { api, calls } = setup()
+  await api.updateDetails('42', {}, 'organization')
+  await api.updateLogo('42', 'encoded', 'organization')
+  await api.updateLogo('42', 'encoded', 'platform')
+  assert.deepEqual(calls.map(call => call.url), [
+    '/api/organizations/42/details', '/api/organizations/42/logo', '/api/platform/organizations/42/logo',
+  ])
 })
 test('module updates send desired and expected state', async () => {
   const { api, calls } = setup()
@@ -42,7 +51,7 @@ test('organization status mutations preserve expected status and all write calls
   const { api, calls } = setup()
   await api.updateStatus('42', 'suspended', 'active')
   await api.create({ name: 'Example' })
-  await api.updateLogo('42', 'encoded')
+  await api.updateLogo('42', 'encoded', 'platform')
   assert.equal(calls[0].options.body.expectedStatus, 'active')
   assert.ok(calls.every(call => call.options.retry === 0))
 })

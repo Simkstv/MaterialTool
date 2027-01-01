@@ -76,12 +76,14 @@ public sealed partial class UserRepository
 
   public Task<CreatedOrganizationDto> UpdateOrganizationDetailsAsync(
     ulong actorId, ulong organizationId, string name, string slug, string? description,
-    OrganizationDetailsSnapshot expected, CancellationToken ct) =>
-    WriteAdmin<CreatedOrganizationDto>(actorId, null, async (c, t) =>
+    OrganizationDetailsSnapshot expected, CancellationToken ct, bool platform = true) =>
+    WriteAdmin<CreatedOrganizationDto>(actorId, platform ? null : organizationId, async (c, t) =>
     {
       var previous = await ReadOrganizationDetailsAsync(c, t, organizationId, ct);
+      // Only platform admins change the slug.
+      if (!platform && slug != previous.Slug) throw Denied();
       if (previous.Name != expected.Name || previous.Slug != expected.Slug || previous.Description != expected.Description)
-        throw AdminError(409, "ORGANIZATION_DETAILS_CONFLICT", "Die Organisationsdaten wurden zwischenzeitlich geändert. Öffne den Dialog erneut.");
+        throw AdminError(409, "ORGANIZATION_DETAILS_CONFLICT", "Die Organisationsdaten wurden zwischenzeitlich geändert. Lade die Seite neu.");
       if (previous.Name == name && previous.Slug == slug && previous.Description == description)
         return previous;
       try

@@ -102,6 +102,7 @@ const passwordConfirmation = loadTs('../app/lib/passwordConfirmation.ts', { '@/l
 
 function middleware({ signedIn = true, permission = true, moduleEnabled = true, confirmed = false, frontendOnly = false, pendingJoin = null } = {}) {
   return loadTs('../app/middleware/access.global.ts', {
+    '@/lib/administrationTabs': { platformOrganizationPath: id => `/toolverwaltung/organisationen/${id}` },
     '@/lib/accessMap': { isProtectedPath: path => /^\/(cookbook|tasks)/.test(path), getModulePath: path => path === '/tasks' ? '/actions' : path },
     '@/lib/homePath': homePath,
     '@/lib/passwordConfirmation': passwordConfirmation,
@@ -164,6 +165,13 @@ test('administration opens only after the password was confirmed', async () => {
   assert.equal(await middleware()(page), undefined)
   assert.equal(await middleware({ confirmed: true })(page), admin.fullPath)
   await assert.rejects(middleware({ moduleEnabled: false, confirmed: true })({ path: '/cookbook/1/print' }), { statusCode: 403 })
+})
+
+test('the earlier address of a foreign organization leads to the Tool-Verwaltung, for tool admins only', async () => {
+  const to = { path: '/admin', fullPath: '/admin?tab=mitglieder&organizationId=7', query: { tab: 'mitglieder', organizationId: '7' } }
+  const page = '/toolverwaltung/organisationen/7'
+  assert.equal(await middleware({ confirmed: true })(to), `${page}?tab=mitglieder`)
+  assert.equal(await middleware({ confirmed: true, permission: path => path !== page })(to), undefined)
 })
 
 test('frontend module catalog matches persisted server flags', () => {

@@ -1,7 +1,8 @@
 import type { Component } from 'vue'
 
-import { Building2, Database, FileText, History, Settings, Shield, UserPlus, Users } from '@lucide/vue'
+import { Blocks, Building2, Database, FileText, History, Settings, Shield, UserPlus, Users } from '@lucide/vue'
 
+import type { OrganizationStatus } from '../types/dto/organizationCreation'
 import type { OrganizationModuleKey } from './organizationModules'
 import { legalDocumentKeys, legalDocuments } from './legalDocuments'
 
@@ -97,6 +98,31 @@ export const platformAdministration: AdministrationArea = {
     single('system', 'System', Settings, '/toolverwaltung/ToolAdministration'),
     single('protokoll', 'Protokoll', History, '/toolverwaltung/AuditLog'),
   ],
+}
+
+export const organizationStatusLabels: Record<OrganizationStatus, string> = {
+  active: 'Aktiv', suspended: 'Gesperrt', archived: 'Archiviert',
+}
+
+/** Einziger Zugang zu Organisationen, in denen ein Tool-Admin nicht Mitglied ist. */
+export function platformOrganizationPath(organizationId: string): string {
+  return `/toolverwaltung/organisationen/${encodeURIComponent(organizationId)}`
+}
+
+/** Eine Organisation in der Tool-Verwaltung. Module und Mitglieder verlangen im Backend eine aktive Organisation. */
+export function platformOrganizationAdministration(active: boolean): AdministrationArea {
+  return {
+    tabs: [
+      single('daten', 'Organisationsdaten', Building2, '/toolverwaltung/StammAdministration'),
+      ...(active
+        ? [
+            single('module', 'Module', Blocks, '/toolverwaltung/OrganizationManagement'),
+            single('mitglieder', 'Mitglieder', Users, '/toolverwaltung/OrganizationManagement'),
+          ]
+        : []),
+      single('protokoll', 'Protokoll', History, '/toolverwaltung/AuditLog'),
+    ],
+  }
 }
 
 /** Nur freigegebene Bereiche; Tabs ohne freigegebenen Bereich entfallen ganz. */

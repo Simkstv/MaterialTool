@@ -9,7 +9,9 @@ export interface AccessRule {
   permissions: string[]
   mode?: 'all' | 'any'
   requiredOrganizationRole?: 'OrganizationAdmin'
+  /** Gilt auch für Tool-Admins, aber nur in der ausgewählten Organisation. */
   allowPlatformAdmin?: boolean
+  requiredPlatformRole?: 'PlatformAdmin'
   /** Zugriff, sobald mindestens eine dieser Routen freigegeben ist. */
   anyOfRoutes?: string[]
 }
@@ -32,7 +34,8 @@ export type AccessMapEntry = {
 )
 
 // The organization user-management API authorizes the actual system admin
-// role, not just User.view. Platform admins can manage organizations globally.
+// role, not just User.view. Platform admins manage other organizations only
+// below /toolverwaltung/organisationen.
 const organizationAdminRule: AccessRule = {
   scope: 'organization',
   permissions: [],
@@ -80,6 +83,8 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/admin/UserManagement': organizationAdminRule,
   '/admin/AccountRequests': organizationAdminRule,
   '/admin/Roles': organizationAdminRule,
+  // Kein eigener Tab: Name, Beschreibung und Bild im Tab „Organisation“ ändern.
+  '/admin/OrganizationDetails': organizationAdminRule,
   '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 
@@ -112,6 +117,13 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   '/toolverwaltung/StammAdministration': {
     scope: 'platform',
     permissions: ['Organization.view'],
+  },
+
+  // Module und Mitglieder beliebiger Organisationen; das Backend verlangt die Rolle selbst.
+  '/toolverwaltung/OrganizationManagement': {
+    scope: 'platform',
+    permissions: ['Organization.view'],
+    requiredPlatformRole: 'PlatformAdmin',
   },
 
   '/toolverwaltung/AccountRequests': {
@@ -147,6 +159,10 @@ const normalizedAccessMap = new Map(
 // A print route additionally requires the dedicated Cookbook.print permission.
 const dynamicAccessRules: { pattern: RegExp; rule: AccessRule }[] = [
   { pattern: /^\/actions\/[^/]+$/, rule: actionMembershipRule },
+  {
+    pattern: /^\/toolverwaltung\/organisationen\/[^/]+$/,
+    rule: { scope: 'platform', permissions: ['Organization.view'] },
+  },
   {
     pattern: /^\/cookbook\/[^/]+\/print$/,
     rule: { scope: 'organization', permissions: ['Cookbook.view', 'Cookbook.print'] },

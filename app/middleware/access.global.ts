@@ -1,4 +1,5 @@
 import { ACTION_JOIN_PATH, readPendingActionJoin } from '@/lib/actionJoinLink'
+import { platformOrganizationPath } from '@/lib/administrationTabs'
 import { getModulePath, isProtectedPath } from '@/lib/accessMap'
 import { HOME_ROUTE, isHomeRoute, resolveHomePath } from '@/lib/homePath'
 import {
@@ -70,6 +71,12 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
       return navigateTo(ACTION_JOIN_PATH, { replace: true })
     }
     return navigateTo(resolveHomePath(canOpen))
+  }
+
+  // Frühere Adresse für Mitglieder anderer Organisationen; ohne Zugriff auf die Tool-Verwaltung zählt nur die gewählte.
+  if (to.path === '/admin' && typeof to.query.organizationId === 'string') {
+    const target = platformOrganizationPath(to.query.organizationId)
+    if (canOpen(target)) return navigateTo(`${target}?tab=mitglieder`, { replace: true })
   }
 
   // Berechtigungen überprüfen
