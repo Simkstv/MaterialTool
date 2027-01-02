@@ -1,5 +1,6 @@
 import { globSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -78,7 +79,7 @@ test('backend source guards enforce authorization, scope, bounded queries and sa
 })
 
 test('every action the backend writes has a German label', () => {
-  const root = new URL('..', import.meta.url).pathname
+  const root = fileURLToPath(new URL('..', import.meta.url))
   const source = globSync('backend/{Controllers,services,Repositories}/**/*.cs', { cwd: root })
     .concat(globSync('backend/sql/migrations/*.sql', { cwd: root })).map(file => read('../' + file)).join('\n')
   const permissions = new Set([...read('../backend/sql/materialtool.sql')
