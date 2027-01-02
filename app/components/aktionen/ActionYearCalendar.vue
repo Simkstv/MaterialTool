@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="-mx-1 flex flex-col gap-6 pb-36 md:mx-0 md:gap-10 md:pb-12">
+  <div class="-mx-1 flex flex-col gap-8 pb-36 md:mx-0 md:gap-10 md:pb-12">
     <div
       v-for="group in visibleYearGroups"
       :key="group.year"
@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
       <!-- Mobil bei Suche oder Filter: jeder Treffer einzeln mit seinem Monat -->
       <div
         v-if="showHitsOnly"
-        class="grid grid-cols-2 gap-x-3 gap-y-3.5"
+        class="grid grid-cols-2 gap-x-3 gap-y-8"
       >
         <template
           v-for="cell in group.months"
@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
       <!-- Monatsraster: mobil 2 Spalten, am Desktop 4 -->
       <div
         v-else
-        class="isolate grid grid-cols-2 gap-x-3 gap-y-3.5 md:gap-x-4 md:gap-y-5 lg:grid-cols-4"
+        class="isolate grid grid-cols-2 gap-x-3 gap-y-8 md:gap-x-4 lg:grid-cols-4"
       >
         <section
           v-for="cell in group.months"
