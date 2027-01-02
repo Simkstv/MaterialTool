@@ -81,6 +81,17 @@ public static class ActionTaskRules
   // von Hand gesetzt geht aber vor.
   public static bool CanSetDone(string key) => key is "material" or "return" or "print";
 
+  // Selbst angelegte Aufgaben löscht nur der betroffene Arbeitskreis, wer sie angelegt hat oder die AK-Leitung.
+  public static bool CanDelete(bool isCreator, bool isInWorkgroup, bool managesAction) =>
+    isCreator || isInWorkgroup || managesAction;
+
+  // Hat die AK-Leitung kein aktives Mitglied, springen Administratoren ein.
+  public static bool ManagesAction(IReadOnlyList<TaskWorkgroup> workgroups, bool isAdministrator)
+  {
+    var lead = workgroups.Where(w => w.Kind == "lead" && w.ActiveMembers > 0).ToList();
+    return lead.Count > 0 ? lead.Any(w => w.HasActor) : isAdministrator;
+  }
+
   public static DateOnly Today(DateTimeOffset now) =>
     DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, Berlin).DateTime);
 

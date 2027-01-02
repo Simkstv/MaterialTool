@@ -148,6 +148,22 @@ Equal(false, (await Feed(reader)).Contains("Schaden"), "Schaden ohne Zuständigk
 await Run("UPDATE damage_reports SET archived_at = CURRENT_TIMESTAMP(6) WHERE id = @0", damage);
 Equal("", await Feed(ben), "zurückgenommener Schaden");
 
+// Löschen dürfen nur der betroffene AK, wer die Aufgabe angelegt hat und die AK-Leitung.
+var crew = await actions.CreateWorkgroupAsync(miriam, org, campId, new("AK Aufbau", "users", "custom", [reader], null, null, null, false));
+async Task<(string Shown, string Result)> Delete(ulong user)
+{
+  var task = await actions.CreateTaskAsync(ben, org, campId, new("Zelte zählen", false, null, null, null, null, ulong.Parse(crew.Id), true));
+  var shown = (await actions.GetTaskOverviewAsync(user, org, campId)).Items.Single(i => i.Id == $"custom:{task.Id}").CanDelete;
+  var result = await Code(() => actions.ArchiveTaskAsync(user, org, campId, ulong.Parse(task.Id), task.Revision));
+  if (result != "ok") await actions.ArchiveTaskAsync(ben, org, campId, ulong.Parse(task.Id), task.Revision);
+  return (shown ? "ja" : "nein", result);
+}
+Equal(("ja", "ok"), await Delete(reader), "AK-Mitglied löscht");
+Equal(("ja", "ok"), await Delete(ben), "Ersteller löscht");
+Equal(("ja", "ok"), await Delete(miriam), "AK-Leitung löscht");
+Equal(("nein", "ACTION_TASK_DELETE_FORBIDDEN"), await Delete(cara), "andere löschen nicht");
+await Clear(ben);
+
 await actions.ArchiveAsync(miriam, org, campId, await Revision());
 Equal("personal/archive: Sommerlager wurde archiviert | Von Miriam", await Feed(ben), "Archivierung");
 await Clear(ben);

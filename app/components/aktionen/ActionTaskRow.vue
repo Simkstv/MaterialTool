@@ -38,7 +38,7 @@ interface TaskMenuItem {
 
 const menuItems = computed<TaskMenuItem[]>(() => {
   if (isCustom.value) {
-    return props.task.canEdit ? [{ label: 'Löschen', select: () => emit('remove'), destructive: true }] : []
+    return props.task.canDelete ? [{ label: 'Löschen', select: () => emit('remove'), destructive: true }] : []
   }
   return [
     isDone.value

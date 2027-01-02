@@ -23,6 +23,7 @@ public sealed record TaskItemDto(
   string Link,
   uint? Revision,
   bool CanEdit,
+  bool CanDelete,
   bool IsManual
 );
 
