@@ -8,10 +8,12 @@ import InboxDrawer from '@/components/inbox/InboxDrawer.vue'
 import ProgressRing from '@/components/inbox/ProgressRing.vue'
 import TaskCount from '@/components/inbox/TaskCount.vue'
 import { Button } from '@/components/ui/button'
+import { useActionReading } from '@/composables/useActionReading'
 import { useActionTaskList } from '@/composables/useActionTaskList'
 
 /** Stand der Aufgaben als Button im Kopf der Aktion; öffnet die ganze Liste. */
 const { counts, success, dismissSuccess } = useActionTaskList()
+const { isReadOnly } = useActionReading()
 const isMobile = useMediaQuery('(max-width: 767px)')
 const open = ref(false)
 const isDone = computed(() => counts.value.done === counts.value.total)
@@ -38,6 +40,7 @@ const label = computed(() => `Aufgaben, ${counts.value.done} von ${counts.value.
       </ProgressRing>
     </Button>
     <Button
+      v-if="!isReadOnly"
       type="button"
       variant="outline"
       size="sm"

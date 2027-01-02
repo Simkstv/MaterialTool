@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, onScopeDisp
 import {
   CalendarDays,
   CheckCircle2,
+  Eye,
   LayoutGrid,
   MoreHorizontal,
   Package,
@@ -20,6 +21,7 @@ import ActionAppearancePicker from '@/components/aktionen/ActionAppearancePicker
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
 import ActionReadyCelebration from '@/components/aktionen/ActionReadyCelebration.vue'
 import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
+import ActionReadBar from '@/components/aktionen/ActionReadBar.vue'
 import ActionShareModal from '@/components/aktionen/ActionShareModal.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionTasksDrawer from '@/components/aktionen/ActionTasksDrawer.vue'
@@ -30,9 +32,10 @@ import MobileMenu from '@/components/common/MobileMenu.vue'
 import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { useActionPlaner } from '@/composables/useActionPlaner'
+import { provideActionReading } from '@/composables/useActionReading'
 import { provideActionTaskList, TASK_TARGET_DELAY_MS } from '@/composables/useActionTaskList'
 import { useActionStickers } from '@/composables/useActionStickers'
-import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
+import { memberToPersonOption, useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useDemoActionModules } from '@/composables/useDemoActionModules'
 import { useDemoInbox } from '@/composables/useDemoInbox'
@@ -165,10 +168,10 @@ const matchedMockAction = computed(() =>
 const liveDetailState = ref(emptyActionDetailState())
 const isLiveLoading = computed(() => !frontendOnly && (liveDetailState.value.status === 'idle' || liveDetailState.value.status === 'loading'))
 const isLiveError = computed(() => !frontendOnly && liveDetailState.value.status === 'error')
-const isAccessRequired = computed(() => isLiveError.value && liveDetailState.value.accessRequired === true)
 const joinModalOpen = ref(false)
 const shareModalOpen = ref(false)
 const detail = computed<ActionDetailApiDto | null>(() => (!frontendOnly ? liveDetailState.value.item : null))
+const isReadOnly = computed(() => !frontendOnly && (detail.value ?? knownAction)?.canAccess === false)
 const isSavingAction = ref(false)
 const isMutatingChild = ref(false)
 let isApplyingRemote = false
@@ -203,6 +206,13 @@ const detailRealtimeTarget = computed(() => {
   const ctx = detailContext.value
   if (!ctx) return null
   return { organizationId: ctx.organizationId }
+})
+
+const { hasJoinRequest, isSaving: isSavingRequest, requestJoin, withdrawRequest } = provideActionReading({
+  isReadOnly,
+  hasJoinRequest: computed(() => detail.value?.hasJoinRequest === true),
+  context: detailContext,
+  reload: () => detailSession.load({ silent: true }),
 })
 
 function hasDirtyHeaderOrSettings(): boolean {
@@ -459,6 +469,7 @@ watch(recipesPrintOpen, (open) => {
 
 /** Nebenbei gemerkt: Ein Fehler darf das Drucken nicht stören, die Aufgabe bleibt dann offen. */
 function markRecipesPrinted() {
+  if (isReadOnly.value) return
   const ctx = detailContext.value
   if (ctx) void actionApi.setAutoTaskStatus(ctx.organizationId, ctx.actionId, 'print', 'done').catch(() => {})
   else if (import.meta.dev && frontendOnly) demoInbox.setTaskDone(`auto:${actionId.value}:print`, true)
@@ -1031,6 +1042,10 @@ async function handleUpdateMaterialItemQuantity(item: ActionMaterialItemApiDto, 
 }
 
 function handleOpenPlanerBlock(blockId: string) {
+  if (isReadOnly.value) {
+    activeTab.value = 'calendar'
+    return
+  }
   router.replace({
     query: {
       ...route.query,
@@ -1073,6 +1088,45 @@ const participantsDraft = reactive({
 })
 const canManagePeople = computed(() => frontendOnly || detail.value?.canManagePeople === true)
 const canShare = computed(() => detail.value?.canManagePeople === true)
+
+const joinRequests = computed(() => (detail.value?.joinRequestUserIds ?? [])
+  .flatMap(id => detail.value?.organizationMembers.find(member => member.id === id) ?? [])
+  .map(memberToPersonOption))
+
+async function answerJoinRequest(operation: (organizationId: string, actionId: string) => Promise<void>, message: string) {
+  const ctx = detailContext.value
+  if (!ctx || isMutatingChild.value) return
+  isMutatingChild.value = true
+  try {
+    await operation(ctx.organizationId, ctx.actionId)
+    toast.success(message)
+  }
+  catch (error) {
+    toast.error(formatActionApiError(error, 'Die Anfrage konnte nicht beantwortet werden.'))
+  }
+  finally {
+    await detailSession.load({ silent: true })
+    isMutatingChild.value = false
+  }
+}
+
+function requesterName(personId: string) {
+  return joinRequests.value.find(person => person.id === personId)?.name ?? 'Die Person'
+}
+
+function handleAcceptRequest({ personId, workgroupId }: { personId: string, workgroupId: string | null }) {
+  void answerJoinRequest(
+    (organizationId, id) => actionApi.acceptJoinRequest(organizationId, id, personId, workgroupId),
+    `${requesterName(personId)} ist jetzt dabei`,
+  )
+}
+
+function handleDeclineRequest(personId: string) {
+  void answerJoinRequest(
+    (organizationId, id) => actionApi.declineJoinRequest(organizationId, id, personId),
+    `Anfrage von ${requesterName(personId)} abgelehnt`,
+  )
+}
 
 /** Änderungen an der AK-Leitung können die eigenen Rechte ändern: Stand vom Server neu laden */
 function refreshAfterLeadChange(...groups: ActionWorkgroupApiDto[]) {
@@ -1325,11 +1379,13 @@ const hiddenParticipantsTabs = useScopedFeatureStorage<string[]>('action-partici
 
 const enabledTabs = computed(() => [
   ...moduleKeysToTabValues(enabledModules.value),
-  ...(hiddenParticipantsTabs.value.includes(actionId.value) ? [] : [PARTICIPANTS_TAB]),
+  ...(isReadOnly.value || hiddenParticipantsTabs.value.includes(actionId.value) ? [] : [PARTICIPANTS_TAB]),
 ])
 
 const tabs = computed(() =>
-  ALL_TABS.filter(tab => !tab.removable || enabledTabs.value.includes(tab.value)),
+  ALL_TABS
+    .filter(tab => !tab.removable || enabledTabs.value.includes(tab.value))
+    .map(tab => ({ ...tab, removable: tab.removable && !isReadOnly.value })),
 )
 
 const availableModuleTabs = computed(() =>
@@ -1411,6 +1467,10 @@ function openTask(task: ActionTask) {
 
 /** Bringt genau dorthin, wo sich die Aufgabe erledigen lässt. Erledigtes öffnet nur den Tab. */
 function openTaskPlace(taskKey: string | null, linkTab: string | null, isDone = false) {
+  if (isReadOnly.value) {
+    if (linkTab && enabledTabs.value.includes(linkTab)) activeTab.value = linkTab
+    return
+  }
   if (taskKey === 'location') {
     settingsFocus.value = 'location'
     openSettingsModal()
@@ -1442,6 +1502,7 @@ const { taskTarget, readyCelebration, isActionReady, reload: reloadTasks } = pro
     return startDate && endDate ? { startDate, endDate } : null
   }),
   context: detailContext,
+  isReadOnly,
   openTask,
   onTaskCreated() {
     const { item } = liveDetailState.value
@@ -1521,7 +1582,7 @@ watch(activeTab, (tab) => {
     <PageHeader
       v-model="activeTab"
       :title="actionTitle || 'Aktion'"
-      :tabs="isAccessRequired ? [] : tabs"
+      :tabs="tabs"
       show-back
       sticky-tab-nav
       back-label="Zurück zu allen Aktionen"
@@ -1532,7 +1593,7 @@ watch(activeTab, (tab) => {
       @back="router.push('/actions')"
       @remove-tab="handleRemoveTab"
     >
-      <template v-if="!isAccessRequired" #tabs-append>
+      <template v-if="!isReadOnly" #tabs-append>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <Button
@@ -1571,6 +1632,7 @@ watch(activeTab, (tab) => {
           v-model:icon="actionIcon"
           v-model:color="actionColor"
           trigger-transition-name="action-hero-icon"
+          :readonly="isReadOnly"
         />
       </template>
 
@@ -1581,9 +1643,11 @@ watch(activeTab, (tab) => {
           </h1>
           <span
             aria-hidden="true"
-            class="invisible col-start-1 row-start-1 truncate pr-1.5 text-base font-semibold leading-6 whitespace-pre md:text-2xl md:leading-8"
+            :class="cn('col-start-1 row-start-1 truncate pr-1.5 text-base font-semibold leading-6 whitespace-pre md:text-2xl md:leading-8', !isReadOnly && 'invisible')"
+            :style="isReadOnly ? { viewTransitionName: 'action-hero-title' } : undefined"
           >{{ titleDraft || 'Aktionsname …' }}</span>
           <Input
+            v-if="!isReadOnly"
             id="action-title-input"
             v-model="titleDraft"
             name="action-title"
@@ -1601,7 +1665,7 @@ watch(activeTab, (tab) => {
         </div>
       </template>
 
-      <template v-if="!isAccessRequired" #title-suffix>
+      <template #title-suffix>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -1620,8 +1684,26 @@ watch(activeTab, (tab) => {
         </Button>
       </template>
 
-      <template v-if="!isAccessRequired" #actions>
+      <template #actions>
         <ActionTasksDrawer />
+
+        <div v-if="isReadOnly" class="hidden items-center gap-2 md:flex">
+          <span class="mr-1 flex items-center gap-1.5 text-sm leading-5 text-muted-foreground" role="status">
+            <Eye class="size-4" aria-hidden="true" />
+            {{ hasJoinRequest ? 'Anfrage gesendet' : 'Nur lesen' }}
+          </span>
+          <Button v-if="hasJoinRequest" variant="outline" size="sm" :disabled="isSavingRequest" @click="withdrawRequest">
+            Zurückziehen
+          </Button>
+          <template v-else>
+            <Button variant="outline" size="sm" @click="joinModalOpen = true">
+              Mit Code beitreten
+            </Button>
+            <Button size="sm" :disabled="isSavingRequest || !detail" @click="requestJoin">
+              Beitritt anfragen
+            </Button>
+          </template>
+        </div>
 
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
@@ -1638,13 +1720,16 @@ watch(activeTab, (tab) => {
             <MobileMenuItem v-if="canShare" @select="shareModalOpen = true">
               Aktion teilen
             </MobileMenuItem>
+            <MobileMenuItem v-if="isReadOnly" @select="joinModalOpen = true">
+              Mit Code beitreten
+            </MobileMenuItem>
             <MobileMenuItem @select="recipesPrintOpen = true">
               Rezepte drucken
             </MobileMenuItem>
             <MobileMenuItem @select="toggleFavoriteAction(currentActionShortcut)">
               {{ isCurrentFavorite ? 'Aus Favoriten entfernen' : 'Als Favorit merken' }}
             </MobileMenuItem>
-            <MobileMenuItem :disabled="!frontendOnly && !detail" @select="openSettingsModal">
+            <MobileMenuItem v-if="!isReadOnly" :disabled="!frontendOnly && !detail" @select="openSettingsModal">
               Einstellungen
             </MobileMenuItem>
           </MobileMenu>
@@ -1662,6 +1747,7 @@ watch(activeTab, (tab) => {
         </Button>
 
         <Button
+          v-if="!isReadOnly"
           variant="outline"
           size="icon-sm"
           class="hidden md:inline-flex"
@@ -1685,14 +1771,6 @@ watch(activeTab, (tab) => {
         <Skeleton class="h-40 w-full rounded-xl" />
         <Skeleton class="h-56 w-full rounded-xl lg:col-span-2" />
       </div>
-
-      <EmptyState
-        v-else-if="isAccessRequired"
-        title="Du bist noch nicht Teil dieser Aktion"
-        description="Mit dem Code der AK-Leitung kannst du beitreten."
-        action-label="Code eingeben"
-        @action="joinModalOpen = true"
-      />
 
       <EmptyState
         v-else-if="isLiveError"
@@ -1722,7 +1800,11 @@ watch(activeTab, (tab) => {
               :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
               :is-uploading-attachment="isUploadingAttachment"
               :can-manage-people="canManagePeople"
+              :join-requests="joinRequests"
+              :is-answering-request="isMutatingChild"
               :create-live-workgroup="handleCreateWorkgroup"
+              @accept-request="handleAcceptRequest"
+              @decline-request="handleDeclineRequest"
               @edit-card="stickerModalOpen = true"
               @update-workgroup="handleUpdateWorkgroup"
               @delete-workgroup="handleDeleteWorkgroupById"
@@ -1892,6 +1974,13 @@ watch(activeTab, (tab) => {
         </TabsContent>
       </template>
     </PageHeader>
+
+    <div
+      v-if="isReadOnly && detail"
+      class="-mx-5 flex shrink-0 border-t border-border bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+    >
+      <ActionReadBar />
+    </div>
 
     <!-- Action Card Design Modal (stickers, icon, color) -->
     <ActionStickerModal

@@ -7,6 +7,7 @@ import {
   formatActionApiError,
   formatActionJoinCode,
   listActionPeople,
+  mapActionDetail,
   mapActionSummary,
   toActionItem,
 } from '../app/lib/actionsApiModel.ts'
@@ -51,18 +52,31 @@ test('losing access also closes an already loaded action', async () => {
   await session.load({ silent: true })
   assert.equal(states.at(-1).status, 'error')
   assert.equal(states.at(-1).item, null)
-  assert.equal(states.at(-1).accessRequired, true)
+})
+
+test('join requests are mapped and missing for an older backend', () => {
+  const lists = { participantMembers: [], workgroups: [], tasks: [], notes: [], attachments: [], materialItems: [], organizationMembers: [] }
+  const detail = mapActionDetail({ ...summary, ...lists, canAccess: false, hasJoinRequest: true, joinRequestUserIds: ['18446744073709551615'] }, '1')
+  assert.equal(detail.canAccess, false)
+  assert.equal(detail.hasJoinRequest, true)
+  assert.deepEqual(detail.joinRequestUserIds, ['18446744073709551615'])
+  const older = mapActionDetail({ ...summary, ...lists }, '1')
+  assert.equal(older.hasJoinRequest, false)
+  assert.deepEqual(older.joinRequestUserIds, [])
 })
 
 test('every backend method for a single action runs through the access gate', async () => {
-  for (const file of ['ActionRepository.cs', 'ActionRepository.JoinCode.cs', 'ActionRepository.People.cs', 'ActionPlannerRepository.cs']) {
+  // Wer nicht dabei ist, darf nur lesen und den eigenen Beitritt anfragen.
+  const readable = ['GetByIdAsync', 'GetPlannerAsync', 'RequestJoinAsync', 'WithdrawJoinRequestAsync']
+  for (const file of ['ActionRepository.cs', 'ActionRepository.JoinCode.cs', 'ActionRepository.JoinRequests.cs', 'ActionRepository.People.cs', 'ActionPlannerRepository.cs']) {
     const source = await read(`backend/Repositories/${file}`)
     const methods = source.split(/\n {2}public Task/).slice(1)
     assert.ok(methods.length > 0)
     for (const method of methods) {
       const signature = method.slice(0, method.indexOf('=>'))
       if (!signature.includes('ulong actionId') || signature.includes('JoinWithCodeAsync')) continue
-      assert.match(method.slice(signature.length), /^=>\s+ExecuteForActionAsync/, `${file}: ${signature.slice(0, 80)}`)
+      const gate = readable.some(name => signature.includes(`${name}(`)) ? /^=>\s+ExecuteForReadingAsync/ : /^=>\s+ExecuteForActionAsync/
+      assert.match(method.slice(signature.length), gate, `${file}: ${signature.slice(0, 80)}`)
     }
   }
 })

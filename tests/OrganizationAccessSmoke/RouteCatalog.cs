@@ -117,17 +117,22 @@ internal static partial class Smoke
       new("DELETE", "damages/{damageId}", "Damage.view+Damage.delete", null, rev),
 
       new("GET", "actions", AnyMember), new("POST", "actions", AnyMember, ActionBody("Neue Aktion")),
-      new("GET", "actions/{actionId}", ActionPerson), new("PUT", "actions/{actionId}", ActionPerson, ActionBody("Lager neu", 1)),
+      // Lesen dürfen alle Mitglieder, ohne Zugang aber nur gekürzt.
+      new("GET", "actions/{actionId}", AnyMember), new("PUT", "actions/{actionId}", ActionPerson, ActionBody("Lager neu", 1)),
       new("GET", "actions/{actionId}/join-code", ActionLead), new("POST", "actions/{actionId}/join-code", ActionLead, new { }),
       new("DELETE", "actions/{actionId}/join-code", ActionLead),
       // Beitreten ist der Weg für alle, die noch nicht dabei sind; ohne richtigen Code endet er mit einer Ablehnung.
       new("POST", "actions/{actionId}/join", AnyMember, new { code = "ABCDEFGH" }),
+      new("POST", "actions/{actionId}/join-request", AnyMember, new { }), new("DELETE", "actions/{actionId}/join-request", AnyMember),
+      // Ohne offene Anfrage enden sie mit einer Ablehnung.
+      new("POST", "actions/{actionId}/join-requests/{personId}/accept", ActionLead, new { workgroupId = (string?)null }),
+      new("DELETE", "actions/{actionId}/join-requests/{personId}", ActionLead),
       new("PUT", "actions/{actionId}/people/{personId}", ActionLead, new { lead = true }),
       new("DELETE", "actions/{actionId}/people/{personId}", ActionLead),
       new("POST", "actions/{actionId}/workgroups", ActionLead, new { name = "Küche", icon = "users", kind = "custom" }),
       new("PUT", "actions/{actionId}/workgroups/{workgroupId}", ActionLead, new { name = "Technik", icon = "users", kind = "custom", revision = 1 }),
       new("PUT", "actions/{actionId}/workgroups/{workgroupId}/members", ActionLead, new { memberIds = Array.Empty<string>(), revision = 1 }),
-      new("GET", "actions/{actionId}/tasks", ActionPerson), new("POST", "actions/{actionId}/tasks", ActionPerson, new { title = "Packen", isDone = false }),
+      new("GET", "actions/{actionId}/tasks", AnyMember), new("POST", "actions/{actionId}/tasks", ActionPerson, new { title = "Packen", isDone = false }),
       new("PUT", "actions/{actionId}/tasks/{taskId}", ActionPerson, new { title = "Packen", isDone = true, revision = 1 }),
       new("PUT", "actions/{actionId}/auto-tasks/{taskKey}", ActionPerson, new { status = "done" }),
       new("POST", "actions/{actionId}/notes", ActionPerson, new { title = "Notiz", body = "Text", isPinned = false }),
@@ -137,7 +142,7 @@ internal static partial class Smoke
       new("POST", "actions/{actionId}/materials", ActionPerson, new { materialId = Number(ids["spareId"]), quantity = 1 }),
       new("PUT", "actions/{actionId}/materials/{itemId}", ActionPerson, new { materialId = material, quantity = 1, revision = 1 }),
 
-      new("GET", "actions/{actionId}/planner", ActionPerson), new("GET", "actions/{actionId}/planner/people", ActionPerson),
+      new("GET", "actions/{actionId}/planner", AnyMember), new("GET", "actions/{actionId}/planner/people", ActionPerson),
       new("GET", "actions/{actionId}/planner/availability", ActionPerson, null, days),
       new("PUT", "actions/{actionId}/planner/days/{date}", ActionPerson, new { isDone = true }),
       new("POST", "actions/{actionId}/planner/blocks", ActionPerson, Block(null)),

@@ -12,13 +12,5 @@ export function useActionJoin() {
     joinTarget.value = null
   }
 
-  /** In der Capture-Phase, damit der Link gar nicht erst navigiert */
-  function interceptLockedAction(event: MouseEvent, action: ActionItem) {
-    if (action.canAccess !== false) return
-    event.preventDefault()
-    event.stopPropagation()
-    requestJoin(action)
-  }
-
-  return { joinTarget, requestJoin, clearJoinTarget, interceptLockedAction }
+  return { joinTarget, requestJoin, clearJoinTarget }
 }

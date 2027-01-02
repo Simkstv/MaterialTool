@@ -20,13 +20,17 @@ const props = withDefaults(defineProps<{
   triggerTransitionName?: string
   align?: 'start' | 'center' | 'end'
   sideOffset?: number
+  /** Icon und Farbe nur zeigen */
+  readonly?: boolean
 }>(), {
   triggerTransitionName: undefined,
   align: 'start',
   sideOffset: 6,
+  readonly: false,
 })
 
 const open = ref(false)
+const badgeClass = 'flex size-6 shrink-0 items-center justify-center rounded-md md:size-8 md:rounded-lg'
 
 const activeColorConfig = computed(() => getActionColorConfig(color.value))
 const activeIconComponent = computed(() => getActionIconComponent(icon.value))
@@ -36,7 +40,16 @@ const activeIconLabel = computed(
 </script>
 
 <template>
+  <span
+    v-if="props.readonly"
+    :class="cn(badgeClass, activeColorConfig.badgeClass)"
+    :style="props.triggerTransitionName ? { viewTransitionName: props.triggerTransitionName } : undefined"
+  >
+    <component :is="activeIconComponent" class="size-3.5 shrink-0 md:size-4" aria-hidden="true" />
+  </span>
+
   <ResponsivePopover
+    v-else
     v-model:open="open"
     title="Icon & Farbe"
     description="Wähle eine Farbe und ein passendes Icon für diese Aktion."
@@ -56,7 +69,8 @@ const activeIconLabel = computed(
           :aria-label="`Icon und Farbe ändern (${activeIconLabel}, ${activeColorConfig.label})`"
           title="Icon und Farbe ändern"
           :class="cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-md transition-[color,background-color,box-shadow,transform] duration-150 ease-out hover:ring-2 hover:ring-ring/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95 md:size-8 md:rounded-lg',
+            badgeClass,
+            'transition-[color,background-color,box-shadow,transform] duration-150 ease-out hover:ring-2 hover:ring-ring/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95',
             activeColorConfig.badgeClass,
             open && 'ring-2 ring-ring/50',
           )"

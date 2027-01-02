@@ -14,6 +14,8 @@ import { cn } from '@/lib/utils'
 const props = defineProps<{
   task: ActionTask
   variant: InboxVariant
+  /** Nur ansehen: weder abhaken noch öffnen */
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -27,6 +29,8 @@ const emit = defineEmits<{
 }>()
 
 const isCustom = computed(() => props.task.kind === 'custom')
+const isLink = computed(() => !isCustom.value && !props.readonly)
+const canToggle = computed(() => props.task.canEdit && !props.readonly)
 const isDone = computed(() => props.task.status === 'done')
 const isMobile = computed(() => props.variant === 'mobile')
 const statusLine = computed(() => formatTaskStatusLine(props.task))
@@ -37,6 +41,7 @@ interface TaskMenuItem {
 }
 
 const menuItems = computed<TaskMenuItem[]>(() => {
+  if (props.readonly) return []
   if (isCustom.value) {
     return props.task.canDelete ? [{ label: 'Löschen', select: () => emit('remove'), destructive: true }] : []
   }
@@ -55,22 +60,22 @@ const menuItems = computed<TaskMenuItem[]>(() => {
     :class="cn(
       'flex min-h-15 items-center transition-colors duration-150',
       isMobile ? 'rounded-[4px] bg-secondary pr-1' : 'pr-2',
-      !isCustom && (isMobile ? 'active:bg-secondary/70' : 'hover:bg-muted/50'),
+      isLink && (isMobile ? 'active:bg-secondary/70' : 'hover:bg-muted/50'),
     )"
   >
     <component
-      :is="isCustom ? 'label' : 'button'"
-      :type="isCustom ? undefined : 'button'"
+      :is="isCustom ? 'label' : isLink ? 'button' : 'div'"
+      :type="isLink ? 'button' : undefined"
       :class="cn(
         'flex min-w-0 flex-1 items-center gap-3 self-stretch py-3 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-        (!isCustom || props.task.canEdit) && 'cursor-pointer',
+        (isLink || (isCustom && canToggle)) && 'cursor-pointer',
       )"
-      @click="isCustom ? undefined : emit('open')"
+      @click="isLink ? emit('open') : undefined"
     >
       <span v-if="isCustom" class="flex size-9 shrink-0 items-center justify-center">
         <Checkbox
           :model-value="isDone"
-          :disabled="!props.task.canEdit"
+          :disabled="!canToggle"
           :aria-label="`${props.task.title} erledigt`"
           :class="cn('bg-background', isMobile && 'size-5')"
           @update:model-value="emit('update:done', $event === true)"

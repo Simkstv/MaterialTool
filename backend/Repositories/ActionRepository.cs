@@ -65,6 +65,16 @@ public sealed partial class ActionRepository(
     return await operation(c, t);
   }, ct);
 
+  // Auch ohne Zugang lesbar. canAccess false: Der Aufrufer gibt nur heraus, was alle lesen dürfen.
+  private Task<T> ExecuteForReadingAsync<T>(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    Func<MySqlConnection, MySqlTransaction, bool, Task<T>> operation,
+    CancellationToken ct
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    await operation(c, t, await ActionAccess.RequireReadableAsync(c, t, actorId, orgId, actionId, ct)), ct);
+
   private static MySqlCommand Command(
     MySqlConnection c,
     MySqlTransaction t,
@@ -285,7 +295,28 @@ public sealed partial class ActionRepository(
     }, ct);
 
   public Task<ActionDetailDto> GetByIdAsync(ulong actorId, ulong orgId, ulong actionId, CancellationToken ct = default) =>
-    ExecuteForActionAsync(actorId, orgId, actionId, (c, t) => ReadDetailAsync(c, t, actorId, orgId, actionId, ct), ct);
+    ExecuteForReadingAsync(actorId, orgId, actionId, async (c, t, canAccess) =>
+    {
+      var detail = await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
+      return canAccess ? detail : LimitToReading(detail, (await ReadJoinRequestUserIdsAsync(c, t, orgId, actionId, ct)).Contains(IdText(actorId)));
+    }, ct);
+
+  // Was die Karte nicht zeigt und was Personen betrifft, bleibt ohne Zugang auf dem Server.
+  private static ActionDetailDto LimitToReading(ActionDetailDto detail, bool hasJoinRequest)
+  {
+    var visibleIds = detail.Workgroups.SelectMany(w => w.MemberIds)
+      .Concat(detail.Tasks.Select(task => task.AssignedUserId).OfType<string>())
+      .ToHashSet(StringComparer.Ordinal);
+    return detail with
+    {
+      LocationAddress = "", LocationLat = null, LocationLon = null,
+      ParticipantMembers = [], Notes = [], Attachments = [],
+      OrganizationMembers = detail.OrganizationMembers
+        .Where(m => visibleIds.Contains(m.Id)).Select(m => m with { Email = "" }).ToList(),
+      CanArchive = false, CanManagePeople = false, CreatedByUserId = null,
+      CanAccess = false, HasJoinRequest = hasJoinRequest, JoinRequestUserIds = [],
+    };
+  }
 
   public Task<ActionDetailDto> CreateAsync(ulong actorId, ulong orgId, ActionWriteValues values, CancellationToken ct = default) =>
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
@@ -410,6 +441,7 @@ public sealed partial class ActionRepository(
         locationChanged = before.LocationName != values.LocationName || before.LocationAddress != values.LocationAddress,
         addedUserIds = IdTexts(participantUserIds.Except(before.ParticipantIds)),
       }, ct);
+      await ClearJoinRequestsAsync(c, t, orgId, actionId, participantUserIds, ct);
       return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
 
@@ -1258,6 +1290,7 @@ public sealed partial class ActionRepository(
         """, ("@org", orgId), ("@action", actionId), ("@wg", workgroupId), ("@user", userId));
       await ins.ExecuteNonQueryAsync(ct);
     }
+    await ClearJoinRequestsAsync(c, t, orgId, actionId, memberIds, ct);
   }
 
   private static async Task EnsureMaterialOrGroupExistsAsync(
@@ -1362,7 +1395,8 @@ public sealed partial class ActionRepository(
       canManagePeople ? participantMembers : RedactParticipantMembers(participantMembers),
       hasContent, revision, createdAt, updatedAt, modules.ToKeys(),
       workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned,
-      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null, isReady
+      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null, isReady,
+      JoinRequestUserIds: canManagePeople ? await ReadJoinRequestUserIdsAsync(c, t, orgId, actionId, ct) : []
     );
   }
 

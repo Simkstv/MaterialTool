@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
 import { ScrollBar } from '@/components/ui/scroll-area'
+import { useActionReading } from '@/composables/useActionReading'
 import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { getEventRecipeIds, useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
@@ -140,6 +141,7 @@ const {
   finishedDays,
   setDayDone,
 } = useActionPlaner()
+const { isReadOnly } = useActionReading()
 
 async function handleDayDone(dayId: string, done: boolean) {
   const outcome = await setDayDone(dayId, done)
@@ -321,11 +323,13 @@ async function flushDrawerUpdateQueue(blockId: string) {
 function loadLivePlannerData() {
   if (!isLiveMode.value) return
   void reloadPlanner()
+  // Auswahl für die Bearbeitung
+  if (isReadOnly.value) return
   void loadPeople()
   void loadAvailability()
 }
 
-watch(contextKey, () => {
+watch([contextKey, isReadOnly], () => {
   loadLivePlannerData()
 }, { immediate: true })
 
@@ -1156,6 +1160,7 @@ function handleRecreateFromDeletedBlock(payload: PlanerDrawerBlock) {
 }
 
 function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null, initialTab?: PlanerBlockIndicatorTab | 'recipe') {
+  if (isReadOnly.value) return
   editDrawerInitialTab.value = initialTab
   editDrawerBlockId.value = ev.id
   editDrawerOpen.value = true
@@ -1165,6 +1170,7 @@ function openEditModal(ev: PlanerEvent, _anchorEl?: HTMLElement | null, initialT
 }
 
 function handleActivateBlock(ev: PlanerEvent, initialTab?: PlanerBlockIndicatorTab) {
+  if (isReadOnly.value) return
   selectedIds.value = [ev.id]
   openEditModal(ev, undefined, initialTab)
 }
@@ -1404,7 +1410,7 @@ function openCreateModalAt(
 }
 
 async function handleDayDoubleClick(dayId: string, event: MouseEvent) {
-  if (editModalOpen.value || editDrawerOpen.value) return
+  if (isReadOnly.value || editModalOpen.value || editDrawerOpen.value) return
 
   const target = event.target as HTMLElement | null
   if (target?.closest('[data-planer-block-id]')) return
@@ -1777,7 +1783,7 @@ function handleKeyChange(event: KeyboardEvent) {
     return
   }
 
-  if (editModalOpen.value || editDrawerOpen.value || activeDrag.value) return
+  if (isReadOnly.value || editModalOpen.value || editDrawerOpen.value || activeDrag.value) return
 
   const target = event.target as HTMLElement | null
   const isTypingTarget = Boolean(
@@ -2993,7 +2999,7 @@ async function handlePointerUp(pointerEvent: PointerEvent) {
 // Marquee (frame) selection
 
 function startMarquee(pointerEvent: PointerEvent) {
-  if (pointerEvent.button !== 0 || editModalOpen.value) return
+  if (isReadOnly.value || pointerEvent.button !== 0 || editModalOpen.value) return
 
   const additive = pointerEvent.shiftKey || pointerEvent.metaKey || pointerEvent.ctrlKey
   marquee.value = {
@@ -3169,6 +3175,7 @@ onBeforeUnmount(() => {
     >
       <div class="flex items-center gap-2">
         <Button
+          v-if="!isReadOnly"
           variant="outline"
           size="sm"
           @click="openCreateModal"
@@ -3186,7 +3193,7 @@ onBeforeUnmount(() => {
           Rezepte drucken
         </Button>
 
-        <TooltipProvider :delay-duration="300">
+        <TooltipProvider v-if="!isReadOnly" :delay-duration="300">
           <div class="flex items-center gap-1">
             <Tooltip>
               <TooltipTrigger as-child>
@@ -3330,10 +3337,11 @@ onBeforeUnmount(() => {
           <ChevronDown />
         </Button>
         <div class="flex shrink-0 items-center">
-          <span class="text-xs leading-4 text-muted-foreground">
+          <span :class="['text-xs leading-4 text-muted-foreground', isReadOnly && 'pr-3']">
             Tag {{ activeMobileDay.dayNumber }}
           </span>
           <PlanerDayStatus
+            v-if="!isReadOnly"
             :day-label="`${activeMobileDay.label}, ${activeMobileDay.date}`"
             :done="finishedDays.has(activeMobileDay.id)"
             show-label
@@ -3422,7 +3430,7 @@ onBeforeUnmount(() => {
                     :has-notes="hasPlainNotes(item.notesHtml)"
                     :attachments-count="item.attachments?.length ?? 0"
                     :materials-count="countFilledMaterials(item.materials)"
-                    interactive
+                    :interactive="!isReadOnly"
                     class="h-full"
                     @click="handleActivateBlock(item)"
                     @activate="handleActivateBlock(item)"
@@ -3436,6 +3444,7 @@ onBeforeUnmount(() => {
       </div>
 
       <MobileFab
+        v-if="!isReadOnly"
         label="Block hinzufügen"
         class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 md:hidden"
         @click="openCreateModal"
@@ -3540,6 +3549,7 @@ onBeforeUnmount(() => {
                 <PlanerDayStatus
                   :day-label="`${day.label}, ${day.date}`"
                   :done="finishedDays.has(day.id)"
+                  :readonly="isReadOnly"
                   @update:done="handleDayDone(day.id, $event)"
                 />
               </div>
@@ -3625,7 +3635,7 @@ onBeforeUnmount(() => {
                   class="h-full"
                 />
                 <ContextMenu v-else>
-                  <ContextMenuTrigger as-child>
+                  <ContextMenuTrigger as-child :disabled="isReadOnly">
                     <PlanerBlock
                       :title="item.title || 'Neuer Block'"
                       :recipe-name="item.recipeName"
@@ -3646,7 +3656,7 @@ onBeforeUnmount(() => {
                       :has-notes="hasPlainNotes(item.notesHtml)"
                       :attachments-count="item.attachments?.length ?? 0"
                       :materials-count="countFilledMaterials(item.materials)"
-                      interactive
+                      :interactive="!isReadOnly"
                       class="h-full"
                       @start-move="startMove(item, $event)"
                       @start-resize="(edge, e) => startResize(item, edge, e)"

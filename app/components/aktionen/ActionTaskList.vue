@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import MobileModal from '@/components/common/MobileModal.vue'
+import { useActionReading } from '@/composables/useActionReading'
 import { useActionTaskList } from '@/composables/useActionTaskList'
 import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { splitActionTasks, type ActionTask } from '@/lib/actionTasks'
@@ -41,6 +42,7 @@ const defaultWorkgroupId = computed(() => (workgroupOptions.value.find(group => 
 const selectedWorkgroupId = ref('')
 const isSelectOpen = ref(false)
 
+const { isReadOnly } = useActionReading()
 const isAdding = ref(false)
 const draft = ref('')
 const inputRef = ref<{ $el?: HTMLElement } | null>(null)
@@ -105,6 +107,7 @@ function handleFocusOut(event: FocusEvent) {
         :key="task.id"
         :task="task"
         :variant="props.variant"
+        :readonly="isReadOnly"
         @open="handleOpen(task)"
         @update:done="handleTaskDone(task, $event)"
         @remove="removeTask(task)"
@@ -137,7 +140,7 @@ function handleFocusOut(event: FocusEvent) {
       />
     </form>
     <Button
-      v-else
+      v-else-if="!isReadOnly"
       type="button"
       variant="ghost"
       size="sm"
@@ -188,6 +191,7 @@ function handleFocusOut(event: FocusEvent) {
         :key="task.id"
         :task="task"
         :variant="props.variant"
+        :readonly="isReadOnly"
         @open="handleOpen(task)"
         @update:done="handleTaskDone(task, $event)"
         @remove="removeTask(task)"

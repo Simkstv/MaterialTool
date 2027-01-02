@@ -26,7 +26,8 @@ public sealed partial class ActionRepository
 
   private sealed record ShoppingState(int Count, HashSet<string> EntryKeys);
 
-  // Mit actionId die vollständige Liste dieser einen Aktion, sonst was in allen Aktionen ansteht.
+  // Mit actionId die vollständige Liste dieser einen Aktion, auch zum reinen Mitlesen.
+  // Sonst, was in allen Aktionen mit Zugang ansteht.
   public async Task<TaskOverviewDto> GetTaskOverviewAsync(
     ulong actorId, ulong orgId, ulong? actionId = null, CancellationToken ct = default
   )
@@ -38,7 +39,7 @@ public sealed partial class ActionRepository
       throw new AppException(403, "MODULE_DISABLED", "Das Modul Aktionen ist für diese Organisation nicht aktiviert.");
 
     var today = ActionTaskRules.Today(DateTimeOffset.UtcNow);
-    var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: true, ct);
+    var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: actionId is null, ct);
     if (actions.Count == 0 && actionId is not null)
       throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
     var isAdministrator = await IsAdministratorAsync(c, t, actorId, orgId, ct);

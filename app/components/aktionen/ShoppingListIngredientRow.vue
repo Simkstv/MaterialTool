@@ -12,9 +12,12 @@ const props = withDefaults(defineProps<{
   checked: boolean
   showRecipeCount?: boolean
   highlighted?: boolean
+  /** Nur ansehen: weder abhaken noch entfernen */
+  readonly?: boolean
 }>(), {
   showRecipeCount: false,
   highlighted: false,
+  readonly: false,
 })
 
 const emit = defineEmits<{
@@ -87,7 +90,7 @@ function triggerRemoveAnimated(direction: 'left' | 'right' = 'left') {
 }
 
 function handleTouchStart(event: TouchEvent) {
-  if (isDeleting.value) return
+  if (props.readonly || isDeleting.value) return
   const touch = event.touches[0]
   if (!touch) return
   touchStartX = touch.clientX
@@ -151,7 +154,7 @@ function handleTouchEnd() {
 }
 
 function handleRowClick() {
-  if (isDeleting.value) return
+  if (props.readonly || isDeleting.value) return
   if (suppressClick) {
     suppressClick = false
     return
@@ -162,6 +165,10 @@ function handleRowClick() {
     return
   }
   emit('toggle')
+}
+
+function handleRowKey() {
+  if (!props.readonly) emit('toggle')
 }
 
 onBeforeUnmount(() => {
@@ -210,12 +217,13 @@ onBeforeUnmount(() => {
 
       <!-- Vordergrund-Zeile (gleiche Höhe & Spaltenausrichtung, Expressive Bounce beim Zurückschnappen) -->
       <div
-        role="checkbox"
-        :aria-checked="props.checked"
-        tabindex="0"
+        :role="props.readonly ? undefined : 'checkbox'"
+        :aria-checked="props.readonly ? undefined : props.checked"
+        :tabindex="props.readonly ? undefined : 0"
         :style="foregroundStyle"
         :class="cn(
-          'relative flex min-h-14 cursor-pointer items-center justify-between gap-3 bg-background px-4 py-2.5 touch-pan-y select-none active:bg-accent/60 hover:bg-muted/35 md:px-6',
+          'relative flex min-h-14 items-center justify-between gap-3 bg-background px-4 py-2.5 touch-pan-y select-none md:px-6',
+          !props.readonly && 'cursor-pointer active:bg-accent/60 hover:bg-muted/35',
           isDragging
             ? 'transition-colors duration-500'
             : isDeleting
@@ -228,12 +236,13 @@ onBeforeUnmount(() => {
         @touchend="handleTouchEnd"
         @touchcancel="handleTouchEnd"
         @click="handleRowClick"
-        @keydown.enter.prevent="emit('toggle')"
-        @keydown.space.prevent="emit('toggle')"
+        @keydown.enter.prevent="handleRowKey"
+        @keydown.space.prevent="handleRowKey"
       >
         <div class="flex min-w-0 items-center gap-3.5">
           <Checkbox
             :model-value="props.checked"
+            :disabled="props.readonly"
             :aria-label="props.checked ? `${props.item.name} wieder öffnen` : `${props.item.name} abhaken`"
             class="size-5 rounded-md"
             @click.stop
@@ -250,6 +259,7 @@ onBeforeUnmount(() => {
                 {{ props.item.name }}
               </span>
               <Button
+                v-if="!props.readonly"
                 type="button"
                 variant="ghost"
                 size="icon-xs"

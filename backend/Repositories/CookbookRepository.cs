@@ -431,7 +431,7 @@ public sealed class CookbookRepository(
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, _) =>
     {
       if (actionKey is not null)
-        await ActionAccess.RequireForKeyAsync(c, t, actorId, orgId, actionKey, ct);
+        await ActionAccess.RequireReadableForKeyAsync(c, t, actorId, orgId, actionKey, ct);
       var lists = await LoadShoppingListsAsync(c, t, orgId, actionKey is null ? null : [actionKey], ct);
 
       // Ohne Filter nur Listen von Aktionen, zu denen die Person Zugang hat.

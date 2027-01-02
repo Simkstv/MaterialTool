@@ -6,6 +6,7 @@ import { getAkIcon } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import DoneCheck from '@/components/common/DoneCheck.vue'
 import type { InboxVariant } from '@/components/inbox/InboxListItem.vue'
 import TaskCount from '@/components/inbox/TaskCount.vue'
+import { useActionReading } from '@/composables/useActionReading'
 import { useActionTaskList } from '@/composables/useActionTaskList'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { countActionTasks, splitActionTasks, type ActionTask } from '@/lib/actionTasks'
@@ -22,6 +23,7 @@ const emit = defineEmits<{
   open: []
 }>()
 
+const { isReadOnly } = useActionReading()
 const { getMembers } = useActionWorkgroups()
 const { openTask, handleTaskDone, removeTask, setAutomatic, setNotNeeded } = useActionTaskList()
 
@@ -70,6 +72,7 @@ const memberNames = computed(() => {
         :key="task.id"
         :task="task"
         :variant="props.variant"
+        :readonly="isReadOnly"
         @open="openTask(task)"
         @update:done="handleTaskDone(task, $event)"
         @remove="removeTask(task)"

@@ -38,7 +38,7 @@ export function useCachedActionSummary() {
   return (actionId: string): ActionSummaryApiDto | undefined => {
     const key = JSON.stringify({ userId: user.value.id, organizationId: activeOrganization.value?.id })
     if (!import.meta.client || listCache.value?.contextKey !== key) return undefined
-    return listCache.value.items.find(item => item.id === actionId && item.canAccess !== false)
+    return listCache.value.items.find(item => item.id === actionId)
   }
 }
 
@@ -71,7 +71,7 @@ export function useActions() {
     if (import.meta.client && next.status === 'ready' && key) {
       listCache.value = { contextKey: key, items: next.items }
       if (!frontendOnly && key === contextKey.value) {
-        pruneRecentActions(new Set(next.items.filter(item => item.canAccess !== false).map(item => item.id)))
+        pruneRecentActions(new Set(next.items.map(item => item.id)))
       }
     }
   }

@@ -29,9 +29,12 @@ const props = withDefaults(defineProps<{
   checkedCount: number
   isComplete: boolean
   maxVisibleThumbnails?: number
+  /** Ohne Kontextmenü zum Löschen */
+  readonly?: boolean
 }>(), {
   portionOverrides: () => ({}),
   maxVisibleThumbnails: 6,
+  readonly: false,
 })
 
 const emit = defineEmits<{
@@ -58,7 +61,7 @@ function getEntryPortions(entry: ResolvedEntryWithDay): number {
 
 <template>
   <ContextMenu>
-    <ContextMenuTrigger as-child>
+    <ContextMenuTrigger as-child :disabled="props.readonly">
       <button
         type="button"
         :class="cn(

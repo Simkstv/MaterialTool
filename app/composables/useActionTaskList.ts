@@ -31,6 +31,8 @@ interface ActionTaskListOptions {
   context: Ref<{ userId: string, organizationId: string, actionId: string } | null>
   /** Eine Aufgabe anklicken führt dorthin, wo man sie erledigt */
   openTask: (task: ActionTask) => void
+  /** Wer nur mitliest, bekommt keine Feiern und Erfolgskarten */
+  isReadOnly: Ref<boolean>
   onTaskCreated?: () => void
 }
 
@@ -218,7 +220,7 @@ function createActionTaskList(options: ActionTaskListOptions) {
   const hasStarted = computed(() => Boolean(options.dates.value && options.dates.value.startDate <= today()))
   const isOver = computed(() => Boolean(options.dates.value && options.dates.value.endDate < today()))
 
-  const successes = computed(() => state.value.status === 'ready' && options.dates.value && !hasStarted.value
+  const successes = computed(() => state.value.status === 'ready' && options.dates.value && !hasStarted.value && !options.isReadOnly.value
     ? listActionTaskSuccesses(state.value.items, options.actionTitle.value)
     : [])
   /** Wie `isReady` im Backend, aber sofort nach jedem Häkchen; `null`, solange die Aufgaben noch laden. */
@@ -328,7 +330,7 @@ function createActionTaskList(options: ActionTaskListOptions) {
     const doneIds = new Set(next.tasks.filter(task => task.status === 'done').map(task => task.id))
     if (activeCelebration?.taskIds.some(id => !doneIds.has(id))) endCelebration()
     const celebration = findTaskCelebration(previous, next)
-    if (celebration) celebrate(celebration, countActionTasks(previous.tasks).done)
+    if (celebration && !options.isReadOnly.value) celebrate(celebration, countActionTasks(previous.tasks).done)
   }, { immediate: true })
 
   onScopeDispose(() => {

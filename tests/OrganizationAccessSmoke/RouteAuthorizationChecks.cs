@@ -414,7 +414,8 @@ internal static partial class Smoke
       await SetPermissionsAsync(role, route.Permissions.Length == 0 ? "1 = 0" : $"permission_key IN ('{string.Join("', '", route.Permissions)}')");
       var session = route.Access == RealAdmin ? own.Admin : own.Member;
       var outcome = await SendRouteAsync(session, route, own.Id, parameter => Value(route, parameter));
-      var expected = route.Path.EndsWith("/join", StringComparison.Ordinal) ? outcome.Contains("CODE", StringComparison.Ordinal) : outcome.StartsWith('2') || outcome.StartsWith("409", StringComparison.Ordinal);
+      var expected = route.Path.EndsWith("/join", StringComparison.Ordinal) ? outcome.Contains("CODE", StringComparison.Ordinal)
+        : route.Path.Contains("/join-requests/", StringComparison.Ordinal) ? outcome == "404 ACTION_JOIN_REQUEST_NOT_FOUND" : outcome.StartsWith('2') || outcome.StartsWith("409", StringComparison.Ordinal);
       Equal(true, expected, $"genau mit {route.Access}: {route.Name} ({outcome})");
     }
   }

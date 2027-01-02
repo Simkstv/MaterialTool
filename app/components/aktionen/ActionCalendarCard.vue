@@ -11,6 +11,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { useActionJoin } from '@/composables/useActionJoin'
 import { useLongPress } from '@/composables/useLongPress'
 import type { ActionItem } from '@/lib/actionsData'
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const isMobile = useMediaQuery('(max-width: 767px)')
+const { requestJoin } = useActionJoin()
 const isLocked = computed(() => props.action.canAccess === false)
 
 // Mobil öffnet Gedrückthalten direkt die Kartengestaltung statt eines Kontextmenüs
@@ -57,10 +59,14 @@ const { longPressHandlers } = useLongPress<ActionItem>({
     </ContextMenuTrigger>
     <ContextMenuContent class="w-48">
       <ContextMenuItem @select="emit('open', props.action)">
-        <component :is="isLocked ? KeyRound : ExternalLink" class="size-4" />
-        {{ isLocked ? 'Mit Code beitreten' : 'Aktion öffnen' }}
+        <ExternalLink class="size-4" />
+        Aktion öffnen
       </ContextMenuItem>
-      <ContextMenuItem v-if="!isLocked" @select="emit('design', props.action)">
+      <ContextMenuItem v-if="isLocked" @select="requestJoin(props.action)">
+        <KeyRound class="size-4" />
+        Mit Code beitreten
+      </ContextMenuItem>
+      <ContextMenuItem v-else @select="emit('design', props.action)">
         <Sticker class="size-4" />
         Card gestalten
       </ContextMenuItem>
