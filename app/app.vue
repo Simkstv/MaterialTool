@@ -5,6 +5,7 @@ import { useColorMode } from '@vueuse/core'
 import 'vue-sonner/style.css'
 import { Toaster } from '@/components/ui/sonner'
 import { useActionTransition } from '@/composables/useActionTransition'
+import { useOpenActionMonth } from '@/composables/useOpenActionMonth'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
 import defaultIcon from '~/assets/img/logo/vatiplani-icon.svg?url'
@@ -61,6 +62,7 @@ useRealtimeEvents({
 const router = useRouter()
 const route = useRoute()
 const { transitionActionColor, setTransitionActionId, clearTransitionActionId } = useActionTransition()
+const openActionMonth = useOpenActionMonth()
 
 type TransitionName =
   | 'page-push'
@@ -154,6 +156,9 @@ onMounted(() => {
     else {
       transitionName.value = ''
     }
+
+    // Nur direkt zurück aus der Aktion steht der aufgeklappte Monat wieder offen
+    if (to.path !== from.path && !goingIn && !goingOut) openActionMonth.value = null
 
     if (!goingIn && !goingOut) return
 

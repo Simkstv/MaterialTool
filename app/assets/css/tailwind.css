@@ -837,6 +837,16 @@
     animation-duration: 200ms;
   }
 
+  /* Zurück in einen Stapel: Die vorderen Karten erscheinen erst, wenn die schrumpfende Karte fast da ist,
+     und liegen dann vor ihr */
+  html[data-action-transition="out"]::view-transition-group(*.action-stack-front) {
+    z-index: 40;
+  }
+
+  html[data-action-transition="out"]::view-transition-new(*.action-stack-front) {
+    animation: action-vt-fade-in 110ms ease-out 90ms both;
+  }
+
   html[data-action-transition]::view-transition-old(action-hero-icon),
   html[data-action-transition]::view-transition-new(action-hero-icon) {
     height: 100%;

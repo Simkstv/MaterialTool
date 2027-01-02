@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { parseDate, type DateValue } from '@internationalized/date'
-import type { DateRange } from 'reka-ui'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import {
   CalendarDays,
-  CalendarRange,
   Loader2,
   MapPin,
   Package,
-  Plus,
   ShoppingCart,
   Trash2,
   X,
 } from '@lucide/vue'
 
+import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionCardEditor from '@/components/aktionen/ActionCardEditor.vue'
+import ActionColorPicker from '@/components/aktionen/ActionColorPicker.vue'
+import ActionDateRangeField from '@/components/aktionen/ActionDateRangeField.vue'
 import { getAkIcon } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import AppModal from '@/components/common/AppModal.vue'
+import HorizontalScrollFade from '@/components/common/HorizontalScrollFade.vue'
+import MobileChip from '@/components/common/MobileChip.vue'
+import MobileModalHeader from '@/components/common/MobileModalHeader.vue'
 import OptionCard from '@/components/common/OptionCard.vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -30,12 +33,6 @@ import {
 } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
-import { RangeCalendar } from '@/components/ui/range-calendar'
 import {
   Select,
   SelectContent,
@@ -52,13 +49,12 @@ import {
 } from '@/lib/actionAppearance'
 import {
   ACTION_SCOPES,
-  formatDateRange,
   type ActionItem,
   type ActionScope,
 } from '@/lib/actionsData'
 import { defaultActionModules } from '@/lib/actionModules'
-import type { ActionModuleKey, ActionNewWorkgroup, ActionWorkgroupResponsibility } from '@/lib/actionsApiModel'
-import { buildNewWorkgroups, STANDARD_WORKGROUPS, type OwnWorkgroupDraft } from '@/lib/actionWorkgroupDefaults'
+import type { ActionModuleKey, ActionNewWorkgroup } from '@/lib/actionsApiModel'
+import { buildNewWorkgroups, preselectedWorkgroups, WORKGROUP_PRESETS } from '@/lib/actionWorkgroupDefaults'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
 
@@ -152,30 +148,32 @@ const form = reactive({
   color: DEFAULT_ACTION_APPEARANCE.color as ActionColorKey,
   stickers: [] as ActionSticker[],
   modules: defaultActionModules(),
-  standardWorkgroups: [] as ActionWorkgroupResponsibility[],
-  ownWorkgroups: [] as OwnWorkgroupDraft[],
+  workgroups: [] as string[],
 })
 
-const MAX_OWN_WORKGROUPS = 10
-const newWorkgroups = computed(() => buildNewWorkgroups(form.standardWorkgroups, form.ownWorkgroups))
-
-function toggleStandardWorkgroup(key: ActionWorkgroupResponsibility) {
-  form.standardWorkgroups = form.standardWorkgroups.includes(key)
-    ? form.standardWorkgroups.filter(item => item !== key)
-    : [...form.standardWorkgroups, key]
+function toggleWorkgroup(label: string) {
+  form.workgroups = form.workgroups.includes(label)
+    ? form.workgroups.filter(item => item !== label)
+    : [...form.workgroups, label]
 }
 
-function addOwnWorkgroup() {
-  form.ownWorkgroups.push({ name: '', responsibility: '' })
-  const index = form.ownWorkgroups.length - 1
-  void nextTick(() => document.getElementById(`action-form-ak-name-${index}`)?.focus())
-}
+// Mobile füllt das Formular den Bildschirm. Sticker klebt man dort erst danach über „Card gestalten“.
+const isMobile = useMediaQuery('(max-width: 767px)')
+const [DefineArchiveActions, ReuseArchiveActions] = createReusableTemplate()
 
 const stickersOpen = ref(false)
-const datePopoverOpen = ref(false)
 const confirmArchive = ref(false)
 const validationError = ref('')
 const displayError = computed(() => props.error || validationError.value)
+const errorRef = ref<HTMLElement | null>(null)
+
+// „Anlegen“ bleibt oben stehen: Beim Absenden kann die Meldung außerhalb des sichtbaren Bereichs liegen
+function revealError() {
+  void nextTick(() => errorRef.value?.scrollIntoView({ block: 'center' }))
+}
+watch(() => props.error, (message) => {
+  if (message) revealError()
+})
 
 const isLocationDropdownOpen = ref(false)
 const {
@@ -234,59 +232,32 @@ function clearLocation() {
   clearLocationSuggestions()
 }
 
-function safeParseDate(iso: string): DateValue | undefined {
-  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return undefined
-  try {
-    return parseDate(iso)
-  }
-  catch {
-    return undefined
-  }
+onBeforeUnmount(() => clearTimeout(locationSpaceTimer))
+
+watch(() => form.startDate, () => {
+  validationError.value = ''
+})
+
+// Mobile: Beim Antippen rutscht „Ort“ unter die Kopfzeile, damit die Vorschläge über die Tastatur passen.
+// Der Platz am Formularende macht das auch möglich, wenn darunter wenig Inhalt steht.
+const locationFieldRef = ref<HTMLElement | null>(null)
+const hasLocationSpace = ref(false)
+let locationSpaceTimer: ReturnType<typeof setTimeout> | undefined
+
+function handleLocationFocus() {
+  if (!isMobile.value) return
+  clearTimeout(locationSpaceTimer)
+  hasLocationSpace.value = true
+  void nextTick(() => locationFieldRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 }
 
-const dateRangeModel = computed<DateRange>({
-  get: () => ({
-    start: safeParseDate(form.startDate),
-    end: safeParseDate(form.endDate),
-  }),
-  set: (range) => {
-    if (range.start) {
-      form.startDate = range.start.toString()
-      validationError.value = ''
-      if (range.end) {
-        form.endDate = range.end.toString()
-        datePopoverOpen.value = false
-      }
-      else {
-        form.endDate = ''
-      }
-    }
-  },
-})
-
-const dayCount = computed(() => {
-  if (!form.startDate || !form.endDate) return 0
-  const start = new Date(`${form.startDate}T00:00:00Z`)
-  const end = new Date(`${form.endDate}T00:00:00Z`)
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0
-  return Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
-})
-
-const formattedRangeLabel = computed(() => {
-  if (!form.startDate) return 'Zeitraum wählen'
-  return formatDateRange({
-    id: 'preview',
-    title: '',
-    startDate: form.startDate,
-    endDate: form.endDate || form.startDate,
-    location: '',
-    scope: form.scope,
-    participantsLabel: '',
-    icon: form.icon,
-    color: form.color,
-    hasContent: false,
-  })
-})
+// Verzögert, damit ein Tippen auf ein anderes Feld sein Ziel noch trifft
+function handleLocationBlur() {
+  clearTimeout(locationSpaceTimer)
+  locationSpaceTimer = setTimeout(() => {
+    hasLocationSpace.value = false
+  }, 300)
+}
 
 const previewAction = computed<ActionItem>(() => ({
   id: props.initialValues.id ?? 'preview',
@@ -306,7 +277,6 @@ watch(
   open,
   (isOpen) => {
     if (!isOpen) {
-      datePopoverOpen.value = false
       isLocationDropdownOpen.value = false
       clearLocationSuggestions()
       confirmArchive.value = false
@@ -324,10 +294,8 @@ watch(
     form.color = props.initialValues.color
     form.stickers = (props.initialValues.stickers ?? []).map(s => ({ ...s }))
     form.modules = props.initialValues.modules ? [...props.initialValues.modules] : defaultActionModules()
-    form.standardWorkgroups = STANDARD_WORKGROUPS.map(group => group.responsibility)
-    form.ownWorkgroups = []
+    form.workgroups = preselectedWorkgroups()
     stickersOpen.value = false
-    datePopoverOpen.value = false
     isLocationDropdownOpen.value = false
     clearLocationSuggestions()
     confirmArchive.value = false
@@ -336,7 +304,7 @@ watch(
       setTimeout(() => {
         const input = document.getElementById('action-form-location')
         input?.focus({ preventScroll: true })
-        input?.scrollIntoView({ block: 'center' })
+        if (!isMobile.value) input?.scrollIntoView({ block: 'center' })
       }, TASK_TARGET_DELAY_MS)
     }
   },
@@ -356,10 +324,12 @@ function handleSubmit() {
   validationError.value = ''
   if (!form.title.trim()) {
     validationError.value = 'Bitte einen Aktionsnamen eingeben.'
+    revealError()
     return
   }
   if (!form.startDate) {
     validationError.value = 'Bitte einen Zeitraum auswählen.'
+    revealError()
     return
   }
 
@@ -376,7 +346,7 @@ function handleSubmit() {
     color: form.color,
     stickers: form.stickers.map(s => ({ ...s })),
     modules: [...form.modules],
-    ...(props.mode === 'create' ? { workgroups: newWorkgroups.value } : {}),
+    ...(props.mode === 'create' ? { workgroups: buildNewWorkgroups(form.workgroups) } : {}),
   })
 }
 
@@ -391,6 +361,9 @@ function handleCancel() {
     v-model:open="open"
     :title="props.mode === 'create' ? 'Neue Aktion anlegen' : 'Aktion bearbeiten'"
     size="xl"
+    mobile-fullscreen
+    :show-header="!isMobile"
+    :show-footer="!isMobile"
     :loading="props.loading"
     :prevent-close="props.loading"
     dialog-class="md:max-w-[957px] md:h-[758px]"
@@ -398,9 +371,63 @@ function handleCancel() {
     @save="handleSubmit"
     @cancel="handleCancel"
   >
-    <div class="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:overflow-visible md:grid-cols-[minmax(0,566px)_minmax(0,390px)]">
+    <DefineArchiveActions>
+      <Button
+        v-if="!confirmArchive"
+        type="button"
+        variant="ghost-destructive"
+        size="sm"
+        @click="confirmArchive = true"
+      >
+        <Trash2 class="size-4" />
+        Archivieren
+      </Button>
+      <div v-else class="flex items-center gap-1.5">
+        <Button type="button" variant="ghost" size="sm" @click="confirmArchive = false">
+          Abbrechen
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          :disabled="props.loading"
+          @click="emit('archive')"
+        >
+          Endgültig archivieren
+        </Button>
+      </div>
+    </DefineArchiveActions>
+
+    <MobileModalHeader
+      v-if="isMobile"
+      :title="props.mode === 'create' ? 'Neue Aktion' : 'Aktion bearbeiten'"
+      :save-label="props.mode === 'create' ? 'Anlegen' : 'Speichern'"
+      :loading="props.loading"
+      @close="handleCancel"
+      @save="handleSubmit"
+    />
+
+    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto md:grid md:overflow-visible md:grid-cols-[minmax(0,566px)_minmax(0,390px)]">
+      <!-- Mobile: Karte als Vorschau und Farben -->
+      <div v-if="isMobile" class="flex shrink-0 flex-col items-center gap-3 pt-4">
+        <div class="aspect-[1.68/1] w-60">
+          <ActionCard
+            :action="previewAction"
+            :stickers="form.stickers"
+            size="compact"
+            :interactive="false"
+            disable-transition
+            :enable-tilt="false"
+            elevated
+          />
+        </div>
+        <HorizontalScrollFade class="w-full" content-class="px-4 py-1">
+          <ActionColorPicker v-model="form.color" layout="touch" />
+        </HorizontalScrollFade>
+      </div>
+
       <!-- Left Column: Live ActionCard + Bottom-Docked Toolbar & Inline Sticker Panel -->
-      <div class="border-b border-border md:min-h-0 md:border-r md:border-b-0">
+      <div v-else class="min-h-0 border-r border-border">
         <ActionCardEditor
           v-model:color="form.color"
           v-model:stickers="form.stickers"
@@ -414,11 +441,12 @@ function handleCancel() {
 
       <!-- Right Column: Compact Infos Form -->
       <form
-        class="flex flex-col gap-5 p-6 md:min-h-0 md:overflow-y-auto"
+        class="flex grow flex-col gap-5 px-4 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:min-h-0 md:overflow-y-auto md:p-6"
         @submit.prevent="handleSubmit"
       >
         <div
           v-if="displayError"
+          ref="errorRef"
           role="alert"
           class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
@@ -445,36 +473,15 @@ function handleCancel() {
           <Label for="action-form-date-range">
             <span>Zeitraum <span class="text-destructive" aria-hidden="true">*</span></span>
           </Label>
-          <Popover v-model:open="datePopoverOpen">
-            <PopoverTrigger as-child>
-              <button
-                id="action-form-date-range"
-                type="button"
-                aria-required="true"
-                class="flex h-10 w-full items-center gap-2 rounded-lg border border-input bg-background px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <CalendarRange class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span class="flex-1 truncate tabular-nums">{{ formattedRangeLabel }}</span>
-                <span
-                  v-if="dayCount > 0"
-                  class="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums"
-                >
-                  {{ dayCount === 1 ? '1 Tag' : `${dayCount} Tage` }}
-                </span>
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" class="w-auto p-0">
-              <RangeCalendar
-                v-model="dateRangeModel"
-                :number-of-months="1"
-                :initial-focus="true"
-              />
-            </PopoverContent>
-          </Popover>
+          <ActionDateRangeField
+            id="action-form-date-range"
+            v-model:start-date="form.startDate"
+            v-model:end-date="form.endDate"
+          />
         </div>
 
         <!-- Ort (mit Autocomplete) -->
-        <div class="flex flex-col gap-1.5">
+        <div ref="locationFieldRef" class="flex scroll-mt-4 flex-col gap-1.5">
           <Label for="action-form-location">Ort</Label>
           <Combobox
             v-model:open="isLocationDropdownOpen"
@@ -498,8 +505,10 @@ function handleCancel() {
                 :model-value="form.locationName"
                 placeholder="Ort oder Adresse suchen …"
                 maxlength="200"
-                class="h-10 w-full pr-8 pl-9"
+                class="h-12 w-full pr-8 pl-9 md:h-10"
                 @update:model-value="handleLocationQueryInput"
+                @focus="handleLocationFocus"
+                @blur="handleLocationBlur"
               />
               <button
                 v-if="form.locationName"
@@ -589,59 +598,30 @@ function handleCancel() {
           <div class="flex items-center justify-between gap-2">
             <Label>AKs auswählen</Label>
             <span class="text-xs text-muted-foreground tabular-nums">
-              {{ newWorkgroups.length }} ausgewählt
+              {{ form.workgroups.length }} ausgewählt
             </span>
           </div>
 
-          <OptionCard
-            v-for="group in STANDARD_WORKGROUPS"
-            :key="group.responsibility"
-            :label="group.label"
-            :icon="getAkIcon(group.icon)"
-            :selected="form.standardWorkgroups.includes(group.responsibility)"
-            @update:selected="toggleStandardWorkgroup(group.responsibility)"
-          />
-
-          <div
-            v-for="(group, index) in form.ownWorkgroups"
-            :key="index"
-            class="grid grid-cols-2 gap-2 pt-2"
-          >
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <Label :for="`action-form-ak-name-${index}`">Name</Label>
-              <Input
-                :id="`action-form-ak-name-${index}`"
-                v-model="group.name"
-                maxlength="97"
-              />
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <Label :for="`action-form-ak-responsibility-${index}`">Zuständig für</Label>
-              <Select v-model="group.responsibility">
-                <SelectTrigger :id="`action-form-ak-responsibility-${index}`" class="w-full">
-                  <SelectValue placeholder="Optional" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="item in STANDARD_WORKGROUPS" :key="item.responsibility" :value="item.responsibility">
-                    {{ item.label }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <div class="flex flex-wrap gap-2">
+            <MobileChip
+              v-for="preset in WORKGROUP_PRESETS"
+              :key="preset.label"
+              :label="preset.label"
+              :icon="getAkIcon(preset.icon)"
+              :selected="form.workgroups.includes(preset.label)"
+              @click="toggleWorkgroup(preset.label)"
+            />
           </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="w-fit"
-            :disabled="form.ownWorkgroups.length >= MAX_OWN_WORKGROUPS"
-            @click="addOwnWorkgroup"
-          >
-            <Plus class="size-4" />
-            Eigener AK
-          </Button>
         </div>
+
+        <div
+          v-if="isMobile && props.mode === 'edit' && props.canArchive"
+          class="mt-auto flex justify-center pt-4"
+        >
+          <ReuseArchiveActions />
+        </div>
+
+        <div v-if="hasLocationSpace" class="h-[50dvh] shrink-0" aria-hidden="true" />
       </form>
     </div>
 
@@ -653,30 +633,7 @@ function handleCancel() {
         )"
       >
         <template v-if="props.mode === 'edit' && props.canArchive">
-          <Button
-            v-if="!confirmArchive"
-            type="button"
-            variant="ghost-destructive"
-            size="sm"
-            @click="confirmArchive = true"
-          >
-            <Trash2 class="size-4" />
-            Archivieren
-          </Button>
-          <div v-else class="flex items-center gap-1.5">
-            <Button type="button" variant="ghost" size="sm" @click="confirmArchive = false">
-              Abbrechen
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              :disabled="props.loading"
-              @click="emit('archive')"
-            >
-              Endgültig archivieren
-            </Button>
-          </div>
+          <ReuseArchiveActions />
         </template>
 
         <div class="flex items-center gap-2">

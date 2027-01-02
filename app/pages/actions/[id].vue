@@ -283,11 +283,13 @@ useRealtimeEvents({
 // ---------------------------------------------------------------------------
 // Header state (title, icon, color)
 // ---------------------------------------------------------------------------
-const actionTitle = ref(matchedMockAction.value?.title ?? '')
+// Aus der Übersicht übernommen, bis die Details geladen sind
+const knownAction = matchedMockAction.value ?? useCachedActionSummary()(actionId.value)
+const actionTitle = ref(knownAction?.title ?? '')
 const titleDraft = ref(actionTitle.value)
 const titleBeforeEdit = ref(actionTitle.value)
-const actionIcon = ref<ActionIconKey>(matchedMockAction.value?.icon ?? DEFAULT_ACTION_APPEARANCE.icon)
-const actionColor = ref<ActionColorKey>(matchedMockAction.value?.color ?? DEFAULT_ACTION_APPEARANCE.color)
+const actionIcon = ref<ActionIconKey>(knownAction?.icon ?? DEFAULT_ACTION_APPEARANCE.icon)
+const actionColor = ref<ActionColorKey>(knownAction?.color ?? DEFAULT_ACTION_APPEARANCE.color)
 const demoStartDate = ref(matchedMockAction.value?.startDate ?? '')
 const demoEndDate = ref(matchedMockAction.value?.endDate ?? '')
 

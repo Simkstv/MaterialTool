@@ -30,6 +30,18 @@ export type ActionMutationResult<T = void> =
 
 const ACTION_SUMMARY_EVENTS: ReadonlySet<string> = new Set(['action.created', 'action.updated', 'action.archived'])
 
+/** Aktion aus der zuletzt geladenen Übersicht, um die Detailseite ohne Platzhalter zu öffnen */
+export function useCachedActionSummary() {
+  const { user, activeOrganization } = useCurrentUser()
+  const listCache = useState<{ contextKey: string, items: ActionSummaryApiDto[] } | null>('actions-list-cache', () => null)
+
+  return (actionId: string): ActionSummaryApiDto | undefined => {
+    const key = JSON.stringify({ userId: user.value.id, organizationId: activeOrganization.value?.id })
+    if (!import.meta.client || listCache.value?.contextKey !== key) return undefined
+    return listCache.value.items.find(item => item.id === actionId && item.canAccess !== false)
+  }
+}
+
 export function useActions() {
   const { user, activeOrganization, frontendOnly } = useCurrentUser()
   const { isModuleEnabled } = useOrganizationModules()

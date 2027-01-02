@@ -457,7 +457,9 @@ onBeforeUnmount(() => {
         <div
           v-if="$slots['tab-actions']"
           :class="cn(
-            'w-full min-w-0 items-center gap-2.5 md:ml-auto md:w-auto md:shrink-0 md:gap-2',
+            'w-full min-w-0 items-center gap-2.5 md:gap-2',
+            // Ohne Tabs gehört die ganze Zeile den Aktionen
+            tabs.length > 0 && 'md:ml-auto md:w-auto md:shrink-0',
             props.hideTabActionsOnMobile ? 'hidden md:flex' : 'flex',
           )"
         >

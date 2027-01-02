@@ -116,8 +116,8 @@ function joinDateRange(range: DateRange, monthNames: readonly string[]): string 
   return `${sDay}. ${sMonth}–${eDay}. ${eMonth}`
 }
 
-export function formatDateRange(action: ActionItem): string {
-  return joinDateRange(action, GERMAN_MONTHS)
+export function formatDateRange(range: DateRange): string {
+  return joinDateRange(range, GERMAN_MONTHS)
 }
 
 /** Kurzform für schmale mobile Karten, z. B. „30. Juli–10. Aug.“ */
