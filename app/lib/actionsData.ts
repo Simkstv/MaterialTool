@@ -10,6 +10,7 @@ export const ACTION_SCOPES = [
   'Rover',
   'Leiter',
   'Diözese',
+  'Bundeslager/-aktion',
   'International',
 ] as const
 

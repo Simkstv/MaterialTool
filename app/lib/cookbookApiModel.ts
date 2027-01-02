@@ -67,6 +67,7 @@ export interface ApiRecipeDto {
   updatedAt: string
   createdByName: string | null
   canEdit: boolean
+  canDelete: boolean
 }
 
 export interface ApiRecipeListDto {
@@ -463,6 +464,7 @@ export function mapRecipeDto(raw: unknown, ownerId?: string): ApiRecipeDto {
     updatedAt: asString(obj.updatedAt),
     createdByName: asOptionalString(obj.createdByName),
     canEdit: obj.canEdit === true,
+    canDelete: obj.canDelete === true,
   }
 }
 

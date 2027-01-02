@@ -8,8 +8,6 @@ import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionColorPicker from '@/components/aktionen/ActionColorPicker.vue'
 import ActionStickerPalette from '@/components/aktionen/ActionStickerPalette.vue'
 import HorizontalScrollFade from '@/components/common/HorizontalScrollFade.vue'
-import IconGridPicker from '@/components/common/IconGridPicker.vue'
-import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import ScrollFadeArea from '@/components/common/ScrollFadeArea.vue'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -18,13 +16,7 @@ import { useDeviceTilt } from '@/composables/useDeviceTilt'
 import { useTwoFingerGesture } from '@/composables/useTwoFingerGesture'
 import { MAX_ACTION_STICKERS } from '@/lib/actionsApiModel'
 import type { ActionItem } from '@/lib/actionsData'
-import {
-  ACTION_ICON_OPTIONS,
-  getActionColorConfig,
-  getActionIconComponent,
-  type ActionColorKey,
-  type ActionIconKey,
-} from '@/lib/actionAppearance'
+import type { ActionColorKey } from '@/lib/actionAppearance'
 import {
   clampStickerScale,
   createStickerId,
@@ -36,7 +28,6 @@ import {
 } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
 
-const icon = defineModel<ActionIconKey>('icon', { required: true })
 const color = defineModel<ActionColorKey>('color', { required: true })
 const stickers = defineModel<ActionSticker[]>('stickers', { required: true })
 const stickersOpen = defineModel<boolean>('stickersOpen', { default: false })
@@ -66,13 +57,6 @@ const props = withDefaults(defineProps<{
 
 const isSheet = computed(() => props.layout === 'sheet')
 const showStickerPanel = computed(() => stickersOpen.value)
-
-const iconPopoverOpen = ref(false)
-const activeColorConfig = computed(() => getActionColorConfig(color.value))
-const activeIconComponent = computed(() => getActionIconComponent(icon.value))
-const activeIconLabel = computed(
-  () => ACTION_ICON_OPTIONS.find(option => option.key === icon.value)?.label ?? 'Icon',
-)
 
 const isClient = ref(false)
 onMounted(() => {
@@ -245,7 +229,6 @@ const sortedStickers = computed(() =>
 )
 const previewAction = computed<ActionItem>(() => ({
   ...props.action,
-  icon: icon.value,
   color: color.value,
   stickers: stickers.value,
 }))
@@ -897,41 +880,10 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
       </ScrollFadeArea>
     </template>
 
-    <!-- Bottom-Docked Floating Customizer Panel (exact order: Icon | Colors | Special | Sticker?) -->
+    <!-- Bottom-Docked Floating Customizer Panel (exact order: Colors | Special | Sticker?) -->
     <div v-else class="shrink-0 overflow-hidden rounded-xl border border-border bg-background shadow-xs">
       <div class="flex flex-wrap items-center justify-between gap-2 p-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <!-- Icon Dropdown -->
-          <ResponsivePopover
-            v-model:open="iconPopoverOpen"
-            title="Icon wählen"
-            description="Wähle ein Icon für die Aktion."
-            align="start"
-            :side-offset="6"
-            content-class="w-[264px] rounded-xl p-3"
-          >
-            <template #trigger>
-              <button
-                type="button"
-                :aria-label="`Icon ändern (${activeIconLabel})`"
-                class="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <component :is="activeIconComponent" class="size-4 shrink-0 text-foreground" aria-hidden="true" />
-                <ChevronDown class="size-3.5 text-muted-foreground" aria-hidden="true" />
-              </button>
-            </template>
-
-            <IconGridPicker
-              v-model="icon"
-              :options="ACTION_ICON_OPTIONS"
-              :active-class="activeColorConfig.badgeClass"
-              aria-label="Aktions-Icon wählen"
-              @update:model-value="iconPopoverOpen = false"
-            />
-          </ResponsivePopover>
-
-          <Separator orientation="vertical" class="h-5 shrink-0" />
-
           <!-- 6 Standard Color Swatches + Separator + 3 Special Swatches -->
           <ActionColorPicker
             v-model="color"

@@ -43,7 +43,8 @@ public sealed record RecipeDto(
   string CreatedAt,
   string UpdatedAt,
   string? CreatedByName,
-  bool CanEdit
+  bool CanEdit,
+  bool CanDelete
 );
 
 public sealed record RecipeListDto(

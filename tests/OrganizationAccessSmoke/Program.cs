@@ -26,6 +26,7 @@ internal static partial class Smoke
       await CheckAccessHistoryAsync();
       await CheckAccessRetentionAsync();
       await CheckTemporaryAccessAsync();
+      await CheckRecipeDeletionAsync();
     }
     catch (Exception exception)
     {
