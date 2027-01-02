@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { AggregatedIngredient } from '@/lib/shoppingList'
 import { cn } from '@/lib/utils'
+import { triggerHapticTap } from '@/lib/haptics'
 
 const props = withDefaults(defineProps<{
   item: AggregatedIngredient
@@ -125,9 +126,7 @@ function handleTouchMove(event: TouchEvent) {
   const armedNow = nextMag >= FULL_DELETE_THRESHOLD
   if (armedNow !== isThresholdArmed.value) {
     isThresholdArmed.value = armedNow
-    if (armedNow && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(10)
-    }
+    if (armedNow) triggerHapticTap()
   }
 }
 
