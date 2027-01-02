@@ -11,6 +11,7 @@ import {
   useForwardPropsEmits,
 } from "reka-ui"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
+import { useAccessibleStyle, useKeepHiddenDialog } from "@/composables/useOrganizationAccessGate"
 
 defineOptions({
   inheritAttrs: false,
@@ -22,6 +23,8 @@ const emits = defineEmits<AlertDialogContentEmits>()
 const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const accessibleStyle = useAccessibleStyle()
+const keepHidden = useKeepHiddenDialog()
 
 const { open } = injectDialogRootContext()
 useBackGestureClose(undefined, open)
@@ -31,10 +34,13 @@ useBackGestureClose(undefined, open)
   <AlertDialogPortal>
     <AlertDialogOverlay
       data-slot="alert-dialog-overlay"
+      :style="accessibleStyle"
       class="data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/80"
     />
     <AlertDialogContent
       data-slot="alert-dialog-content"
+      @interact-outside="keepHidden"
+      :style="accessibleStyle"
       v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(

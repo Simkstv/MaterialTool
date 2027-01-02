@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowLeft, Printer } from '@lucide/vue'
+import OrganizationAccessModal from '@/components/administration/OrganizationAccessModal.vue'
+import TemporaryOrganizationGate from '@/components/administration/TemporaryOrganizationGate.vue'
+import PasswordConfirmationModal from '@/components/auth/PasswordConfirmationModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import RecipePrintOptions from '@/components/cookbook/RecipePrintOptions.vue'
 import RecipePrintSheet from '@/components/cookbook/RecipePrintSheet.vue'
@@ -63,6 +66,8 @@ function goBackToCookbook() {
 
 <template>
   <div class="flex min-h-dvh flex-col bg-muted text-foreground print:min-h-0 print:bg-white print:text-black">
+    <!-- Ohne Layout: Restzeit und Verlängerung eines temporären Zugriffs hier selbst einbinden -->
+    <TemporaryOrganizationGate>
     <!-- Top toolbar (hidden when printing) -->
     <header class="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-sm md:px-5 print:hidden">
       <Button
@@ -130,6 +135,10 @@ function goBackToCookbook() {
         @action="router.push('/cookbook')"
       />
     </main>
+    </TemporaryOrganizationGate>
+
+    <OrganizationAccessModal />
+    <PasswordConfirmationModal />
   </div>
 </template>
 

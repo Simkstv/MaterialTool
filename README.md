@@ -91,6 +91,10 @@ Das Basisschema legt Benutzer, Organisationen, Mitgliedschaften, Rollen und Bere
 
 **Achtung:** `materialtool.sql` ist nur für eine leere Datenbank vorgesehen. Verwende für den Import ein Administratorkonto, da das Skript Views und eine Stored Procedure mit dem Definer `root@localhost` erstellt. In einer bestehenden Datenbank führst du nur die Migrationen aus, die dort noch fehlen.
 
+`046_security_access.sql` muss auch in bestehenden Datenbanken mit dem Administratorkonto eingespielt werden, weil sie Trigger anlegt. Die Trigger verhindern, dass Protokoll und Zugriffsfreigaben nachträglich geändert oder vorzeitig gelöscht werden. Das Anwendungskonto erhält dafür keine zusätzlichen Rechte.
+
+`047_temporary_organization_access.sql` braucht ebenfalls das Administratorkonto, weil sie Sichten anlegt und ersetzt. Sie gibt einem Tool-Admin mit laufender Zugriffsfreigabe für deren Dauer die Rechte eines Organisations-Admins, ohne eine Mitgliedschaft zu speichern. Spiele sie ein, bevor du das zugehörige Backend startest.
+
 ### 3.3 Datenbankbenutzer erstellen
 
 Erstelle einen eigenen Benutzer für das Backend. Ersetze den Platzhalter durch ein individuelles lokales Passwort. Das Administratorkonto soll nicht als Anwendungsbenutzer verwendet werden.
@@ -305,6 +309,17 @@ Bei neuen organisationsbezogenen Funktionen müssen Berechtigungen und Organisat
 | `npm run preview` | Hauptordner | Erstellten Build lokal prüfen |
 | `dotnet restore` | `backend/` | NuGet-Abhängigkeiten installieren |
 | `dotnet build` | `backend/` | Backend kompilieren |
+| `dotnet run --project tests/OrganizationAccessSmoke` | Hauptordner | Datenbanktests zum Zugriffsschutz (siehe unten) |
+
+`OrganizationAccessSmoke` braucht das .NET-10-SDK und einen Wegwerf-MariaDB-Server. Jeder Lauf legt eine eigene Datenbank `materialtool_test_…` an, importiert Basisschema und Migrationen und löscht sie danach wieder. Verwende dafür nie die Entwicklungsdatenbank; Hosts außer `localhost` und `127.0.0.1` werden abgelehnt.
+
+```bash
+docker run -d --name materialtool-sec-test -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3399:3306 mariadb:11
+export MATERIALTOOL_TEST_CONNECTION="Server=127.0.0.1;Port=3399;User ID=root;Password=test"
+dotnet run --project tests/OrganizationAccessSmoke
+```
+
+Unter Windows PowerShell setzt du die Variable mit `$env:MATERIALTOOL_TEST_CONNECTION = "…"`.
 
 ### Empfohlene Visual-Studio-Code-Erweiterungen
 

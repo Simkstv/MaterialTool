@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { Ellipsis, Plus, Users } from '@lucide/vue'
 import MemberRolesModal from '@/components/user-management/MemberRolesModal.vue'
+import UnsavedChangesGuard from '@/components/administration/UnsavedChangesGuard.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -17,6 +18,7 @@ import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { userManagementApi as api } from '@/services/userManagementApi'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
+import { assignableOrganizations, memberOrganizations, type AccessOrganization } from '@/lib/organizationAccess'
 import { isValidPassword } from '@/lib/passwordPolicy'
 import type { ManagedOrganization, ManagedUser, UserForm } from '@/types/dto/userManagement'
 
@@ -27,15 +29,17 @@ const props = defineProps<{
 }>()
 const { user, activeOrganization } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
+const { withAccess } = useOrganizationAccess()
 const platform = computed(() => props.scope === 'platform')
 const platformAdmin = computed(() => user.value.platformRoles.includes('PlatformAdmin'))
 // Auswahl für neue Mitgliedschaften, nur in der plattformweiten Liste.
 const organizations = ref<ManagedOrganization[]>([])
 const managedOrganization = computed(() => platform.value ? undefined : props.organization ?? activeOrganization.value ?? undefined)
 const organizationId = computed(() => managedOrganization.value?.id)
+const ownScope = computed<AccessOrganization[]>(() => managedOrganization.value ? [managedOrganization.value] : [])
 const realtimeTarget = computed(() => {
   const orgId = organizationId.value
-  // Live-Ereignisse gibt es nur für eigene Mitgliedschaften.
+  // Live-Ereignisse gibt es für Mitglieder und während eines temporären Zugriffs.
   if (!user.value.organizations.some(org => org.id === orgId)) return null
   if (platform.value || !orgId || !isValidRealtimeId(orgId)) return null
   return { organizationId: orgId }
@@ -68,10 +72,21 @@ const columns = [
 ]
 const blankForm = (): UserForm => ({ firstName: '', lastName: '', email: '', initialPassword: '', organizationId: '', organizationAdmin: false, platformAdmin: false })
 const form = ref<UserForm>(blankForm())
+const savedForm = ref<UserForm>(blankForm())
 const modalOpen = ref(false)
+const visibleModal = useAccessibleDialog(modalOpen)
+const modalDirty = computed(() => modalOpen.value && JSON.stringify(form.value) !== JSON.stringify(savedForm.value))
+// Offenes Aktionsmenü einer Zeile.
+const menuRow = ref<string | null>(null)
+const accessible = useOrganizationAccessible()
+watch(accessible, (value) => { if (!value) menuRow.value = null })
 const mode = ref<'create' | 'edit' | 'add'>('create')
 const editing = ref<ManagedUser | null>(null)
+const ownAccount = computed(() => mode.value === 'add' && editing.value?.id === user.value.id)
+const selectableOrganizations = computed(() =>
+  assignableOrganizations(organizations.value, ownAccount.value, memberOrganizations(user.value.organizations).map(org => org.id)))
 const confirmationOpen = ref(false)
+const visibleConfirmation = useAccessibleDialog(confirmationOpen)
 const pending = ref<{ row: ManagedUser; action: 'admin' | 'status' | 'remove'; org?: string } | null>(null)
 const confirmTitle = computed(() => {
   const p = pending.value
@@ -99,7 +114,8 @@ async function load(append = false) {
   loading.value = true; error.value = ''
   if (!append) { rows.value = []; cursor.value = null }
   try {
-    const result = await api.list(organizationId.value, appliedSearch.value, append ? cursor.value ?? undefined : undefined)
+    const [org, query, after] = [organizationId.value, appliedSearch.value, append ? cursor.value ?? undefined : undefined]
+    const result = await withAccess(ownScope.value, () => api.list(org, query, after), { reload: true })
     if (version !== loadVersion) return
     rows.value = append ? [...rows.value, ...result.items] : result.items
     cursor.value = result.nextCursor
@@ -123,16 +139,24 @@ onMounted(initialize)
 watch(organizationId, () => { modalOpen.value = false; rolesMember.value = null; confirmationOpen.value = false; search.value = ''; appliedSearch.value = ''; void load() })
 watch(modalOpen, open => { if (!open) { form.value.initialPassword = ''; modalError.value = '' } })
 function runSearch() { appliedSearch.value = search.value.trim(); void load() }
-function openCreate() { mode.value = 'create'; editing.value = null; form.value = blankForm(); form.value.organizationId = organizationId.value ?? ''; modalError.value = ''; modalOpen.value = true }
-function openEdit(row: ManagedUser) { mode.value = 'edit'; editing.value = row; form.value = { ...blankForm(), firstName: row.firstName, lastName: row.lastName, email: row.email }; modalError.value = ''; modalOpen.value = true }
-function openAdd(row: ManagedUser) { mode.value = 'add'; editing.value = row; form.value = blankForm(); modalError.value = ''; modalOpen.value = true }
+function openModal() { savedForm.value = { ...form.value }; modalError.value = ''; modalOpen.value = true }
+function openCreate() { mode.value = 'create'; editing.value = null; form.value = blankForm(); form.value.organizationId = organizationId.value ?? ''; openModal() }
+function openEdit(row: ManagedUser) { mode.value = 'edit'; editing.value = row; form.value = { ...blankForm(), firstName: row.firstName, lastName: row.lastName, email: row.email }; openModal() }
+function openAdd(row: ManagedUser) { mode.value = 'add'; editing.value = row; form.value = blankForm(); openModal() }
+/** Name und E-Mail gelten in jeder Organisation des Kontos; das Backend verlangt für jede fremde eine Freigabe. */
+async function organizationsOf(row: ManagedUser): Promise<AccessOrganization[]> {
+  if (!platformAdmin.value || row.id === user.value.id) return ownScope.value
+  return [...ownScope.value, ...(await api.get(row.id)).memberOrganizations]
+}
 async function save() {
   if (!valid.value || saving.value || !canManage.value) return
   saving.value = true; modalError.value = ''
+  const [org, row, values] = [organizationId.value, editing.value, { ...form.value }]
+  const chosen = platform.value ? organizations.value.filter(item => item.id === values.organizationId) : ownScope.value
   try {
-    if (mode.value === 'create') await api.create(organizationId.value, form.value)
-    else if (mode.value === 'edit' && editing.value) await api.update(organizationId.value, editing.value.id, form.value)
-    else if (mode.value === 'add' && editing.value) await api.addMember(editing.value.id, form.value.organizationId, form.value.organizationAdmin)
+    if (mode.value === 'create') await withAccess(chosen, () => api.create(org, values))
+    else if (mode.value === 'edit' && row) await withAccess(await organizationsOf(row), () => api.update(org, row.id, values))
+    else if (mode.value === 'add' && row) await withAccess(chosen, () => api.addMember(row.id, values.organizationId, values.organizationAdmin))
     modalOpen.value = false
     await load()
   } catch (e) { modalError.value = message(e) }
@@ -148,7 +172,7 @@ async function confirm() {
   try {
     if (p.action === 'admin') await api.platformAdmin(p.row.id, !p.row.isPlatformAdmin)
     else if (p.action === 'status') await api.status(p.row.id, !p.row.isActive)
-    else await api.remove(p.org, p.row.id)
+    else await withAccess(ownScope.value, () => api.remove(p.org, p.row.id))
     await load()
   } catch (e) { error.value = message(e) }
   finally { saving.value = false }
@@ -183,7 +207,7 @@ async function confirm() {
           </TableCell>
           <TableCell><Badge :variant="row.isActive && (!row.membershipStatus || row.membershipStatus === 'active') ? 'secondary' : 'outline'">{{ !row.isActive ? 'Gesperrt' : row.membershipStatus === 'invited' ? 'Eingeladen' : row.membershipStatus === 'suspended' ? 'Suspendiert' : 'Aktiv' }}</Badge></TableCell>
           <TableCell>
-            <DropdownMenu v-if="canManage">
+            <DropdownMenu v-if="canManage" :open="menuRow === row.id" @update:open="open => { menuRow = open ? row.id : null }">
               <DropdownMenuTrigger as-child><Button size="icon" variant="ghost" :disabled="loading || saving" :aria-label="`Aktionen für ${row.firstName} ${row.lastName}`"><Ellipsis class="size-4" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem @select="openEdit(row)">Bearbeiten</DropdownMenuItem>
@@ -200,7 +224,7 @@ async function confirm() {
       </TableBody>
     </DataTable>
     <Button v-if="cursor" variant="outline" :disabled="loading || saving" @click="load(true)">Weitere Benutzer laden</Button>
-    <AppModal v-model:open="modalOpen" :title="mode === 'create' ? 'Benutzer anlegen' : mode === 'edit' ? 'Benutzer bearbeiten' : 'Organisation hinzufügen'" :loading="saving" :disabled="!valid" @save="save">
+    <AppModal v-model:open="visibleModal" :title="mode === 'create' ? 'Benutzer anlegen' : mode === 'edit' ? 'Benutzer bearbeiten' : 'Organisation hinzufügen'" :loading="saving" :disabled="!valid" @save="save">
       <div class="flex flex-col gap-4">
         <p v-if="modalError" role="alert" class="text-sm text-destructive">{{ modalError }}</p>
         <template v-if="mode !== 'add'">
@@ -209,7 +233,7 @@ async function confirm() {
           <div v-if="mode === 'create'" class="flex flex-col gap-2"><Label for="admin-password">Initiales Passwort</Label><Input id="admin-password" v-model="form.initialPassword" type="password" autocomplete="new-password" minlength="15" maxlength="1024" /><p class="text-xs text-muted-foreground">Mindestens 15 Zeichen. Das Passwort sicher und getrennt übermitteln.</p></div>
         </template>
         <template v-if="mode !== 'edit'">
-          <div v-if="platform" class="flex flex-col gap-2"><Label for="admin-org">Organisation</Label><Select :model-value="form.organizationId || 'none'" @update:model-value="value => { form.organizationId = value === 'none' ? '' : String(value); if (!form.organizationId) form.organizationAdmin = false }"><SelectTrigger id="admin-org"><SelectValue placeholder="Organisation wählen" /></SelectTrigger><SelectContent><SelectItem v-if="mode === 'create'" value="none">Keine Organisation</SelectItem><SelectItem v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent></Select></div>
+          <div v-if="platform" class="flex flex-col gap-2"><Label for="admin-org">Organisation</Label><Select :model-value="form.organizationId || 'none'" @update:model-value="value => { form.organizationId = value === 'none' ? '' : String(value); if (!form.organizationId) form.organizationAdmin = false }"><SelectTrigger id="admin-org" :disabled="!selectableOrganizations.length"><SelectValue placeholder="Organisation wählen" /></SelectTrigger><SelectContent><SelectItem v-if="mode === 'create'" value="none">Keine Organisation</SelectItem><SelectItem v-for="org in selectableOrganizations" :key="org.id" :value="org.id">{{ org.name }}</SelectItem></SelectContent></Select><p v-if="ownAccount" class="text-xs text-muted-foreground">In fremde Organisationen kannst du dich nicht selbst eintragen. Das muss dort ein Admin übernehmen.</p></div>
           <p v-else class="text-sm text-muted-foreground">Organisation: {{ managedOrganization?.name }}</p>
           <div v-if="!platform || form.organizationId" class="flex items-center justify-between gap-3"><Label for="admin-org-role">Organisationsadmin / Stammesvorstand</Label><Switch id="admin-org-role" v-model="form.organizationAdmin" /></div>
           <div v-if="platform && mode === 'create'" class="flex items-center justify-between gap-3"><Label for="admin-platform-role">Plattformadministrator</Label><Switch id="admin-platform-role" v-model="form.platformAdmin" /></div>
@@ -218,6 +242,7 @@ async function confirm() {
       </div>
     </AppModal>
     <MemberRolesModal v-if="rolesMember && organizationId" :key="rolesMember.id" v-model:open="rolesOpen" :organization-id="organizationId" :member="rolesMember" @saved="load()" />
-    <ConfirmDialog v-model:open="confirmationOpen" :title="confirmTitle" :description="confirmDescription" confirm-label="Bestätigen" :destructive="pending?.action !== 'admin'" @confirm="confirm" />
+    <UnsavedChangesGuard :dirty="modalDirty" />
+    <ConfirmDialog v-model:open="visibleConfirmation" :title="confirmTitle" :description="confirmDescription" confirm-label="Bestätigen" :destructive="pending?.action !== 'admin'" @confirm="confirm" />
   </div>
 </template>

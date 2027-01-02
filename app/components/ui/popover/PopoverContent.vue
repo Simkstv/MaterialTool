@@ -3,6 +3,7 @@ import type { PopoverContentEmits, PopoverContentProps } from "reka-ui"
 import type { HTMLAttributes } from "vue"
 import { reactiveOmit } from "@vueuse/core"
 import { cn } from "cn"
+import { useAccessibleStyle } from "@/composables/useOrganizationAccessGate"
 import {
   PopoverContent,
   PopoverPortal,
@@ -26,12 +27,14 @@ const emits = defineEmits<PopoverContentEmits>()
 const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const accessibleStyle = useAccessibleStyle()
 </script>
 
 <template>
   <PopoverPortal>
     <PopoverContent
       data-slot="popover-content"
+      :style="accessibleStyle"
       v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(

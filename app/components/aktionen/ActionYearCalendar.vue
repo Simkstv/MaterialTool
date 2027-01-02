@@ -185,6 +185,7 @@ const monthLookup = computed(() => {
 })
 
 const openMonthKey = useState<string | null>('action-calendar-open-month-key', () => null)
+const accessible = useOrganizationAccessible()
 const openMonth = computed<CalendarMonthCell | null>(() => {
   if (!openMonthKey.value) return null
   return monthLookup.value.get(openMonthKey.value) ?? null
@@ -813,6 +814,7 @@ function getStackLayerClass(index: number, total: number): string {
     <Teleport to="body">
       <div
         v-if="openMonth"
+        v-show="accessible"
         :class="cn(
           'fixed inset-0 z-50 flex items-center justify-center p-4 transition-colors duration-300 md:p-6',
           isClosing ? 'bg-black/0' : 'bg-black/60',

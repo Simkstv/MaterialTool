@@ -13,6 +13,7 @@ import {
 } from "reka-ui"
 import DialogOverlay from "./DialogOverlay.vue"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
+import { useAccessibleStyle, useKeepHiddenDialog } from "@/composables/useOrganizationAccessGate"
 
 defineOptions({
   inheritAttrs: false,
@@ -27,6 +28,8 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, "class")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const accessibleStyle = useAccessibleStyle()
+const keepHidden = useKeepHiddenDialog()
 
 const { open } = injectDialogRootContext()
 useBackGestureClose(undefined, open)
@@ -37,6 +40,8 @@ useBackGestureClose(undefined, open)
     <DialogOverlay v-if="showOverlay" />
     <DialogContent
       data-slot="dialog-content"
+      @interact-outside="keepHidden"
+      :style="accessibleStyle"
       v-bind="{ ...$attrs, ...forwarded }"
       :class="
         cn(

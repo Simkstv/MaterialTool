@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AdminNoticeGate from '@/components/administration/AdminNoticeGate.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -67,6 +68,9 @@ const activeSection = computed<string>({
     <template v-if="$slots.meta" #meta>
       <slot name="meta" />
     </template>
+    <template v-if="$slots.actions" #actions>
+      <slot name="actions" />
+    </template>
 
     <slot name="context" />
 
@@ -83,7 +87,9 @@ const activeSection = computed<string>({
       </div>
     </Tabs>
 
-    <slot v-if="location" :tab="location.tab.value" :section="location.section.value" />
+    <AdminNoticeGate v-if="location">
+      <slot :tab="location.tab.value" :section="location.section.value" />
+    </AdminNoticeGate>
     <p v-else class="py-4 text-sm text-muted-foreground" role="status">
       Für dein Konto sind keine Verwaltungsbereiche freigegeben.
     </p>

@@ -21,22 +21,22 @@ const item = (id, isNew = false, extra = {}) => ({
   id, kind: 'recipe', actor: 'Anna', text: 'hat ein Rezept angelegt', subject: 'Dal',
   createdAt: '2027-01-01T10:00:00Z', link: '/cookbook', isNew, ...extra,
 })
-const response = (items, organizationId = '10') => ({ organizationId, lastSeenAt: null, items })
+const response = (items, organizationId = '10', loadedAt) => ({ organizationId, lastSeenAt: null, loadedAt, items })
 const ids = items => Array.from(items, entry => entry.id)
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
 function fixture(seen = { value: [] }) {
   let context = { userId: '1', organizationId: '10' }
-  const requests = [], marks = [], states = []
+  const requests = [], marks = [], seenUntil = [], states = []
   const session = createNewsSession(() => context, {
     load: (organizationId, signal) => new Promise((resolve, reject) => requests.push({ organizationId, signal, resolve, reject })),
-    markSeen: async (organizationId) => { marks.push(organizationId) },
+    markSeen: async (organizationId, until) => { marks.push(organizationId); seenUntil.push(until) },
   }, seen, state => states.push(state))
   return {
-    ...session, requests, marks, seen,
+    ...session, requests, marks, seenUntil, seen,
     setContext(next) { context = next },
     get state() { return states.at(-1) },
-    async answer(items, organizationId) { requests.at(-1).resolve(response(items, organizationId)); await settle() },
+    async answer(items, organizationId, loadedAt) { requests.at(-1).resolve(response(items, organizationId, loadedAt)); await settle() },
   }
 }
 
@@ -45,9 +45,57 @@ test('the response is validated and must belong to the organization', () => {
   assert.equal(parseNewsResponse(response([item('a', false, { link: null })]), '10')[0].link, null)
   for (const value of [null, [], {}, response([], '20'), { organizationId: '10' }])
     assert.throws(() => parseNewsResponse(value, '10'))
-  for (const extra of [{ id: '' }, { kind: 'signup' }, { actor: null }, { createdAt: 'gestern' }, { isNew: 1 },
+  for (const extra of [{ id: '' }, { kind: 7 }, { kind: 'neu', id: '' }, { actor: null }, { createdAt: 'gestern' }, { isNew: 1 },
     { link: undefined }, { link: '//example.org' }, { link: '/\\example.org' }, { link: 'https://example.org' }, { link: 'javascript:x()' }])
     assert.throws(() => parseNewsResponse(response([item('a', false, extra)]), '10'), JSON.stringify(extra))
+})
+
+test('accesses by tool admins are news with their own icon', () => {
+  const access = item('access:7', true, {
+    kind: 'access', actor: 'Tina Tool', text: 'hat Zugriff auf eure Organisation gestartet',
+    subject: 'Rückfrage zum <b>Lager</b>', link: '/admin?tab=zugriffe',
+  })
+  const [parsed] = parseNewsResponse(response([access]), '10')
+  assert.deepEqual({ ...parsed }, access)
+  const list = readFileSync(new URL('../app/components/inbox/NewsList.vue', import.meta.url), 'utf8')
+  assert.match(list, /access: ShieldAlert,/)
+  // Der Grund ist Text einer anderen Person und nie HTML.
+  assert.doesNotMatch(list, /v-html/)
+})
+
+test('unknown kinds are skipped, the other entries stay', () => {
+  assert.deepEqual(ids(parseNewsResponse(response([item('a'), item('b', true, { kind: 'neu' }), item('c')]), '10')), ['a', 'c'])
+})
+
+test('the refresh on opening keeps all unseen accesses and the hint on screen', async () => {
+  const f = fixture()
+  const access = (id, isNew) => item(id, isNew, { kind: 'access' })
+  void f.load()
+  await f.answer([access('access:more', true), access('access:9', true), access('access:8', true), item('a')])
+  f.open()
+  // Der Server kennt alles als gelesen: Hinweis und ältere Zugriffe fehlen, access:10 ist dazugekommen.
+  await f.answer([access('access:10', true), access('access:9', false), item('a')])
+  assert.deepEqual(ids(f.state.newItems), ['access:10', 'access:more', 'access:9', 'access:8'])
+  assert.deepEqual(ids(f.state.earlierItems), ['a'])
+  assert.equal(f.state.hasUnseen, false)
+  f.close()
+  f.open()
+  await f.answer([access('access:10', false), access('access:9', false), item('a')])
+  assert.deepEqual(ids(f.state.newItems), [])
+  assert.deepEqual(ids(f.state.earlierItems), ['access:10', 'access:9', 'a'])
+})
+
+test('only what was loaded counts as seen, and opening looks for newer entries', async () => {
+  const f = fixture()
+  void f.load()
+  await f.answer([item('a', true)], '10', '2027-01-01T10:30:00.000000Z')
+  f.open()
+  assert.deepEqual(f.seenUntil, ['2027-01-01T10:30:00.000000Z'])
+  // Ein Zugriff nach dem ersten Laden erscheint beim Öffnen und bleibt bis dahin neu.
+  assert.equal(f.requests.length, 2)
+  await f.answer([item('access:8', true, { kind: 'access' }), item('a')], '10', '2027-01-01T12:00:00.000000Z')
+  assert.deepEqual(ids(f.state.newItems), ['access:8', 'a'])
+  assert.deepEqual(f.seenUntil, ['2027-01-01T10:30:00.000000Z', '2027-01-01T12:00:00.000000Z'])
 })
 
 test('times count calendar days in Berlin', () => {

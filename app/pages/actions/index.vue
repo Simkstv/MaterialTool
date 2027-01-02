@@ -254,6 +254,8 @@ watch(viewMode, (mode, prevMode) => {
 })
 
 const isLeaving = ref(false)
+// Die Leiste hängt am `body` und verschwindet nicht mit der Seite.
+const accessible = useOrganizationAccessible()
 onBeforeRouteLeave(() => {
   isLeaving.value = true
   cancelPendingRestoreRaf()
@@ -697,7 +699,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     <ClientOnly>
       <Teleport to="body">
         <MobileSearchFilterBar
-          v-if="!mobileFilterOpen && !createModalOpen && joinTarget === null && !isLeaving"
+          v-if="accessible && !mobileFilterOpen && !createModalOpen && joinTarget === null && !isLeaving"
           v-model="searchQuery"
           v-model:focused="mobileSearchFocused"
           placeholder="Aktion suchen…"

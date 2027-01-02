@@ -48,6 +48,7 @@ builder.Services.AddScoped<CookbookRepository>();
 builder.Services.AddScoped<ScannerDamageRepository>();
 builder.Services.AddScoped<AuditLogRepository>();
 builder.Services.AddScoped<NewsRepository>();
+builder.Services.AddScoped<OrganizationAccessRepository>();
 
 // --------------------------------------------------
 // Services
@@ -260,7 +261,7 @@ builder.Services.AddRateLimiter(options =>
 // Controllers
 // --------------------------------------------------
 
-builder.Services.AddControllers();
+builder.Services.AddControllers(options => options.Filters.Add<OrganizationAccessFilter>());
 
 // --------------------------------------------------
 // OpenAPI

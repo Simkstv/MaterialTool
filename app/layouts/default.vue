@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import MobileBottomNav from '@/components/navigation/MobileBottomNav.vue'
+import OrganizationAccessModal from '@/components/administration/OrganizationAccessModal.vue'
+import TemporaryOrganizationGate from '@/components/administration/TemporaryOrganizationGate.vue'
 import PasswordConfirmationModal from '@/components/auth/PasswordConfirmationModal.vue'
 import UserSettingsModal from '@/components/user/UserSettingsModal.vue'
 import { HOME_ROUTE } from '@/lib/homePath'
@@ -67,6 +69,7 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
     <AppSidebar />
 
     <SidebarInset class="min-h-0 min-w-0 overflow-hidden">
+      <TemporaryOrganizationGate>
       <div
         :class="cn(
           'min-h-0 min-w-0 flex-1 overflow-x-hidden overscroll-y-none scrollbar-subtle px-5 pt-5 md:flex md:flex-col md:gap-4 md:overflow-y-auto md:p-4',
@@ -83,6 +86,7 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
         <slot />
         <!-- ! Platz für den Inhalt -->
       </div>
+      </TemporaryOrganizationGate>
     </SidebarInset>
 
     <MobileBottomNav
@@ -91,6 +95,7 @@ const sidebarOpen = useCookie<boolean>(SIDEBAR_COOKIE_NAME, {
     />
 
     <UserSettingsModal />
+    <OrganizationAccessModal />
     <PasswordConfirmationModal />
   </SidebarProvider>
 </template>

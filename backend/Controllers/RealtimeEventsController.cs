@@ -143,18 +143,11 @@ public sealed class RealtimeEventsController(
         throw new AppException(403, "MODULE_DISABLED", "Dieses Modul ist für die Organisation nicht verfügbar.");
     }
 
-    await using (var cmd = new MySqlCommand("""
-      SELECT 1
-      FROM organization_members m
-      JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
-      WHERE m.organization_id = @org
-        AND m.user_id = @actor
-        AND m.status = 'active';
-      """, c))
+    await using (var cmd = new MySqlCommand($"SELECT {OrganizationAccess.MayEnter};", c))
     {
       cmd.Parameters.AddWithValue("@org", orgId);
       cmd.Parameters.AddWithValue("@actor", actorId);
-      if (await cmd.ExecuteScalarAsync(ct) is null)
+      if (!Convert.ToBoolean(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture))
         throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für die Live-Updates dieser Organisation.");
     }
 

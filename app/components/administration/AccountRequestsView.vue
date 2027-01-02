@@ -41,6 +41,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ changed: [] }>()
 const { user, activeOrganizationId, frontendOnly } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
+const { withAccess } = useOrganizationAccess()
 
 const allowed = computed(() => !frontendOnly
   && canAccessRoute(!props.platform
@@ -101,6 +102,11 @@ const selectedName = computed(() => selected.value ? fullName(selected.value) : 
 
 function fullName(row: AccountRequestRecord) {
   return `${row.firstName} ${row.lastName}`
+}
+
+/** Anfragen für neue Organisationen gehören noch zu keiner und brauchen keine Freigabe. */
+function organizationsOf(row: AccountRequestRecord) {
+  return row.organizationId === null ? [] : [{ id: row.organizationId, name: row.organizationName }]
 }
 
 function formatTime(value: string) {
@@ -165,7 +171,7 @@ async function deleteRequest() {
   saving.value = true
   let failure = ''
   try {
-    await accountRequestApi.deleteNewOrganizationRequest(row.id)
+    await withAccess(organizationsOf(row), () => accountRequestApi.deleteNewOrganizationRequest(row.id))
     toast.success(`Die Anfrage für ${row.organizationName} wurde gelöscht.`)
   }
   catch (e) {
@@ -179,11 +185,12 @@ async function deleteRequest() {
 
 async function approve() {
   const row = selected.value
-  if (!row || row.organizationId === null || saving.value) return
+  const organization = row?.organizationId
+  if (!row || !organization || saving.value) return
   saving.value = true
   let failure = ''
   try {
-    await accountRequestApi.approve(row.organizationId, row.id)
+    await withAccess(organizationsOf(row), () => accountRequestApi.approve(organization, row.id))
     toast.success(`${fullName(row)} kann sich jetzt anmelden.`)
   }
   catch (e) {
@@ -224,7 +231,7 @@ async function reject() {
   saving.value = true
   rejectError.value = ''
   try {
-    await accountRequestApi.reject(row.organizationId, row.id, reason.value)
+    await withAccess(organizationsOf(row), () => accountRequestApi.reject(row.organizationId, row.id, reason.value))
     rejectOpen.value = false
     toast.success(`Die Anfrage von ${fullName(row)} wurde abgelehnt.`)
   }

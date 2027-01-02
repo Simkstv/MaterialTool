@@ -6,7 +6,7 @@ namespace Backend.Services;
 
 // Zentrale Regel, wer in eine Aktion hineinkommt: Ersteller, AK-Mitglieder und eingetragene
 // Teilnehmende sowie Organisations- und Plattformadministratoren. Alle anderen sehen nur die Karte.
-// Die aktive Mitgliedschaft in der Organisation prüft immer der Aufrufer.
+// Mitgliedschaft oder temporären Zugriff prüft immer der Aufrufer; eine Freigabe hat nur, wer Plattformadministrator ist.
 internal static class ActionAccess
 {
   // Erwartet den Alias a für actions und den Parameter @actor.

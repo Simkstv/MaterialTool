@@ -6,11 +6,12 @@ import { accountRequestApi } from '@/services/accountRequestApi'
 export function usePendingAccountRequestCount() {
   const { activeOrganizationId, frontendOnly } = useCurrentUser()
   const { canAccessRoute } = usePermissions()
+  const { cleared } = useAdminNotice()
   const count = ref(0)
   let controller: AbortController | undefined
 
   const organizationId = computed(() =>
-    !frontendOnly && canAccessRoute('/admin/AccountRequests') ? activeOrganizationId.value || null : null)
+    !frontendOnly && cleared.value && canAccessRoute('/admin/AccountRequests') ? activeOrganizationId.value || null : null)
 
   async function load() {
     controller?.abort()

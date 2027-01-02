@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Backend.DTOs.MasterData;
 using Backend.DTOs.Organization;
+using Backend.Services;
 using MySqlConnector;
 
 namespace Backend.Repositories;
@@ -11,10 +12,9 @@ public sealed partial class UserRepository
   private static async Task RequireMasterLocationPermission(MySqlConnection c, MySqlTransaction t,
     ulong actor, ulong org, string permission, bool suggestions, CancellationToken ct)
   {
-    var allowed = await Number(c, t, """
+    var allowed = await Number(c, t, $"""
       SELECT COUNT(*) FROM users u
-      JOIN organization_members m ON m.user_id = u.id AND m.organization_id = @org AND m.status = 'active'
-      JOIN organizations o ON o.id = m.organization_id AND o.status = 'active'
+      JOIN organizations o ON o.id = @org AND o.status = 'active' AND {OrganizationAccess.MayEnter}
       WHERE u.id = @actor AND u.is_active = 1 AND u.deleted_at IS NULL
         AND EXISTS (SELECT 1 FROM effective_organization_permissions p
           WHERE p.user_id = u.id AND p.organization_id = @org

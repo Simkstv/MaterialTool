@@ -14,6 +14,7 @@ import {
 import SheetOverlay from "./SheetOverlay.vue"
 import { computed, ref } from "vue"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
+import { useAccessibleStyle, useKeepHiddenDialog } from "@/composables/useOrganizationAccessGate"
 import { useSheetSwipeToDismiss } from "@/composables/useSheetSwipeToDismiss"
 
 interface SheetContentProps extends DialogContentProps {
@@ -41,6 +42,8 @@ const emits = defineEmits<DialogContentEmits>()
 const delegatedProps = reactiveOmit(props, "class", "side", "variant", "showCloseButton", "swipeToDismiss", "backGestureClose")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const accessibleStyle = useAccessibleStyle()
+const keepHidden = useKeepHiddenDialog()
 
 const contentRef = ref<{ $el?: HTMLElement | null } | HTMLElement | null>(null)
 const { open } = injectDialogRootContext()
@@ -60,6 +63,8 @@ useSheetSwipeToDismiss({
     <DialogContent
       ref="contentRef"
       data-slot="sheet-content"
+      @interact-outside="keepHidden"
+      :style="accessibleStyle"
       :data-side="side"
       :class="cn(
         'bg-background fixed z-50 flex flex-col gap-4 shadow-lg transition-none will-change-transform backface-hidden [contain:layout_style] data-[state=closed]:pointer-events-none',

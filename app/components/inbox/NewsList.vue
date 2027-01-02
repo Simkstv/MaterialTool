@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Component } from 'vue'
-import { Bell, CookingPot, ListTodo, Package, Tent, TriangleAlert } from '@lucide/vue'
+import { Bell, CookingPot, ListTodo, Package, ShieldAlert, Tent, TriangleAlert } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import InboxGroup from '@/components/inbox/InboxGroup.vue'
 import InboxListItem, { type InboxVariant } from '@/components/inbox/InboxListItem.vue'
@@ -26,6 +26,7 @@ const kindIcons: Record<NewsKind, Component> = {
   action: Tent,
   damage: TriangleAlert,
   task: ListTodo,
+  access: ShieldAlert,
 }
 
 const groups = computed(() => [

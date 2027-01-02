@@ -128,6 +128,13 @@ function releaseOrgStreamSubscriber(organizationId: string, subscriber: StreamSu
 export function useRealtimeEvents(options: UseRealtimeEventsOptions) {
   const status = ref<RealtimeConnectionStatus>('idle')
   const ignoreSelf = options.ignoreSelf ?? true
+  const { isUsable } = useTemporaryOrganization()
+  // Ein Browser verbindet sich nach einer Ablehnung nicht von selbst neu.
+  const allowedTarget = () => {
+    const target = options.target.value
+    return target && isUsable(target.organizationId) ? target : null
+  }
+  let paused = false
 
   let activeOrgId: string | null = null
   let activeKey: string | null = null
@@ -176,16 +183,20 @@ export function useRealtimeEvents(options: UseRealtimeEventsOptions) {
 
   watch(
     () => {
-      const target = options.target.value
+      const target = allowedTarget()
       return target ? `${target.organizationId}:${target.actionId ?? '*'}` : null
     },
     () => {
-      const target = options.target.value
+      const target = allowedTarget()
       if (!target) {
+        paused = !!options.target.value
         closeStream()
         return
       }
       openStream(target)
+      // Während der Pause können Änderungen und Antworten gefehlt haben.
+      if (paused) options.onReconnect?.()
+      paused = false
     },
     { immediate: true },
   )

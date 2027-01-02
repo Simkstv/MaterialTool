@@ -12,6 +12,7 @@ import {
 } from "reka-ui"
 import DrawerOverlay from "./DrawerOverlay.vue"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
+import { useAccessibleStyle, useKeepHiddenDialog } from "@/composables/useOrganizationAccessGate"
 
 defineOptions({
   inheritAttrs: false,
@@ -26,6 +27,8 @@ const emits = defineEmits<DrawerContentEmits>()
 const delegatedProps = reactiveOmit(props, "class", "showOverlay", "showHandle")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const accessibleStyle = useAccessibleStyle()
+const keepHidden = useKeepHiddenDialog()
 
 const { open } = injectDrawerRootContext()
 useBackGestureClose(undefined, open)
@@ -36,6 +39,8 @@ useBackGestureClose(undefined, open)
     <DrawerOverlay v-if="showOverlay" />
     <DrawerContent
       data-slot="drawer-content"
+      @interact-outside="keepHidden"
+      :style="accessibleStyle"
       v-bind="{ ...$attrs, ...forwarded }"
       :class="cn(
         'group/drawer-content bg-popover text-popover-foreground fixed z-50 flex h-auto flex-col',

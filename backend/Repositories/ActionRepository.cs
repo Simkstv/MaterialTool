@@ -18,7 +18,7 @@ public sealed partial class ActionRepository(
   private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
   // --------------------------------------------------
-  // Shared organization lock + active membership + module gate
+  // Shared organization lock + membership or temporary access + module gate
   // --------------------------------------------------
 
   private async Task<T> ExecuteAuthorizedAsync<T>(
@@ -41,14 +41,9 @@ public sealed partial class ActionRepository(
         throw new AppException(403, "MODULE_DISABLED", "Das Modul Aktionen ist für diese Organisation nicht aktiviert.");
     }
 
-    await using (var cmd = Command(c, t, """
-      SELECT 1 FROM organization_members m
-      JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
-      WHERE m.organization_id = @org AND m.user_id = @actor AND m.status = 'active'
-      LIMIT 1;
-      """, ("@org", orgId), ("@actor", actorId)))
+    await using (var cmd = Command(c, t, $"SELECT {OrganizationAccess.MayEnter};", ("@org", orgId), ("@actor", actorId)))
     {
-      if (await cmd.ExecuteScalarAsync(ct) is null)
+      if (!Convert.ToBoolean(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture))
         throw new AppException(403, "ACCESS_DENIED", "Du hast keine aktive Mitgliedschaft in dieser Organisation.");
     }
 
@@ -944,7 +939,7 @@ public sealed partial class ActionRepository(
   // --------------------------------------------------
 
   // Ersteller sowie Organisations- und Plattformadministratoren.
-  // Die aktive Mitgliedschaft prüft bereits ExecuteAuthorizedAsync.
+  // Mitgliedschaft oder temporären Zugriff prüft bereits ExecuteAuthorizedAsync.
   private static async Task<bool> CanArchiveAsync(
     MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, CancellationToken ct
   )
@@ -1063,7 +1058,9 @@ public sealed partial class ActionRepository(
       VALUES (@org, @action, 'AK Leitung', 'shield', 'lead', 1, 0, 1);
       """, ("@org", orgId), ("@action", actionId));
     await cmd.ExecuteNonQueryAsync(ct);
-    await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, checked((ulong)cmd.LastInsertedId), [creatorId], ct);
+    // Mit temporärem Zugriff bleibt die AK-Leitung leer, bis die Organisation sie besetzt.
+    if (await OrganizationAccess.IsMemberAsync(c, t, creatorId, orgId, ct))
+      await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, checked((ulong)cmd.LastInsertedId), [creatorId], ct);
   }
 
   // Neu hinzugefügte Personen müssen aktiv sein. Inzwischen deaktivierte dürfen stehen bleiben,

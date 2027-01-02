@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { legalDocuments } from '@/lib/legalDocuments'
+import { editableLegalDocuments } from '@/lib/legalDocuments'
 import { findLegalPlaceholders } from '@/lib/legalMarkup'
 import {
   legalBodyMaxLength, normalizeLegalBody, platformContentApi, validLegalBody,
@@ -18,7 +18,8 @@ const props = defineProps<{ canEdit: boolean, programData: ProgramData }>()
 const stored = defineModel<StoredLegalDocument>({ required: true })
 const emit = defineEmits<{ dirty: [value: boolean] }>()
 
-const page = computed(() => legalDocuments[stored.value.key])
+const adminNotice = useAdminNoticeState()
+const page = computed(() => editableLegalDocuments[stored.value.key])
 const inputId = computed(() => `legal-document-${stored.value.key}`)
 const draft = ref(stored.value.body)
 const dirty = computed(() => normalizeLegalBody(draft.value) !== stored.value.body)
@@ -32,6 +33,8 @@ async function save() {
   const saved = await platformContentApi.updateLegalDocument(stored.value.key, draft.value, stored.value.revision)
   stored.value = saved
   draft.value = saved.body
+  // Die neue Fassung bestätigt auch, wer sie geschrieben hat.
+  if (saved.key === 'admin-hinweis') expireAdminNotice(adminNotice)
 }
 </script>
 
@@ -56,7 +59,7 @@ async function save() {
             </div>
           </div>
           <p v-if="placeholderCount" role="status" class="text-sm text-muted-foreground">
-            {{ placeholderCount === 1 ? 'Eine Angabe' : `${placeholderCount} Angaben` }} in [eckigen Klammern] {{ placeholderCount === 1 ? 'ist' : 'sind' }} noch offen und so auch öffentlich sichtbar.
+            {{ placeholderCount === 1 ? 'Eine Angabe' : `${placeholderCount} Angaben` }} in [eckigen Klammern] {{ placeholderCount === 1 ? 'ist' : 'sind' }} noch offen und so auch {{ page.path ? 'öffentlich' : 'für alle Admins' }} sichtbar.
           </p>
           <p v-if="!valid" role="alert" class="text-sm text-destructive">Der Text darf nicht leer sein und höchstens {{ legalBodyMaxLength.toLocaleString('de-DE') }} Zeichen enthalten.</p>
         </PlatformContentForm>
@@ -67,7 +70,7 @@ async function save() {
       <CardContent class="flex flex-col gap-4">
         <div class="flex items-center justify-between gap-3">
           <h2 class="text-sm font-medium text-muted-foreground">Vorschau</h2>
-          <Button as-child variant="outline" size="sm">
+          <Button v-if="page.path" as-child variant="outline" size="sm">
             <NuxtLink :to="page.path" target="_blank">
               Öffentliche Seite <ExternalLink class="size-4" aria-hidden="true" />
             </NuxtLink>
