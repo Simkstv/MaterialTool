@@ -93,7 +93,7 @@ Das Basisschema legt Benutzer, Organisationen, Mitgliedschaften, Rollen und Bere
 
 `046_security_access.sql` muss auch in bestehenden Datenbanken mit dem Administratorkonto eingespielt werden, weil sie Trigger anlegt. Die Trigger verhindern, dass Protokoll und Zugriffsfreigaben nachträglich geändert oder vorzeitig gelöscht werden. Das Anwendungskonto erhält dafür keine zusätzlichen Rechte.
 
-`047_temporary_organization_access.sql` braucht ebenfalls das Administratorkonto, weil sie Sichten anlegt und ersetzt. Sie gibt einem Tool-Admin mit laufender Zugriffsfreigabe für deren Dauer die Rechte eines Organisations-Admins, ohne eine Mitgliedschaft zu speichern. Spiele sie ein, bevor du das zugehörige Backend startest.
+`048_temporary_organization_access.sql` braucht ebenfalls das Administratorkonto, weil sie Sichten anlegt und ersetzt. Sie gibt einem Tool-Admin mit laufender Zugriffsfreigabe für deren Dauer die Rechte eines Organisations-Admins, ohne eine Mitgliedschaft zu speichern. Spiele sie ein, bevor du das zugehörige Backend startest.
 
 ### 3.3 Datenbankbenutzer erstellen
 

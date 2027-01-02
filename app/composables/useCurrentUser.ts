@@ -123,6 +123,7 @@ export function useCurrentUser() {
   const authenticated = computed(() => !!user.value.id)
   const passwordConfirmation = usePasswordConfirmationState()
   const activeOrganizationId = useState<string | null>('active-organization-id', () => null)
+  const switchingOrganization = useState('switching-organization', () => false)
   const organizations = computed(() => user.value.organizations)
   const activeOrganization = computed(() =>
     organizations.value.find(org => org.id === activeOrganizationId.value) ?? null,
@@ -348,6 +349,7 @@ return {
   activeOrganization,
   activeOrganizationId,
   ownOrganization,
+  switchingOrganization,
   selectOrganization,
   clearOrganization,
 

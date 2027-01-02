@@ -129,6 +129,8 @@ export interface ActionSummaryApiDto {
   helpersCount: number | null
   participantsLabel: string
   hasContent: boolean
+  /** Alle Aufgaben vor dem Beginn sind erledigt */
+  isReady?: boolean
   isAssigned?: boolean
   /** false: nur die Karte ist sichtbar, hinein geht es mit dem Code der AK-Leitung */
   canAccess?: boolean
@@ -577,6 +579,7 @@ export function mapActionSummary(payload: unknown, organizationId: string): Acti
     helpersCount: asOptionalUint(row.helpersCount),
     participantsLabel: asString(row.participantsLabel),
     hasContent: row.hasContent,
+    isReady: row.isReady === true,
     isAssigned: typeof row.isAssigned === 'boolean' ? row.isAssigned : false,
     canAccess: row.canAccess !== false,
     modules: mapModules(row.modules),
@@ -922,6 +925,7 @@ export function toActionSummary(detail: ActionDetailApiDto): ActionSummaryApiDto
     helpersCount: detail.helpersCount,
     participantsLabel: detail.participantsLabel,
     hasContent: detail.hasContent,
+    isReady: detail.isReady,
     isAssigned: detail.isAssigned,
     canAccess: detail.canAccess,
     modules: detail.modules,
@@ -944,6 +948,7 @@ export function toActionItem(dto: ActionSummaryApiDto): ActionItem {
     color: dto.color,
     stickers: dto.stickers,
     hasContent: dto.hasContent,
+    isReady: dto.isReady ?? false,
     isAssigned: dto.isAssigned ?? false,
     canAccess: dto.canAccess ?? true,
   }

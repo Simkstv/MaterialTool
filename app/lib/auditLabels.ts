@@ -163,11 +163,13 @@ const actionGroups: Record<string, Record<string, string>> = {
     'QRCode.assign': 'QR-Code zugewiesen',
     'MaterialReturn.create': 'Rückgabe erfasst',
     'MaterialReturn.correct': 'Rückgabe korrigiert',
+    'MaterialReturn.undo': 'Rückgabe rückgängig gemacht',
     'Damage.create': 'Schaden gemeldet',
     'Damage.edit': 'Schadensmeldung bearbeitet',
     'Damage.resolve': 'Schaden als behoben markiert',
     'Damage.reopen': 'Schadensmeldung wieder geöffnet',
     'Damage.delete': 'Schadensmeldung gelöscht',
+    'Damage.undo': 'Schadensmeldung zurückgenommen',
   },
   'Tool-Verwaltung': {
     'Platform.users.create': 'Benutzerkonto angelegt',

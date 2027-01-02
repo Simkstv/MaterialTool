@@ -37,13 +37,50 @@ public sealed partial class ActionRepository
       throw new AppException(403, "MODULE_DISABLED", "Das Modul Aktionen ist für diese Organisation nicht aktiviert.");
 
     var today = ActionTaskRules.Today(DateTimeOffset.UtcNow);
-    var materialEnabled = (disabled & OrganizationModulePolicy.Material) == 0;
-    var cookbookEnabled = (disabled & OrganizationModulePolicy.Cookbook) == 0;
-
-    var actions = await LoadTaskActionsAsync(c, t, actorId, orgId, actionId, today, materialEnabled, ct);
+    var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: true, ct);
     if (actions.Count == 0 && actionId is not null)
       throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
-    if (actions.Count == 0) return new TaskOverviewDto(IdText(orgId), []);
+    await t.CommitAsync(ct);
+
+    var items = new List<(int Group, TaskItemDto Item)>();
+    foreach (var (action, facts, customTasks) in actions)
+    {
+      items.AddRange(ActionTaskRules.Evaluate(facts, today, wholeAction: actionId is not null).Select(task => ToItem(action, task)));
+      items.AddRange(customTasks.Select(task => ToItem(action, task, facts.Workgroups, actorId)));
+    }
+
+    return new TaskOverviewDto(IdText(orgId), items
+      .OrderBy(i => i.Group)
+      .ThenBy(i => i.Item.TargetDate is null)
+      .ThenBy(i => i.Item.TargetDate, StringComparer.Ordinal)
+      .ThenBy(i => i.Item.ActionTitle, StringComparer.Ordinal)
+      .Select(i => i.Item)
+      .ToList());
+  }
+
+  // Startklare Aktionen gelten nicht mehr als „In Planung“. Das sieht man auch auf Karten ohne Zugang.
+  private static async Task<HashSet<ulong>> LoadReadyActionIdsAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong? actionId, CancellationToken ct
+  )
+  {
+    var today = ActionTaskRules.Today(DateTimeOffset.UtcNow);
+    var disabled = await OrganizationAccess.RequireMemberAsync(c, t, actorId, orgId, ct);
+    var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: false, ct);
+    return actions
+      .Where(a => ActionTaskRules.IsReady(a.Facts, a.CustomTasks.Any(task => !task.IsDone), today))
+      .Select(a => a.Action.Id)
+      .ToHashSet();
+  }
+
+  private static async Task<List<(TaskAction Action, ActionTaskFacts Facts, List<CustomTaskRow> CustomTasks)>> LoadTaskFactsAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong? actionId, DateOnly today,
+    int disabledModules, bool onlyAccessible, CancellationToken ct
+  )
+  {
+    var materialEnabled = (disabledModules & OrganizationModulePolicy.Material) == 0;
+    var cookbookEnabled = (disabledModules & OrganizationModulePolicy.Cookbook) == 0;
+    var actions = await LoadTaskActionsAsync(c, t, actorId, orgId, actionId, today, materialEnabled, onlyAccessible, ct);
+    if (actions.Count == 0) return [];
 
     var workgroups = await LoadTaskWorkgroupsAsync(c, t, actorId, orgId, ct);
     var states = await LoadTaskStatesAsync(c, t, orgId, ct);
@@ -52,12 +89,9 @@ public sealed partial class ActionRepository
     var dayStates = await LoadDayStatesAsync(c, t, orgId, actionId, today, ct);
     var recipes = await LoadPlannedRecipesAsync(c, t, orgId, actionId, actionId is null ? today : null, ct);
     var shopping = cookbookEnabled ? await LoadShoppingStatesAsync(c, t, orgId, actionId, today, ct) : [];
-    await t.CommitAsync(ct);
 
-    var items = new List<(int Group, TaskItemDto Item)>();
-    foreach (var action in actions)
+    return actions.Select(action =>
     {
-      var groups = workgroups[action.Id].ToList();
       var lists = shopping.GetValueOrDefault(action.Id);
       var facts = new ActionTaskFacts
       {
@@ -69,7 +103,7 @@ public sealed partial class ActionRepository
         ShoppingEnabled = action.Modules.Shopping,
         MaterialEnabled = action.Modules.Material && materialEnabled,
         CookbookEnabled = cookbookEnabled,
-        Workgroups = groups,
+        Workgroups = workgroups[action.Id].ToList(),
         Blocks = blocks[action.Id].ToList(),
         DayStates = dayStates[action.Id].ToDictionary(d => d.Date, d => d.IsDone),
         Recipes = recipes[action.Id].ToList(),
@@ -77,17 +111,8 @@ public sealed partial class ActionRepository
         ShoppingEntryKeys = lists?.EntryKeys ?? [],
         States = states[action.Id].ToDictionary(s => s.Key, s => s.State, StringComparer.Ordinal),
       };
-      items.AddRange(ActionTaskRules.Evaluate(facts, today, wholeAction: actionId is not null).Select(task => ToItem(action, task)));
-      items.AddRange(customTasks[action.Id].Select(task => ToItem(action, task, groups, actorId)));
-    }
-
-    return new TaskOverviewDto(IdText(orgId), items
-      .OrderBy(i => i.Group)
-      .ThenBy(i => i.Item.TargetDate is null)
-      .ThenBy(i => i.Item.TargetDate, StringComparer.Ordinal)
-      .ThenBy(i => i.Item.ActionTitle, StringComparer.Ordinal)
-      .Select(i => i.Item)
-      .ToList());
+      return (action, facts, customTasks[action.Id].ToList());
+    }).ToList();
   }
 
   private static (int Group, TaskItemDto Item) ToItem(TaskAction action, AutoTask task)
@@ -120,7 +145,8 @@ public sealed partial class ActionRepository
 
   // Laufende und kommende Aktionen; vergangene nur, solange noch Material zurückkommen kann.
   private static async Task<List<TaskAction>> LoadTaskActionsAsync(
-    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong? actionId, DateOnly today, bool materialEnabled, CancellationToken ct
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong? actionId, DateOnly today, bool materialEnabled,
+    bool onlyAccessible, CancellationToken ct
   )
   {
     var result = new List<TaskAction>();
@@ -132,8 +158,9 @@ public sealed partial class ActionRepository
       WHERE a.organization_id = @org AND a.archived_at IS NULL
         AND (a.id = @action OR (@action IS NULL
           AND (a.end_date >= @today OR (a.module_material = 1 AND @material = 1))))
-        AND {ActionAccess.Predicate};
-      """, ("@org", orgId), ("@actor", actorId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)), ("@material", materialEnabled));
+        AND (@onlyAccessible = 0 OR {ActionAccess.Predicate});
+      """, ("@org", orgId), ("@actor", actorId), ("@action", (object?)actionId ?? DBNull.Value), ("@today", FormatDate(today)), ("@material", materialEnabled),
+      ("@onlyAccessible", onlyAccessible));
     await using var reader = await cmd.ExecuteReaderAsync(ct);
     while (await reader.ReadAsync(ct))
       result.Add(new TaskAction(

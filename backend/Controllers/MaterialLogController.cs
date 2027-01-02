@@ -24,7 +24,7 @@ public sealed class MaterialLogController(
   private string? ReadClientId() =>
     RealtimeEventBroker.SanitizeClientId(Request.Headers["X-Client-Id"].ToString());
 
-  private void PublishLog(ulong organizationId, uint materialId, uint? revision, ulong userId, bool materialChanged = false)
+  private void PublishLog(ulong organizationId, uint materialId, uint? revision, ulong userId, bool materialChanged = false, ulong? damageId = null)
   {
     var clientId = ReadClientId();
     realtimeBroker.Publish(
@@ -44,6 +44,16 @@ public sealed class MaterialLogController(
         actorUserId: userId,
         clientId: clientId,
         requiredModuleFlag: OrganizationModulePolicy.Material);
+    }
+    if (damageId.HasValue)
+    {
+      realtimeBroker.Publish(
+        "damage.changed",
+        organizationId,
+        entityId: damageId.Value.ToString(),
+        actorUserId: userId,
+        clientId: clientId,
+        requiredModuleFlag: OrganizationModulePolicy.Damages);
     }
   }
 
@@ -114,7 +124,7 @@ public sealed class MaterialLogController(
     MaterialLogValidation.RequireEntryRevision(entryId, revision);
     var values = request.Validate();
     var result = await logRepository.UpdateFlagsAsync(userId, organizationId, materialId, entryId, revision, values, ct);
-    PublishLog(organizationId, materialId, revision + 1, userId, result.MaterialStatusChanged);
+    PublishLog(organizationId, materialId, revision + 1, userId, result.MaterialStatusChanged, result.DamageReportId);
     return Ok(result.Entry);
   }
 
@@ -169,8 +179,8 @@ public sealed class MaterialLogController(
     if (!TryActor(out var userId)) return Unauthorized();
     MaterialLogValidation.RequireScope(organizationId, materialId);
     MaterialLogValidation.RequireEntryRevision(entryId, revision);
-    var materialChanged = await logRepository.ArchiveAsync(userId, organizationId, materialId, entryId, revision, ct);
-    PublishLog(organizationId, materialId, revision + 1, userId, materialChanged);
+    var archived = await logRepository.ArchiveAsync(userId, organizationId, materialId, entryId, revision, ct);
+    PublishLog(organizationId, materialId, revision + 1, userId, archived.MaterialStatusChanged, archived.DamageReportId);
     return NoContent();
   }
 }

@@ -56,7 +56,8 @@ public sealed class ActionController(
     detail.CreatedAt,
     detail.UpdatedAt,
     detail.Modules,
-    detail.IsAssigned
+    detail.IsAssigned,
+    IsReady: detail.IsReady
   );
 
   // --------------------------------------------------

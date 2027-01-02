@@ -12,6 +12,7 @@ import {
   countDueNow,
   createActionTasksSession,
   emptyActionTasksState,
+  isVisibleTask,
   type ActionTasksContext,
   type ActionTasksState,
 } from '@/lib/actionTasks'
@@ -60,8 +61,7 @@ const useSharedActionTasks = createSharedComposable(() => {
     (next) => { liveState.value = next },
   )
   const state = computed<ActionTasksState>(() => demoInbox
-    // Wie im Backend: Die Rückgabe steht hier erst nach dem Ende der Aktion
-    ? { status: 'ready', items: demoInbox.tasks.value.filter(task => task.taskKey !== 'return' || task.status !== 'later'), error: '' }
+    ? { status: 'ready', items: demoInbox.tasks.value.filter(isVisibleTask), error: '' }
     : liveState.value)
 
   let active = false

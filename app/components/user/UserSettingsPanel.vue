@@ -37,6 +37,7 @@ import { Label } from '@/components/ui/label'
 import ChangeEmailModal from '@/components/user/modals/auth/ChangeEmailModal.vue'
 import ChangePasswordModal from '@/components/user/modals/auth/ChangePasswordModal.vue'
 
+import { useBackGestureClose } from '@/composables/useBackGestureClose'
 import type { SettingsSectionId } from '@/composables/useSettingsModal'
 import {
   profileImages,
@@ -157,6 +158,8 @@ const visibleSectionGroups = computed(() => sectionGroups.map(group => ({
 })))
 
 const mobileShowDetail = ref(false)
+/** Erst nach dem ersten Wechsel animieren, nicht beim Öffnen der Seite */
+const mobileHasSwitched = ref(false)
 
 const currentSection = computed(() =>
   allSections.find(section => section.id === activeSection.value) ?? allSections[0]!,
@@ -165,11 +168,15 @@ const currentSection = computed(() =>
 function selectSection(id: SettingsSectionId) {
   activeSection.value = id
   mobileShowDetail.value = true
+  mobileHasSwitched.value = true
 }
 
 function backToList() {
   mobileShowDetail.value = false
 }
+
+// Zurück-Geste führt vom Bereich zur Liste statt aus den Einstellungen heraus
+useBackGestureClose(backToList, mobileShowDetail)
 
 // --------------------------------------------------
 // Inline-Bearbeitung: Profil
@@ -435,7 +442,7 @@ async function handleLogout() {
 <template>
   <div
     class="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
-    :class="isModal ? 'h-full overflow-hidden' : 'pt-4 md:-mr-4 md:-mb-4'"
+    :class="isModal ? 'h-full overflow-hidden' : 'pt-4'"
   >
     <!-- ========================================== -->
     <!-- Linke Spalte: Gruppierte Navigation        -->
@@ -445,9 +452,8 @@ async function handleLogout() {
       class="flex shrink-0 flex-col gap-5"
       :class="[
         mobileShowDetail ? 'hidden md:flex' : 'flex',
-        isModal
-          ? 'p-4 md:w-60 md:border-r md:border-border/60 md:bg-muted/30 lg:w-64'
-          : 'md:w-[272px] md:border-r md:border-border/60 md:pr-4 md:pb-6',
+        mobileHasSwitched && 'max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-left-8 max-md:duration-250 max-md:ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:animate-none',
+        isModal && 'p-4 md:w-60 md:border-r md:border-border/60 md:bg-muted/30 lg:w-64',
       ]"
     >
       <!-- Mobile Kopfzeile im Modal -->
@@ -622,7 +628,8 @@ async function handleLogout() {
       class="min-w-0 flex-1"
       :class="[
         mobileShowDetail ? 'flex flex-col' : 'hidden md:flex md:flex-col',
-        isModal ? 'min-h-0 overflow-hidden bg-background' : 'pb-8 md:overflow-y-auto md:pb-0',
+        'max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-right-8 max-md:duration-250 max-md:ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:animate-none',
+        isModal ? 'min-h-0 overflow-hidden bg-background' : 'pb-8',
       ]"
     >
       <!-- Fixierter Header im Modal-Modus -->
@@ -664,9 +671,9 @@ async function handleLogout() {
         class="flex w-full flex-col gap-6"
         :class="isModal
           ? 'min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-7 md:py-6'
-          : 'mx-auto max-w-3xl md:px-10 md:pt-2 md:pb-10 xl:px-14'"
+          : 'mx-auto max-w-3xl'"
       >
-        <!-- Page-Modus: Abschnitts-Kopf -->
+        <!-- Page-Modus (nur Mobile): Abschnitts-Kopf -->
         <div
           v-if="!isModal"
           class="flex items-start gap-2"

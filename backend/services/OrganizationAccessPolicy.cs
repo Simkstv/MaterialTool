@@ -37,11 +37,12 @@ public static class OrganizationAccessPolicy
       or "api/platform/organizations/{organizationId}/logo"
       or "api/organizations/{organizationId}/details"
       or "api/organizations/{organizationId}/logo" => "organization",
-    // Zuerst die Aktionen: Unter ihnen liegen auch Aufgaben, Material und Personen.
+    // Zuerst der Scanner mit seiner Liste offener Aktionen, dann die Aktionen:
+    // Unter ihnen liegen auch Aufgaben, Material und Personen.
+    _ when Has(route, "scanner") => "scanner",
     _ when Has(route, "actions") || Has(route, "tasks") => "actions",
     _ when Has(route, "cookbook") => "cookbook",
     _ when Has(route, "damages") => "damages",
-    _ when Has(route, "scanner") => "scanner",
     _ when Has(route, "materials") || Has(route, "material-groups") || Has(route, "material-presets") => "material",
     _ when Has(route, "news") => "news",
     _ when Has(route, "access-history") => "accessHistory",

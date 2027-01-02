@@ -268,6 +268,7 @@
   [role="option"]:not([data-disabled]) {
     cursor: pointer;
   }
+  a,
   button,
   [role="button"],
   [role="tab"],
@@ -474,6 +475,11 @@
     display: none;
   }
 
+  /* ScrollArea (reka-ui) zeichnet die Scrollbar als eigenes Element */
+  [data-slot="scroll-area-scrollbar"] {
+    display: none;
+  }
+
   [data-slot="sidebar-inset"],
   [data-slot="mobile-bottom-nav"] {
     transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1), filter 220ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -500,8 +506,8 @@
     transition-duration: 300ms;
   }
 
-  /* Mobile drawer-like page transition: /actions <-> /actions/[id] */
-  .action-drawer-in-enter-active {
+  /* Seiten ohne Bottom-Navigation (Aktion, Neuigkeiten) schieben sich von rechts über die vorherige */
+  .page-push-enter-active {
     position: fixed;
     inset: 0;
     z-index: 40;
@@ -518,40 +524,38 @@
     transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .dark .action-drawer-in-enter-active {
+  .dark .page-push-enter-active {
     box-shadow: -8px 0 32px rgb(0 0 0 / 35%);
   }
 
-  .action-drawer-in-enter-from {
+  .page-push-enter-from {
     transform: translate3d(100%, 0, 0);
   }
 
-  .action-drawer-in-enter-to {
+  .page-push-enter-to {
     transform: translate3d(0, 0, 0);
   }
 
-  .action-drawer-in-leave-active {
+  .page-push-leave-active {
     position: relative;
+    /* Sonst schrumpft die gescrollte Seite auf Containerhöhe und ihr Sticky-Kopf verschwindet */
+    flex-shrink: 0;
     z-index: 1;
     width: 100%;
     pointer-events: none;
-    will-change: transform, filter;
-    transform-origin: center center;
-    transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1),
-      filter 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    will-change: transform;
+    transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .action-drawer-in-leave-from {
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: brightness(1);
+  .page-push-leave-from {
+    transform: translate3d(0, 0, 0);
   }
 
-  .action-drawer-in-leave-to {
-    transform: translate3d(-12%, 0, 0) scale(0.97);
-    filter: brightness(0.97);
+  .page-push-leave-to {
+    transform: translate3d(-12vw, 0, 0);
   }
 
-  .action-drawer-out-leave-active {
+  .page-pop-leave-active {
     position: fixed;
     inset: 0;
     z-index: 40;
@@ -569,36 +573,145 @@
     transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .dark .action-drawer-out-leave-active {
+  .dark .page-pop-leave-active {
     box-shadow: -8px 0 32px rgb(0 0 0 / 35%);
   }
 
-  .action-drawer-out-leave-from {
+  .page-pop-leave-from {
     transform: translate3d(0, 0, 0);
   }
 
-  .action-drawer-out-leave-to {
+  .page-pop-leave-to {
     transform: translate3d(100%, 0, 0);
   }
 
-  .action-drawer-out-enter-active {
+  .page-pop-enter-active {
     position: relative;
     z-index: 1;
     width: 100%;
-    will-change: transform, filter;
-    transform-origin: center center;
-    transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1),
-      filter 240ms cubic-bezier(0.32, 0.72, 0, 1);
+    will-change: transform;
+    transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  .action-drawer-out-enter-from {
-    transform: translate3d(-12%, 0, 0) scale(0.97);
-    filter: brightness(0.97);
+  .page-pop-enter-from {
+    transform: translate3d(-12vw, 0, 0);
   }
 
-  .action-drawer-out-enter-to {
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: brightness(1);
+  .page-pop-enter-to {
+    transform: translate3d(0, 0, 0);
+  }
+
+  /* Tabs der Bottom-Navigation: Fade Through nach Material 3 */
+  .page-fade-leave-active {
+    pointer-events: none;
+    transition: opacity 90ms cubic-bezier(0.3, 0, 1, 1);
+  }
+
+  .page-fade-enter-active {
+    transition: opacity 210ms cubic-bezier(0, 0, 0, 1);
+  }
+
+  .page-fade-enter-from,
+  .page-fade-leave-to {
+    opacity: 0;
+  }
+
+  /* Tabs innerhalb einer Seite */
+  [data-slot="tabs-content"][data-state="active"] {
+    animation: sheet-overlay-in 200ms cubic-bezier(0, 0, 0, 1);
+  }
+
+  /* Bottom-Navigation: wandert mit der Seite, weicht bei der Suche nach unten */
+  .mobile-nav-page-leave-active {
+    transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .mobile-nav-page-enter-active {
+    transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .mobile-nav-page-enter-from,
+  .mobile-nav-page-leave-to {
+    transform: translate3d(-12vw, 0, 0);
+  }
+
+  .mobile-nav-search-enter-active,
+  .mobile-nav-search-leave-active {
+    transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .mobile-nav-search-enter-from,
+  .mobile-nav-search-leave-to {
+    transform: translate3d(0, 100%, 0);
+  }
+
+  /* Schwebende Buttons: wachsen auf und schrumpfen weg wie ein Material-3-FAB */
+  .mobile-fab-enter-active,
+  .mobile-fab-bar-enter-active,
+  .mobile-fab-bar-enter-active > * {
+    transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1), scale 200ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .mobile-fab-leave-active,
+  .mobile-fab-bar-leave-active,
+  .mobile-fab-bar-leave-active > * {
+    pointer-events: none;
+    transition: opacity 120ms cubic-bezier(0.3, 0, 1, 1), scale 120ms cubic-bezier(0.3, 0, 1, 1);
+  }
+
+  /* Aus dem Fluss nehmen, damit das Suchfeld sofort den ganzen Platz bekommt */
+  .mobile-fab-leave-active {
+    position: absolute;
+    right: 1rem;
+  }
+
+  .mobile-fab-enter-from,
+  .mobile-fab-leave-to,
+  .mobile-fab-bar-enter-from,
+  .mobile-fab-bar-leave-to {
+    opacity: 0;
+  }
+
+  .mobile-fab-enter-from,
+  .mobile-fab-leave-to,
+  .mobile-fab-bar-enter-from > *,
+  .mobile-fab-bar-leave-to > * {
+    scale: 0.8;
+  }
+
+  /* Beide Seiten haben die Buttons: stehen lassen, die neuen blenden deckungsgleich darüber ein */
+  html[data-page-motion="hold"] .mobile-fab-bar-enter-active {
+    transition: opacity 120ms linear;
+  }
+
+  html[data-page-motion="hold"] .mobile-fab-bar-leave-active {
+    transition: opacity 100ms linear 260ms;
+  }
+
+  html[data-page-motion="hold"] :is(.mobile-fab-bar-enter-active, .mobile-fab-bar-leave-active) > * {
+    scale: 1;
+    transition: none;
+  }
+
+  /* Seite schiebt sich davor oder weg: die Buttons wandern mit der unteren Seite */
+  html[data-page-motion="page-push"] .mobile-fab-bar-leave-active {
+    transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  html[data-page-motion="page-pop"] .mobile-fab-bar-enter-active {
+    transition: transform 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  html[data-page-motion="page-push"] .mobile-fab-bar-leave-to,
+  html[data-page-motion="page-pop"] .mobile-fab-bar-enter-from {
+    opacity: 1;
+    transform: translate3d(-12vw, 0, 0);
+  }
+
+  html[data-page-motion="page-push"] .mobile-fab-bar-leave-active > *,
+  html[data-page-motion="page-pop"] .mobile-fab-bar-enter-active > * {
+    scale: 1;
+    transition: none;
   }
 }
 
@@ -779,12 +892,28 @@
     animation-duration: 1ms;
   }
 
+  [data-slot="tabs-content"][data-state="active"] {
+    animation: none;
+  }
+
+  .page-fade-enter-active,
+  .page-fade-leave-active,
+  .mobile-fab-enter-active,
+  .mobile-fab-leave-active,
+  [class*="mobile-fab-bar-"][class*="-active"],
+  [class*="mobile-fab-bar-"][class*="-active"] > * {
+    scale: 1 !important;
+    transform: none !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+  }
+
   [data-slot="sidebar-inset"],
   [data-slot="mobile-bottom-nav"],
-  .action-drawer-in-enter-active,
-  .action-drawer-in-leave-active,
-  .action-drawer-out-enter-active,
-  .action-drawer-out-leave-active,
+  .page-push-enter-active,
+  .page-push-leave-active,
+  .page-pop-enter-active,
+  .page-pop-leave-active,
   .action-depth-in-enter-active,
   .action-depth-in-leave-active,
   .action-depth-out-enter-active,

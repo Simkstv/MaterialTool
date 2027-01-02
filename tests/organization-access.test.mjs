@@ -91,8 +91,9 @@ function load(path, imports = {}, globals = {}) {
   const { outputText } = ts.transpileModule(readFileSync(new URL('../' + path, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
+  const defaults = { 'vue-sonner': { toast: { dismiss() {} } } }
   const module = { exports: {} }
-  runInNewContext(outputText, { module, exports: module.exports, require: name => imports[name] ?? {}, ...globals })
+  runInNewContext(outputText, { module, exports: module.exports, require: name => imports[name] ?? defaults[name] ?? {}, ...globals })
   return module.exports
 }
 const lib = load('app/lib/organizationAccess.ts')
@@ -381,7 +382,10 @@ test('the global views ask before every request that needs a grant', () => {
 // Ansicht einer Organisation mit einem Dialog darin, ohne DOM gerendert.
 async function setupGate({ leave } = {}) {
   const access = await grantedSetup()
-  const { useOrganizationAccessGate, useAccessibleDialog } = load('app/composables/useOrganizationAccessGate.ts', { vue }, {
+  const dismissed = []
+  const { useOrganizationAccessGate, useAccessibleDialog } = load('app/composables/useOrganizationAccessGate.ts', {
+    vue, 'vue-sonner': { toast: { dismiss: id => dismissed.push(id) } },
+  }, {
     useOrganizationAccess: () => access,
     useCurrentUser: () => ({ user: access.user }),
   })
@@ -401,7 +405,7 @@ async function setupGate({ leave } = {}) {
   }).createApp(Page)
   app.mount({})
   const expire = async () => { access.clock.now += 1800_000; access.tick(); await settle() }
-  return { ...access, app, gate, visible, dialog, left, expire }
+  return { ...access, app, gate, visible, dialog, left, expire, dismissed }
 }
 
 test('expiry hides the page and its open dialogs, a renewal brings both back unchanged', async () => {
@@ -417,6 +421,17 @@ test('expiry hides the page and its open dialogs, a renewal brings both back unc
   assert.deepEqual([gate.accessible.value, visible.value, left.length], [true, true, 0])
   visible.value = false
   assert.equal(dialog.value, false)
+})
+
+test('messages about the organization disappear with the access', async () => {
+  // Der Toaster liegt außerhalb der Seite, seine Hinweise nennen aber Material und Aufgaben und bieten „Rückgängig“ an.
+  const { dismissed, expire, startAccess } = await setupGate()
+  assert.equal(dismissed.length, 0)
+  await expire()
+  assert.deepEqual(dismissed, [undefined])
+  await startAccess(reason, 30)
+  await settle()
+  assert.equal(dismissed.length, 1)
 })
 
 test('cancelling a renewal leaves only after the question is gone, and staying can start again', async () => {
@@ -770,6 +785,19 @@ test('opening refreshes the account, selects the organization and goes home', as
   assert.deepEqual([gone.user.activeOrganization.value.id, gone.visited.length, gone.toasts.length], ['2', 0, 1])
 })
 
+test('every view sees a switch started outside the organization menu', async () => {
+  // Die Profilseite ist beim Wechsel nur Zwischenstation und darf dann nicht selbst weiterleiten.
+  const app = setupApp({ organizations: [own, temporary()] })
+  await app.user.fetchUser()
+  const seen = []
+  const push = app.router.push
+  app.router.push = app.router.replace = async (path) => { seen.push([path, app.user.switchingOrganization.value]); return push(path) }
+  await app.globals.useOrganizationSwitch().openOrganization(a.id)
+  assert.deepEqual(seen, [['/user', true], ['/', true]])
+  assert.equal(app.user.switchingOrganization.value, false)
+  assert.equal(Object.keys(app.states).filter(key => /switching/.test(key)).length, 1)
+})
+
 test('expiry hides the content, a renewal continues on the same page', async () => {
   const app = await setupTemporary()
   const first = app.gate()
@@ -1116,6 +1144,42 @@ test('without access no dialog, menu or overlay is displayed', async () => {
       for (const { slot, classes } of parts) assert.equal(classes.includes('hidden!'), !accessible, `${name}: ${slot}, ${accessible}`)
     }
   }
+})
+
+// Die Leiste hängt am `body`; gerendert wird der Inhalt ihres Teleports.
+async function renderSearchBar(accessible) {
+  const ts = require('typescript')
+  const sfc = require('vue/compiler-sfc')
+  const { renderToString } = require('@vue/server-renderer')
+  const { cn } = await import('cn')
+  const gateModule = load('app/composables/useOrganizationAccessGate.ts', { vue: { ...vue, inject: () => vue.ref(accessible) } })
+  const { descriptor } = sfc.parse(readFileSync(new URL('../app/components/common/MobileSearchFilterBar.vue', import.meta.url), 'utf8'))
+  const { content } = sfc.compileScript(descriptor, { id: 'bar', inlineTemplate: true })
+  const Part = { setup: (_, { slots }) => () => vue.h('div', slots.default?.()) }
+  const module = { exports: {} }
+  runInNewContext(ts.transpileModule(content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText, { module, exports: module.exports, require: (path) => {
+    if (path === 'vue') return vue
+    if (path === '@/lib/utils') return { cn }
+    if (path === '@lucide/vue') return { ListFilter: Part, Search: Part, X: Part }
+    if (path.endsWith('.vue')) return { __esModule: true, default: Part }
+    if (path.endsWith('useOrganizationAccessGate')) return gateModule
+    return { useBackGestureClose() {}, useKeyboardInset: () => vue.ref(0), useMobileBottomNav: () => ({ hidden: vue.ref(false) }) }
+  } })
+  const context = {}
+  const app = vue.createSSRApp(module.exports.default, { collapsible: true, modelValue: 'Geheim' })
+  app.component('ClientOnly', { setup: (_, { slots }) => () => slots.default?.() })
+  await renderToString(app, context)
+  return context.teleports.body.match(/<div[^>]*class="([^"]*)"/)[1].split(' ')
+}
+
+test('without access nothing attached to the body by the new mobile pages stays visible', async () => {
+  for (const accessible of [true, false]) assert.equal((await renderSearchBar(accessible)).includes('hidden!'), !accessible)
+  const page = path => readFileSync(new URL(`../app/pages/${path}/index.vue`, import.meta.url), 'utf8')
+  assert.match(page('cookbook'), /v-if="isAnyRecipeModalOpen && accessible"/)
+  // Ohne sichtbaren Scanner läuft auch keine Kamera.
+  assert.match(page('scanner'), /<ScannerCamera v-if="isMobile && accessible"/)
 })
 
 test('neither a click outside nor Escape closes a hidden dialog', async () => {

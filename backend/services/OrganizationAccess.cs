@@ -15,7 +15,7 @@ internal static class OrganizationAccess
       WHERE m.organization_id = @org AND m.user_id = @actor AND m.status = 'active')
     """;
 
-  // Mitgliedschaft oder laufende Freigabe (Sicht aus Migration 047). Nur für die handelnde Person:
+  // Mitgliedschaft oder laufende Freigabe (Sicht aus Migration 048). Nur für die handelnde Person:
   // Wer andere auflistet, zählt oder zuweist, fragt weiter organization_members. Erwartet @org und @actor.
   internal const string MayEnter = $"""
     ({IsMember} OR EXISTS (

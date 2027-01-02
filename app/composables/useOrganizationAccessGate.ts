@@ -1,4 +1,5 @@
 import { computed, inject, markRaw, onBeforeUnmount, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
+import { toast } from 'vue-sonner'
 import type { AccessOwner } from '@/composables/useOrganizationAccess'
 import type { AccessOrganization } from '@/lib/organizationAccess'
 
@@ -93,6 +94,10 @@ export function useOrganizationAccessGate(
     closed = true
     releaseQuestions(owner)
   })
+
+  // Hinweise hängen außerhalb der Seite, nennen aber ihre Inhalte und lassen Änderungen rückgängig machen.
+  // Sofort, damit spätere Meldungen zum Ende des Zugriffs stehen bleiben.
+  watch(accessible, (value) => { if (!value) toast.dismiss() }, { flush: 'sync' })
 
   async function askDrafts() {
     for (const guard of draftGuards) if (!await guard.ask()) return false

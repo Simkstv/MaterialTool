@@ -21,6 +21,8 @@ const props = withDefaults(defineProps<{
   /** Label zurücknehmen, ohne es durchzustreichen */
   muted?: boolean
   interactive?: boolean
+  /** Langes Label umbrechen statt abschneiden */
+  wrapLabel?: boolean
   class?: HTMLAttributes['class']
 }>(), {
   description: undefined,
@@ -32,6 +34,7 @@ const props = withDefaults(defineProps<{
   completed: false,
   muted: false,
   interactive: false,
+  wrapLabel: false,
   class: undefined,
 })
 
@@ -81,7 +84,8 @@ const isClickable = computed(() => Boolean(props.to) || isButton.value)
       <span class="flex min-w-0 flex-col">
         <span
           :class="cn(
-            'truncate leading-5',
+            'leading-5',
+            props.wrapLabel ? 'whitespace-pre-line wrap-break-word' : 'truncate',
             props.completed || props.muted ? 'text-muted-foreground' : 'text-foreground',
             props.completed && 'line-through',
             isOption ? 'text-[15px]' : 'text-sm',

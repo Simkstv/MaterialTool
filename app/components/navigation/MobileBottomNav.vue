@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { Component } from 'vue'
-import { CookingPot, ListTodo, Tent } from '@lucide/vue'
+import { CookingPot, ListTodo, ScanLine, Tent } from '@lucide/vue'
 import { defaultAvatar } from '@/lib/profileImages'
 import { getModulePath } from '@/lib/accessMap'
 import { useActionTasks } from '@/composables/useActionTasks'
 import { useCurrentUser } from '@/composables/useCurrentUser'
+import { handleActiveTabTap } from '@/composables/useMobileBottomNav'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -31,6 +32,7 @@ const navItems = computed<BottomNavItem[]>(() => {
   const candidates: BottomNavItem[] = [
     { label: 'Aktionen', url: '/actions', icon: Tent },
     { label: 'Aufgaben', url: '/tasks', icon: ListTodo, count: dueNowCount.value },
+    { label: 'Scannen', url: '/scanner', icon: ScanLine },
     { label: 'Kochbuch', url: '/cookbook', icon: CookingPot },
     { label: 'Profil', url: '/user', isProfile: true },
   ]
@@ -41,8 +43,40 @@ const navItems = computed<BottomNavItem[]>(() => {
   })
 })
 
+// Der angetippte Tab wird sofort aktiv, auch wenn die Seite noch lädt
+const router = useRouter()
+const pendingUrl = ref<string | null>(null)
+
+function handleNavClick(url: string) {
+  if (route.path === url) {
+    pendingUrl.value = null
+    scrollToPageStart()
+    return
+  }
+  pendingUrl.value = url
+}
+
+/** Tipp auf den bereits aktiven Tab: zurück an den Einstieg der Seite */
+function scrollToPageStart() {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior = reducedMotion ? 'instant' : 'smooth'
+  if (handleActiveTabTap(behavior)) return
+  document.querySelector('[data-slot="page-scroll"]')?.scrollTo({ top: 0, behavior })
+}
+
+watch(() => route.path, () => { pendingUrl.value = null })
+const stopAfterEach = router.afterEach((_to, _from, failure) => {
+  if (failure) pendingUrl.value = null
+})
+const stopOnError = router.onError(() => { pendingUrl.value = null })
+onBeforeUnmount(() => {
+  stopAfterEach()
+  stopOnError()
+})
+
 function isActive(url: string): boolean {
-  return route.path === url || route.path.startsWith(`${url}/`)
+  const path = pendingUrl.value ?? route.path
+  return path === url || path.startsWith(`${url}/`)
 }
 </script>
 
@@ -56,23 +90,33 @@ function isActive(url: string): boolean {
       <NuxtLink
         v-for="item in navItems"
         :key="item.url"
-        :to="item.url"
+        :to="route.path === item.url ? route.fullPath : item.url"
         :aria-current="isActive(item.url) ? 'page' : undefined"
         :aria-label="item.count ? `${item.label}, ${item.count} offen` : item.label"
         class="group flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-1.5 focus-visible:outline-none"
+        @click="handleNavClick(item.url)"
       >
         <span
           :class="cn(
             'relative flex h-8 w-16 shrink-0 items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring',
             isActive(item.url)
-              ? 'bg-secondary text-foreground'
+              ? 'text-foreground'
               : 'text-muted-foreground group-hover:bg-muted/70 group-hover:text-foreground group-active:bg-secondary/70',
           )"
         >
+          <!-- Aktive Pill wächst wie in Material 3 aus der Mitte auf -->
+          <span
+            :class="cn(
+              'absolute inset-0 rounded-full bg-secondary transition-[scale,opacity] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none',
+              isActive(item.url) ? 'scale-x-100 opacity-100 duration-300' : 'scale-x-[0.4] opacity-0 duration-100',
+            )"
+            aria-hidden="true"
+          />
+
           <Avatar
             v-if="item.isProfile"
             :class="cn(
-              'size-6 shrink-0 rounded-full transition-shadow duration-200',
+              'relative size-6 shrink-0 rounded-full transition-shadow duration-200',
               isActive(item.url) ? 'ring-2 ring-foreground/20' : 'ring-1 ring-border',
             )"
           >
@@ -92,7 +136,7 @@ function isActive(url: string): boolean {
           <component
             :is="item.icon"
             v-else
-            class="size-5 shrink-0"
+            class="relative size-5 shrink-0"
           />
 
           <span

@@ -51,6 +51,14 @@ export const scannerDamagesApi = {
     })
   },
 
+  getActions(organizationId: string, signal?: AbortSignal): Promise<unknown> {
+    return $fetch(`${scannerBasePath(organizationId)}/actions`, { ...options, signal })
+  },
+
+  getOpenItems(organizationId: string, actionId: string): Promise<unknown> {
+    return $fetch(`${scannerBasePath(organizationId)}/actions/${assertBigIntId(actionId, 'Aktions-ID')}/open-items`, options)
+  },
+
   assignQrCode(organizationId: string, materialId: number, qrCode: string | null, revision: number): Promise<unknown> {
     return $fetch(`${scannerBasePath(organizationId)}/materials/${assertUint32(materialId, 'Material-ID')}/qr-code`, {
       ...mutationOptions(),
@@ -84,6 +92,14 @@ export const scannerDamagesApi = {
       ...mutationOptions(),
       method: 'POST',
       body: payload,
+    })
+  },
+
+  undoReturn(organizationId: string, returnId: string, expectedRevision: number): Promise<unknown> {
+    return $fetch(`${scannerBasePath(organizationId)}/returns/${assertBigIntId(returnId, 'Rückgabe-ID')}/undo`, {
+      ...mutationOptions(),
+      method: 'POST',
+      body: { expectedRevision },
     })
   },
 
@@ -148,6 +164,18 @@ export const scannerDamagesApi = {
     return $fetch(`${damagesBasePath(organizationId)}/${assertBigIntId(damageId, 'Schadens-ID')}/status`, {
       ...mutationOptions(),
       method: 'PATCH',
+      body: payload,
+    })
+  },
+
+  async undoDamage(
+    organizationId: string,
+    damageId: string,
+    payload: { expectedRevision: number; previousMaterialStatus: string | null },
+  ): Promise<void> {
+    await $fetch(`${damagesBasePath(organizationId)}/${assertBigIntId(damageId, 'Schadens-ID')}/undo`, {
+      ...mutationOptions(),
+      method: 'POST',
       body: payload,
     })
   },

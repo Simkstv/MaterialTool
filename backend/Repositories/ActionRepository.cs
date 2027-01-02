@@ -211,6 +211,7 @@ public sealed partial class ActionRepository(
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
     {
       var orgText = IdText(orgId);
+      var readyIds = await LoadReadyActionIdsAsync(c, t, actorId, orgId, null, ct);
       await using var cmd = Command(c, t, $"""
         SELECT
           a.id, a.title, a.start_date, a.end_date, a.scope, a.icon, a.color, a.stickers_json,
@@ -276,7 +277,8 @@ public sealed partial class ActionRepository(
           FormatWallClock(reader.GetDateTime(17)),
           ReadModules(reader, 23).ToKeys(),
           IsActorAssigned(actorId, createdByUserId, participantMembers, inWorkgroup),
-          canAccess
+          canAccess,
+          readyIds.Contains(reader.GetUInt64(0))
         ));
       }
       return items;
@@ -1271,6 +1273,8 @@ public sealed partial class ActionRepository(
     // Feste Gruppen (AK-Leitung, Nicht zugeteilt) gelten nicht als Inhalt.
     var hasContent = workgroups.Any(w => w.Kind == "custom") || tasks.Count > 0 || notes.Count > 0 || attachments.Count > 0 || materialItems.Count > 0;
 
+    var isReady = (await LoadReadyActionIdsAsync(c, t, actorId, orgId, actionId, ct)).Contains(actionId);
+
     return new ActionDetailDto(
       actionText, orgText, title, startDate, endDate, scope, icon, color, stickers,
       locationName, locationAddress, locationLat, locationLon,
@@ -1278,7 +1282,7 @@ public sealed partial class ActionRepository(
       canManagePeople ? participantMembers : RedactParticipantMembers(participantMembers),
       hasContent, revision, createdAt, updatedAt, modules.ToKeys(),
       workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned,
-      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null
+      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null, isReady
     );
   }
 

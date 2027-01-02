@@ -31,6 +31,8 @@ export interface ActionItem {
   stickers?: ActionSticker[]
   /** Automatically derived from backend content (Planer/Einkauf/Material/Vorlage) */
   hasContent: boolean
+  /** Alle Aufgaben vor dem Beginn sind erledigt, die Aktion ist nicht mehr „In Planung“ */
+  isReady?: boolean
   /** Whether the current user is assigned to this action (creator, workgroup member, or participant) */
   isAssigned?: boolean
   /** false: nur die Karte ist sichtbar, zum Öffnen braucht es den Code der AK-Leitung */
@@ -144,12 +146,12 @@ export function formatAgendaDayRange(action: ActionItem): string {
 
 /**
  * Automatic status derivation (zero manual dropdowns):
- * - Only returns 'planning' when the action has real content AND is not yet over.
+ * - Only returns 'planning' when the action has real content, is not yet over AND still has open tasks.
  */
 export function isActionInPlanning(action: ActionItem, now: Date = new Date()): boolean {
   const today = berlinCalendarDate(now).getTime()
   const end = actionCalendarDate(action.endDate).getTime()
-  return action.hasContent && end >= today
+  return action.hasContent && !action.isReady && end >= today
 }
 
 export interface ActionFilters {

@@ -17,6 +17,7 @@ internal static partial class Smoke
   {
     await using var api = new TestApi(connectionString);
     CheckLoggedAreas(api);
+    CheckScannerAreas();
 
     // T ist Tool-Admin und nur Mitglied in „own“. A leitet „foreign“ und „second“, M ist dort einfaches Mitglied.
     var adminId = await api.SeedUserAsync("temp-t@example.org", platformAdmin: true);
@@ -53,6 +54,8 @@ internal static partial class Smoke
 
     // Ohne Freigabe bleibt alles zu, und nichts davon steht im Protokoll.
     await RefusesAsync(world, action, material, group, "ohne Freigabe");
+    var scanner = await SeedScannerAsync(world);
+    await RefusesScannerAsync(world, scanner, "ohne Freigabe");
     await CheckLogoWithoutGrantAsync(world);
     await ReadsAsync(world, paths, 403, "ohne Freigabe");
     Equal(403, await admin.StreamStatusAsync(Organization(foreign, "events")), "ohne Freigabe: Live-Updates");
@@ -81,7 +84,12 @@ internal static partial class Smoke
     await CheckTemporaryHistoryAsync(world);
     await CheckTemporaryLogAsync(world, organizationAdmin, action);
     await CheckReadTargetsAsync(world, action, material);
-    await CheckTemporaryEndAsync(world, paths, name => RefusesAsync(world, action, material, group, name));
+    var ownScans = await CheckTemporaryScannerAsync(world, scanner);
+    await CheckTemporaryEndAsync(world, paths, async current =>
+    {
+      await RefusesAsync(current, action, material, group, "nach dem Beenden");
+      await RefusesScannerAsync(current, ownScans, "nach dem Beenden");
+    });
     await CheckGrantDuringRequestAsync(world);
 
     Equal(true, await streamEnded, "Live-Verbindung endet nach dem Beenden der Freigabe");
@@ -142,7 +150,8 @@ internal static partial class Smoke
   [
     "materials", "material-groups", "material-presets", "cookbook/recipes", "cookbook/custom-ingredients", "cookbook/shopping-lists",
     "cookbook/shopping-quick-access", "actions", $"actions/{action}", $"actions/{action}/tasks",
-    $"actions/{action}/attachments", $"actions/{action}/planner", $"actions/{action}/planner/people", "scanner/returns", "damages",
+    $"actions/{action}/attachments", $"actions/{action}/planner", $"actions/{action}/planner/people", "scanner/returns", "scanner/actions",
+    $"scanner/actions/{action}/open-items", "damages",
     "tasks", "news", "master-data/locations/suggestions", "master-data/locations",
   ];
 
@@ -515,7 +524,7 @@ internal static partial class Smoke
     Equal(200, (await admin.GetAsync(Organization(foreign, "tasks"))).Status, "Lesen mit Protokoll");
   }
 
-  private static async Task CheckTemporaryEndAsync(TemporaryWorld world, string[] paths, Func<string, Task> refuses)
+  private static async Task CheckTemporaryEndAsync(TemporaryWorld world, string[] paths, Func<TemporaryWorld, Task> refuses)
   {
     var (admin, foreign) = (world.Admin, world.Foreign);
     // Jede Voraussetzung zählt bei jeder Anfrage, obwohl die Freigabe weiterläuft.
@@ -543,7 +552,7 @@ internal static partial class Smoke
 
     Equal(204, (await admin.DeleteAsync(GrantRoute(foreign))).Status, "Zugriff beenden");
     await ReadsAsync(world, paths, 403, "nach dem Beenden");
-    await refuses("nach dem Beenden");
+    await refuses(world);
     Equal(403, await admin.StreamStatusAsync(Organization(foreign, "events")), "nach dem Beenden: Live-Updates");
     Equal("fehlt", await MembershipAsync(admin, foreign), "nach dem Beenden nicht in /me");
 

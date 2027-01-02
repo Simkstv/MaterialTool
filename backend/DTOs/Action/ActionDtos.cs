@@ -48,7 +48,8 @@ public sealed record ActionSummaryDto(
   string UpdatedAt,
   IReadOnlyList<string> Modules,
   bool IsAssigned = false,
-  bool CanAccess = true
+  bool CanAccess = true,
+  bool IsReady = false
 );
 
 public sealed record ActionOrganizationMemberDto(
@@ -183,7 +184,8 @@ public sealed record ActionDetailDto(
   bool CanArchive,
   bool CanManagePeople,
   bool IsAssigned = false,
-  string? CreatedByUserId = null
+  string? CreatedByUserId = null,
+  bool IsReady = false
 );
 
 // --------------------------------------------------

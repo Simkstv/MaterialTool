@@ -15,9 +15,9 @@ export function useOrganizationSwitch() {
   const router = useRouter()
   const {
     user, organizations, activeOrganization, ownOrganization, selectOrganization, clearOrganization, fetchUser,
+    // Gemeinsam, weil das Layout beim Wechsel neu aufgebaut wird und die Profilseite nur Zwischenstation ist.
+    switchingOrganization: switching,
   } = useCurrentUser()
-  // Gemeinsam, weil das Layout beim Wechsel neu aufgebaut wird.
-  const switching = useState<boolean>('organization-switching', () => false)
 
   async function switchOrganization(id: string) {
     if (switching.value || id === activeOrganization.value?.id) return
