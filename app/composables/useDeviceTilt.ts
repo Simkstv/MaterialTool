@@ -9,8 +9,11 @@ export interface DeviceTilt {
 
 interface UseDeviceTiltOptions {
   enabled: Ref<boolean>
-  /** iOS only shows the motion permission prompt after a tap, so we wait for one inside this element. */
-  gestureTarget: Ref<HTMLElement | null>
+  /**
+   * iOS only shows the motion permission prompt after a tap, so we wait for one inside this element.
+   * Without it we never prompt and only tilt once permission was granted elsewhere.
+   */
+  gestureTarget?: Ref<HTMLElement | null>
   /** Degrees away from the resting pose that count as full tilt. */
   range?: number
 }
@@ -117,7 +120,7 @@ export function useDeviceTilt(options: UseDeviceTiltOptions) {
     }
     catch {
       // Not allowed without a tap: ask again on the first one
-      if (!waitForGesture || !mounted || !options.enabled.value) return
+      if (!options.gestureTarget || !waitForGesture || !mounted || !options.enabled.value) return
       stopWaitingForGesture()
       gestureElement = options.gestureTarget.value
       gestureElement?.addEventListener('click', onGesture, true)
