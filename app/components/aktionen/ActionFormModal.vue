@@ -562,7 +562,7 @@ function handleCancel() {
           </Select>
         </div>
 
-        <!-- Module auswählen (Asana-inspired, subtle bg-muted + foreground outline) -->
+        <!-- Module auswählen -->
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <Label>{{ props.mode === 'create' ? 'Module auswählen' : 'Module' }}</Label>
