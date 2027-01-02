@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Trash2 } from '@lucide/vue'
+import DoneCheck from '@/components/common/DoneCheck.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
-import { Badge } from '@/components/ui/badge'
+import TaskCount from '@/components/inbox/TaskCount.vue'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import { Progress } from '@/components/ui/progress'
 import {
   Tooltip,
   TooltipContent,
@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { resolveRecipePortions } from '@/lib/shoppingList'
+import { cn } from '@/lib/utils'
 import type { ResolvedEntryWithDay } from './ShoppingListDetail.vue'
 
 const props = withDefaults(defineProps<{
@@ -26,7 +27,6 @@ const props = withDefaults(defineProps<{
   defaultPortions: number
   totalIngredients: number
   checkedCount: number
-  progressPercent: number
   isComplete: boolean
   maxVisibleThumbnails?: number
 }>(), {
@@ -39,16 +39,16 @@ const emit = defineEmits<{
   delete: []
 }>()
 
+const recipeNames = computed(() =>
+  Array.from(new Set(props.entries.map(entry => entry.recipe.name))).join(', '),
+)
+
 const visibleEntries = computed(() =>
   props.entries.slice(0, props.maxVisibleThumbnails),
 )
 
 const overflowCount = computed(() =>
   Math.max(0, props.entries.length - props.maxVisibleThumbnails),
-)
-
-const statusLabel = computed(() =>
-  props.isComplete ? 'Fertig' : `${props.checkedCount}/${props.totalIngredients}`,
 )
 
 function getEntryPortions(entry: ResolvedEntryWithDay): number {
@@ -61,74 +61,59 @@ function getEntryPortions(entry: ResolvedEntryWithDay): number {
     <ContextMenuTrigger as-child>
       <button
         type="button"
-        class="flex flex-col overflow-hidden rounded-xl border border-border/10 bg-muted/60 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        :class="cn(
+          'flex min-w-0 flex-col gap-3 rounded-[20px] bg-secondary p-3 text-left transition-colors duration-300 hover:bg-secondary/80 active:bg-secondary/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:rounded-xl md:border',
+          props.isComplete
+            ? 'md:border-brand-mint-solid/35 md:bg-brand-mint md:hover:bg-brand-mint-hover'
+            : 'md:border-border md:bg-background md:hover:bg-accent/50',
+        )"
         @click="emit('click')"
       >
-        <!-- Card-Kopf -->
-        <div class="flex items-start justify-between gap-3 border-b border-dashed border-border/60 p-4">
-          <div class="min-w-0 flex-1">
-            <h3 class="truncate text-base font-semibold text-foreground">
+        <span class="flex w-full min-w-0 items-center gap-3">
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-base font-semibold leading-6 text-foreground md:text-sm md:leading-5">
               {{ props.title }}
-            </h3>
-            <p class="mt-0.5 text-sm text-muted-foreground tabular-nums md:text-xs">
-              {{ props.entries.length }} {{ props.entries.length === 1 ? 'Rezept' : 'Rezepte' }}
-              · {{ props.totalIngredients }} Zutaten
-            </p>
-          </div>
+            </span>
+            <span v-if="recipeNames" class="truncate text-sm leading-5 text-muted-foreground md:text-xs md:leading-4">
+              {{ recipeNames }}
+            </span>
+          </span>
+          <span class="flex h-11 shrink-0 items-center pr-1">
+            <DoneCheck v-if="props.isComplete" label="Alles eingekauft" />
+            <TaskCount v-else :done="props.checkedCount" :total="props.totalIngredients" noun="Artikeln" />
+          </span>
+        </span>
 
-          <Badge
-            :variant="props.isComplete ? 'success' : 'secondary'"
-            class="shrink-0 tabular-nums"
-          >
-            {{ statusLabel }}
-          </Badge>
-        </div>
+        <TooltipProvider v-if="visibleEntries.length > 0" :delay-duration="150">
+          <span class="flex flex-wrap items-center gap-2">
+            <Tooltip
+              v-for="entry in visibleEntries"
+              :key="entry.key"
+            >
+              <TooltipTrigger as-child>
+                <RecipeThumbnail
+                  :src="entry.recipe.imageUrl"
+                  :alt="entry.recipe.name"
+                  size="md"
+                />
+              </TooltipTrigger>
+              <TooltipContent>
+                <p class="font-medium">{{ entry.recipe.name }}</p>
+                <p class="text-[11px] opacity-80 tabular-nums">
+                  {{ entry.dayLabel }} · {{ entry.mealTitle }} · {{ getEntryPortions(entry) }} Port.
+                </p>
+              </TooltipContent>
+            </Tooltip>
 
-        <div class="flex flex-1 flex-col gap-3.5 p-4">
-          <!-- Kompakte Bild-Leiste der Rezepte -->
-          <TooltipProvider :delay-duration="150">
-            <div class="flex flex-wrap items-center gap-2">
-              <Tooltip
-                v-for="entry in visibleEntries"
-                :key="entry.key"
-              >
-                <TooltipTrigger as-child>
-                  <RecipeThumbnail
-                    :src="entry.recipe.imageUrl"
-                    :alt="entry.recipe.name"
-                    size="md"
-                  />
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p class="font-medium">{{ entry.recipe.name }}</p>
-                  <p class="text-[11px] opacity-80 tabular-nums">
-                    {{ entry.dayLabel }} · {{ entry.mealTitle }} · {{ getEntryPortions(entry) }} Port.
-                  </p>
-                </TooltipContent>
-              </Tooltip>
-
-              <Tooltip v-if="overflowCount > 0">
-                <TooltipTrigger as-child>
-                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-xs font-semibold text-muted-foreground tabular-nums">
-                    +{{ overflowCount }}
-                  </div>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p class="font-medium">{{ overflowCount }} weitere Rezepte</p>
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </TooltipProvider>
-
-          <!-- Fortschritt -->
-          <div class="mt-auto pt-1">
-            <Progress
-              :model-value="props.progressPercent"
-              variant="success"
-              size="sm"
-            />
-          </div>
-        </div>
+            <span
+              v-if="overflowCount > 0"
+              class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-xs font-semibold text-muted-foreground tabular-nums"
+              :aria-label="`${overflowCount} weitere Rezepte`"
+            >
+              +{{ overflowCount }}
+            </span>
+          </span>
+        </TooltipProvider>
       </button>
     </ContextMenuTrigger>
 

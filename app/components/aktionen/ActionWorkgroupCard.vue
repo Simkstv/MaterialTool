@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, ChevronRight } from '@lucide/vue'
+import { ChevronRight } from '@lucide/vue'
 import ActionTaskRow from '@/components/aktionen/ActionTaskRow.vue'
 import { getAkIcon } from '@/components/aktionen/ActionWorkgroupForm.vue'
+import DoneCheck from '@/components/common/DoneCheck.vue'
 import type { InboxVariant } from '@/components/inbox/InboxListItem.vue'
 import TaskCount from '@/components/inbox/TaskCount.vue'
 import { useActionTaskList } from '@/composables/useActionTaskList'
@@ -58,14 +59,7 @@ const memberNames = computed(() => {
         <span class="truncate text-sm font-medium leading-5 text-foreground">{{ props.group.name }}</span>
         <span class="truncate text-xs leading-4 text-muted-foreground">{{ memberNames }}</span>
       </span>
-      <span
-        v-if="isDone"
-        role="img"
-        aria-label="Alle Aufgaben erledigt"
-        class="flex size-4 shrink-0 items-center justify-center rounded-full bg-brand-mint-solid text-background"
-      >
-        <Check class="size-3" />
-      </span>
+      <DoneCheck v-if="isDone" label="Alle Aufgaben erledigt" />
       <TaskCount v-else-if="counts.total > 0" :done="counts.done" :total="counts.total" />
       <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </button>

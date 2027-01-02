@@ -1,36 +1,31 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import {
-  CheckCircle2,
+  ArrowRightToLine,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Copy,
-  Download,
-  Mail,
-  MoreVertical,
-  Pencil,
+  MoreHorizontal,
   Plus,
-  RotateCcw,
   SendHorizontal,
   ShoppingBasket,
-  Trash2,
-  X,
 } from '@lucide/vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DoneCheck from '@/components/common/DoneCheck.vue'
 import MobileBackHeader from '@/components/common/MobileBackHeader.vue'
 import MobileFab from '@/components/common/MobileFab.vue'
+import MobileMenu from '@/components/common/MobileMenu.vue'
+import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
 import RecipeThumbnail from '@/components/cookbook/RecipeThumbnail.vue'
-import { Badge } from '@/components/ui/badge'
+import TaskCount from '@/components/inbox/TaskCount.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
@@ -65,6 +60,8 @@ const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
   list: ShoppingListRecord | null
   title: string
+  /** Titel beim Kopieren, Versenden und Herunterladen */
+  exportTitle: string
   entries: ResolvedEntryWithDay[]
   defaultPortions: number
 }>()
@@ -78,8 +75,10 @@ const emit = defineEmits<{
   removeItem: [item: AggregatedIngredient]
 }>()
 
+const isMobile = useMediaQuery('(max-width: 767px)')
 const confirmDeleteOpen = ref(false)
-const checkedExpanded = ref(true)
+/** Ohne eigene Wahl klappt „Erledigt“ zu, sobald alles eingekauft ist */
+const checkedExpandedChoice = ref<boolean | null>(null)
 const listScrollRef = ref<HTMLElement | null>(null)
 const isQuickAddOpen = ref(false)
 const quickItemText = ref('')
@@ -392,8 +391,9 @@ watch(
 
 watch(
   [open, () => props.list?.id, () => props.entries.length] as const,
-  async ([isOpen]) => {
+  async ([isOpen, listId], [, previousListId]) => {
     closeQuickAdd()
+    if (!isOpen || listId !== previousListId) checkedExpandedChoice.value = null
     if (isOpen) {
       attachToastObserver()
     }
@@ -490,21 +490,31 @@ const checkedItems = computed(() => {
   return list
 })
 
-const progressPercent = computed(() => {
-  if (totalIngredientCount.value === 0) return 0
-  return Math.round((checkedCount.value / totalIngredientCount.value) * 100)
-})
-
 const isComplete = computed(
   () => totalIngredientCount.value > 0 && checkedCount.value === totalIngredientCount.value,
 )
+
+const checkedExpanded = computed(() => checkedExpandedChoice.value ?? !isComplete.value)
 
 const exportGroups = computed(() =>
   uncheckedGroups.value.length > 0 ? uncheckedGroups.value : shoppingGroups.value,
 )
 
+const menuItems = computed(() => [
+  { label: 'Bearbeiten', select: () => emit('edit') },
+  ...(checkedCount.value > 0 ? [{ label: 'Häkchen zurücksetzen', select: () => emit('resetChecked') }] : []),
+  ...(exportGroups.value.length > 0
+    ? [
+        { label: 'Als Text kopieren', select: handleCopyAsText },
+        { label: 'Per E-Mail senden', select: handleSendByEmail },
+        { label: 'Als CSV herunterladen', select: handleDownloadCsv },
+      ]
+    : []),
+  { label: 'Löschen', destructive: true, select: () => { confirmDeleteOpen.value = true } },
+])
+
 async function handleCopyAsText() {
-  const text = formatShoppingListAsText(props.title, exportGroups.value)
+  const text = formatShoppingListAsText(props.exportTitle, exportGroups.value)
   try {
     await navigator.clipboard.writeText(text)
     toast.success('Einkaufsliste in Zwischenablage kopiert')
@@ -515,8 +525,8 @@ async function handleCopyAsText() {
 }
 
 function handleSendByEmail() {
-  const text = formatShoppingListAsText(props.title, exportGroups.value)
-  const subject = encodeURIComponent(`Einkaufsliste ${props.title}`)
+  const text = formatShoppingListAsText(props.exportTitle, exportGroups.value)
+  const subject = encodeURIComponent(`Einkaufsliste ${props.exportTitle}`)
   const body = encodeURIComponent(text)
   const mailtoUrl = `mailto:?subject=${subject}&body=${body}`
 
@@ -534,7 +544,7 @@ function handleDownloadCsv() {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = buildShoppingListExportFilename(props.title, 'csv')
+  link.download = buildShoppingListExportFilename(props.exportTitle, 'csv')
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -553,16 +563,16 @@ function handleDownloadCsv() {
       @interact-outside="handleInteractOutside"
     >
       <template v-if="props.list">
-        <!-- Fixer Kopf: neutral grau (bg-secondary), ohne Trennlinie -->
-        <header class="flex shrink-0 flex-col gap-3 bg-secondary px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 text-secondary-foreground md:px-5 md:pt-4">
-          <!-- Obere Zeile: Mobile [Zurück | Titel zentriert | Menü], Desktop [Titel links | Menü + Schließen] -->
+        <header class="shrink-0 border-b border-border px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 md:px-6 md:py-3.5">
           <MobileBackHeader
             back-label="Zurück zur Übersicht"
-            back-button-class="hover:bg-foreground/10"
+            class="min-h-12 md:min-h-0"
+            back-button-class="-ml-4"
+            content-class="text-left"
             actions-class="gap-1"
             @back="open = false"
           >
-            <SheetTitle class="truncate text-base font-semibold leading-6 tracking-tight text-foreground md:text-lg">
+            <SheetTitle class="truncate text-base font-semibold leading-6 text-foreground md:text-lg md:leading-7">
               {{ props.title }}
             </SheetTitle>
             <SheetDescription class="sr-only">
@@ -570,52 +580,43 @@ function handleDownloadCsv() {
             </SheetDescription>
 
             <template #actions>
+              <TaskCount
+                v-if="totalIngredientCount > 0"
+                :done="checkedCount"
+                :total="totalIngredientCount"
+                noun="Artikeln"
+                class="md:mr-2"
+              />
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    class="hover:bg-foreground/10"
+                    class="max-md:-mr-4"
                     aria-label="Weitere Aktionen"
                   >
-                    <MoreVertical class="size-4" />
+                    <MoreHorizontal class="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem @select="emit('edit')">
-                    <Pencil class="size-4" />
-                    <span>Bearbeiten</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    v-if="checkedCount > 0"
-                    @select="emit('resetChecked')"
+                <MobileMenu v-if="isMobile">
+                  <MobileMenuItem
+                    v-for="item in menuItems"
+                    :key="item.label"
+                    :state="'destructive' in item ? 'destructive' : 'default'"
+                    @select="item.select()"
                   >
-                    <RotateCcw class="size-4" />
-                    <span>Häkchen zurücksetzen</span>
-                  </DropdownMenuItem>
-                  <template v-if="exportGroups.length > 0">
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem @select="handleCopyAsText">
-                      <Copy class="size-4" />
-                      <span>Als Text kopieren</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem @select="handleSendByEmail">
-                      <Mail class="size-4" />
-                      <span>Per E-Mail senden</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem @select="handleDownloadCsv">
-                      <Download class="size-4" />
-                      <span>Als CSV herunterladen</span>
-                    </DropdownMenuItem>
-                  </template>
-                  <DropdownMenuSeparator />
+                    {{ item.label }}
+                  </MobileMenuItem>
+                </MobileMenu>
+                <DropdownMenuContent v-else align="end" class="w-56">
                   <DropdownMenuItem
-                    variant="destructive"
-                    @select="confirmDeleteOpen = true"
+                    v-for="item in menuItems"
+                    :key="item.label"
+                    :variant="'destructive' in item ? 'destructive' : 'default'"
+                    @select="item.select()"
                   >
-                    <Trash2 class="size-4" />
-                    <span>Löschen</span>
+                    {{ item.label }}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -624,33 +625,14 @@ function handleDownloadCsv() {
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                class="hidden hover:bg-foreground/10 md:inline-flex"
+                class="hidden md:inline-flex"
                 aria-label="Einkaufsliste schließen"
                 @click="open = false"
               >
-                <X class="size-4" />
+                <ArrowRightToLine class="size-4" />
               </Button>
             </template>
           </MobileBackHeader>
-
-          <!-- Fortschrittsbalken + Zähler -->
-          <div class="flex items-center gap-3">
-            <Progress
-              :model-value="progressPercent"
-              variant="success"
-              class="flex-1"
-            />
-
-            <Badge
-              :variant="isComplete ? 'success' : 'secondary'"
-              :class="cn(
-                'shrink-0 tabular-nums',
-                !isComplete && 'bg-foreground/10',
-              )"
-            >
-              {{ checkedCount }} / {{ totalIngredientCount }}
-            </Badge>
-          </div>
         </header>
 
         <!-- Eigener Scroll-Bereich für Rezepte (nicht sticky) und Zutaten (Kategorien sticky) -->
@@ -660,20 +642,20 @@ function handleDownloadCsv() {
           :style="keyboardInset > 0 ? { paddingBottom: `${keyboardInset + 88}px` } : undefined"
           @scroll.passive="handleListScrollForQuickAdd"
         >
-          <!-- Zugeordnete Rezepte (optisch Teil des grauen Headers, scrollt aber mit dem Inhalt weg) -->
+          <!-- Zugeordnete Rezepte, scrollen mit dem Inhalt weg -->
           <div
             v-if="entries.length > 0"
-            class="relative bg-secondary py-3 text-secondary-foreground"
+            class="relative py-3"
           >
             <div
               ref="recipeScrollRef"
-              class="flex flex-nowrap items-center gap-5 overflow-x-auto px-4 scrollbar-hidden md:px-5"
+              class="flex flex-nowrap items-center gap-4 overflow-x-auto px-4 scrollbar-hidden md:px-6"
               @scroll.passive="updateRecipeScrollState"
             >
               <div
                 v-for="entry in entries"
                 :key="entry.key"
-                class="flex shrink-0 items-center gap-2.5"
+                class="flex shrink-0 items-center gap-2"
               >
                 <RecipeThumbnail
                   :src="entry.recipe.imageUrl"
@@ -681,14 +663,11 @@ function handleDownloadCsv() {
                   size="md"
                 />
                 <div class="flex min-w-0 flex-col">
-                  <span class="whitespace-nowrap text-sm font-medium leading-tight text-foreground">
+                  <span class="whitespace-nowrap text-sm font-medium leading-5 text-foreground">
                     {{ entry.recipe.name }}
                   </span>
-                  <span class="whitespace-nowrap text-xs leading-tight text-muted-foreground tabular-nums">
-                    {{ entry.dayLabel }} ·
-                    <span :class="hasCustomPortions(entry.key) && 'font-medium text-foreground'">
-                      {{ getEffectivePortions(entry) }} {{ getEffectivePortions(entry) === 1 ? 'Person' : 'Personen' }}
-                    </span>
+                  <span class="whitespace-nowrap text-xs leading-4 text-muted-foreground tabular-nums">
+                    {{ entry.dayLabel }} · {{ entry.mealTitle }}<template v-if="hasCustomPortions(entry.key)"> · {{ getEffectivePortions(entry) }} Port.</template>
                   </span>
                 </div>
               </div>
@@ -697,7 +676,7 @@ function handleDownloadCsv() {
             <!-- Mobile: nur sanfter Gradient links -->
             <div
               v-if="canScrollRecipesLeft"
-              class="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-secondary via-secondary/90 to-transparent md:hidden"
+              class="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-background via-background/90 to-transparent md:hidden"
               aria-hidden="true"
             />
 
@@ -705,7 +684,7 @@ function handleDownloadCsv() {
             <button
               v-if="canScrollRecipesLeft"
               type="button"
-              class="absolute inset-y-0 left-0 hidden w-12 cursor-pointer items-center justify-start bg-gradient-to-r from-secondary via-secondary/95 to-transparent pl-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
+              class="absolute inset-y-0 left-0 hidden w-12 cursor-pointer items-center justify-start bg-gradient-to-r from-background via-background/95 to-transparent pl-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
               aria-label="Rezepte nach links scrollen"
               @click="scrollRecipes('left')"
             >
@@ -715,7 +694,7 @@ function handleDownloadCsv() {
             <!-- Mobile: nur sanfter Gradient rechts -->
             <div
               v-if="canScrollRecipesRight"
-              class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-secondary via-secondary/90 to-transparent md:hidden"
+              class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background via-background/90 to-transparent md:hidden"
               aria-hidden="true"
             />
 
@@ -723,7 +702,7 @@ function handleDownloadCsv() {
             <button
               v-if="canScrollRecipesRight"
               type="button"
-              class="absolute inset-y-0 right-0 hidden w-12 cursor-pointer items-center justify-end bg-gradient-to-l from-secondary via-secondary/95 to-transparent pr-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
+              class="absolute inset-y-0 right-0 hidden w-12 cursor-pointer items-center justify-end bg-gradient-to-l from-background via-background/95 to-transparent pr-2.5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:flex"
               aria-label="Rezepte nach rechts scrollen"
               @click="scrollRecipes('right')"
             >
@@ -750,26 +729,21 @@ function handleDownloadCsv() {
             v-else
             class="flex flex-col"
           >
-            <!-- Alles erledigt Banner über dem Erledigt-Bereich -->
+            <!-- Alles eingekauft, steht über dem Erledigt-Bereich -->
             <div
               v-if="isComplete"
-              class="flex flex-col items-center justify-center gap-2 border-b border-border px-6 py-10 text-center"
+              class="flex flex-col items-center justify-center gap-4 px-6 py-8 text-center"
             >
-              <div class="flex size-11 items-center justify-center rounded-full bg-brand-mint text-brand-mint-foreground">
-                <CheckCircle2 class="size-6" />
-              </div>
-              <p class="text-base font-semibold text-foreground">
+              <DoneCheck size="lg" />
+              <p class="text-base font-semibold leading-6 text-foreground">
                 Alles eingekauft!
-              </p>
-              <p class="max-w-xs text-xs text-muted-foreground">
-                Alle {{ totalIngredientCount }} Zutaten dieser Liste sind erledigt.
               </p>
             </div>
 
             <!-- Offene Zutaten nach Kategorien -->
             <div
               v-if="uncheckedGroups.length > 0"
-              class="divide-y divide-border border-t border-border"
+              class="divide-y divide-border"
             >
               <section
                 v-for="catGroup in uncheckedGroups"
@@ -777,11 +751,11 @@ function handleDownloadCsv() {
                 class="flex flex-col"
               >
                 <div class="sticky top-0 z-10 bg-background">
-                  <div class="flex items-center justify-between gap-2 border-b border-border bg-secondary px-4 py-2 md:px-5">
+                  <div class="flex items-center justify-between gap-2 border-b border-border bg-secondary px-4 py-2 md:px-6">
                     <div class="flex min-w-0 items-center gap-2">
                       <component
                         :is="resolveIngredientCategoryIcon(catGroup.category)"
-                        class="size-3.5 shrink-0 text-muted-foreground"
+                        class="size-4 shrink-0 text-muted-foreground"
                         aria-hidden="true"
                       />
                       <h3 class="truncate text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -794,7 +768,7 @@ function handleDownloadCsv() {
                   </div>
                 </div>
 
-                <ul class="divide-y divide-border/60">
+                <ul class="divide-y divide-border">
                   <ShoppingListIngredientRow
                     v-for="item in catGroup.items"
                     :key="item.key"
@@ -816,9 +790,9 @@ function handleDownloadCsv() {
             >
               <button
                 type="button"
-                class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-secondary px-4 py-2.5 text-left transition-colors hover:bg-secondary/80 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-0 md:px-5"
+                class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 bg-secondary px-4 py-2.5 text-left transition-colors hover:bg-secondary/80 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-0 md:px-6"
                 :aria-expanded="checkedExpanded"
-                @click="checkedExpanded = !checkedExpanded"
+                @click="checkedExpandedChoice = !checkedExpanded"
               >
                 <span class="text-xs font-semibold tracking-wide text-muted-foreground uppercase tabular-nums">
                   Erledigt ({{ checkedItems.length }})
@@ -833,7 +807,7 @@ function handleDownloadCsv() {
 
               <ul
                 v-if="checkedExpanded"
-                class="divide-y divide-border/60"
+                class="divide-y divide-border"
               >
                 <ShoppingListIngredientRow
                   v-for="item in checkedItems"
@@ -862,7 +836,7 @@ function handleDownloadCsv() {
           <Button
             type="button"
             size="icon-lg"
-            class="absolute right-5 bottom-5 z-20 hidden shadow-lg transition-transform duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:inline-flex"
+            class="absolute right-6 bottom-6 z-20 hidden shadow-lg transition-transform duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:inline-flex"
             :style="toastLiftPx > 0 ? { transform: `translateY(-${toastLiftPx}px)` } : undefined"
             aria-label="Artikel hinzufügen"
             @click="openQuickAdd"
@@ -871,12 +845,13 @@ function handleDownloadCsv() {
           </Button>
         </template>
 
-        <!-- Floating Eingabeleiste ohne Balken-Hintergrund (folgt per visualViewport über die Mobile-Tastatur) -->
+        <!-- Eingabeleiste am unteren Rand (folgt per visualViewport über die Mobile-Tastatur) -->
         <form
           v-else
           ref="quickFormRef"
-          class="absolute inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex items-center gap-2 md:inset-x-5 md:bottom-5"
-          :style="keyboardInset > 0 ? { bottom: `${keyboardInset + 12}px` } : undefined"
+          class="absolute inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-border bg-background px-4 py-3 md:px-6"
+          :class="keyboardInset === 0 && 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'"
+          :style="keyboardInset > 0 ? { bottom: `${keyboardInset}px` } : undefined"
           @submit.prevent="submitQuickItem"
         >
           <Input
@@ -887,17 +862,17 @@ function handleDownloadCsv() {
             type="text"
             placeholder="z. B. 2 Spüli, Klopapier …"
             aria-label="Artikel hinzufügen"
-            class="h-12 flex-1 bg-background shadow-lg md:h-10"
+            class="h-12 flex-1 rounded-xl bg-background md:h-10 md:rounded-md"
             @blur="handleQuickInputBlur"
             @focus="clearBlurCloseTimer"
-            @keydown.esc.prevent="closeQuickAdd"
+            @keydown.esc.prevent.stop="closeQuickAdd"
           />
           <Button
             type="submit"
             :variant="quickItemText.trim() ? 'default' : 'outline'"
             size="icon-lg"
             :class="cn(
-              'shrink-0 shadow-lg',
+              'shrink-0',
               !quickItemText.trim() && 'bg-background text-muted-foreground',
             )"
             aria-label="Artikel zur Liste hinzufügen"
