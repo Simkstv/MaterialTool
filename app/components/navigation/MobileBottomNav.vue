@@ -10,6 +10,7 @@ import { handleActiveTabTap } from '@/composables/useMobileBottomNav'
 import { usePermissions } from '@/composables/usePermissions'
 import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { triggerHapticTap } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 
 interface BottomNavItem {
@@ -48,6 +49,7 @@ const router = useRouter()
 const pendingUrl = ref<string | null>(null)
 
 function handleNavClick(url: string) {
+  triggerHapticTap()
   if (route.path === url) {
     pendingUrl.value = null
     scrollToPageStart()
@@ -98,17 +100,19 @@ function isActive(url: string): boolean {
       >
         <span
           :class="cn(
-            'relative flex h-8 w-16 shrink-0 items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+            'relative flex h-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 group-focus-visible:ring-2 group-focus-visible:ring-ring',
+            item.isProfile ? 'w-8' : 'w-16',
             isActive(item.url)
               ? 'text-foreground'
               : 'text-muted-foreground group-hover:bg-muted/70 group-hover:text-foreground group-active:bg-secondary/70',
           )"
         >
-          <!-- Aktive Pill wächst wie in Material 3 aus der Mitte auf -->
+          <!-- Aktive Pill wächst wie in Material 3 aus der Mitte auf, beim Profil als Kreis um das Bild -->
           <span
             :class="cn(
               'absolute inset-0 rounded-full bg-secondary transition-[scale,opacity] ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none',
-              isActive(item.url) ? 'scale-x-100 opacity-100 duration-300' : 'scale-x-[0.4] opacity-0 duration-100',
+              isActive(item.url) ? 'scale-100 opacity-100 duration-300' : 'opacity-0 duration-100',
+              !isActive(item.url) && (item.isProfile ? 'scale-75' : 'scale-x-[0.4]'),
             )"
             aria-hidden="true"
           />
@@ -117,7 +121,7 @@ function isActive(url: string): boolean {
             v-if="item.isProfile"
             :class="cn(
               'relative size-6 shrink-0 rounded-full transition-shadow duration-200',
-              isActive(item.url) ? 'ring-2 ring-foreground/20' : 'ring-1 ring-border',
+              !isActive(item.url) && 'ring-1 ring-border',
             )"
           >
             <AvatarImage

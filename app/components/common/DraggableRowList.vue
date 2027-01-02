@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { GripVertical } from '@lucide/vue'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { cn } from '@/lib/utils'
+import { triggerHapticTap } from '@/lib/haptics'
 
 const props = withDefaults(defineProps<{
   items: T[]
@@ -165,7 +166,7 @@ function onRowPointerDown(index: number, event: PointerEvent) {
     suppressClick = true
     dragClientY = event.clientY
     beginDrag(index, event, rowEl)
-    navigator.vibrate?.(10)
+    triggerHapticTap()
     autoScrollFrame = requestAnimationFrame(autoScroll)
   }, LONG_PRESS_MS)
 }
