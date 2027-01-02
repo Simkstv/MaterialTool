@@ -58,7 +58,7 @@ async function submit() {
   <AppModal
     v-model:open="open"
     size="sm"
-    :title="actionTitle ? `„${actionTitle}“ beitreten` : 'Aktion beitreten'"
+    :title="actionTitle ? `„${actionTitle}“ beitreten` : 'Mit Code beitreten'"
     save-label="Beitreten"
     :loading="loading"
     :disabled="!code.trim()"

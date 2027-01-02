@@ -65,6 +65,16 @@ public sealed partial class ActionRepository(
     return await operation(c, t);
   }, ct);
 
+  // Auch ohne Zugang lesbar. canAccess false: Der Aufrufer gibt nur heraus, was alle lesen dürfen.
+  private Task<T> ExecuteForReadingAsync<T>(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    Func<MySqlConnection, MySqlTransaction, bool, Task<T>> operation,
+    CancellationToken ct
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    await operation(c, t, await ActionAccess.RequireReadableAsync(c, t, actorId, orgId, actionId, ct)), ct);
+
   private static MySqlCommand Command(
     MySqlConnection c,
     MySqlTransaction t,
@@ -285,7 +295,28 @@ public sealed partial class ActionRepository(
     }, ct);
 
   public Task<ActionDetailDto> GetByIdAsync(ulong actorId, ulong orgId, ulong actionId, CancellationToken ct = default) =>
-    ExecuteForActionAsync(actorId, orgId, actionId, (c, t) => ReadDetailAsync(c, t, actorId, orgId, actionId, ct), ct);
+    ExecuteForReadingAsync(actorId, orgId, actionId, async (c, t, canAccess) =>
+    {
+      var detail = await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
+      return canAccess ? detail : LimitToReading(detail, (await ReadJoinRequestUserIdsAsync(c, t, orgId, actionId, ct)).Contains(IdText(actorId)));
+    }, ct);
+
+  // Was die Karte nicht zeigt und was Personen betrifft, bleibt ohne Zugang auf dem Server.
+  private static ActionDetailDto LimitToReading(ActionDetailDto detail, bool hasJoinRequest)
+  {
+    var visibleIds = detail.Workgroups.SelectMany(w => w.MemberIds)
+      .Concat(detail.Tasks.Select(task => task.AssignedUserId).OfType<string>())
+      .ToHashSet(StringComparer.Ordinal);
+    return detail with
+    {
+      LocationAddress = "", LocationLat = null, LocationLon = null,
+      ParticipantMembers = [], Notes = [], Attachments = [],
+      OrganizationMembers = detail.OrganizationMembers
+        .Where(m => visibleIds.Contains(m.Id)).Select(m => m with { Email = "" }).ToList(),
+      CanArchive = false, CanManagePeople = false, CreatedByUserId = null,
+      CanAccess = false, HasJoinRequest = hasJoinRequest, JoinRequestUserIds = [],
+    };
+  }
 
   public Task<ActionDetailDto> CreateAsync(ulong actorId, ulong orgId, ActionWriteValues values, CancellationToken ct = default) =>
     ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
@@ -410,6 +441,7 @@ public sealed partial class ActionRepository(
         locationChanged = before.LocationName != values.LocationName || before.LocationAddress != values.LocationAddress,
         addedUserIds = IdTexts(participantUserIds.Except(before.ParticipantIds)),
       }, ct);
+      await ClearJoinRequestsAsync(c, t, orgId, actionId, participantUserIds, ct);
       return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
 
@@ -627,6 +659,7 @@ public sealed partial class ActionRepository(
     await LockChildRevisionAsync(c, t, "action_tasks", orgId, actionId, taskId, revision,
       "ACTION_TASK_NOT_FOUND", "Die Aufgabe wurde nicht gefunden.",
       "ACTION_TASK_CONFLICT", "Die Aufgabe wurde zwischenzeitlich geändert.", ct);
+    await RequireTaskDeleteAsync(c, t, actorId, orgId, actionId, taskId, ct);
     await using var cmd = Command(c, t, """
       UPDATE action_tasks SET archived_at = CURRENT_TIMESTAMP(6), revision = revision + 1
       WHERE organization_id = @org AND action_id = @action AND id = @id AND archived_at IS NULL;
@@ -1043,6 +1076,35 @@ public sealed partial class ActionRepository(
       throw new AppException(403, "ACTION_LEAD_REQUIRED", "Nur die AK-Leitung darf Arbeitskreise und Personen dieser Aktion verwalten.");
   }
 
+  private static async Task RequireTaskDeleteAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, ulong taskId, CancellationToken ct
+  )
+  {
+    bool isCreator, isInWorkgroup;
+    await using (var cmd = Command(c, t, """
+      SELECT COALESCE(tk.created_by_user_id = @actor, 0),
+        EXISTS (
+          SELECT 1 FROM action_workgroup_members wm
+          JOIN action_workgroups w ON w.organization_id = wm.organization_id
+            AND w.action_id = wm.action_id AND w.id = wm.workgroup_id AND w.archived_at IS NULL
+          WHERE wm.organization_id = tk.organization_id AND wm.action_id = tk.action_id
+            AND wm.workgroup_id = tk.workgroup_id AND wm.user_id = @actor
+        )
+      FROM action_tasks tk
+      WHERE tk.organization_id = @org AND tk.action_id = @action AND tk.id = @id;
+      """, ("@org", orgId), ("@action", actionId), ("@id", taskId), ("@actor", actorId)))
+    await using (var reader = await cmd.ExecuteReaderAsync(ct))
+    {
+      await reader.ReadAsync(ct);
+      isCreator = Convert.ToBoolean(reader.GetValue(0), CultureInfo.InvariantCulture);
+      isInWorkgroup = Convert.ToBoolean(reader.GetValue(1), CultureInfo.InvariantCulture);
+    }
+    var managesAction = await CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct);
+    if (!ActionTaskRules.CanDelete(isCreator, isInWorkgroup, managesAction))
+      throw new AppException(403, "ACTION_TASK_DELETE_FORBIDDEN",
+        "Diese Aufgabe können nur der zuständige AK, die AK-Leitung oder die Person löschen, die sie angelegt hat.");
+  }
+
   private static async Task ValidateTaskWorkgroupAsync(
     MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, ulong workgroupId, CancellationToken ct
   )
@@ -1228,6 +1290,7 @@ public sealed partial class ActionRepository(
         """, ("@org", orgId), ("@action", actionId), ("@wg", workgroupId), ("@user", userId));
       await ins.ExecuteNonQueryAsync(ct);
     }
+    await ClearJoinRequestsAsync(c, t, orgId, actionId, memberIds, ct);
   }
 
   private static async Task EnsureMaterialOrGroupExistsAsync(
@@ -1332,7 +1395,8 @@ public sealed partial class ActionRepository(
       canManagePeople ? participantMembers : RedactParticipantMembers(participantMembers),
       hasContent, revision, createdAt, updatedAt, modules.ToKeys(),
       workgroups, tasks, notes, attachments, materialItems, orgMembers, canArchive, canManagePeople, isAssigned,
-      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null, isReady
+      createdByUserId.HasValue ? IdText(createdByUserId.Value) : null, isReady,
+      JoinRequestUserIds: canManagePeople ? await ReadJoinRequestUserIdsAsync(c, t, orgId, actionId, ct) : []
     );
   }
 

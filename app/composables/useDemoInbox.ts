@@ -53,6 +53,7 @@ function autoTask(
     link: `/actions/${actionId}${tab ? `?tab=${tab}` : ''}`,
     revision: null,
     canEdit: true,
+    canDelete: false,
     isManual: false,
     ...details,
   }
@@ -83,6 +84,7 @@ function customTask(
     link: `/actions/${actionId}`,
     revision: 1,
     canEdit: true,
+    canDelete: true,
     isManual: false,
   }
 }

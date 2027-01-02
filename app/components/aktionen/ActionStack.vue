@@ -285,7 +285,7 @@ function handleClick(event: MouseEvent) {
   const isReadable = byKeyboard || (motion.gaps[active.value] ?? 0) >= STACK_TITLE_HEIGHT * 0.75
   const action = props.actions[active.value]
   if (live.value && active.value > 0 && action && isReadable && pointerType !== 'touch') {
-    if (action.canAccess !== false) setTransitionActionId(action.id, getColor(action))
+    setTransitionActionId(action.id, getColor(action))
     emit('open-action', action)
     return
   }

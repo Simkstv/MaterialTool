@@ -64,6 +64,8 @@ const props = defineProps<{
   exportTitle: string
   entries: ResolvedEntryWithDay[]
   defaultPortions: number
+  /** Nur ansehen und ausgeben */
+  readonly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -501,8 +503,8 @@ const exportGroups = computed(() =>
 )
 
 const menuItems = computed(() => [
-  { label: 'Bearbeiten', select: () => emit('edit') },
-  ...(checkedCount.value > 0 ? [{ label: 'Häkchen zurücksetzen', select: () => emit('resetChecked') }] : []),
+  ...(props.readonly ? [] : [{ label: 'Bearbeiten', select: () => emit('edit') }]),
+  ...(!props.readonly && checkedCount.value > 0 ? [{ label: 'Häkchen zurücksetzen', select: () => emit('resetChecked') }] : []),
   ...(exportGroups.value.length > 0
     ? [
         { label: 'Als Text kopieren', select: handleCopyAsText },
@@ -510,7 +512,7 @@ const menuItems = computed(() => [
         { label: 'Als CSV herunterladen', select: handleDownloadCsv },
       ]
     : []),
-  { label: 'Löschen', destructive: true, select: () => { confirmDeleteOpen.value = true } },
+  ...(props.readonly ? [] : [{ label: 'Löschen', destructive: true, select: () => { confirmDeleteOpen.value = true } }]),
 ])
 
 async function handleCopyAsText() {
@@ -587,7 +589,7 @@ function handleDownloadCsv() {
                 noun="Artikeln"
                 class="md:mr-2"
               />
-              <DropdownMenu>
+              <DropdownMenu v-if="menuItems.length > 0">
                 <DropdownMenuTrigger as-child>
                   <Button
                     type="button"
@@ -776,6 +778,7 @@ function handleDownloadCsv() {
                     :checked="isVisuallyChecked(item.key)"
                     :highlighted="highlightedKey === item.key"
                     show-recipe-count
+                    :readonly="props.readonly"
                     @toggle="checked => handleToggleIngredient(item.key, checked)"
                     @remove="emit('removeItem', item)"
                   />
@@ -814,6 +817,7 @@ function handleDownloadCsv() {
                   :key="item.key"
                   :item="item"
                   :checked="true"
+                  :readonly="props.readonly"
                   :highlighted="highlightedKey === item.key"
                   @toggle="checked => handleToggleIngredient(item.key, checked)"
                   @remove="emit('removeItem', item)"
@@ -824,7 +828,7 @@ function handleDownloadCsv() {
         </div>
 
         <!-- Floating Action Button unten rechts (weicht bei aktivem Mobile-Toast sanft nach oben aus) -->
-        <template v-if="!isQuickAddOpen">
+        <template v-if="!isQuickAddOpen && !props.readonly">
           <MobileFab
             label="Artikel hinzufügen"
             class="absolute right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 transition-[background-color,scale,transform] duration-250 ease-[cubic-bezier(0.2,0,0,1)] md:hidden"
@@ -847,7 +851,7 @@ function handleDownloadCsv() {
 
         <!-- Eingabeleiste am unteren Rand (folgt per visualViewport über die Mobile-Tastatur) -->
         <form
-          v-else
+          v-else-if="!props.readonly"
           ref="quickFormRef"
           class="absolute inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-border bg-background px-4 py-3 md:px-6"
           :class="keyboardInset === 0 && 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'"

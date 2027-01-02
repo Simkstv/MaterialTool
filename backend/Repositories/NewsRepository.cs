@@ -31,6 +31,8 @@ public sealed class NewsRepository(DatabaseService databaseService)
     ("Action.edit", OrganizationModulePolicy.Actions),
     ("Action.archive", OrganizationModulePolicy.Actions),
     ("Action.join", OrganizationModulePolicy.Actions),
+    ("Action.join_request.create", OrganizationModulePolicy.Actions),
+    ("Action.join_request.decline", OrganizationModulePolicy.Actions),
     ("Action.person.set", OrganizationModulePolicy.Actions),
     ("Action.workgroup.create", OrganizationModulePolicy.Actions),
     ("Action.workgroup.edit", OrganizationModulePolicy.Actions),
@@ -173,7 +175,9 @@ public sealed class NewsRepository(DatabaseService databaseService)
     await using var cmd = Command(c, t, $"""
       SELECT l.id, l.action, l.target_id, l.details,
         CONVERT_TZ(l.created_at, @@session.time_zone, '+00:00'), l.actor_user_id, u.firstname, a.title,
-        COALESCE(m.name, g.name, ''), COALESCE(p.firstname, '')
+        COALESCE(m.name, g.name, ''), CASE l.action
+          WHEN 'Action.join_request.create' THEN CONCAT_WS(' ', u.firstname, u.lastname)
+          ELSE COALESCE(p.firstname, '') END
       FROM audit_logs l
       LEFT JOIN users u ON u.id = l.actor_user_id
       LEFT JOIN actions a ON l.target_type = 'action'
@@ -196,7 +200,19 @@ public sealed class NewsRepository(DatabaseService databaseService)
           l.action NOT LIKE 'Action.%'
           OR (a.id IS NOT NULL
             AND (a.archived_at IS NULL OR l.action = 'Action.archive')
-            AND (l.action = 'Action.create' OR {ActionAccess.InvolvedPredicate}))
+            AND CASE l.action
+              WHEN 'Action.create' THEN 1
+              -- Offene Anfragen sieht nur die AK-Leitung, eine Ablehnung nur die Person selbst.
+              WHEN 'Action.join_request.create' THEN EXISTS (
+                SELECT 1 FROM action_join_requests r
+                JOIN action_workgroups w ON w.organization_id = r.organization_id AND w.action_id = r.action_id
+                  AND w.kind = 'lead' AND w.archived_at IS NULL
+                JOIN action_workgroup_members wm ON wm.organization_id = w.organization_id
+                  AND wm.action_id = w.action_id AND wm.workgroup_id = w.id AND wm.user_id = @actor
+                WHERE r.organization_id = l.organization_id AND r.action_id = a.id AND r.user_id = l.actor_user_id
+              )
+              WHEN 'Action.join_request.decline' THEN JSON_VALUE(l.details, '$.userId') = CAST(@actor AS CHAR)
+              ELSE {ActionAccess.InvolvedPredicate} END)
         )
         AND (l.action <> 'Damage.create' OR EXISTS (
           SELECT 1 FROM damage_reports d
@@ -353,6 +369,10 @@ public sealed class NewsRepository(DatabaseService databaseService)
 
       case "Action.join":
         return new("team", "action", _ => "ist jetzt dabei", "Mit Einladungscode", $"{action}?tab=teilnehmer");
+      case "Action.join_request.create":
+        return new("membership", "personal", _ => $"{row.PersonName} möchte mitmachen", title, action) { HasActor = false };
+      case "Action.join_request.decline":
+        return new("membership", "personal", _ => "Deine Anfrage wurde abgelehnt", title, action) { HasActor = false };
       case "Action.person.set":
         var lead = details.Flag("lead");
         if (!lead && !details.Flag("added")) return null;

@@ -24,6 +24,8 @@ export interface ActionTask {
   /** Nur bei eigenen Aufgaben */
   revision: number | null
   canEdit: boolean
+  /** Nur eigene Aufgaben: betroffener AK, AK-Leitung und wer sie angelegt hat */
+  canDelete: boolean
   /** Automatische Aufgabe, die von Hand anders gesetzt ist, als es sich aus den Daten ergibt */
   isManual: boolean
 }
@@ -80,6 +82,7 @@ function parseActionTask(value: unknown): ActionTask {
     || !isInternalPath(value.link)
     || (value.kind === 'custom' ? !isCount(value.revision) : value.revision !== null)
     || typeof value.canEdit !== 'boolean'
+    || typeof value.canDelete !== 'boolean'
     || typeof value.isManual !== 'boolean'
   ) throw new Error('Ungültige Aufgabe in der API-Antwort.')
   return value as unknown as ActionTask
@@ -154,13 +157,13 @@ export interface ActionTaskSection {
   tasks: ActionTask[]
 }
 
-/** Aufgaben einer einzelnen Aktion: Offenes nach AK, danach eigene Aufgaben, Erledigtes extra. */
+/** Aufgaben einer einzelnen Aktion: Offenes nach AK, danach eigene Aufgaben ohne AK, Erledigtes extra. */
 export function groupActionTasksByWorkgroup(tasks: readonly ActionTask[]): { open: ActionTaskSection[], done: ActionTask[] } {
   const sections = new Map<string, ActionTask[]>()
   const custom: ActionTask[] = []
   for (const task of tasks) {
     if (task.status === 'done') continue
-    if (task.kind === 'custom') {
+    if (task.kind === 'custom' && !task.workgroupName) {
       custom.push(task)
       continue
     }

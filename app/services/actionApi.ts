@@ -82,6 +82,23 @@ export const actionApi = {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/join`, { ...mutationOptions(), method: 'POST', body: { code } })
   },
 
+  async requestJoin(organizationId: string, actionId: string): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/join-request`, { ...mutationOptions(), method: 'POST' })
+  },
+
+  async withdrawJoinRequest(organizationId: string, actionId: string): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/join-request`, { ...mutationOptions(), method: 'DELETE' })
+  },
+
+  /** `workgroupId: null` nimmt die Person ohne AK auf */
+  async acceptJoinRequest(organizationId: string, actionId: string, personId: string, workgroupId: string | null): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/join-requests/${personId}/accept`, { ...mutationOptions(), method: 'POST', body: { workgroupId } })
+  },
+
+  async declineJoinRequest(organizationId: string, actionId: string, personId: string): Promise<void> {
+    await $fetch(`${actionDetailPath(organizationId, actionId)}/join-requests/${personId}`, { ...mutationOptions(), method: 'DELETE' })
+  },
+
   async setPerson(organizationId: string, actionId: string, personId: string, lead: boolean): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/people/${personId}`, { ...mutationOptions(), method: 'PUT', body: { lead } })
   },

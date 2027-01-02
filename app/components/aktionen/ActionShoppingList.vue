@@ -7,6 +7,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
+import { useActionReading } from '@/composables/useActionReading'
 import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useRecipes } from '@/composables/useRecipes'
 import {
@@ -39,6 +40,7 @@ const route = useRoute()
 const router = useRouter()
 
 const { days, events, defaultPortions, getEventRecipeIds, isLiveMode, plannerState } = useActionPlaner()
+const { isReadOnly } = useActionReading()
 const { findRecipe, recipesStatus } = useRecipes()
 const {
   shoppingLists,
@@ -235,7 +237,7 @@ useTaskTarget(
   () => recipesStatus.value === 'ready' && shoppingListsStatus.value === 'ready'
     && (!isLiveMode.value || plannerState.value.status === 'ready'),
   () => {
-    if (unscheduledRecipeCount.value > 0) openCreateModal()
+    if (!isReadOnly.value && unscheduledRecipeCount.value > 0) openCreateModal()
   },
 )
 
@@ -317,8 +319,8 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
     <EmptyState
       v-if="dayGroups.length === 0"
       title="Noch keine Rezepte eingeplant"
-      description="Verknüpfe im Planer Essensblöcke mit Rezepten aus dem Kochbuch, um daraus Einkaufslisten anzulegen."
-      action-label="Zum Planer"
+      :description="isReadOnly ? undefined : 'Verknüpfe im Planer Essensblöcke mit Rezepten aus dem Kochbuch, um daraus Einkaufslisten anzulegen.'"
+      :action-label="isReadOnly ? undefined : 'Zum Planer'"
       @action="emit('openPlaner')"
     />
 
@@ -328,8 +330,8 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
       <EmptyState
         v-if="listSummaries.length === 0"
         title="Noch keine Einkaufsliste angelegt"
-        description="Erstelle zum Beispiel eine Liste für jeden zweiten Lagertag und wähle die Rezepte aus, die du dafür einkaufen möchtest."
-        action-label="Einkaufsliste anlegen"
+        :description="isReadOnly ? undefined : 'Erstelle zum Beispiel eine Liste für jeden zweiten Lagertag und wähle die Rezepte aus, die du dafür einkaufen möchtest.'"
+        :action-label="isReadOnly ? undefined : 'Einkaufsliste anlegen'"
         @action="openCreateModal"
       />
 
@@ -343,7 +345,7 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
               {{ listSummaries.length }}
             </Badge>
           </div>
-          <Button type="button" variant="ghost" size="sm" @click="openCreateModal">
+          <Button v-if="!isReadOnly" type="button" variant="ghost" size="sm" @click="openCreateModal">
             <Plus class="size-4" />
             Liste anlegen
           </Button>
@@ -360,6 +362,7 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
             :total-ingredients="summary.totalIngredients"
             :checked-count="summary.checkedCount"
             :is-complete="summary.isComplete"
+            :readonly="isReadOnly"
             @click="openDetail(summary.list.id)"
             @delete="requestDeleteList(summary.list.id, summary.title)"
           />
@@ -382,6 +385,7 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
       :export-title="activeListExportTitle"
       :entries="activeListEntries"
       :default-portions="defaultPortions"
+      :readonly="isReadOnly"
       @edit="displayList && openEditModal(displayList)"
       @delete="handleDeleteActiveList"
       @toggle-ingredient="(key, checked) => displayList && toggleIngredient(displayList.id, key, checked)"

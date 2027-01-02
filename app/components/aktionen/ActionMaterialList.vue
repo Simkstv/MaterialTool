@@ -25,6 +25,7 @@ import {
   PopoverContent,
 } from '@/components/ui/popover'
 import { useActionPlaner } from '@/composables/useActionPlaner'
+import { useActionReading } from '@/composables/useActionReading'
 import { useActionTaskList, useTaskTarget } from '@/composables/useActionTaskList'
 import {
   buildPlannerMaterialGroups,
@@ -72,6 +73,7 @@ const emit = defineEmits<{
 }>()
 
 const { days, events } = useActionPlaner()
+const { isReadOnly } = useActionReading()
 const { materialTask, returnTask, isOver, setAutoDone } = useActionTaskList()
 
 const isListComplete = computed(() => materialTask.value?.status === 'done')
@@ -609,7 +611,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
         class="w-full sm:w-60"
       />
 
-      <div class="flex shrink-0 items-center gap-2">
+      <div v-if="!isReadOnly" class="flex shrink-0 items-center gap-2">
         <template v-if="isOver">
           <Button
             v-if="returnTask"
@@ -658,7 +660,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
       <DraggableRowList
         v-if="filteredOwnRows.length > 0"
         :items="filteredOwnRows"
-        :disabled="Boolean(normalizedSearch) || props.busy"
+        :disabled="isReadOnly || Boolean(normalizedSearch) || props.busy"
         grid-class="grid grid-cols-[minmax(0,1fr)_84px] items-center gap-2.5"
         row-label="Material verschieben"
         @move="handleMoveOwnRow"
@@ -684,7 +686,11 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
             </span>
           </div>
 
+          <span v-if="isReadOnly" class="text-right text-sm font-medium tabular-nums text-foreground">
+            {{ formatMaterialQuantity(item.quantity) }}
+          </span>
           <Input
+            v-else
             :model-value="item.quantity"
             type="number"
             min="1"
@@ -696,6 +702,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
           />
 
           <RowRemoveButton
+            v-if="!isReadOnly"
             :label="`${item.name} entfernen`"
             class="absolute top-1/2 -right-7 -translate-y-1/2"
             @click="handleRemoveOwnRow(item)"
@@ -705,7 +712,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
 
       <!-- Neue Zeile mit Autocomplete-Popover (exakt wie PlanerBlockDrawer.vue) -->
       <div
-        v-if="!normalizedSearch"
+        v-if="!normalizedSearch && !isReadOnly"
         class="grid grid-cols-[minmax(0,1fr)_84px] items-center gap-2.5"
       >
         <Popover
@@ -844,7 +851,7 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
       </div>
 
       <Button
-        v-if="!normalizedSearch"
+        v-if="!normalizedSearch && !isReadOnly"
         type="button"
         variant="ghost"
         size="sm"
@@ -854,6 +861,9 @@ function handleAddQuickItem(payload: { name: string; quantity: number }) {
         <Plus class="size-4" />
         Material hinzufügen
       </Button>
+      <p v-if="isReadOnly && ownRows.length === 0" class="text-sm text-muted-foreground">
+        Noch kein Material eingetragen
+      </p>
     </section>
 
     <!-- Prio 2 (rechts auf Desktop, darunter auf Mobile): Einklappbare Karten aus dem Planer -->

@@ -26,10 +26,10 @@ const {
 const auto = (id, extra = {}) => ({
   id, kind: 'auto', taskKey: 'team', title: 'Team aufstellen', actionId: '5', actionTitle: 'Sommerlager',
   workgroupId: '7', workgroupName: 'AK Leitung', isMine: true, status: 'now', targetDate: '2027-03-14',
-  progress: null, progressLabel: null, completedAt: null, link: '/actions/5?tab=teilnehmer', revision: null, canEdit: false, isManual: false, ...extra,
+  progress: null, progressLabel: null, completedAt: null, link: '/actions/5?tab=teilnehmer', revision: null, canEdit: false, canDelete: false, isManual: false, ...extra,
 })
 const custom = (id, extra = {}) => auto(id, {
-  kind: 'custom', taskKey: null, title: 'Bus anfragen', targetDate: null, link: '/actions/5', revision: 3, canEdit: true, ...extra,
+  kind: 'custom', taskKey: null, title: 'Bus anfragen', targetDate: null, link: '/actions/5', revision: 3, canEdit: true, canDelete: true, ...extra,
 })
 const response = (items, organizationId = '10') => ({ organizationId, items })
 const ids = items => Array.from(items, entry => entry.id)
@@ -58,7 +58,7 @@ test('the response is validated and must belong to the organization', () => {
   for (const extra of [{ id: '' }, { kind: 'other' }, { taskKey: null }, { isMine: 1 }, { status: 'overdue' }, { targetDate: '14.03.2027' },
     { progress: { current: -1, total: 4 } }, { progress: {} }, { completedAt: 'gestern' }, { link: null }, { link: '//example.org' }, { revision: 2 }, { isManual: undefined }])
     assert.throws(() => parseActionTasksResponse(response([auto('a', extra)]), '10'), JSON.stringify(extra))
-  for (const extra of [{ taskKey: 'team' }, { revision: null }, { canEdit: undefined }])
+  for (const extra of [{ taskKey: 'team' }, { revision: null }, { canEdit: undefined }, { canDelete: undefined }])
     assert.throws(() => parseActionTasksResponse(response([custom('c', extra)]), '10'), JSON.stringify(extra))
 })
 
@@ -238,15 +238,15 @@ test('saving keeps due date and assignee and uses the revision of the list', asy
   await assert.rejects(actionTasksApi.setDone('10', custom('custom:8'), true))
 })
 
-test('inside an action open tasks are grouped by workgroup, own tasks come last', () => {
+test('inside an action open tasks are grouped by workgroup, own tasks without one come last', () => {
   const tasks = [
     auto('schedule', { workgroupId: '8', workgroupName: 'AK Programm' }), custom('own', { workgroupId: '8', workgroupName: 'AK Programm' }),
-    auto('recipes', { workgroupId: '9', workgroupName: 'AK Küche', status: 'later' }),
+    custom('loose', { workgroupId: null, workgroupName: null }), auto('recipes', { workgroupId: '9', workgroupName: 'AK Küche', status: 'later' }),
     auto('material', { workgroupId: '8', workgroupName: 'AK Programm', status: 'later' }), auto('done', { status: 'done' }),
   ]
   const { open, done } = groupActionTasksByWorkgroup(tasks)
   assert.deepEqual(Array.from(open, section => [section.title, ...ids(section.tasks)]), [
-    ['AK Programm', 'schedule', 'material'], ['AK Küche', 'recipes'], ['Eigene Aufgaben', 'own'],
+    ['AK Programm', 'schedule', 'own', 'material'], ['AK Küche', 'recipes'], ['Eigene Aufgaben', 'loose'],
   ])
   assert.deepEqual(ids(done), ['done'])
 })

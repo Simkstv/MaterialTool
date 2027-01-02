@@ -105,7 +105,7 @@ function handlePointerDown(event: PointerEvent) {
   selectedEmptyMonthKey.value = null
 }
 
-const { joinTarget, requestJoin } = useActionJoin()
+const { joinTarget } = useActionJoin()
 
 // Die Codeeingabe liegt sonst hinter der Monatsübersicht
 watch(joinTarget, (target) => {
@@ -113,10 +113,6 @@ watch(joinTarget, (target) => {
 })
 
 function openActionDetail(action: ActionItem) {
-  if (action.canAccess === false) {
-    requestJoin(action)
-    return
-  }
   navigateTo(`/actions/${action.id}`)
 }
 

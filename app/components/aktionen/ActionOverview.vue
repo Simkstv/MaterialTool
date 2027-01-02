@@ -4,15 +4,18 @@ import { Plus } from '@lucide/vue'
 import { createReusableTemplate, useElementVisibility, useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionJoinRequestCard from '@/components/aktionen/ActionJoinRequestCard.vue'
 import ActionWorkgroupCard from '@/components/aktionen/ActionWorkgroupCard.vue'
 import ActionWorkgroupDrawer from '@/components/aktionen/ActionWorkgroupDrawer.vue'
 import type { WorkgroupDraft } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import ActionWorkgroupModal from '@/components/aktionen/ActionWorkgroupModal.vue'
 import PlanerAttachments, { type PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
+import type { PersonOption } from '@/components/aktionen/planerConfig'
 import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { useActionReading } from '@/composables/useActionReading'
 import { useActionTaskList, useTaskTarget } from '@/composables/useActionTaskList'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { useDemoInbox } from '@/composables/useDemoInbox'
@@ -32,6 +35,9 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes?: number
   isUploadingAttachment?: boolean
   canManagePeople?: boolean
+  /** Wer beitreten möchte */
+  joinRequests?: PersonOption[]
+  isAnsweringRequest?: boolean
   /** Legt den AK im Backend an und liefert seine ID, `null` bei einem Fehler */
   createLiveWorkgroup?: (draft: WorkgroupDraft) => Promise<string | null>
 }>(), {
@@ -42,9 +48,12 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes: 5 * 1024 * 1024,
   isUploadingAttachment: false,
   canManagePeople: true,
+  joinRequests: () => [],
+  isAnsweringRequest: false,
   createLiveWorkgroup: undefined,
 })
 
+const { isReadOnly } = useActionReading()
 const isMobile = useMediaQuery('(max-width: 767px)')
 
 // Mobil kippt die Aktionskarte mit dem Handy, solange sie zu sehen ist.
@@ -57,6 +66,8 @@ const { tilt: cardTilt } = useDeviceTilt({
 
 const emit = defineEmits<{
   editCard: []
+  acceptRequest: [payload: { personId: string, workgroupId: string | null }]
+  declineRequest: [personId: string]
   updateWorkgroup: [payload: WorkgroupDraft & { groupId: string }]
   deleteWorkgroup: [groupId: string]
   toggleWorkgroupMember: [payload: { groupId: string, personId: string }]
@@ -90,6 +101,7 @@ const { state: taskState } = useActionTaskList()
 const visibleWorkgroups = computed(() =>
   orderedWorkgroups.value.filter(group => group.kind !== 'other' || group.memberIds.length > 0),
 )
+const customWorkgroups = computed(() => orderedWorkgroups.value.filter(group => group.kind === 'custom'))
 const tasksByWorkgroup = computed(() => assignTasksToWorkgroups(taskState.value.items, visibleWorkgroups.value))
 const tasksOf = (group: ActionWorkgroup) => tasksByWorkgroup.value.get(group.id) ?? []
 
@@ -257,6 +269,18 @@ function handleRemoveAttachment(id: string) {
   <ScrollArea class="min-h-0 flex-1">
     <div class="flex flex-col gap-6 px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+2rem)] md:px-4 lg:flex-row lg:items-start lg:gap-8 lg:pt-6 lg:pb-10">
       <section class="order-2 flex min-w-0 flex-1 flex-col gap-2 lg:order-none">
+        <div v-if="props.joinRequests.length > 0" class="mb-4 flex flex-col gap-2">
+          <ActionJoinRequestCard
+            v-for="person in props.joinRequests"
+            :key="person.id"
+            :person="person"
+            :workgroups="customWorkgroups"
+            :disabled="props.isAnsweringRequest"
+            @accept="emit('acceptRequest', { personId: person.id, workgroupId: $event })"
+            @decline="emit('declineRequest', person.id)"
+          />
+        </div>
+
         <div class="flex min-h-8 items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <h2 class="text-sm font-medium leading-5 text-muted-foreground">
@@ -299,13 +323,14 @@ function handleRemoveAttachment(id: string) {
       <!-- Bis zum Desktop stehen Karte, AKs und Anhänge untereinander, danach liegen Karte und Anhänge rechts. -->
       <aside class="contents lg:sticky lg:top-6 lg:flex lg:w-[344px] lg:shrink-0 lg:flex-col lg:gap-8">
         <!-- Klick öffnet die Kartengestaltung -->
-        <button
+        <component
+          :is="isReadOnly ? 'div' : 'button'"
           v-if="props.actionCard"
           ref="cardButtonRef"
-          type="button"
-          aria-label="Aktionskarte gestalten"
-          class="order-1 block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:max-lg:max-w-[360px] lg:order-none"
-          @click="emit('editCard')"
+          :type="isReadOnly ? undefined : 'button'"
+          :aria-label="isReadOnly ? undefined : 'Aktionskarte gestalten'"
+          :class="[!isReadOnly && 'cursor-pointer', 'order-1 block w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:max-lg:max-w-[360px] lg:order-none']"
+          @click="isReadOnly ? undefined : emit('editCard')"
         >
           <ActionCard
             :action="props.actionCard"
@@ -316,9 +341,9 @@ function handleRemoveAttachment(id: string) {
             :soft-shadow="isMobile"
             class="aspect-[1.68/1]"
           />
-        </button>
+        </component>
 
-        <div class="order-3 lg:order-none">
+        <div v-if="!isReadOnly" class="order-3 lg:order-none">
           <PlanerAttachments
             :attachments="displayedAttachments"
             :accepted-files="props.acceptedAttachments"

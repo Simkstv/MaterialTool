@@ -224,6 +224,56 @@ public sealed class ActionController(
     return NoContent();
   }
 
+  // Eigene Anfrage stellen oder zurückziehen. Die Live-Meldung enthält nur, dass sich etwas geändert hat.
+  [HttpPost("{actionId}/join-request")]
+  public async Task<IActionResult> RequestJoin(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (!attemptLimiter.TryAcquireActionJoin(userId))
+      throw new AppException(429, "TOO_MANY_ATTEMPTS", "Zu viele Versuche. Bitte warte ein paar Minuten.");
+    if (await actionRepository.RequestJoinAsync(userId, organizationId, actionId, ct))
+      PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, null, null, userId);
+    return NoContent();
+  }
+
+  [HttpDelete("{actionId}/join-request")]
+  public async Task<IActionResult> WithdrawJoinRequest(ulong organizationId, ulong actionId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    if (await actionRepository.WithdrawJoinRequestAsync(userId, organizationId, actionId, ct))
+      PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, null, null, userId);
+    return NoContent();
+  }
+
+  [HttpPost("{actionId}/join-requests/{personId}/accept")]
+  [RequestSizeLimit(1_000)]
+  public async Task<IActionResult> AcceptJoinRequest(
+    ulong organizationId,
+    ulong actionId,
+    ulong personId,
+    [FromBody] ActionJoinRequestAcceptRequest request,
+    CancellationToken ct
+  )
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    await actionRepository.AcceptJoinRequestAsync(userId, organizationId, actionId, personId, request.Validate(), ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, null, null, userId);
+    return NoContent();
+  }
+
+  [HttpDelete("{actionId}/join-requests/{personId}")]
+  public async Task<IActionResult> DeclineJoinRequest(ulong organizationId, ulong actionId, ulong personId, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId, actionId);
+    await actionRepository.DeclineJoinRequestAsync(userId, organizationId, actionId, personId, ct);
+    PublishActionDetailChanged("action.workgroup.changed", organizationId, actionId, null, null, userId);
+    return NoContent();
+  }
+
   // Nimmt eine Person der Organisation auf oder ändert, ob sie zur AK-Leitung gehört.
   [HttpPut("{actionId}/people/{personId}")]
   [RequestSizeLimit(1_000)]

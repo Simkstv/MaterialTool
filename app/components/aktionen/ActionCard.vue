@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { Lock } from '@lucide/vue'
+import { Eye } from '@lucide/vue'
 import { NuxtLink } from '#components'
 
-import { useActionJoin } from '@/composables/useActionJoin'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useCardTilt } from '@/composables/useCardTilt'
@@ -88,7 +87,6 @@ const {
 } = useActionTransition()
 
 const { frontendOnly } = useCurrentUser()
-const { interceptLockedAction } = useActionJoin()
 const { getStickers, getAppearance } = useActionStickers()
 
 const isClient = ref(false)
@@ -406,13 +404,13 @@ function getStickerStyle(sticker: ActionSticker, idx: number) {
 
 function handleCardPointerDown() {
   onPointerDown()
-  if (props.interactive && !props.disableTransition && !isLocked.value) {
+  if (props.interactive && !props.disableTransition) {
     setTransitionActionId(props.action.id, effectiveColor.value)
   }
 }
 
 function handleCardClick() {
-  if (props.interactive && !props.disableTransition && !isLocked.value) {
+  if (props.interactive && !props.disableTransition) {
     setTransitionActionId(props.action.id, effectiveColor.value)
   }
 }
@@ -434,7 +432,6 @@ function handleCardClick() {
     @pointerdown="handleCardPointerDown"
     @pointerup="onPointerUp"
     @pointerleave="onPointerLeave"
-    @click.capture="interceptLockedAction($event, props.action)"
     @click="handleCardClick"
   >
     <!-- Card Surface (clipped to rounded corners; container-query scaled typography/padding) -->
@@ -610,8 +607,8 @@ function handleCardClick() {
             )"
           >
             <span class="flex min-w-0 items-center gap-1 opacity-80">
-              <Lock v-if="isLocked" class="size-3 shrink-0" aria-hidden="true" />
-              <span v-if="isLocked" class="sr-only">Zugang nur mit Code</span>
+              <Eye v-if="isLocked" class="size-3 shrink-0" aria-hidden="true" />
+              <span v-if="isLocked" class="sr-only">Nur lesen</span>
               <span class="truncate">{{ dateRange }}</span>
             </span>
           </div>

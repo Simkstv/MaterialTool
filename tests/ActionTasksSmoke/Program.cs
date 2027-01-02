@@ -203,6 +203,14 @@ Equal(true, ActionTaskRules.IsReady(tiny with { States = State("material", "not_
 Equal(true, ActionTaskRules.IsReady(tiny, false, D("2027-07-02")), "ab dem ersten Tag keine Planung mehr");
 Equal(false, ActionTaskRules.IsReady(tiny, true, D("2027-07-02")), "eigene Aufgabe auch während der Aktion");
 
+// Löschen: betroffener AK, Ersteller oder AK-Leitung; ohne aktive Leitung springen Administratoren ein.
+Equal(false, ActionTaskRules.CanDelete(false, false, false), "Unbeteiligte löschen nicht");
+Equal(true, ActionTaskRules.CanDelete(true, false, false), "Ersteller löscht");
+Equal(true, ActionTaskRules.CanDelete(false, true, false), "AK löscht");
+Equal(true, ActionTaskRules.ManagesAction([lead with { ActiveMembers = 1, HasActor = true }], false), "AK-Leitung");
+Equal(false, ActionTaskRules.ManagesAction([lead with { ActiveMembers = 1, HasActor = false }], true), "Admin neben aktiver Leitung");
+Equal(true, ActionTaskRules.ManagesAction([lead with { ActiveMembers = 0, HasActor = false }], true), "Admin ohne aktive Leitung");
+
 // „Heute“ in Berlin
 Equal(D("2027-01-02"), ActionTaskRules.Today(DateTimeOffset.Parse("2027-01-01T23:00:00Z")), "Winterzeit");
 Equal(D("2027-07-02"), ActionTaskRules.Today(DateTimeOffset.Parse("2027-07-01T22:00:00Z")), "Sommerzeit");

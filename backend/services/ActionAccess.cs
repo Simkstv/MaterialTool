@@ -4,8 +4,9 @@ using MySqlConnector;
 
 namespace Backend.Services;
 
-// Zentrale Regel, wer in eine Aktion hineinkommt: Ersteller, AK-Mitglieder und eingetragene
-// Teilnehmende sowie Organisations- und Plattformadministratoren. Alle anderen sehen nur die Karte.
+// Zentrale Regel, wer in einer Aktion mitarbeitet: Ersteller, AK-Mitglieder und eingetragene
+// Teilnehmende sowie Organisations- und Plattformadministratoren. Alle anderen lesen nur mit;
+// Teilnehmendenliste, Anhänge, Notizen und Adresse bekommen sie nicht.
 // Mitgliedschaft oder temporären Zugriff prüft immer der Aufrufer; eine Freigabe hat nur, wer Plattformadministrator ist.
 internal static class ActionAccess
 {
@@ -69,6 +70,30 @@ internal static class ActionAccess
     if (access is false) throw AccessRequired();
   }
 
+  // Lesen dürfen alle Mitglieder. false: nur lesen. Archivierte Aktionen bleiben für sie verborgen.
+  internal static async Task<bool> RequireReadableAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    var access = await CanAccessAsync(c, t, actorId, orgId, actionId, ct);
+    if (access is true) return true;
+    if (access is null || await IsArchivedAsync(c, t, orgId, actionId, ct))
+      throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
+    return false;
+  }
+
+  private static async Task<bool> IsArchivedAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    await using var cmd = new MySqlCommand("""
+      SELECT archived_at IS NOT NULL FROM actions WHERE organization_id = @org AND id = @action;
+      """, c, t);
+    cmd.Parameters.AddWithValue("@org", orgId);
+    cmd.Parameters.AddWithValue("@action", actionId);
+    return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) == 1;
+  }
+
   // Einkaufslisten verweisen über einen Textschlüssel. Schlüssel ohne passende Aktion bleiben erlaubt.
   internal static async Task RequireForKeyAsync(
     MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, string actionKey, CancellationToken ct
@@ -76,6 +101,15 @@ internal static class ActionAccess
   {
     if (!ulong.TryParse(actionKey, NumberStyles.None, CultureInfo.InvariantCulture, out var actionId)) return;
     if (await CanAccessAsync(c, t, actorId, orgId, actionId, ct) is false) throw AccessRequired();
+  }
+
+  internal static async Task RequireReadableForKeyAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, string actionKey, CancellationToken ct
+  )
+  {
+    if (!ulong.TryParse(actionKey, NumberStyles.None, CultureInfo.InvariantCulture, out var actionId)) return;
+    if (await CanAccessAsync(c, t, actorId, orgId, actionId, ct) is false)
+      await RequireReadableAsync(c, t, actorId, orgId, actionId, ct);
   }
 
   internal static async Task<HashSet<ulong>> LoadLockedIdsAsync(
@@ -95,5 +129,5 @@ internal static class ActionAccess
   }
 
   private static AppException AccessRequired() =>
-    new(403, "ACTION_ACCESS_REQUIRED", "Du bist noch nicht Teil dieser Aktion. Mit dem Code der AK-Leitung kannst du beitreten.");
+    new(403, "ACTION_ACCESS_REQUIRED", "Du bist noch nicht Teil dieser Aktion. Frag den Beitritt an oder nutze den Code der AK-Leitung.");
 }

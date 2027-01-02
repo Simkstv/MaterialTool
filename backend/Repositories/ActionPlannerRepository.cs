@@ -21,10 +21,12 @@ public sealed class ActionPlannerRepository(
     ulong actionId,
     CancellationToken ct = default
   ) =>
-    ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
+    ExecuteForReadingAsync(actorId, orgId, actionId, async (c, t, canAccess) =>
     {
       var metadata = await ReadActionMetadataAsync(c, t, orgId, actionId, ct);
       var blocks = await LoadBlocksAsync(c, t, orgId, actionId, null, ct);
+      // Anhänge bleiben den Beteiligten vorbehalten.
+      if (!canAccess) blocks = blocks.Select(block => block with { Attachments = [] }).ToList();
 
       return new ActionPlannerResponseDto(
         IdText(orgId),
@@ -806,6 +808,16 @@ public sealed class ActionPlannerRepository(
     await ActionAccess.RequireAsync(c, t, actorId, orgId, actionId, ct);
     return await action(c, t);
   }, ct);
+
+  // Auch ohne Zugang lesbar. canAccess false: Der Aufrufer gibt nur heraus, was alle lesen dürfen.
+  private Task<T> ExecuteForReadingAsync<T>(
+    ulong actorId,
+    ulong orgId,
+    ulong actionId,
+    Func<MySqlConnection, MySqlTransaction, bool, Task<T>> action,
+    CancellationToken ct
+  ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
+    await action(c, t, await ActionAccess.RequireReadableAsync(c, t, actorId, orgId, actionId, ct)), ct);
 
   private sealed record ActionMetadata(
     ActionPlannerDateRangeDto? DateRange,

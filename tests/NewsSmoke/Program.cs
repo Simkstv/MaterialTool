@@ -138,6 +138,57 @@ await actions.ReplaceWorkgroupMembersAsync(miriam, org, campId, ulong.Parse(kitc
 Equal("personal/membership: Miriam hat dich zu AK Küche hinzugefügt | Sommerlager", await Feed(ben), "selbst im Arbeitskreis");
 await Clear(ben);
 
+// Lesemodus: Ohne Zugang ist die Aktion lesbar, aber ohne Personenliste, Anhänge und Adresse.
+var nora = await User("Nora", "Materialwart");
+await Run("INSERT INTO action_attachments (organization_id, action_id, uploaded_by_user_id, kind, file_name, content_type, external_url) VALUES (@0, @1, @2, 'link', 'Plan', 'text/uri-list', 'https://example.org')", org, campId, miriam);
+await Run("UPDATE actions SET location_address = 'Waldweg 1', participants_json = JSON_ARRAY(JSON_OBJECT('userId', NULL, 'name', 'Gast', 'role', '')) WHERE id = @0", campId);
+var planner = new ActionPlannerRepository(database);
+async Task<ActionDetailDto> Detail(ulong user) => await actions.GetByIdAsync(user, org, campId);
+var asReader = await Detail(nora);
+Equal("False False 0 0 0 True True", $"{asReader.CanAccess} {asReader.HasJoinRequest} {asReader.Attachments.Count} {asReader.ParticipantMembers.Count} {asReader.LocationAddress.Length} {asReader.Tasks.Count > 0} {asReader.OrganizationMembers.All(m => m.Email == "")}", "gekürzte Aktion");
+Equal("True 1", $"{(await Detail(ben)).CanAccess} {(await Detail(ben)).Attachments.Count}", "Beteiligte sehen alles");
+Equal("ok", await Code(() => planner.GetPlannerAsync(nora, org, campId)), "Planer lesbar");
+Equal("ok", await Code(() => actions.GetTaskOverviewAsync(nora, org, campId)), "Aufgaben lesbar");
+Equal(0, (await actions.GetTaskOverviewAsync(nora, org)).Items.Count, "fremde Aufgaben fehlen in der eigenen Übersicht");
+Equal("ACTION_ACCESS_REQUIRED", await Code(() => actions.CreateTaskAsync(nora, org, campId, Todo("Fremd"))), "nicht schreibbar");
+Equal("ACTION_ACCESS_REQUIRED", await Code(() => planner.GetPeopleAsync(nora, org, campId)), "Personen bleiben zu");
+
+// Beitrittsanfragen
+await Clear(miriam); await Clear(ben); await Clear(nora);
+ulong Id(string text) => ulong.Parse(text);
+Equal("ACTION_ALREADY_JOINED", await Code(() => actions.RequestJoinAsync(ben, org, campId)), "schon dabei");
+Equal(true, await actions.RequestJoinAsync(nora, org, campId), "Anfrage");
+Equal(false, await actions.RequestJoinAsync(nora, org, campId), "doppelte Anfrage");
+Equal(true, (await Detail(nora)).HasJoinRequest, "eigene Anfrage");
+Equal(nora.ToString(), string.Join(",", (await Detail(miriam)).JoinRequestUserIds!), "AK-Leitung sieht die Anfrage");
+Equal(0, (await Detail(ben)).JoinRequestUserIds!.Count, "andere nicht");
+Equal("personal/membership: Nora Test möchte mitmachen | Sommerlager", await Feed(miriam), "Anfrage als Neuigkeit");
+Equal("", await Feed(ben), "nur für die AK-Leitung");
+Equal("ACTION_LEAD_REQUIRED", await Code(() => actions.AcceptJoinRequestAsync(ben, org, campId, nora, null)), "nur die AK-Leitung nimmt auf");
+Equal("ACTION_ACCESS_REQUIRED", await Code(() => actions.AcceptJoinRequestAsync(nora, org, campId, nora, null)), "niemand nimmt sich selbst auf");
+Equal(true, await actions.WithdrawJoinRequestAsync(nora, org, campId), "zurückgezogen");
+Equal("", await Feed(miriam), "zurückgezogene Anfrage verschwindet");
+await actions.RequestJoinAsync(nora, org, campId);
+await actions.DeclineJoinRequestAsync(miriam, org, campId, nora);
+Equal("personal/membership: Deine Anfrage wurde abgelehnt | Sommerlager", await Feed(nora), "Ablehnung");
+Equal("", await Feed(ben), "Ablehnung bleibt privat");
+Equal("ACTION_JOIN_REQUEST_NOT_FOUND", await Code(() => actions.AcceptJoinRequestAsync(miriam, org, campId, nora, null)), "nicht mehr offen");
+await Clear(nora);
+await actions.RequestJoinAsync(nora, org, campId);
+var leadGroup = (await Detail(miriam)).Workgroups.Single(w => w.Kind == "lead");
+Equal("ACTION_WORKGROUP_NOT_FOUND", await Code(() => actions.AcceptJoinRequestAsync(miriam, org, campId, nora, Id(leadGroup.Id))), "nie in die AK-Leitung");
+Equal(true, (await Detail(nora)).HasJoinRequest, "Fehler lässt die Anfrage offen");
+await actions.AcceptJoinRequestAsync(miriam, org, campId, nora, Id(kitchen.Id));
+Equal(true, (await Detail(nora)).Workgroups.Single(w => w.Id == kitchen.Id).MemberIds.Contains(nora.ToString()), "im gewählten Arbeitskreis");
+Equal("personal/membership: Miriam hat dich aufgenommen | Sommerlager", (await Feed(nora)).Split('\n')[0], "Aufnahme nach Anfrage");
+await actions.RemovePersonAsync(miriam, org, campId, nora);
+await actions.RequestJoinAsync(nora, org, campId);
+var joinCode = (await actions.RenewJoinCodeAsync(miriam, org, campId)).Code;
+await actions.JoinWithCodeAsync(nora, org, campId, joinCode);
+Equal(0, (await Detail(miriam)).JoinRequestUserIds!.Count, "Beitritt mit Code schließt die Anfrage");
+await actions.RemovePersonAsync(miriam, org, campId, nora);
+await Clear(ben); await Clear(cara); await Clear(nora); await Clear(miriam);
+
 // Schäden nur für Personen, die sie bearbeiten dürfen, und nur solange sie offen sind.
 var reader = await User("Lena", "Reader");
 var kohte = (uint)await Run("INSERT INTO materials (organization_id, name, category, location, status, qr_code) VALUES (@0, 'Kohte 3', 'zelt', 'Regal A1', 'Im Lager', @1)", org, $"K3-{tag}");
@@ -148,8 +199,25 @@ Equal(false, (await Feed(reader)).Contains("Schaden"), "Schaden ohne Zuständigk
 await Run("UPDATE damage_reports SET archived_at = CURRENT_TIMESTAMP(6) WHERE id = @0", damage);
 Equal("", await Feed(ben), "zurückgenommener Schaden");
 
+// Löschen dürfen nur der betroffene AK, wer die Aufgabe angelegt hat und die AK-Leitung.
+var crew = await actions.CreateWorkgroupAsync(miriam, org, campId, new("AK Aufbau", "users", "custom", [reader], null, null, null, false));
+async Task<(string Shown, string Result)> Delete(ulong user)
+{
+  var task = await actions.CreateTaskAsync(ben, org, campId, new("Zelte zählen", false, null, null, null, null, ulong.Parse(crew.Id), true));
+  var shown = (await actions.GetTaskOverviewAsync(user, org, campId)).Items.Single(i => i.Id == $"custom:{task.Id}").CanDelete;
+  var result = await Code(() => actions.ArchiveTaskAsync(user, org, campId, ulong.Parse(task.Id), task.Revision));
+  if (result != "ok") await actions.ArchiveTaskAsync(ben, org, campId, ulong.Parse(task.Id), task.Revision);
+  return (shown ? "ja" : "nein", result);
+}
+Equal(("ja", "ok"), await Delete(reader), "AK-Mitglied löscht");
+Equal(("ja", "ok"), await Delete(ben), "Ersteller löscht");
+Equal(("ja", "ok"), await Delete(miriam), "AK-Leitung löscht");
+Equal(("nein", "ACTION_TASK_DELETE_FORBIDDEN"), await Delete(cara), "andere löschen nicht");
+await Clear(ben);
+
 await actions.ArchiveAsync(miriam, org, campId, await Revision());
 Equal("personal/archive: Sommerlager wurde archiviert | Von Miriam", await Feed(ben), "Archivierung");
+Equal("ACTION_NOT_FOUND", await Code(() => Detail(nora)), "archiviert ist nicht lesbar");
 await Clear(ben);
 // Protokolleinträge lassen sich nicht nachträglich ändern, deshalb gleich mit altem Datum.
 foreach (var (days, name) in new[] { (29, "Dal"), (31, "Stockbrot") })

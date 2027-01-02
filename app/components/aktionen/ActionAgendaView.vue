@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { berlinCalendarDate } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
-import { Lock, Plus } from '@lucide/vue'
+import { Eye, Plus } from '@lucide/vue'
 
-import { useActionJoin } from '@/composables/useActionJoin'
 import { useActionTransition } from '@/composables/useActionTransition'
 import ActionYearHeading from '@/components/aktionen/ActionYearHeading.vue'
 
@@ -56,7 +55,6 @@ const {
   getCardIconTransitionStyle,
   getCardTitleTransitionStyle,
 } = useActionTransition()
-const { interceptLockedAction } = useActionJoin()
 
 const today = berlinCalendarDate()
 const todayYear = today.getUTCFullYear()
@@ -341,8 +339,7 @@ onBeforeUnmount(() => {
                 getAgendaBarClass(entry.action.color),
               )"
               :style="getCardContainerTransitionStyle(entry.action.id)"
-              @click.capture="interceptLockedAction($event, entry.action)"
-              @click="entry.action.canAccess !== false && setTransitionActionId(entry.action.id, entry.action.color)"
+              @click="setTransitionActionId(entry.action.id, entry.action.color)"
             >
               <div class="flex min-w-0 items-center gap-3">
                 <span
@@ -364,8 +361,8 @@ onBeforeUnmount(() => {
                   </div>
                   <div class="flex min-w-0 items-center gap-1 text-xs font-medium leading-4 opacity-75">
                     <template v-if="entry.action.canAccess === false">
-                      <Lock class="size-3 shrink-0" aria-hidden="true" />
-                      <span class="sr-only">Zugang nur mit Code</span>
+                      <Eye class="size-3 shrink-0" aria-hidden="true" />
+                      <span class="sr-only">Nur lesen</span>
                     </template>
                     <span class="truncate">{{ entry.action.location }} · {{ formatDurationLabel(entry.action) }}</span>
                   </div>

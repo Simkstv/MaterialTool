@@ -20,12 +20,14 @@ public sealed partial class ActionRepository
   );
 
   private sealed record CustomTaskRow(
-    ulong Id, ulong ActionId, string Title, bool IsDone, DateOnly? DueDate, ulong? AssignedUserId, ulong? WorkgroupId, uint Revision
+    ulong Id, ulong ActionId, string Title, bool IsDone, DateOnly? DueDate, ulong? AssignedUserId, ulong? WorkgroupId, uint Revision,
+    ulong? CreatedByUserId
   );
 
   private sealed record ShoppingState(int Count, HashSet<string> EntryKeys);
 
-  // Mit actionId die vollständige Liste dieser einen Aktion, sonst was in allen Aktionen ansteht.
+  // Mit actionId die vollständige Liste dieser einen Aktion, auch zum reinen Mitlesen.
+  // Sonst, was in allen Aktionen mit Zugang ansteht.
   public async Task<TaskOverviewDto> GetTaskOverviewAsync(
     ulong actorId, ulong orgId, ulong? actionId = null, CancellationToken ct = default
   )
@@ -37,16 +39,18 @@ public sealed partial class ActionRepository
       throw new AppException(403, "MODULE_DISABLED", "Das Modul Aktionen ist für diese Organisation nicht aktiviert.");
 
     var today = ActionTaskRules.Today(DateTimeOffset.UtcNow);
-    var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: true, ct);
+    var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: actionId is null, ct);
     if (actions.Count == 0 && actionId is not null)
       throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
+    var isAdministrator = await IsAdministratorAsync(c, t, actorId, orgId, ct);
     await t.CommitAsync(ct);
 
     var items = new List<(int Group, TaskItemDto Item)>();
     foreach (var (action, facts, customTasks) in actions)
     {
       items.AddRange(ActionTaskRules.Evaluate(facts, today, wholeAction: actionId is not null).Select(task => ToItem(action, task)));
-      items.AddRange(customTasks.Select(task => ToItem(action, task, facts.Workgroups, actorId)));
+      var managesAction = ActionTaskRules.ManagesAction(facts.Workgroups, isAdministrator);
+      items.AddRange(customTasks.Select(task => ToItem(action, task, facts.Workgroups, actorId, managesAction)));
     }
 
     return new TaskOverviewDto(IdText(orgId), items
@@ -125,11 +129,11 @@ public sealed partial class ActionRepository
       task.Status, FormatDate(task.TargetDate),
       task.Progress is null ? null : new TaskProgressDto(task.Progress.Current, task.Progress.Total), task.ProgressLabel,
       task.CompletedAtUtc?.ToString(UtcFormat, CultureInfo.InvariantCulture),
-      link, null, ActionTaskRules.CanSetDone(task.Key), task.IsManual));
+      link, null, ActionTaskRules.CanSetDone(task.Key), false, task.IsManual));
   }
 
   private static (int Group, TaskItemDto Item) ToItem(
-    TaskAction action, CustomTaskRow task, IReadOnlyList<TaskWorkgroup> workgroups, ulong actorId
+    TaskAction action, CustomTaskRow task, IReadOnlyList<TaskWorkgroup> workgroups, ulong actorId, bool managesAction
   )
   {
     // Ein archivierter Arbeitskreis taucht in der Liste nicht mehr auf und zählt nicht.
@@ -140,7 +144,8 @@ public sealed partial class ActionRepository
       task.AssignedUserId == actorId || workgroup?.HasActor == true,
       task.IsDone ? ActionTaskRules.Done : ActionTaskRules.Now,
       task.DueDate is null ? null : FormatDate(task.DueDate.Value), null, null, null,
-      $"/actions/{IdText(action.Id)}", task.Revision, true, false));
+      $"/actions/{IdText(action.Id)}", task.Revision, true,
+      ActionTaskRules.CanDelete(task.CreatedByUserId == actorId, workgroup?.HasActor == true, managesAction), false));
   }
 
   // Laufende und kommende Aktionen; vergangene nur, solange noch Material zurückkommen kann.
@@ -222,7 +227,7 @@ public sealed partial class ActionRepository
   {
     var rows = new List<CustomTaskRow>();
     await using var cmd = Command(c, t, """
-      SELECT tk.id, tk.action_id, tk.title, tk.is_done, tk.due_date, tk.assigned_user_id, tk.workgroup_id, tk.revision
+      SELECT tk.id, tk.action_id, tk.title, tk.is_done, tk.due_date, tk.assigned_user_id, tk.workgroup_id, tk.revision, tk.created_by_user_id
       FROM action_tasks tk
       JOIN actions a ON a.organization_id = tk.organization_id AND a.id = tk.action_id
         AND a.archived_at IS NULL AND (a.id = @action OR (@action IS NULL AND a.end_date >= @today))
@@ -236,7 +241,8 @@ public sealed partial class ActionRepository
         reader.IsDBNull(4) ? null : ReadDateOnly(reader, 4),
         reader.IsDBNull(5) ? null : reader.GetUInt64(5),
         reader.IsDBNull(6) ? null : reader.GetUInt64(6),
-        reader.GetUInt32(7)));
+        reader.GetUInt32(7),
+        reader.IsDBNull(8) ? null : reader.GetUInt64(8)));
     return rows.ToLookup(r => r.ActionId);
   }
 

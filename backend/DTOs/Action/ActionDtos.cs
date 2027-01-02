@@ -185,7 +185,13 @@ public sealed record ActionDetailDto(
   bool CanManagePeople,
   bool IsAssigned = false,
   string? CreatedByUserId = null,
-  bool IsReady = false
+  bool IsReady = false,
+  // false: Die Person liest nur mit.
+  bool CanAccess = true,
+  // Eigene offene Beitrittsanfrage
+  bool HasJoinRequest = false,
+  // Offene Anfragen, nur für die AK-Leitung
+  IReadOnlyList<string>? JoinRequestUserIds = null
 );
 
 // --------------------------------------------------
@@ -202,6 +208,20 @@ public sealed class ActionPersonRequest
 public sealed class ActionJoinRequest
 {
   public string? Code { get; init; }
+}
+
+public sealed class ActionJoinRequestAcceptRequest
+{
+  // null: „Nicht zugeteilt“
+  public string? WorkgroupId { get; init; }
+
+  public ulong? Validate()
+  {
+    if (WorkgroupId is null) return null;
+    return ulong.TryParse(WorkgroupId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id != 0
+      ? id
+      : throw new AppException(400, "INVALID_WORKGROUP_ID", "Der Arbeitskreis ist ungültig.");
+  }
 }
 
 public sealed class ActionStickerRequest

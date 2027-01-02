@@ -251,6 +251,10 @@ export interface ActionDetailApiDto extends ActionSummaryApiDto {
   /** AK-Leitung: darf AKs, Personen und Teilnehmendenliste verwalten; alle anderen erhalten nur einen Ausschnitt */
   canManagePeople: boolean
   createdByUserId: string | null
+  /** Eigene Beitrittsanfrage ist noch offen; nur ohne Zugang */
+  hasJoinRequest: boolean
+  /** Wer beitreten möchte; nur für die AK-Leitung */
+  joinRequestUserIds: string[]
 }
 
 export interface ActionWritePayload {
@@ -346,8 +350,6 @@ export interface ActionDetailReadState {
   status: 'idle' | 'loading' | 'ready' | 'error'
   item: ActionDetailApiDto | null
   error: string
-  /** Die Aktion gibt es, aber die Person ist (noch) nicht Teil davon */
-  accessRequired?: boolean
 }
 
 export const emptyActionListState = (): ActionListReadState => ({
@@ -809,6 +811,8 @@ export function mapActionDetail(
     canArchive: row.canArchive === true,
     canManagePeople: row.canManagePeople === true,
     createdByUserId: row.createdByUserId == null ? null : asBigIntString(row.createdByUserId),
+    hasJoinRequest: row.hasJoinRequest === true,
+    joinRequestUserIds: Array.isArray(row.joinRequestUserIds) ? row.joinRequestUserIds.map(asBigIntString) : [],
   }
 }
 
@@ -1024,11 +1028,8 @@ export function validateActionAttachmentFile(file: { name: string, type: string,
 
 const ACCESS_ERROR_CODES = new Set([
   'ACTION_ACCESS_REQUIRED', 'INVALID_JOIN_CODE', 'TOO_MANY_ATTEMPTS', 'ACTION_LEAD_REQUIRED', 'ACTION_LEAD_REQUIRES_MEMBER',
+  'ACTION_ALREADY_JOINED', 'ACTION_JOIN_REQUEST_NOT_FOUND', 'TEMPORARY_ACCESS_CANNOT_JOIN',
 ])
-
-export function isActionAccessRequiredError(error: unknown): boolean {
-  return (error as { data?: { errorCode?: string } } | null)?.data?.errorCode === 'ACTION_ACCESS_REQUIRED'
-}
 
 export function formatActionApiError(
   error: unknown,
@@ -1183,7 +1184,6 @@ export function createActionDetailReadSession(
             status: 'error',
             item: null,
             error: formatActionApiError(error, 'Die Aktion konnte nicht geladen werden.'),
-            ...(isActionAccessRequiredError(error) ? { accessRequired: true } : {}),
           })
         }
       }

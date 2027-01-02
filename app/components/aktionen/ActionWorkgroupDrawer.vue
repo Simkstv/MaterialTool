@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Pencil, Plus, Trash2, X } from '@lucide/vue'
 import { useMediaQuery } from '@vueuse/core'
+import ActionReadBar from '@/components/aktionen/ActionReadBar.vue'
 import ActionTaskList from '@/components/aktionen/ActionTaskList.vue'
 import ActionWorkgroupForm, { getAkIcon, type WorkgroupDraft } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import WorkgroupPeoplePicker from '@/components/aktionen/WorkgroupPeoplePicker.vue'
@@ -11,6 +12,7 @@ import MobileModal from '@/components/common/MobileModal.vue'
 import InboxDrawer from '@/components/inbox/InboxDrawer.vue'
 import InboxGroup from '@/components/inbox/InboxGroup.vue'
 import { Button } from '@/components/ui/button'
+import { useActionReading } from '@/composables/useActionReading'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import type { ActionTask } from '@/lib/actionTasks'
 
@@ -32,6 +34,7 @@ const emit = defineEmits<{
 }>()
 
 const { getMembers, getOtherWorkgroupNames, takenResponsibilities } = useActionWorkgroups()
+const { isReadOnly } = useActionReading()
 const isMobile = useMediaQuery('(max-width: 767px)')
 const variant = computed(() => isMobile.value ? 'mobile' : 'desktop')
 
@@ -175,6 +178,9 @@ const deleteDescription = computed(() => {
       <Button type="button" size="sm" :disabled="!draft.name.trim()" @click="saveEditing">
         Speichern
       </Button>
+    </template>
+    <template v-else-if="isReadOnly && isMobile" #footer>
+      <ActionReadBar />
     </template>
   </InboxDrawer>
 
