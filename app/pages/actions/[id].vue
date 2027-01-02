@@ -1781,7 +1781,7 @@ watch(activeTab, (tab) => {
 
       <template v-else>
         <!-- Übersicht -->
-        <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mx-4 lg:-mb-4 lg:overflow-hidden lg:pt-4 lg:pb-4">
+        <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col max-md:-mx-5 overflow-x-hidden overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mx-4 lg:-mb-4 lg:overflow-hidden lg:pt-4 lg:pb-4">
           <div
             :class="cn(
               'flex min-h-0 flex-1 origin-center flex-col transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]',
@@ -1792,6 +1792,7 @@ watch(activeTab, (tab) => {
               v-if="isBodyMounted && (frontendOnly || detail)"
               :action-title="actionTitle"
               :action-card="overviewActionCard"
+              :is-editing-card="stickerModalOpen"
               :live="!frontendOnly"
               :attachments="overviewAttachments"
               :accepted-attachments="ACTION_ATTACHMENT_ACCEPT"

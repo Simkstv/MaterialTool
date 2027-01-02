@@ -57,6 +57,8 @@ const props = withDefaults(defineProps<{
   surfaceClass?: string
   /** Always render a physical drop shadow (e.g. inside the sticker editor modal). */
   elevated?: boolean
+  /** Leichter Schatten, auch mobil, wo Karten sonst flach liegen (Figma: Erhöhung „Leicht“). */
+  softShadow?: boolean
 }>(), {
   size: 'default',
   variant: 'default',
@@ -73,6 +75,7 @@ const props = withDefaults(defineProps<{
   justPlacedStickerId: null,
   surfaceClass: '',
   elevated: false,
+  softShadow: false,
 })
 
 const {
@@ -365,7 +368,7 @@ const surfaceStyle = computed(() => {
   const bevel = isSpecialColor.value
     ? 'inset 0 1px 0 rgb(255 255 255 / 18%), inset 0 -1px 0 rgb(0 0 0 / 18%)'
     : 'inset 0 1px 0 rgb(255 255 255 / 45%), inset 1px 0 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 6%)'
-  const showLiftShadow = props.elevated || (props.enableTilt && props.interactive && sheenOpacity.value > 0)
+  const showLiftShadow = props.elevated || props.softShadow || (props.enableTilt && props.interactive && sheenOpacity.value > 0)
   return {
     '--action-card-border': isCosmos.value
       ? 'rgb(165 180 252 / 24%)'
@@ -437,7 +440,7 @@ function handleCardClick() {
       :class="cn(
         'action-card-surface relative flex h-full w-full flex-col justify-between overflow-hidden transition-shadow duration-200',
         isMobileVariant ? 'action-card-surface-mobile rounded-md' : 'rounded-xl',
-        props.elevated && 'action-card-surface-elevated',
+        (props.elevated || props.softShadow) && 'action-card-surface-elevated',
         bannerClass,
         isPastAction && 'saturate-[0.82]',
         props.surfaceClass,
@@ -645,7 +648,7 @@ function handleCardClick() {
   padding: 12px;
 }
 
-/* Mobil liegen Karten flach auf der Seite: kein Schatten, keine Outline */
+/* Mobil liegen Karten flach auf der Seite: kein Schatten, keine Outline (außer `elevated` und `softShadow`) */
 @media (max-width: 767px) {
   .action-card-surface:not(.action-card-surface-elevated) {
     border-width: 0;

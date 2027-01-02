@@ -7,7 +7,7 @@ import {
   Trash2,
   UserMinus,
 } from '@lucide/vue'
-import { useMediaQuery } from '@vueuse/core'
+import { useElementVisibility, useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionTaskOverview from '@/components/aktionen/ActionTaskOverview.vue'
@@ -19,6 +19,7 @@ import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { useTaskTarget } from '@/composables/useActionTaskList'
+import { useDeviceTilt } from '@/composables/useDeviceTilt'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { Badge } from '@/components/ui/badge'
@@ -46,6 +47,8 @@ import { cn } from '@/lib/utils'
 const props = withDefaults(defineProps<{
   actionTitle: string
   actionCard?: ActionItem
+  /** Karten-Editor ist offen, die Karte hier ruht solange */
+  isEditingCard?: boolean
   live?: boolean
   attachments?: PlanerAttachment[]
   acceptedAttachments?: string
@@ -64,6 +67,14 @@ const props = withDefaults(defineProps<{
 
 // Mobil stehen die Aufgaben ganz oben, sonst unter der Aktionskarte
 const isMobile = useMediaQuery('(max-width: 767px)')
+
+// Mobil kippt die Aktionskarte mit dem Handy, solange sie zu sehen ist.
+// Nach der Bewegungserlaubnis fragt iOS nur im Karten-Editor, nicht schon beim Öffnen der Aktion.
+const cardButtonRef = ref<HTMLElement | null>(null)
+const isCardVisible = useElementVisibility(cardButtonRef)
+const { tilt: cardTilt } = useDeviceTilt({
+  enabled: computed(() => isMobile.value && isCardVisible.value && !props.isEditingCard),
+})
 
 const emit = defineEmits<{
   editCard: []
@@ -530,7 +541,7 @@ function handleRemoveAttachment(id: string) {
 
 <template>
   <ScrollArea class="min-h-0 flex-1">
-    <div class="flex flex-col gap-6 pb-4 lg:flex-row lg:items-start lg:gap-0 lg:pr-4 lg:pb-10">
+    <div class="flex flex-col gap-6 pb-4 max-md:px-5 lg:flex-row lg:items-start lg:gap-0 lg:pr-4 lg:pb-10">
       <!-- Linke Spalte: zentrierter max-w-Container -->
       <div class="flex min-w-0 flex-1 flex-col items-center lg:px-10 lg:pt-6 xl:px-16">
         <div class="flex w-full max-w-[740px] flex-col gap-8">
@@ -830,6 +841,7 @@ function handleRemoveAttachment(id: string) {
       <!-- Aktionskarte (Vorschau, Klick öffnet Kartengestaltung) -->
       <button
         v-if="props.actionCard"
+        ref="cardButtonRef"
         type="button"
         aria-label="Aktionskarte gestalten"
         class="relative block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -840,6 +852,9 @@ function handleRemoveAttachment(id: string) {
           :stickers="props.actionCard.stickers"
           :interactive="false"
           :disable-transition="true"
+          :device-tilt="cardTilt"
+          :soft-shadow="isMobile"
+          class="aspect-[1.68/1]"
         />
         <!-- Mobile: sichtbarer Hinweis, dass die Karte gestaltet werden kann -->
         <span
