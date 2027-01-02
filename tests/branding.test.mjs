@@ -6,18 +6,21 @@ import { test } from 'node:test'
 const ts = createRequire(import.meta.url)('typescript')
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 
-test('branding is opt-in exclusively on login and favicon', () => {
+test('branding is shared on login, public legal pages and favicon', () => {
   const shell = read('app/components/auth/AuthShell.vue')
   assert.ok(shell.includes('showBrandLogo: false'))
   assert.ok(shell.includes('v-if="props.showBrandLogo"'))
   assert.ok(read('app/pages/auth/login.vue').includes('<AuthShell show-brand-logo>'))
   for (const page of readdirSync(new URL('../app/pages/auth/', import.meta.url)).filter(p => p.endsWith('.vue') && p !== 'login.vue'))
     assert.ok(!read('app/pages/auth/' + page).includes('show-brand-logo'), page)
-  for (const page of ['layout/AppSidebar.vue', 'legal/LegalPage.vue'])
-    assert.ok(!read('app/components/' + page).includes('BrandLogo'))
+  assert.ok(!read('app/components/layout/AppSidebar.vue').includes('BrandLogo'))
+  assert.ok(read('app/components/legal/LegalPage.vue').includes('<BrandLogo :name="programData.name" />'))
+  for (const key of ['datenschutz', 'nutzungsbedingungen', 'impressum'])
+    assert.ok(read(`app/pages/rechtliches/${key}.vue`).includes(`<LegalPage document-key="${key}" />`))
   assert.ok(read('app/components/layout/AppSidebar.vue').includes('<NavStammSwitcher />'))
   assert.ok(read('app/app.vue').includes("brandingImageUrl(branding.value, 'favicon')"))
-  assert.equal(read('public/icons/icon.svg'), read('app/assets/img/logo/vatiplani-icon.svg'))
+  assert.ok(read('app/app.vue').includes('|| defaultIcon'))
+  assert.ok(read('app/app.vue').includes('~/assets/img/logo/vatiplani-icon.svg?url'))
 })
 test('branding URLs are scoped, revisioned and independently resettable', async () => {
   const calls = []
