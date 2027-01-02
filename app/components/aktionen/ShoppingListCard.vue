@@ -16,6 +16,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { resolveRecipePortions } from '@/lib/shoppingList'
 import type { ResolvedEntryWithDay } from './ShoppingListDetail.vue'
 
 const props = withDefaults(defineProps<{
@@ -50,8 +51,8 @@ const statusLabel = computed(() =>
   props.isComplete ? 'Fertig' : `${props.checkedCount}/${props.totalIngredients}`,
 )
 
-function getEntryPortions(entryKey: string): number {
-  return props.portionOverrides[entryKey] ?? props.defaultPortions
+function getEntryPortions(entry: ResolvedEntryWithDay): number {
+  return resolveRecipePortions(props.portionOverrides[entry.key], props.defaultPortions, entry.recipe.portions)
 }
 </script>
 
@@ -101,7 +102,7 @@ function getEntryPortions(entryKey: string): number {
                 <TooltipContent>
                   <p class="font-medium">{{ entry.recipe.name }}</p>
                   <p class="text-[11px] opacity-80 tabular-nums">
-                    {{ entry.dayLabel }} · {{ entry.mealTitle }} · {{ getEntryPortions(entry.key) }} Port.
+                    {{ entry.dayLabel }} · {{ entry.mealTitle }} · {{ getEntryPortions(entry) }} Port.
                   </p>
                 </TooltipContent>
               </Tooltip>
