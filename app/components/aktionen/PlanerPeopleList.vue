@@ -8,7 +8,7 @@ import type { PersonOption } from './planerConfig'
 
 const props = withDefaults(defineProps<{
   people: PersonOption[]
-  selected: string[]
+  selectedIds: string[]
   highlightedIndex?: number
   maxHeight?: string
   emptyText?: string
@@ -42,7 +42,7 @@ watch(
 )
 
 function isSelected(person: PersonOption): boolean {
-  return props.selected.includes(person.shortName) || props.selected.includes(person.name)
+  return props.selectedIds.includes(person.id)
 }
 </script>
 

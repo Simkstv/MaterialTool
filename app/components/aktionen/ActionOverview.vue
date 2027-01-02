@@ -12,17 +12,15 @@ import { toast } from 'vue-sonner'
 import ActionCard from '@/components/aktionen/ActionCard.vue'
 import ActionTaskOverview from '@/components/aktionen/ActionTaskOverview.vue'
 import PlanerAttachments, { type PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
-import PlanerPeopleList from '@/components/aktionen/PlanerPeopleList.vue'
+import PlanerPeoplePicker from '@/components/aktionen/PlanerPeoplePicker.vue'
 import ActionWorkgroupForm, { AK_ICON_OPTIONS, getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import { type PersonOption } from '@/components/aktionen/planerConfig'
 import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
 import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { useDragWiggle } from '@/composables/useDragWiggle'
-import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -88,11 +86,9 @@ const emit = defineEmits<{
 const {
   workgroups,
   allPeople,
-  peopleById,
   orderedWorkgroups,
   uniqueMemberIds,
   getMembers,
-  isPersonInWorkgroup,
   isLastLeadMember,
   togglePersonInWorkgroup,
   removePersonFromWorkgroup,
@@ -227,44 +223,15 @@ function handleTogglePerson(personId: string, groupId: string) {
   togglePersonInWorkgroup(personId, groupId)
 }
 
-// Inline Person hinzufügen Popover pro AK (exakt wie im PlanerBlockDrawer via usePlanerPeoplePicker)
+// Personenauswahl pro AK, höchstens eine ist offen
 const openPersonPopoverAkId = ref<string | null>(null)
-const personPopoverOpen = computed({
-  get: () => openPersonPopoverAkId.value !== null,
-  set: (isOpen: boolean) => {
-    if (!isOpen) openPersonPopoverAkId.value = null
-  },
-})
-
-const {
-  query: personSearch,
-  highlightedIndex: highlightedPersonIndex,
-  filteredPeople,
-  completionSuffix: personCompletionSuffix,
-  handleKeydown: handlePersonSearchKeydown,
-  reset: resetPersonPicker,
-} = usePlanerPeoplePicker({
-  open: personPopoverOpen,
-  people: allPeople,
-  isSelected: (person) =>
-    openPersonPopoverAkId.value
-      ? isPersonInWorkgroup(person.id, openPersonPopoverAkId.value)
-      : false,
-  onToggle: (person) => {
-    if (openPersonPopoverAkId.value) {
-      handleTogglePerson(person.id, openPersonPopoverAkId.value)
-    }
-  },
-})
 
 function setPersonPopoverOpen(groupId: string, open: boolean) {
   if (open) {
     openPersonPopoverAkId.value = groupId
-    resetPersonPicker()
   }
   else if (openPersonPopoverAkId.value === groupId) {
     openPersonPopoverAkId.value = null
-    resetPersonPicker()
   }
 }
 
@@ -286,12 +253,6 @@ function startEditAkName(group: ActionWorkgroup) {
     input.focus()
     input.select()
   })
-}
-
-function getSelectedNamesForGroup(group: ActionWorkgroup): string[] {
-  return group.memberIds
-    .map(id => peopleById.value.get(id)?.name)
-    .filter((name): name is string => Boolean(name))
 }
 
 // Pointer-basiertes Drag & Drop mit useDragWiggle (wie in ActionPlaner & DraggableRowList)
@@ -711,15 +672,14 @@ function handleRemoveAttachment(id: string) {
 
                 <!-- Rechts: schneller + Button (Person hinzufügen) + ruhiges 3-Punkte-Menü (Bearbeiten / AK löschen) -->
                 <div v-if="props.canManagePeople" class="flex shrink-0 items-center gap-1">
-                  <ResponsivePopover
+                  <PlanerPeoplePicker
                     :open="openPersonPopoverAkId === group.id"
                     :title="`Person zu ${group.name}`"
-                    description="Suche und wähle eine oder mehrere Personen aus."
+                    :people="allPeople"
+                    :selected-ids="group.memberIds"
                     align="end"
-                    :side-offset="6"
-                    content-class="w-76 overflow-hidden p-0"
-                    drawer-content-class="h-[75dvh]"
                     @update:open="(open) => setPersonPopoverOpen(group.id, open)"
+                    @toggle="(person) => handleTogglePerson(person.id, group.id)"
                   >
                     <template #trigger>
                       <Button
@@ -736,53 +696,7 @@ function handleRemoveAttachment(id: string) {
                         <Plus class="size-3.5" />
                       </Button>
                     </template>
-
-                    <template #drawer-subheader>
-                      <SearchInput
-                        v-model="personSearch"
-                        type="search"
-                        enterkeyhint="search"
-                        clearable
-                        placeholder="Person suchen …"
-                        aria-label="Person suchen"
-                        @keydown="handlePersonSearchKeydown"
-                      />
-                    </template>
-
-                    <template #default="{ isMobile }">
-                      <PlanerPeopleList
-                        v-if="isMobile"
-                        variant="sheet"
-                        :people="filteredPeople"
-                        :selected="getSelectedNamesForGroup(group)"
-                        @toggle="(person) => handleTogglePerson(person.id, group.id)"
-                      />
-                      <div
-                        v-else
-                        class="flex flex-col"
-                      >
-                        <div class="border-b border-border p-1.5">
-                          <SearchInput
-                            v-model="personSearch"
-                            variant="subtle"
-                            :completion-suffix="personCompletionSuffix"
-                            :show-enter-hint="Boolean(personCompletionSuffix) || highlightedPersonIndex >= 0"
-                            placeholder="Person suchen …"
-                            aria-label="Person suchen"
-                            @keydown="handlePersonSearchKeydown"
-                          />
-                        </div>
-                        <PlanerPeopleList
-                          :people="filteredPeople"
-                          :selected="getSelectedNamesForGroup(group)"
-                          :highlighted-index="highlightedPersonIndex"
-                          max-height="220px"
-                          @highlight="highlightedPersonIndex = $event"
-                          @toggle="(person) => handleTogglePerson(person.id, group.id)"
-                        />
-                      </div>
-                    </template>
-                  </ResponsivePopover>
+                  </PlanerPeoplePicker>
 
                   <DropdownMenu v-if="!group.isProtected">
                     <DropdownMenuTrigger as-child>

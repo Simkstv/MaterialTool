@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, Copy, Link2, RefreshCw, ShieldCheck, ShieldMinus, UserMinus } from '@lucide/vue'
+import { ChevronDown, Copy, Link2, Plus, RefreshCw, ShieldCheck, ShieldMinus, UserMinus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import ActionPersonRow from '@/components/aktionen/ActionPersonRow.vue'
+import PlanerPeoplePicker from '@/components/aktionen/PlanerPeoplePicker.vue'
+import type { PersonOption } from '@/components/aktionen/planerConfig'
 import AppModal from '@/components/common/AppModal.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -17,6 +18,7 @@ import {
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { buildActionJoinLink } from '@/lib/actionJoinLink'
 import {
@@ -27,10 +29,7 @@ import {
   type ActionOrganizationMemberApiDto,
   type ActionPersonAccess,
 } from '@/lib/actionsApiModel'
-import { matchesFuzzyQuery } from '@/lib/fuzzySearch'
 import { actionApi } from '@/services/actionApi'
-
-const MAX_SEARCH_RESULTS = 5
 
 const props = defineProps<{
   detail: ActionDetailApiDto
@@ -43,22 +42,16 @@ const emit = defineEmits<{
 }>()
 
 const { user } = useCurrentUser()
+const { allPeople } = useActionWorkgroups()
 const busy = ref(false)
 
 // Personen -------------------------------------------------------------------
-const search = ref('')
+const pickerOpen = ref(false)
 const removalTarget = ref<ActionOrganizationMemberApiDto | null>(null)
 const confirmRemoveOpen = ref(false)
 const people = computed(() => listActionPeople(props.detail))
 const leadCount = computed(() => people.value.filter(person => person.isLead).length)
-const searchResults = computed(() => {
-  const query = search.value.trim()
-  if (!query) return []
-  const present = new Set(people.value.map(person => person.member.id))
-  return props.detail.organizationMembers
-    .filter(member => !present.has(member.id) && matchesFuzzyQuery(query, [member.displayName, member.email]))
-    .slice(0, MAX_SEARCH_RESULTS)
-})
+const selectedIds = computed(() => people.value.map(person => person.member.id))
 
 async function changePeople(request: () => Promise<void>, message: string) {
   if (busy.value) return
@@ -76,12 +69,25 @@ async function changePeople(request: () => Promise<void>, message: string) {
   }
 }
 
-async function addPerson(member: ActionOrganizationMemberApiDto) {
-  await changePeople(
-    () => actionApi.setPerson(props.detail.organizationId, props.detail.id, member.id, false),
-    `${member.displayName} ist jetzt Teil der Aktion`,
-  )
-  search.value = ''
+/** Wer schon dabei ist, wird wie in der Liste darunter erst nach Rückfrage entfernt */
+function togglePerson({ id, name }: PersonOption) {
+  const present = people.value.find(person => person.member.id === id)
+  if (!present) {
+    return changePeople(
+      () => actionApi.setPerson(props.detail.organizationId, props.detail.id, id, false),
+      `${name} ist jetzt Teil der Aktion`,
+    )
+  }
+  if (present.isLead && leadCount.value === 1) {
+    toast.error('Die AK-Leitung braucht mindestens eine Person.')
+    return
+  }
+  if (present.isCreator) {
+    toast.error('Wer die Aktion erstellt hat, behält den Zugriff immer.')
+    return
+  }
+  pickerOpen.value = false
+  requestRemoval(present.member)
 }
 
 function setLead({ member }: ActionPersonAccess, lead: boolean) {
@@ -127,7 +133,7 @@ async function loadCode() {
 
 watch(open, (isOpen) => {
   if (!isOpen) return
-  search.value = ''
+  pickerOpen.value = false
   void loadCode()
 }, { immediate: true })
 
@@ -186,37 +192,27 @@ function copyLink() {
 <template>
   <AppModal v-model:open="open" :title="`„${detail.title}“ teilen`">
     <div class="flex flex-col gap-6">
-      <section class="flex flex-col gap-2" aria-label="Personen hinzufügen">
-        <SearchInput
-          v-model="search"
-          placeholder="Personen hinzufügen"
-          aria-label="Personen deiner Organisation suchen"
-          clearable
-        />
-        <template v-if="search.trim()">
-          <ul v-if="searchResults.length" class="-mx-2 flex flex-col">
-            <ActionPersonRow v-for="member in searchResults" :key="member.id" :member="member">
-              <Button
-                variant="outline"
-                size="sm"
-                :disabled="busy"
-                :aria-label="`${member.displayName} hinzufügen`"
-                @click="addPerson(member)"
-              >
-                Hinzufügen
-              </Button>
-            </ActionPersonRow>
-          </ul>
-          <p v-else class="px-2 py-3 text-sm text-muted-foreground">
-            Keine weitere Person in deiner Organisation gefunden.
-          </p>
-        </template>
-      </section>
-
       <section class="flex flex-col gap-2" aria-labelledby="action-share-people">
-        <h3 id="action-share-people" class="text-sm font-medium text-muted-foreground">
-          Personen mit Zugriff
-        </h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 id="action-share-people" class="text-sm font-medium text-muted-foreground">
+            Personen mit Zugriff
+          </h3>
+          <PlanerPeoplePicker
+            v-model:open="pickerOpen"
+            title="Personen hinzufügen"
+            :people="allPeople"
+            :selected-ids="selectedIds"
+            align="end"
+            @toggle="togglePerson"
+          >
+            <template #trigger>
+              <Button type="button" variant="ghost" size="sm">
+                <Plus class="size-4" />
+                Personen hinzufügen
+              </Button>
+            </template>
+          </PlanerPeoplePicker>
+        </div>
         <ul class="-mx-2 flex max-h-64 flex-col overflow-y-auto scrollbar-subtle">
           <ActionPersonRow
             v-for="person in people"
