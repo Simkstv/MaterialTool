@@ -24,6 +24,8 @@ export interface ActionTask {
   /** Nur bei eigenen Aufgaben */
   revision: number | null
   canEdit: boolean
+  /** Automatische Aufgabe, die von Hand anders gesetzt ist, als es sich aus den Daten ergibt */
+  isManual: boolean
 }
 
 export const ACTION_TASK_SCOPES = [
@@ -78,6 +80,7 @@ function parseActionTask(value: unknown): ActionTask {
     || !isInternalPath(value.link)
     || (value.kind === 'custom' ? !isCount(value.revision) : value.revision !== null)
     || typeof value.canEdit !== 'boolean'
+    || typeof value.isManual !== 'boolean'
   ) throw new Error('Ungültige Aufgabe in der API-Antwort.')
   return value as unknown as ActionTask
 }
@@ -185,11 +188,21 @@ function formatTaskProgress(task: ActionTask): string | null {
 /** Zweite Zeile einer Aufgabe innerhalb ihrer Aktion */
 export function formatTaskStatusLine(task: ActionTask): string | undefined {
   const formatDay = (value: string) => formatDateDe(value, { day: 'numeric', month: 'long' })
-  if (task.status === 'done') return task.completedAt ? `Erledigt am ${formatDay(task.completedAt)}` : 'Erledigt'
-  if (task.kind === 'auto' && task.status === 'now') {
-    return ['Jetzt dran', formatTaskProgress(task)].filter(Boolean).join(' · ')
+  if (task.status === 'done') {
+    const label = task.isManual ? 'Von Hand erledigt' : 'Erledigt'
+    return task.completedAt ? `${label} am ${formatDay(task.completedAt)}` : label
   }
-  return task.targetDate ? `bis ${formatDay(task.targetDate)}` : undefined
+  const isNow = task.kind === 'auto' && task.status === 'now'
+  return [
+    isNow ? 'Jetzt dran' : task.targetDate && `bis ${formatDay(task.targetDate)}`,
+    task.isManual ? 'von Hand geöffnet' : isNow && formatTaskProgress(task),
+  ].filter(Boolean).join(' · ') || undefined
+}
+
+/** Führt bei offenen automatischen Aufgaben nicht nur zur Aktion, sondern direkt zur passenden Stelle. */
+export function getTaskLink(task: ActionTask): string {
+  if (!task.taskKey || task.status === 'done') return task.link
+  return `${task.link}${task.link.includes('?') ? '&' : '?'}task=${encodeURIComponent(task.taskKey)}`
 }
 
 /** Material kommt erst nach der Aktion zurück. Bis dahin ist die Aufgabe weder zu sehen, noch zählt sie mit. */

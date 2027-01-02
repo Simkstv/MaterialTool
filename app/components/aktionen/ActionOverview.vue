@@ -19,6 +19,7 @@ import IconGridPicker from '@/components/common/IconGridPicker.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import SearchInput from '@/components/common/SearchInput.vue'
+import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
@@ -266,6 +267,16 @@ function setPersonPopoverOpen(groupId: string, open: boolean) {
     resetPersonPicker()
   }
 }
+
+// „Team aufstellen“ öffnet die Personenauswahl des ersten AKs, der noch nicht besetzt ist.
+useTaskTarget(['team'], () => workgroups.value.length > 0, () => {
+  if (!props.canManagePeople) return
+  const group = orderedWorkgroups.value.find(entry =>
+    entry.kind !== 'other' && entry.memberIds.length < (entry.kind === 'lead' ? 2 : 1))
+  if (!group) return
+  document.querySelector(`[data-ak-drop-id="${group.id}"]`)?.scrollIntoView({ block: 'nearest' })
+  setPersonPopoverOpen(group.id, true)
+})
 
 function startEditAkName(group: ActionWorkgroup) {
   if (group.isProtected) return

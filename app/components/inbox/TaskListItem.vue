@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import InboxListItem, { type InboxVariant } from '@/components/inbox/InboxListItem.vue'
 import TaskRing from '@/components/inbox/TaskRing.vue'
 import { Checkbox } from '@/components/ui/checkbox'
-import { formatTaskDetails, formatTaskHint, type ActionTask, type ActionTaskScope } from '@/lib/actionTasks'
+import { formatTaskDetails, formatTaskHint, getTaskLink, type ActionTask, type ActionTaskScope } from '@/lib/actionTasks'
 import { cn } from '@/lib/utils'
 
 const props = defineProps<{
@@ -41,7 +41,7 @@ const isDone = computed(() => props.task.status === 'done')
       :label="props.task.title"
       :description="formatTaskDetails(props.task, props.scope)"
       :value="formatTaskHint(props.task)"
-      :to="props.task.link"
+      :to="getTaskLink(props.task)"
       :muted="isDone"
       @navigate="emit('navigate')"
     >

@@ -120,7 +120,14 @@ Equal("now", Status(camp, "2027-06-01", "recipes"), "ohne Essensblock offen");
 var meals = camp with { Blocks = [new(1, D("2027-07-02"), 720, 780, true), new(2, D("2027-07-03"), 720, 780, true)], Recipes = [new(1, 50, 3)] };
 Equal(new TaskProgress(1, 2), Find(meals, "2027-06-01", "recipes")!.Progress, "ein Essen ohne Rezept");
 var cooked = meals with { Recipes = [new(1, 50, 3), new(1, 51, 1), new(2, 50, 3)] };
+Equal("now", Status(cooked, "2027-06-01", "recipes"), "Rezepte fertig, Tagesplan offen");
+Equal<TaskProgress?>(null, Find(cooked, "2027-06-01", "recipes")!.Progress, "kein voller Ring bei offenem Tagesplan");
+Equal("Tagesplan noch offen", Find(cooked, "2027-06-01", "recipes")!.ProgressLabel, "Grund bei offenem Tagesplan");
+Equal("done", Status(cooked with { States = State("schedule", "not_needed") }, "2027-06-01", "recipes"), "Tagesplan nicht nötig");
+// Alle Tage von Hand fertig: Jetzt steht fest, welche Mahlzeiten es gibt.
+cooked = cooked with { DayStates = new[] { "2027-07-02", "2027-07-03", "2027-07-04" }.ToDictionary(D, _ => true) };
 Equal("done", Status(cooked, "2027-06-01", "recipes"), "alle Essen mit Rezept");
+Equal("now", Status(cooked with { Recipes = meals.Recipes }, "2027-06-01", "recipes"), "Tagesplan fertig, Rezept fehlt");
 
 Equal(new TaskProgress(1, 2), Find(meals with { Recipes = [], Blocks = [meals.Blocks[0], meals.Blocks[1] with { NoRecipe = true }] }, "2027-06-01", "recipes")!.Progress, "ohne Rezept zählt");
 
@@ -143,6 +150,10 @@ var partly = cooked with { ShoppingListCount = 1, ShoppingEntryKeys = new HashSe
 Equal(new TaskProgress(2, 3), Find(partly, "2027-06-20", "shopping")!.Progress, "ein Rezept fehlt");
 Equal("now", Status(partly, "2027-06-20", "shopping"), "Liste unvollständig");
 Equal("done", Status(partly with { ShoppingEntryKeys = new HashSet<string> { "1-50", "2-50", "1-51" } }, "2027-06-20", "shopping"), "alle auf der Liste");
+var early = Find(meals with { ShoppingListCount = 1, ShoppingEntryKeys = new HashSet<string> { "1-50" } }, "2027-06-20", "shopping")!;
+Equal(("now", (TaskProgress?)null, "Rezepte noch offen"), (early.Status, early.Progress, early.ProgressLabel), "Liste vor den Rezepten");
+Equal("now", Status(camp with { ShoppingListCount = 1 }, "2027-06-20", "shopping"), "Liste ohne geplante Rezepte");
+Equal("done", Status(camp with { ShoppingListCount = 1, States = State("recipes", "not_needed") }, "2027-06-20", "shopping"), "Rezepte nicht nötig, Liste reicht");
 
 // Gedruckt gilt nur für den Stand der Rezepte.
 var printed = cooked with { States = State("print", "done", ActionTaskRules.RecipeFingerprint(cooked.Recipes)) };
@@ -156,6 +167,27 @@ Equal<DateTime?>(null, Find(printed with { Recipes = [] }, "2027-06-25", "print"
 Equal("print,material,return", string.Join(",", new[] { "team", "location", "participants", "schedule", "recipes", "shopping", "print", "material", "return" }
   .Where(k => ActionTaskRules.IsKnownKey(k) && ActionTaskRules.CanSetDone(k))), "von Hand");
 Equal(false, ActionTaskRules.IsKnownKey("unknown"), "unbekannter Schlüssel");
+
+// Von Hand gesetzt geht vor, und danach rechnet das System auf Wunsch wieder selbst.
+var byHand = Find(camp with { States = State("location", "done") }, "2027-06-01", "location")!;
+Equal(("done", true, (DateTime?)new DateTime(2027, 6, 1, 10, 0, 0)), (byHand.Status, byHand.IsManual, byHand.CompletedAtUtc), "von Hand erledigt");
+var reopened = Find(cooked with { States = State("recipes", "open") }, "2027-06-01", "recipes")!;
+Equal(("now", true, (TaskProgress?)null), (reopened.Status, reopened.IsManual, reopened.Progress), "von Hand geöffnet, kein voller Ring");
+Equal(false, Find(ready with { States = State("location", "done") }, "2027-06-01", "location")!.IsManual, "von Hand wie die Daten");
+Equal(false, Find(camp with { States = State("material", "done") }, "2027-06-01", "material")!.IsManual, "Material ist immer von Hand");
+Equal("done", Status(cooked with { DayStates = new Dictionary<DateOnly, bool>(), States = State("schedule", "done") }, "2027-06-01", "recipes"), "Tagesplan von Hand fertig");
+Equal("now", Status(cooked with { States = State("schedule", "open") }, "2027-06-01", "recipes"), "Tagesplan von Hand offen");
+Equal("done", Status(camp with { ShoppingListCount = 1, States = State("recipes", "done") }, "2027-06-20", "shopping"), "Rezepte von Hand fertig, Liste reicht");
+
+string? Store(ActionTaskFacts facts, string key, string? status) => ActionTaskRules.StateToStore(facts, D("2027-06-01"), key, status);
+Equal("done", Store(camp, "location", "done"), "anders als die Daten");
+Equal(null, Store(ready, "location", "done"), "wie die Daten, rechnet selbst weiter");
+Equal("open", Store(ready, "location", "open"), "trotz Ort wieder offen");
+Equal(null, Store(camp with { States = State("location", "done") }, "location", "open"), "zurück auf offen hebt das Häkchen auf");
+Equal("open", Store(ready with { States = State("location", "done") }, "location", "open"), "inzwischen erledigt, trotzdem öffnen");
+Equal(null, Store(camp, "print", "open"), "Druck hat keinen automatischen Stand");
+Equal("not_needed", Store(ready, "location", "not_needed"), "nicht nötig bleibt");
+Equal(null, Store(camp, "location", null), "automatisch");
 
 // Startklar: vor dem Beginn alles erledigt, die Rückgabe zählt nicht mit.
 var tiny = new ActionTaskFacts

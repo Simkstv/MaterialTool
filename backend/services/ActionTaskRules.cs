@@ -51,7 +51,9 @@ public sealed record AutoTask(
   TaskProgress? Progress,
   string? ProgressLabel,
   DateTime? CompletedAtUtc,
-  string? Tab
+  string? Tab,
+  // Von Hand anders gesetzt, als es sich aus den Daten ergibt.
+  bool IsManual = false
 );
 
 // Regeln für die automatischen Aufgaben einer Aktion, ohne Datenbankzugriff.
@@ -61,6 +63,8 @@ public static class ActionTaskRules
   public const string Later = "later";
   public const string Done = "done";
   public const string NotNeeded = "not_needed";
+  // Nur gespeichert: von Hand geöffnet, obwohl die Daten die Aufgabe erledigen.
+  public const string Open = "open";
 
   private const int DayStart = 9 * 60;
   private const int DayEnd = 20 * 60;
@@ -73,7 +77,8 @@ public static class ActionTaskRules
 
   public static bool IsKnownKey(string key) => Keys.Contains(key, StringComparer.Ordinal);
 
-  // Nur diese Aufgaben hakt jemand von Hand ab, alle anderen erledigen sich durch die Daten.
+  // Diese Aufgaben hakt immer jemand von Hand ab. Alle anderen erledigen sich durch die Daten,
+  // von Hand gesetzt geht aber vor.
   public static bool CanSetDone(string key) => key is "material" or "return" or "print";
 
   public static DateOnly Today(DateTimeOffset now) =>
@@ -90,7 +95,7 @@ public static class ActionTaskRules
     if (today < start || wholeAction)
     {
       var (teamDone, teamProgress) = Team(facts);
-      Add("team", "Team aufstellen", "lead", start.AddMonths(-6), teamDone, teamProgress, "teilnehmer",
+      Add("team", "Team aufstellen", "lead", start.AddMonths(-6), teamDone, teamProgress, null,
         teamProgress is null ? null : $"{teamProgress.Current} von {teamProgress.Total} AKs");
       Add("location", "Ort festlegen", "lead", start.AddMonths(-6), facts.HasLocation);
       Add("participants", "Teilnehmendenzahl eintragen", "lead", start.AddMonths(-2), facts.HasParticipantsCount);
@@ -103,15 +108,19 @@ public static class ActionTaskRules
 
       if (facts.PlannerEnabled && facts.CookbookEnabled)
       {
-        var recipes = Recipes(facts);
-        Add("recipes", "Rezepte auswählen", "kitchen", start.AddMonths(-1), IsComplete(recipes), recipes, "calendar");
+        // Solange der Tagesplan Lücken hat, können noch Mahlzeiten dazukommen.
+        AddOnceReady("recipes", "Rezepte auswählen", start.AddMonths(-1), Recipes(facts), "calendar",
+          RecipesAreFinal(facts), "Tagesplan noch offen");
       }
 
       if (facts.ShoppingEnabled && facts.CookbookEnabled)
       {
         var shopping = Shopping(facts);
-        Add("shopping", "Einkaufslisten erstellen", "kitchen", start.AddDays(-7),
-          shopping is null ? facts.ShoppingListCount > 0 : IsComplete(shopping), shopping, "shoppinglist");
+        if (shopping is null && (!facts.PlannerEnabled || ShoppingIsFinal(facts)))
+          Add("shopping", "Einkaufslisten erstellen", "kitchen", start.AddDays(-7), facts.ShoppingListCount > 0, null, "shoppinglist");
+        else
+          AddOnceReady("shopping", "Einkaufslisten erstellen", start.AddDays(-7), shopping, "shoppinglist",
+            ShoppingIsFinal(facts), "Rezepte noch offen");
       }
 
       if (facts.PlannerEnabled && facts.CookbookEnabled)
@@ -126,6 +135,16 @@ public static class ActionTaskRules
 
     return tasks;
 
+    // Ist alles Bisherige erledigt, aber noch nicht alles geplant, steht statt „1 von 1“ der Grund da.
+    void AddOnceReady(
+      string key, string title, DateOnly target, TaskProgress? progress, string tab, bool isFinal, string waitingLabel
+    )
+    {
+      var waiting = IsComplete(progress) && !isFinal;
+      Add(key, title, "kitchen", target, IsComplete(progress) && isFinal, waiting ? null : progress, tab,
+        waiting ? waitingLabel : null);
+    }
+
     bool IsSetDone(string key) =>
       facts.States.TryGetValue(key, out var state) && state.Status == Done
       && (key != "print" || state.Fingerprint == RecipeFingerprint(facts.Recipes));
@@ -137,13 +156,31 @@ public static class ActionTaskRules
     {
       facts.States.TryGetValue(key, out var state);
       if (state?.Status == NotNeeded) return;
+      var manual = ManualDone(facts, key);
+      var isManual = manual is not null && manual != done;
+      done = manual ?? done;
       if (!done && key != "return" && today >= start) return;
       var isDue = key == "return" ? today > facts.EndDate : IsDue(target, start, today);
       var status = done ? Done : isDue ? Now : Later;
       tasks.Add(new AutoTask(
-        key, title, Responsible(facts.Workgroups, responsibility), status, target, progress, progressLabel,
-        done && CanSetDone(key) ? state?.SetAtUtc : null, tab));
+        key, title, Responsible(facts.Workgroups, responsibility), status, target,
+        isManual ? null : progress, isManual ? null : progressLabel,
+        done && (isManual || CanSetDone(key)) ? state?.SetAtUtc : null, tab, isManual));
     }
+  }
+
+  // Was für eine Aufgabe zu speichern ist. Entspricht der gewünschte Stand den Daten, rechnet sie
+  // wieder von selbst weiter, statt ihn für immer festzuhalten.
+  public static string? StateToStore(ActionTaskFacts facts, DateOnly today, string key, string? status)
+  {
+    if (CanSetDone(key)) return status == Open ? null : status;
+    if (status is not (Done or Open)) return status;
+    var automatic = facts with
+    {
+      States = facts.States.Where(s => s.Key != key).ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal),
+    };
+    var isDone = Evaluate(automatic, today, wholeAction: true).Any(task => task.Key == key && task.Status == Done);
+    return isDone == (status == Done) ? null : status;
   }
 
   // Vor dem Beginn ist alles erledigt, auch die selbst angelegten Aufgaben. Die Rückgabe zählt nicht mit,
@@ -221,6 +258,22 @@ public static class ActionTaskRules
     var withRecipe = facts.Recipes.Select(r => r.BlockId).ToHashSet();
     return new TaskProgress(meals.Count(b => b.NoRecipe || withRecipe.Contains(b.Id)), meals.Count);
   }
+
+  private static bool IsNotNeeded(ActionTaskFacts facts, string key) =>
+    facts.States.TryGetValue(key, out var state) && state.Status == NotNeeded;
+
+  // null: nicht von Hand gesetzt.
+  private static bool? ManualDone(ActionTaskFacts facts, string key) =>
+    !CanSetDone(key) && facts.States.TryGetValue(key, out var state) && state.Status is (Done or Open)
+      ? state.Status == Done
+      : null;
+
+  private static bool RecipesAreFinal(ActionTaskFacts facts) =>
+    IsNotNeeded(facts, "schedule") || (ManualDone(facts, "schedule") ?? IsComplete(Schedule(facts)));
+
+  private static bool ShoppingIsFinal(ActionTaskFacts facts) =>
+    IsNotNeeded(facts, "recipes")
+    || (ManualDone(facts, "recipes") ?? (IsComplete(Recipes(facts)) && RecipesAreFinal(facts)));
 
   // null: Es sind keine Rezepte geplant, dann reicht irgendeine Liste.
   internal static TaskProgress? Shopping(ActionTaskFacts facts)

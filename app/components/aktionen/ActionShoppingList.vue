@@ -5,6 +5,7 @@ import { toast } from 'vue-sonner'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
+import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useRecipes } from '@/composables/useRecipes'
 import {
   useShoppingLists,
@@ -35,10 +36,11 @@ const emit = defineEmits<{
 const route = useRoute()
 const router = useRouter()
 
-const { days, events, defaultPortions, getEventRecipeIds } = useActionPlaner()
-const { findRecipe } = useRecipes()
+const { days, events, defaultPortions, getEventRecipeIds, isLiveMode, plannerState } = useActionPlaner()
+const { findRecipe, recipesStatus } = useRecipes()
 const {
   shoppingLists,
+  shoppingListsStatus,
   addShoppingList,
   updateShoppingList,
   deleteShoppingList,
@@ -225,6 +227,15 @@ function openCreateModal() {
   editingList.value = null
   modalOpen.value = true
 }
+
+useTaskTarget(
+  ['shopping'],
+  () => recipesStatus.value === 'ready' && shoppingListsStatus.value === 'ready'
+    && (!isLiveMode.value || plannerState.value.status === 'ready'),
+  () => {
+    if (unscheduledRecipeCount.value > 0) openCreateModal()
+  },
+)
 
 function openEditModal(list: ShoppingListRecord) {
   editingList.value = list

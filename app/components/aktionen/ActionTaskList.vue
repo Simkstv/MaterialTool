@@ -20,7 +20,7 @@ const emit = defineEmits<{
   navigate: []
 }>()
 
-const { state, groups, openTask, reload, addTask, removeTask, setDone, setNotNeeded } = useActionTaskList()
+const { state, groups, openTask, reload, addTask, removeTask, setDone, setAutoDone, setAutomatic, setNotNeeded } = useActionTaskList()
 
 const isAdding = ref(false)
 const draft = ref('')
@@ -29,6 +29,10 @@ const inputRef = ref<{ $el?: HTMLElement } | null>(null)
 function handleOpen(task: ActionTask) {
   emit('navigate')
   openTask(task)
+}
+
+function handleDone(task: ActionTask, done: boolean) {
+  void (task.taskKey ? setAutoDone(task.taskKey, done) : setDone(task, done))
 }
 
 function startAdding() {
@@ -76,8 +80,9 @@ function submitDraft() {
         :task="task"
         :variant="props.variant"
         @open="handleOpen(task)"
-        @update:done="setDone(task, $event)"
+        @update:done="handleDone(task, $event)"
         @remove="removeTask(task)"
+        @automatic="setAutomatic(task)"
         @not-needed="setNotNeeded(task)"
       />
     </InboxGroup>
@@ -117,8 +122,9 @@ function submitDraft() {
         :task="task"
         :variant="props.variant"
         @open="handleOpen(task)"
-        @update:done="setDone(task, $event)"
+        @update:done="handleDone(task, $event)"
         @remove="removeTask(task)"
+        @automatic="setAutomatic(task)"
       />
     </TaskDoneSection>
   </div>

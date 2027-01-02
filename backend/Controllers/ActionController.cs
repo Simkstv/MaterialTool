@@ -373,7 +373,7 @@ public sealed class ActionController(
     return Ok(await actionRepository.GetTaskOverviewAsync(userId, organizationId, actionId, ct));
   }
 
-  // Status einer automatischen Aufgabe: von Hand erledigt, für alle nicht nötig oder wieder offen.
+  // Status einer automatischen Aufgabe: von Hand erledigt oder offen, für alle nicht nötig oder automatisch.
   [HttpPut("{actionId}/auto-tasks/{taskKey}")]
   [RequestSizeLimit(1_000)]
   public async Task<IActionResult> SetAutoTask(
