@@ -15,7 +15,7 @@ public sealed partial class UserRepository
   {
     await using var connection = await _databaseService.OpenConnectionAsync(ct);
     const string sql = """
-      SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules,
+      SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules, o.inventory_code, o.inventory_sequence,
              r.role_key, p.permission_key, NULL AS temporary_access_seconds
       FROM organization_members m
       JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
@@ -27,7 +27,7 @@ public sealed partial class UserRepository
       LEFT JOIN permissions p ON p.id = rp.permission_id AND p.scope = 'Organization'
       WHERE m.user_id = @userId AND m.status = 'active'
       UNION ALL
-      SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules,
+      SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules, o.inventory_code, o.inventory_sequence,
              'OrganizationAdmin', p.permission_key,
              CEILING(TIMESTAMPDIFF(MICROSECOND, UTC_TIMESTAMP(6), a.expires_at) / 1000000)
       FROM active_organization_access a
@@ -54,7 +54,9 @@ public sealed partial class UserRepository
           Array.Empty<string>(), Array.Empty<string>(),
           OrganizationModulePolicy.Decode(reader.GetInt32("disabled_modules")),
           reader.IsDBNull(reader.GetOrdinal("temporary_access_seconds"))
-            ? null : Convert.ToInt32(reader["temporary_access_seconds"], CultureInfo.InvariantCulture)
+            ? null : Convert.ToInt32(reader["temporary_access_seconds"], CultureInfo.InvariantCulture),
+          reader.IsDBNull(reader.GetOrdinal("inventory_code")) ? null : reader.GetString("inventory_code"),
+          reader.GetUInt64("inventory_sequence") != 0
         ), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         memberships.Add(id, item);
       }

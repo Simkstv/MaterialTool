@@ -483,12 +483,31 @@ public sealed partial class MaterialRepository(
       ("@parent", (object?)values.ParentId ?? DBNull.Value), ("@container", values.IsContainer ?? false));
     await cmd.ExecuteNonQueryAsync(ct);
     var id = checked((uint)cmd.LastInsertedId);
-    // The public inventory number is stable across renames and moves. It is
-    // assigned before commit, using the same format as migration 006.
+    // The organization row is already locked by WriteMaterial, including preset batches.
+    string code;
+    ulong sequence;
+    await using (var state = Command(c, t, """
+      SELECT inventory_code, inventory_sequence FROM organizations WHERE id = @org;
+      """, ("@org", orgId)))
+    await using (var reader = await state.ExecuteReaderAsync(ct))
+    {
+      if (!await reader.ReadAsync(ct) || reader.IsDBNull(0))
+        throw new AppException(409, "INVENTORY_CODE_REQUIRED", "Bitte lege zuerst ein Inventarkürzel in den Organisationseinstellungen fest.");
+      code = reader.GetString(0);
+      sequence = reader.GetUInt64(1);
+    }
+    if (sequence >= 999999)
+      throw new AppException(409, "INVENTORY_SEQUENCE_EXHAUSTED", "Der Inventarnummernkreis ist ausgeschöpft.");
+    sequence++;
+    await using (var counter = Command(c, t, """
+      UPDATE organizations SET inventory_sequence = @sequence WHERE id = @org;
+      """, ("@sequence", sequence), ("@org", orgId)))
+      await counter.ExecuteNonQueryAsync(ct);
+    var inventoryNumber = code + "-" + sequence.ToString("D6", CultureInfo.InvariantCulture);
     await using (var number = Command(c, t, """
-      UPDATE materials SET inventory_number = CONCAT('VP-', organization_id, '-', id)
+      UPDATE materials SET inventory_number = @number
       WHERE organization_id = @org AND id = @id;
-      """, ("@org", orgId), ("@id", id)))
+      """, ("@org", orgId), ("@id", id), ("@number", inventoryNumber)))
     {
       await number.ExecuteNonQueryAsync(ct);
     }

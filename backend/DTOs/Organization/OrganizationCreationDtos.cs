@@ -19,6 +19,9 @@ public sealed class CreateOrganizationRequest
 
 public sealed class OrganizationDetailsSnapshot
 {
+  [StringLength(6)]
+  public string? InventoryCode { get; init; }
+
   [Required, StringLength(150)]
   public string Name { get; init; } = string.Empty;
 
@@ -31,6 +34,9 @@ public sealed class OrganizationDetailsSnapshot
 
 public sealed class UpdateOrganizationDetailsRequest
 {
+  [StringLength(6)]
+  public string? InventoryCode { get; init; }
+
   [Required]
   public OrganizationDetailsSnapshot? Expected { get; init; }
 
@@ -65,7 +71,9 @@ public sealed record CreatedOrganizationDto(
   string Slug,
   string? Description,
   string Status,
-  string? LogoKey
+  string? LogoKey,
+  string? InventoryCode = null,
+  bool InventoryCodeLocked = false
 );
 
 public sealed class UpdateOrganizationModulesRequest

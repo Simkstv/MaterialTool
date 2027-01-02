@@ -14,7 +14,7 @@ import { isTemporaryOrganization } from '@/lib/organizationAccess'
 import { organizationApi } from '@/services/organizationApi'
 import type { OrganizationDetailsRequest } from '@/types/dto/organizationCreation'
 
-type Details = OrganizationDetailsRequest & { id: string; logoKey: string | null }
+type Details = OrganizationDetailsRequest & { id: string; logoKey: string | null; inventoryCodeLocked?: boolean }
 
 const props = defineProps<{
   organization: Details
@@ -32,6 +32,9 @@ const baseline = ref<Details>({ ...props.organization })
 const name = ref('')
 const slug = ref('')
 const description = ref('')
+const inventoryCode = ref('')
+const inventoryCodeEditable = computed(() => props.editable && !baseline.value.inventoryCodeLocked)
+const suggestedCode = computed(() => (name.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().match(/[A-Z0-9]+/g) ?? []).map(word => word.slice(0, 3)).join('').slice(0, 6))
 const logo = ref('')
 const logoValid = ref(true)
 const logoPicker = ref(0)
@@ -41,9 +44,12 @@ const error = ref('')
 const slugEditable = computed(() => props.scope === 'platform' && props.editable)
 const detailsDirty = computed(() => name.value.trim() !== baseline.value.name
   || slug.value.trim() !== baseline.value.slug
+  || (inventoryCode.value.trim().toUpperCase() || null) !== (baseline.value.inventoryCode ?? null)
   || (description.value.trim() || null) !== baseline.value.description)
 const dirty = computed(() => props.editable && (detailsDirty.value || !!logo.value))
 const valid = computed(() => isValidOrganizationName(name.value.trim()) && isValidOrganizationSlug(slug.value.trim())
+  && (!inventoryCode.value || /^[A-Z0-9]{2,6}$/.test(inventoryCode.value.trim().toUpperCase()))
+  && (!baseline.value.inventoryCode || !!inventoryCode.value.trim())
   && description.value.trim().length <= 2000 && logoValid.value)
 
 function clearLogo() {
@@ -55,6 +61,7 @@ function reset() {
   baseline.value = { ...props.organization, description: props.organization.description || null }
   name.value = baseline.value.name
   slug.value = baseline.value.slug
+  inventoryCode.value = baseline.value.inventoryCode ?? ''
   description.value = baseline.value.description ?? ''
   clearLogo()
   error.value = ''
@@ -83,9 +90,10 @@ async function save() {
     if (detailsDirty.value) {
       const result = await organizationApi.updateDetails(id, {
         name: name.value.trim(), slug: slug.value.trim(), description: description.value.trim() || null,
-        expected: { name: previousName, slug: previousSlug, description: previousDescription },
+        inventoryCode: inventoryCode.value.trim().toUpperCase() || null,
+        expected: { name: previousName, slug: previousSlug, description: previousDescription, inventoryCode: baseline.value.inventoryCode ?? null },
       }, props.scope)
-      apply({ name: result.name, slug: result.slug, description: result.description })
+      apply({ name: result.name, slug: result.slug, description: result.description, inventoryCode: result.inventoryCode, inventoryCodeLocked: result.inventoryCodeLocked })
     }
     if (logo.value) {
       const { logoKey } = await organizationApi.updateLogo(id, logo.value.split(',')[1]!, props.scope)
@@ -126,6 +134,11 @@ async function save() {
               ? 'Kleinbuchstaben, Zahlen und Bindestriche. Die Kennung bleibt bei einer Namensänderung erhalten.'
               : 'Die Kennung ändert nur die Tool-Verwaltung.' }}
           </p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <Label for="organization-inventory-code">Inventarkürzel</Label>
+          <Input id="organization-inventory-code" v-model="inventoryCode" maxlength="6" :placeholder="suggestedCode" :disabled="!inventoryCodeEditable || saving" aria-describedby="organization-inventory-code-help" />
+          <p id="organization-inventory-code-help" class="text-xs text-muted-foreground">{{ baseline.inventoryCodeLocked ? 'Nach der ersten Nummernvergabe ist das Kürzel unveränderlich.' : '2 bis 6 Buchstaben oder Zahlen. Beispiel: DBS-000001. Lege das Kürzel vor der nächsten Materialerstellung fest.' }}</p>
         </div>
         <div class="flex flex-col gap-2">
           <Label for="organization-description">Beschreibung (optional)</Label>
