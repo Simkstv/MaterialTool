@@ -17,7 +17,7 @@ const format = load('../app/lib/format.ts')
 const {
   countActionTasks, countDueNow, createActionTasksSession, formatTaskDetails, formatTaskHint, formatTaskStatusLine, getTaskLink,
   groupActionTasksByAction,
-  groupActionTasksByWorkgroup, listActionTaskSuccesses, parseActionTasksResponse,
+  assignTasksToWorkgroups, groupActionTasksByWorkgroup, listActionTaskSuccesses, parseActionTasksResponse,
 } = load('../app/lib/actionTasks.ts', {
   '@/lib/format': format,
   '@/lib/news': load('../app/lib/news.ts', { '@/lib/format': format }),
@@ -249,6 +249,15 @@ test('inside an action open tasks are grouped by workgroup, own tasks come last'
     ['AK Programm', 'schedule', 'material'], ['AK Küche', 'recipes'], ['Eigene Aufgaben', 'own'],
   ])
   assert.deepEqual(ids(done), ['done'])
+})
+
+test('every task in the overview belongs to a workgroup, otherwise to the lead', () => {
+  const groups = [{ id: '7', kind: 'lead' }, { id: '9', kind: 'custom' }]
+  const assigned = assignTasksToWorkgroups([
+    auto('a', { workgroupId: '9' }), custom('b', { workgroupId: null }), custom('c', { workgroupId: '404' }), auto('d'),
+  ], groups)
+  assert.deepEqual(ids(assigned.get('7')), ['b', 'c', 'd'])
+  assert.deepEqual(ids(assigned.get('9')), ['a'])
 })
 
 test('the status line names progress, date or completion', () => {

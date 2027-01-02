@@ -54,7 +54,7 @@ import {
 } from '@/lib/actionsData'
 import { defaultActionModules } from '@/lib/actionModules'
 import type { ActionModuleKey, ActionNewWorkgroup } from '@/lib/actionsApiModel'
-import { buildNewWorkgroups, preselectedWorkgroups, WORKGROUP_PRESETS } from '@/lib/actionWorkgroupDefaults'
+import { buildNewWorkgroups, preselectedWorkgroups, READY_WORKGROUPS } from '@/lib/actionWorkgroupDefaults'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
 
@@ -604,7 +604,7 @@ function handleCancel() {
 
           <div class="flex flex-wrap gap-2">
             <MobileChip
-              v-for="preset in WORKGROUP_PRESETS"
+              v-for="preset in READY_WORKGROUPS"
               :key="preset.label"
               :label="preset.label"
               :icon="getAkIcon(preset.icon)"

@@ -172,6 +172,28 @@ export function groupActionTasksByWorkgroup(tasks: readonly ActionTask[]): { ope
   return { open, done: completedActionTasks(tasks) }
 }
 
+/**
+ * Aufgaben je AK für die Übersicht. Was zu keinem vorhandenen AK gehört, liegt bei der AK-Leitung,
+ * genauso wie der Server automatische Aufgaben ohne zuständigen AK verteilt.
+ */
+export function assignTasksToWorkgroups(
+  tasks: readonly ActionTask[],
+  workgroups: readonly { id: string, kind?: string }[],
+): Map<string, ActionTask[]> {
+  const assigned = new Map<string, ActionTask[]>(workgroups.map(group => [group.id, []]))
+  const leadId = workgroups.find(group => group.kind === 'lead')?.id
+  for (const task of tasks) {
+    const entries = assigned.get(task.workgroupId ?? '') ?? assigned.get(leadId ?? '')
+    entries?.push(task)
+  }
+  return assigned
+}
+
+/** Offenes in der vorhandenen Reihenfolge, Erledigtes mit dem Neuesten zuerst */
+export function splitActionTasks(tasks: readonly ActionTask[]): { open: ActionTask[], done: ActionTask[] } {
+  return { open: tasks.filter(task => task.status !== 'done'), done: completedActionTasks(tasks) }
+}
+
 const PROGRESS_UNITS: Record<string, [singular: string, plural: string]> = {
   schedule: ['Tag', 'Tagen'],
   recipes: ['Mahlzeit', 'Mahlzeiten'],

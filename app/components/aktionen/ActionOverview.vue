@@ -1,48 +1,25 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import {
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  Trash2,
-  UserMinus,
-} from '@lucide/vue'
-import { useElementVisibility, useMediaQuery } from '@vueuse/core'
+import { computed, ref, watch } from 'vue'
+import { Plus } from '@lucide/vue'
+import { createReusableTemplate, useElementVisibility, useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import ActionCard from '@/components/aktionen/ActionCard.vue'
-import ActionTaskOverview from '@/components/aktionen/ActionTaskOverview.vue'
+import ActionWorkgroupCard from '@/components/aktionen/ActionWorkgroupCard.vue'
+import ActionWorkgroupDrawer from '@/components/aktionen/ActionWorkgroupDrawer.vue'
+import type { WorkgroupDraft } from '@/components/aktionen/ActionWorkgroupForm.vue'
+import ActionWorkgroupModal from '@/components/aktionen/ActionWorkgroupModal.vue'
 import PlanerAttachments, { type PlanerAttachment } from '@/components/aktionen/PlanerAttachments.vue'
-import PlanerPeoplePicker from '@/components/aktionen/PlanerPeoplePicker.vue'
-import ActionWorkgroupForm, { AK_ICON_OPTIONS, getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
-import { type PersonOption } from '@/components/aktionen/planerConfig'
-import IconGridPicker from '@/components/common/IconGridPicker.vue'
-import PersonTag from '@/components/common/PersonTag.vue'
-import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
-import { useTaskTarget } from '@/composables/useActionTaskList'
-import { useDeviceTilt } from '@/composables/useDeviceTilt'
-import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
-import { useDragWiggle } from '@/composables/useDragWiggle'
+import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { formatFileSize } from '@/lib/format'
+import { useActionTaskList, useTaskTarget } from '@/composables/useActionTaskList'
+import { useActionWorkgroups, type ActionWorkgroup } from '@/composables/useActionWorkgroups'
+import { useDemoInbox } from '@/composables/useDemoInbox'
+import { useDeviceTilt } from '@/composables/useDeviceTilt'
 import type { ActionItem } from '@/lib/actionsData'
-import { cn } from '@/lib/utils'
+import { assignTasksToWorkgroups } from '@/lib/actionTasks'
+import { formatFileSize } from '@/lib/format'
 
 const props = withDefaults(defineProps<{
   actionTitle: string
@@ -55,6 +32,8 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes?: number
   isUploadingAttachment?: boolean
   canManagePeople?: boolean
+  /** Legt den AK im Backend an und liefert seine ID, `null` bei einem Fehler */
+  createLiveWorkgroup?: (draft: WorkgroupDraft) => Promise<string | null>
 }>(), {
   actionCard: undefined,
   live: false,
@@ -63,9 +42,9 @@ const props = withDefaults(defineProps<{
   maxAttachmentBytes: 5 * 1024 * 1024,
   isUploadingAttachment: false,
   canManagePeople: true,
+  createLiveWorkgroup: undefined,
 })
 
-// Mobil stehen die Aufgaben ganz oben, sonst unter der Aktionskarte
 const isMobile = useMediaQuery('(max-width: 767px)')
 
 // Mobil kippt die Aktionskarte mit dem Handy, solange sie zu sehen ist.
@@ -78,13 +57,11 @@ const { tilt: cardTilt } = useDeviceTilt({
 
 const emit = defineEmits<{
   editCard: []
-  createWorkgroup: [payload: { name: string, icon: AkIconKey }]
-  updateWorkgroup: [payload: { groupId: string, name: string, icon: AkIconKey }]
+  updateWorkgroup: [payload: WorkgroupDraft & { groupId: string }]
   deleteWorkgroup: [groupId: string]
   toggleWorkgroupMember: [payload: { groupId: string, personId: string }]
   removePersonFromWorkgroup: [payload: { groupId: string, personId: string }]
   removePersonFromAction: [personId: string]
-  movePersonBetweenWorkgroups: [payload: { personId: string, sourceGroupId: string, targetGroupId: string, insertIndex?: number }]
   uploadFiles: [files: File[]]
   filesRejected: [files: File[]]
   addLink: [attachment: PlanerAttachment]
@@ -92,14 +69,12 @@ const emit = defineEmits<{
 }>()
 
 // ---------------------------------------------------------------------------
-// Verantwortliche & AKs (Single Source of Truth via useActionWorkgroups)
+// AKs mit ihren Personen und Aufgaben
 // ---------------------------------------------------------------------------
 const {
   workgroups,
-  allPeople,
   orderedWorkgroups,
   uniqueMemberIds,
-  getMembers,
   isLastLeadMember,
   togglePersonInWorkgroup,
   removePersonFromWorkgroup,
@@ -109,141 +84,56 @@ const {
   deleteWorkgroup,
   restoreWorkgroup,
 } = useActionWorkgroups()
+const { state: taskState } = useActionTaskList()
 
-// "Nicht zugeteilt" nur anzeigen, wenn tatsächlich Personen darin liegen
+// „Nicht zugeteilt“ nur anzeigen, wenn tatsächlich Personen darin liegen
 const visibleWorkgroups = computed(() =>
   orderedWorkgroups.value.filter(group => group.kind !== 'other' || group.memberIds.length > 0),
 )
+const tasksByWorkgroup = computed(() => assignTasksToWorkgroups(taskState.value.items, visibleWorkgroups.value))
+const tasksOf = (group: ActionWorkgroup) => tasksByWorkgroup.value.get(group.id) ?? []
 
-function blockLastLeadRemoval(personId: string, groupId: string): boolean {
-  if (!isLastLeadMember(personId, groupId)) return false
-  toast.error('Die AK-Leitung braucht mindestens eine Person. Füge zuerst eine weitere Person zur AK-Leitung hinzu.')
-  return true
-}
-
-// Personen per X aus AK entfernen oder per Rechtsklick aus gesamter Aktion
-function executeRemovePersonFromAction(personId: string, personName: string) {
-  if (workgroups.value.some(group => blockLastLeadRemoval(personId, group.id))) return
-  if (props.live) {
-    emit('removePersonFromAction', personId)
-    return
-  }
-  removePersonFromAction(personId)
-  toast.success(`${personName} wurde aus der Aktion entfernt`)
-}
-
-function executeRemovePersonFromWorkgroup(personId: string, groupId: string) {
-  if (blockLastLeadRemoval(personId, groupId)) return
-  if (props.live) {
-    emit('removePersonFromWorkgroup', { groupId, personId })
-    return
-  }
-  removePersonFromWorkgroup(personId, groupId)
-}
-
-// AK erstellen (oben rechts) & inline bearbeiten (Icon-Picker + unsichtbares Inline-Input)
-const createAkPopoverOpen = ref(false)
-const iconPickerAkId = ref<string | null>(null)
-const editingAkNameId = ref<string | null>(null)
-const editingAkNameDraft = ref('')
-
-function getAkNameValue(group: ActionWorkgroup) {
-  return editingAkNameId.value === group.id ? editingAkNameDraft.value : group.name
-}
-
-function handleCreateAk(payload: { name: string, icon: AkIconKey }) {
-  createAkPopoverOpen.value = false
-  if (props.live) {
-    emit('createWorkgroup', payload)
-    return
-  }
-  createWorkgroup(payload.name, payload.icon)
-  toast.success(`${payload.name} angelegt`)
-}
-
-function handleSelectAkIcon(group: ActionWorkgroup, icon: AkIconKey) {
-  iconPickerAkId.value = null
-  if (props.live) {
-    emit('updateWorkgroup', { groupId: group.id, name: group.name, icon })
-    return
-  }
-  updateWorkgroup(group.id, group.name, icon)
-}
-
-function handleAkNameFocus(group: ActionWorkgroup) {
-  editingAkNameId.value = group.id
-  editingAkNameDraft.value = group.name
-}
-
-function handleAkNameInput(group: ActionWorkgroup, value: string | number) {
-  if (editingAkNameId.value !== group.id) {
-    editingAkNameId.value = group.id
-  }
-  editingAkNameDraft.value = String(value)
-}
-
-function commitEditAkName(group: ActionWorkgroup) {
-  if (editingAkNameId.value !== group.id) return
-  const trimmed = editingAkNameDraft.value.trim()
-  editingAkNameId.value = null
-  if (trimmed && trimmed !== group.name) {
-    if (props.live) {
-      emit('updateWorkgroup', { groupId: group.id, name: trimmed, icon: group.icon })
-      return
+/** Zwei möglichst gleich hohe Spalten, von oben nach unten gelesen */
+const columns = computed(() => {
+  const groups = visibleWorkgroups.value
+  const heights = groups.map(group => 1 + tasksOf(group).filter(task => task.status !== 'done').length)
+  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+  let best = groups.length
+  let bestHeight = Number.POSITIVE_INFINITY
+  for (let index = 1; index <= groups.length; index++) {
+    const height = Math.max(sum(heights.slice(0, index)), sum(heights.slice(index)))
+    if (height < bestHeight) {
+      best = index
+      bestHeight = height
     }
-    updateWorkgroup(group.id, trimmed, group.icon)
   }
-}
+  return [groups.slice(0, best), groups.slice(best)].filter(column => column.length > 0)
+})
 
-function handleAkNameEnter(event: KeyboardEvent) {
-  if (event.target instanceof HTMLInputElement) {
-    event.target.blur()
-  }
-}
-
-function cancelEditAkName(event: KeyboardEvent) {
-  editingAkNameId.value = null
-  if (event.target instanceof HTMLInputElement) {
-    event.target.blur()
-  }
-}
-
-// AK löschen (sofort, ohne Dialog, mit Rückgängig-Toast im Mock-Modus)
-function requestDeleteAk(group: ActionWorkgroup) {
-  if (group.isProtected) return
-  if (props.live) {
-    emit('deleteWorkgroup', group.id)
-    return
-  }
-  const snapshot = deleteWorkgroup(group.id)
-  if (!snapshot) return
-  toast.success(`${snapshot.group.name} gelöscht`, {
-    action: {
-      label: 'Rückgängig',
-      onClick: () => restoreWorkgroup(snapshot),
-    },
+// Ohne Backend verteilt die Demo ihre Aufgaben selbst auf die AKs.
+if (import.meta.dev && !props.live) {
+  const demoInbox = useDemoInbox()
+  const route = useRoute()
+  watch(() => workgroups.value.map(({ id, name, responsibility }) => ({ id, name, responsibility })), (groups) => {
+    demoInbox.assignWorkgroups(String(route.params.id ?? ''), groups)
   })
 }
 
-function handleTogglePerson(personId: string, groupId: string) {
-  if (blockLastLeadRemoval(personId, groupId)) return
-  if (props.live) {
-    emit('toggleWorkgroupMember', { groupId, personId })
-    return
-  }
-  togglePersonInWorkgroup(personId, groupId)
+const isCreateOpen = ref(false)
+const openGroupId = ref<string | null>(null)
+const isPickingPeople = ref(false)
+/** Bleibt beim Schließen stehen, damit der Drawer nicht leer hinausfährt. */
+const shownGroupId = ref<string | null>(null)
+const shownGroup = computed(() => workgroups.value.find(group => group.id === shownGroupId.value) ?? null)
+
+function openGroup(groupId: string, pickPeople = false) {
+  shownGroupId.value = groupId
+  openGroupId.value = groupId
+  isPickingPeople.value = pickPeople
 }
 
-// Personenauswahl pro AK, höchstens eine ist offen
-const openPersonPopoverAkId = ref<string | null>(null)
-
-function setPersonPopoverOpen(groupId: string, open: boolean) {
-  if (open) {
-    openPersonPopoverAkId.value = groupId
-  }
-  else if (openPersonPopoverAkId.value === groupId) {
-    openPersonPopoverAkId.value = null
-  }
+function closeGroup() {
+  openGroupId.value = null
 }
 
 // „Team aufstellen“ öffnet die Personenauswahl des ersten AKs, der noch nicht besetzt ist.
@@ -251,234 +141,59 @@ useTaskTarget(['team'], () => workgroups.value.length > 0, () => {
   if (!props.canManagePeople) return
   const group = orderedWorkgroups.value.find(entry =>
     entry.kind !== 'other' && entry.memberIds.length < (entry.kind === 'lead' ? 2 : 1))
-  if (!group) return
-  document.querySelector(`[data-ak-drop-id="${group.id}"]`)?.scrollIntoView({ block: 'nearest' })
-  setPersonPopoverOpen(group.id, true)
+  if (group) openGroup(group.id, true)
 })
 
-function startEditAkName(group: ActionWorkgroup) {
-  if (group.isProtected) return
-  nextTick(() => {
-    const input = document.querySelector<HTMLInputElement>(`[data-ak-drop-id="${group.id}"] input`)
-    if (!input) return
-    input.focus()
-    input.select()
+async function handleCreate(draft: WorkgroupDraft) {
+  const id = props.live
+    ? await props.createLiveWorkgroup?.(draft)
+    : createWorkgroup(draft.name, draft.icon, draft.responsibility)
+  // Als Nächstes braucht der neue AK Personen.
+  if (id) openGroup(id, true)
+}
+
+function handleUpdate(group: ActionWorkgroup, draft: WorkgroupDraft) {
+  if (props.live) emit('updateWorkgroup', { ...draft, groupId: group.id })
+  else updateWorkgroup(group.id, draft.name, draft.icon, draft.responsibility)
+}
+
+function handleDelete(group: ActionWorkgroup) {
+  closeGroup()
+  if (props.live) {
+    emit('deleteWorkgroup', group.id)
+    return
+  }
+  const snapshot = deleteWorkgroup(group.id)
+  if (!snapshot) return
+  toast.success(`${snapshot.group.name} gelöscht`, {
+    action: { label: 'Rückgängig', onClick: () => restoreWorkgroup(snapshot) },
   })
 }
 
-// Pointer-basiertes Drag & Drop mit useDragWiggle (wie in ActionPlaner & DraggableRowList)
-const dragWiggle = useDragWiggle()
-
-interface PersonDragState {
-  person: PersonOption
-  sourceGroupId: string
-  width: number
-  height: number
-  offsetX: number
-  offsetY: number
-  clientX: number
-  clientY: number
-  hasMoved: boolean
-}
-
-const dragState = ref<PersonDragState | null>(null)
-const dragOverGroupId = ref<string | null>(null)
-const dragInsertIndex = ref<number | null>(null)
-const pendingPointerDrag = ref<PersonDragState | null>(null)
-
-const DRAG_THRESHOLD_PX = 4
-
-function findDropGroupId(clientX: number, clientY: number): string | null {
-  const elements = document.elementsFromPoint(clientX, clientY)
-  for (const el of elements) {
-    if (el instanceof HTMLElement && el.dataset.akDropId) {
-      return el.dataset.akDropId
-    }
-  }
-  return null
-}
-
-function computeInsertIndex(groupId: string, clientX: number, clientY: number): number {
-  const container = document.querySelector<HTMLElement>(`[data-ak-drop-id="${groupId}"] [data-person-chips]`)
-  if (!container) return 0
-  const chips = Array.from(container.querySelectorAll<HTMLElement>('[data-person-chip]'))
-  if (chips.length === 0) return 0
-
-  for (let i = 0; i < chips.length; i++) {
-    const rect = chips[i]!.getBoundingClientRect()
-    if (rect.width === 0 && rect.height === 0) continue
-    const inSameRow = clientY >= rect.top - 8 && clientY <= rect.bottom + 8
-    if (inSameRow && clientX < rect.left + rect.width / 2) {
-      return i
-    }
-    if (clientY < rect.top - 8) {
-      return i
-    }
-  }
-  return chips.length
-}
-
-function shouldShowPlaceholder(group: ActionWorkgroup, index: number): boolean {
-  const active = dragState.value
-  if (!active || dragOverGroupId.value !== group.id || dragInsertIndex.value !== index) return false
-  // Kein Platzhalter im Ziel-AK, wenn Person dort bereits Mitglied ist
-  if (active.sourceGroupId !== group.id && group.memberIds.includes(active.person.id)) return false
+function blockLastLeadRemoval(personId: string, groupId: string): boolean {
+  if (!isLastLeadMember(personId, groupId)) return false
+  toast.error('Die AK-Leitung braucht mindestens eine Person. Füge zuerst eine weitere Person zur AK-Leitung hinzu.')
   return true
 }
 
-function shouldShowEndPlaceholder(group: ActionWorkgroup): boolean {
-  const active = dragState.value
-  if (!active || dragOverGroupId.value !== group.id) return false
-  if (active.sourceGroupId !== group.id && group.memberIds.includes(active.person.id)) return false
-  return dragInsertIndex.value === group.memberIds.length
+function handleTogglePerson(group: ActionWorkgroup, personId: string) {
+  if (blockLastLeadRemoval(personId, group.id)) return
+  if (props.live) emit('toggleWorkgroupMember', { groupId: group.id, personId })
+  else togglePersonInWorkgroup(personId, group.id)
 }
 
-function handlePersonPointerDown(event: PointerEvent, person: PersonOption, sourceGroupId: string) {
-  if (event.button !== 0 || !props.canManagePeople) return
-  const target = event.target as HTMLElement | null
-  if (target?.closest('button, [role="menuitem"]')) return
-
-  const cardEl = event.currentTarget as HTMLElement | null
-  if (!cardEl) return
-  const rect = cardEl.getBoundingClientRect()
-
-  pendingPointerDrag.value = {
-    person,
-    sourceGroupId,
-    width: rect.width,
-    height: rect.height,
-    offsetX: event.clientX - rect.left,
-    offsetY: event.clientY - rect.top,
-    clientX: event.clientX,
-    clientY: event.clientY,
-    hasMoved: false,
-  }
-
-  window.addEventListener('pointermove', handleWindowPointerMove)
-  window.addEventListener('pointerup', handleWindowPointerUp)
-  window.addEventListener('pointercancel', handleWindowPointerCancel)
-}
-
-function handleWindowPointerMove(event: PointerEvent) {
-  const candidate = pendingPointerDrag.value ?? dragState.value
-  if (!candidate) return
-
-  if (!candidate.hasMoved) {
-    const dx = event.clientX - candidate.clientX
-    const dy = event.clientY - candidate.clientY
-    if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
-
-    candidate.hasMoved = true
-    pendingPointerDrag.value = null
-    dragState.value = candidate
-    document.body.style.userSelect = 'none'
-    document.body.style.cursor = 'grabbing'
-    dragWiggle.start(event.clientX, event.clientY)
-  }
-
-  if (!dragState.value) return
-  dragState.value.clientX = event.clientX
-  dragState.value.clientY = event.clientY
-  dragWiggle.update(event.clientX, event.clientY)
-
-  const hoveredGroupId = findDropGroupId(event.clientX, event.clientY)
-  if (!hoveredGroupId) {
-    dragOverGroupId.value = null
-    dragInsertIndex.value = null
+/** „Nicht zugeteilt“ ist kein AK: Wer dort entfernt wird, verlässt die Aktion. */
+function handleRemovePerson(group: ActionWorkgroup, personId: string) {
+  if (blockLastLeadRemoval(personId, group.id)) return
+  if (group.kind === 'other') {
+    if (props.live) emit('removePersonFromAction', personId)
+    else removePersonFromAction(personId)
+    if (group.memberIds.length <= 1) closeGroup()
     return
   }
-
-  dragOverGroupId.value = hoveredGroupId
-  dragInsertIndex.value = computeInsertIndex(hoveredGroupId, event.clientX, event.clientY)
+  if (props.live) emit('removePersonFromWorkgroup', { groupId: group.id, personId })
+  else removePersonFromWorkgroup(personId, group.id)
 }
-
-function cleanupPointerListeners() {
-  window.removeEventListener('pointermove', handleWindowPointerMove)
-  window.removeEventListener('pointerup', handleWindowPointerUp)
-  window.removeEventListener('pointercancel', handleWindowPointerCancel)
-  document.body.style.userSelect = ''
-  document.body.style.cursor = ''
-}
-
-function handleWindowPointerCancel() {
-  cleanupPointerListeners()
-  pendingPointerDrag.value = null
-  dragState.value = null
-  dragOverGroupId.value = null
-  dragInsertIndex.value = null
-  dragWiggle.reset()
-}
-
-function handleWindowPointerUp(event: PointerEvent) {
-  cleanupPointerListeners()
-  const active = dragState.value
-  const targetGroupId = active ? findDropGroupId(event.clientX, event.clientY) : null
-  const insertAt = targetGroupId ? computeInsertIndex(targetGroupId, event.clientX, event.clientY) : 0
-
-  pendingPointerDrag.value = null
-  dragState.value = null
-  dragOverGroupId.value = null
-  dragInsertIndex.value = null
-  dragWiggle.reset()
-
-  if (!active || !targetGroupId) return
-
-  const sourceGroup = workgroups.value.find(group => group.id === active.sourceGroupId)
-  const targetGroup = workgroups.value.find(group => group.id === targetGroupId)
-  if (!sourceGroup || !targetGroup) return
-
-  // Umsortieren innerhalb desselben AKs (im Live-Modus ohne Positionsspalte keine Änderung)
-  if (targetGroupId === active.sourceGroupId) {
-    if (props.live) return
-    const fromIndex = sourceGroup.memberIds.indexOf(active.person.id)
-    if (fromIndex < 0) return
-    const adjustedIndex = insertAt > fromIndex ? insertAt - 1 : insertAt
-    if (adjustedIndex === fromIndex) return
-    sourceGroup.memberIds.splice(fromIndex, 1)
-    sourceGroup.memberIds.splice(adjustedIndex, 0, active.person.id)
-    return
-  }
-
-  // Kein Duplikat anlegen, wenn Person bereits im Ziel-AK ist
-  if (targetGroup.memberIds.includes(active.person.id)) {
-    toast.info(`${active.person.name} ist bereits in ${targetGroup.name}.`)
-    return
-  }
-
-  if (blockLastLeadRemoval(active.person.id, active.sourceGroupId)) return
-
-  if (props.live) {
-    emit('movePersonBetweenWorkgroups', {
-      personId: active.person.id,
-      sourceGroupId: active.sourceGroupId,
-      targetGroupId,
-      insertIndex: insertAt,
-    })
-    return
-  }
-
-  sourceGroup.memberIds = sourceGroup.memberIds.filter(id => id !== active.person.id)
-  const clamped = Math.max(0, Math.min(insertAt, targetGroup.memberIds.length))
-  targetGroup.memberIds.splice(clamped, 0, active.person.id)
-}
-
-const floatingCardStyle = computed(() => {
-  const active = dragState.value
-  if (!active) return {}
-  const left = active.clientX - active.offsetX
-  const top = active.clientY - active.offsetY
-  return {
-    left: `${left}px`,
-    top: `${top}px`,
-    width: `${active.width}px`,
-    height: `${active.height}px`,
-    ...dragWiggle.getWiggleStyle(left, top, active.height, active.width),
-  }
-})
-
-onBeforeUnmount(() => {
-  cleanupPointerListeners()
-})
 
 // ---------------------------------------------------------------------------
 // Anhänge (bestehende PlanerAttachments-Komponente)
@@ -536,355 +251,102 @@ function handleRemoveAttachment(id: string) {
   }
   mockAttachments.value = mockAttachments.value.filter(item => item.id !== id)
 }
-
 </script>
 
 <template>
   <ScrollArea class="min-h-0 flex-1">
-    <div class="flex flex-col gap-6 pb-4 max-md:px-5 lg:flex-row lg:items-start lg:gap-0 lg:pr-4 lg:pb-10">
-      <!-- Linke Spalte: zentrierter max-w-Container -->
-      <div class="flex min-w-0 flex-1 flex-col items-center lg:px-10 lg:pt-6 xl:px-16">
-        <div class="flex w-full max-w-[740px] flex-col gap-8">
-        <div v-if="isMobile" class="flex flex-col gap-4">
-          <ActionTaskOverview variant="mobile" />
+    <div class="flex flex-col gap-6 pb-4 max-md:px-5 lg:flex-row lg:items-start lg:gap-8 lg:px-4 lg:pt-2 lg:pb-10">
+      <section class="order-2 flex min-w-0 flex-1 flex-col gap-2 lg:order-none">
+        <div class="flex min-h-8 items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+              Leitende &amp; Helfende
+            </h2>
+            <Badge variant="secondary" size="sm" class="text-muted-foreground tabular-nums">
+              {{ uniqueMemberIds.size }}
+            </Badge>
+          </div>
+          <Button v-if="props.canManagePeople" type="button" variant="ghost" size="sm" @click="isCreateOpen = true">
+            <Plus class="size-4" />
+            AK anlegen
+          </Button>
         </div>
 
-        <!-- 2. Leitende & Helfende (AKs) -->
-        <section class="flex flex-col gap-2.5">
-          <div :class="cn('flex flex-wrap items-center justify-between gap-2', dragState && 'pointer-events-none select-none')">
-            <div class="flex items-center gap-2">
-              <h2 class="text-sm font-medium leading-5 text-muted-foreground">
-                Leitende &amp; Helfende
-              </h2>
-              <Badge
-                variant="secondary"
-                size="sm"
-                class="text-muted-foreground tabular-nums"
-              >
-                {{ uniqueMemberIds.size }}
-              </Badge>
-            </div>
-
-            <div v-if="props.canManagePeople" class="flex items-center gap-1">
-              <ResponsivePopover
-                v-model:open="createAkPopoverOpen"
-                title="AK anlegen"
-                align="end"
-                content-class="w-[272px] rounded-xl p-3"
-              >
-                <template #trigger>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                  >
-                    <Plus class="size-3.5" />
-                    AK anlegen
-                  </Button>
-                </template>
-
-                <ActionWorkgroupForm
-                  submit-label="Erstellen"
-                  @submit="handleCreateAk"
-                  @cancel="createAkPopoverOpen = false"
-                />
-              </ResponsivePopover>
-            </div>
-          </div>
-
-          <!-- Ruhige AK-Blöcke: Heading oben, Chips mit voller Breite darunter -->
-          <div
-            v-if="visibleWorkgroups.length === 0"
-            class="border-t border-border/70 py-6 text-center text-xs text-muted-foreground"
-          >
-            Noch keine Arbeitskreise angelegt.
-          </div>
-          <div
-            v-else
-            class="flex flex-col divide-y divide-border/70 border-t border-border/70"
-          >
-            <div
-              v-for="group in visibleWorkgroups"
+        <MobileListWrapper v-if="isMobile">
+          <ActionWorkgroupCard
+            v-for="group in visibleWorkgroups"
+            :key="group.id"
+            :group="group"
+            :tasks="tasksOf(group)"
+            variant="mobile"
+            @open="openGroup(group.id)"
+          />
+        </MobileListWrapper>
+        <div v-else class="flex flex-col gap-4 xl:flex-row xl:items-start">
+          <div v-for="(column, index) in columns" :key="index" class="flex min-w-0 flex-1 flex-col gap-4">
+            <ActionWorkgroupCard
+              v-for="group in column"
               :key="group.id"
-              :data-ak-drop-id="group.id"
-              class="group/ak flex flex-col gap-2.5 py-4"
-            >
-              <!-- AK Header (ruhiger: Icon ohne Box & Name links; Löschen + Zahl rechts) -->
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex min-w-0 flex-1 items-center gap-2">
-                  <ResponsivePopover
-                    v-if="props.canManagePeople && !group.isProtected"
-                    :open="iconPickerAkId === group.id"
-                    title="AK-Icon wählen"
-                    align="start"
-                    :side-offset="6"
-                    content-class="w-[248px] rounded-xl p-3"
-                    @update:open="(open) => { if (!open && iconPickerAkId === group.id) iconPickerAkId = null; else if (open) iconPickerAkId = group.id }"
-                  >
-                    <template #trigger>
-                      <button
-                        type="button"
-                        :aria-label="`Icon für ${group.name} ändern`"
-                        class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
-                      >
-                        <component
-                          :is="getAkIcon(group.icon)"
-                          class="size-4"
-                        />
-                      </button>
-                    </template>
-
-                    <IconGridPicker
-                      :model-value="group.icon"
-                      :options="AK_ICON_OPTIONS"
-                      aria-label="AK-Icon wählen"
-                      @update:model-value="(icon) => handleSelectAkIcon(group, icon as AkIconKey)"
-                    />
-                  </ResponsivePopover>
-                  <span
-                    v-else
-                    class="flex size-6 shrink-0 items-center justify-center text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    <component
-                      :is="getAkIcon(group.icon)"
-                      class="size-4"
-                    />
-                  </span>
-
-                  <div
-                    v-if="props.canManagePeople && !group.isProtected"
-                    class="inline-grid max-w-full min-w-0 items-center"
-                  >
-                    <span
-                      aria-hidden="true"
-                      class="invisible col-start-1 row-start-1 px-1.5 text-[13px] font-medium leading-5 whitespace-pre"
-                    >{{ getAkNameValue(group) || 'AK-Name …' }}</span>
-                    <Input
-                      :model-value="getAkNameValue(group)"
-                      size="1"
-                      :aria-label="`Name für ${group.name}`"
-                      placeholder="AK-Name …"
-                      class="col-start-1 row-start-1 -ml-1.5 h-7 w-[calc(100%+0.75rem)] min-w-0 rounded-md border-transparent bg-transparent px-1.5 py-0 text-[13px] font-medium leading-5 text-muted-foreground shadow-none transition-[color,box-shadow,background-color,border-color] hover:border-border hover:text-foreground focus-visible:bg-background focus-visible:text-foreground focus-visible:shadow-xs md:h-7 md:border-transparent md:text-[13px] dark:bg-transparent dark:focus-visible:bg-input/30"
-                      @focus="handleAkNameFocus(group)"
-                      @update:model-value="(val) => handleAkNameInput(group, val)"
-                      @blur="commitEditAkName(group)"
-                      @keydown.enter.prevent="handleAkNameEnter"
-                      @keydown.esc.prevent="cancelEditAkName"
-                    />
-                  </div>
-                  <span
-                    v-else
-                    class="truncate text-[13px] font-medium leading-5 text-muted-foreground"
-                  >
-                    {{ group.name }}
-                  </span>
-                </div>
-
-                <!-- Rechts: schneller + Button (Person hinzufügen) + ruhiges 3-Punkte-Menü (Bearbeiten / AK löschen) -->
-                <div v-if="props.canManagePeople" class="flex shrink-0 items-center gap-1">
-                  <PlanerPeoplePicker
-                    :open="openPersonPopoverAkId === group.id"
-                    :title="`Person zu ${group.name}`"
-                    :people="allPeople"
-                    :selected-ids="group.memberIds"
-                    align="end"
-                    @update:open="(open) => setPersonPopoverOpen(group.id, open)"
-                    @toggle="(person) => handleTogglePerson(person.id, group.id)"
-                  >
-                    <template #trigger>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        roundness="rounded"
-                        :aria-label="`Person zu ${group.name} hinzufügen`"
-                        :class="cn(
-                          'text-muted-foreground hover:text-foreground',
-                          dragState && 'pointer-events-none opacity-0',
-                        )"
-                      >
-                        <Plus class="size-3.5" />
-                      </Button>
-                    </template>
-                  </PlanerPeoplePicker>
-
-                  <DropdownMenu v-if="!group.isProtected">
-                    <DropdownMenuTrigger as-child>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        roundness="rounded"
-                        :aria-label="`Optionen für ${group.name}`"
-                        :class="cn(
-                          'text-muted-foreground hover:text-foreground',
-                          dragState && 'pointer-events-none opacity-0',
-                        )"
-                      >
-                        <MoreHorizontal class="size-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent
-                      align="end"
-                      class="w-44"
-                    >
-                      <DropdownMenuItem @select="startEditAkName(group)">
-                        <Pencil class="size-3.5" />
-                        Bearbeiten
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        @select="requestDeleteAk(group)"
-                      >
-                        <Trash2 class="size-3.5" />
-                        AK löschen
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </div>
-
-              <!-- Ziehbare PersonTags (volle Breite, mehr Whitespace) -->
-              <div
-                data-person-chips
-                class="flex min-h-8 min-w-0 flex-wrap items-center gap-2.5"
-              >
-                <template
-                  v-for="(person, personIndex) in getMembers(group)"
-                  :key="`${group.id}-${person.id}`"
-                >
-                  <!-- Live Drop-Platzhalter an der genauen Einfügeposition -->
-                  <div
-                    v-if="shouldShowPlaceholder(group, personIndex)"
-                    class="pointer-events-none shrink-0 rounded-full bg-foreground/10 transition-all duration-150"
-                    :style="{ width: `${dragState!.width}px`, height: `${dragState!.height}px` }"
-                    aria-hidden="true"
-                  />
-
-                  <ContextMenu>
-                    <ContextMenuTrigger as-child :disabled="!props.canManagePeople">
-                      <PersonTag
-                        v-show="!(dragState?.person.id === person.id && dragState?.sourceGroupId === group.id)"
-                        data-person-chip
-                        :name="person.name"
-                        :avatar="person.avatar"
-                        :initials="person.initials"
-                        :avatar-class="person.avatarClass"
-                        variant="outline"
-                        :removable="props.canManagePeople"
-                        :class="cn(
-                          'select-none transition-[box-shadow,border-color,opacity]',
-                          props.canManagePeople && 'cursor-grab touch-none hover:border-foreground/25 hover:shadow-xs active:cursor-grabbing',
-                        )"
-                        @pointerdown="handlePersonPointerDown($event, person, group.id)"
-                        @remove="executeRemovePersonFromWorkgroup(person.id, group.id)"
-                      />
-                    </ContextMenuTrigger>
-                    <ContextMenuContent class="w-48">
-                      <ContextMenuItem @click="executeRemovePersonFromWorkgroup(person.id, group.id)">
-                        <UserMinus class="size-3.5" />
-                        Aus AK lösen
-                      </ContextMenuItem>
-                      <ContextMenuSeparator />
-                      <ContextMenuItem
-                        variant="destructive"
-                        @click="executeRemovePersonFromAction(person.id, person.name)"
-                      >
-                        <Trash2 class="size-3.5" />
-                        Aus Aktion entfernen
-                      </ContextMenuItem>
-                    </ContextMenuContent>
-                  </ContextMenu>
-                </template>
-
-                <!-- Live Drop-Platzhalter am Ende der AK-Zeile -->
-                <div
-                  v-if="shouldShowEndPlaceholder(group)"
-                  class="pointer-events-none shrink-0 rounded-full bg-foreground/10 transition-all duration-150"
-                  :style="{ width: `${dragState!.width}px`, height: `${dragState!.height}px` }"
-                  aria-hidden="true"
-                />
-
-                <span
-                  v-if="group.memberIds.length === 0 && !dragState"
-                  class="text-xs text-muted-foreground"
-                >
-                  Noch keine Personen zugeteilt
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-          <!-- 3. Anhänge (bestehende PlanerAttachments-Komponente) -->
-          <div :class="cn(dragState && 'pointer-events-none select-none')">
-            <PlanerAttachments
-              :attachments="displayedAttachments"
-              :accepted-files="props.acceptedAttachments"
-              :max-file-size-bytes="props.maxAttachmentBytes"
-              :show-link-action="true"
-              :is-uploading="props.isUploadingAttachment"
-              :columns="3"
-              @add-files="handleAddFiles"
-              @files-rejected="handleFilesRejected"
-              @add-link="handleAddLink"
-              @remove="handleRemoveAttachment"
+              :group="group"
+              :tasks="tasksOf(group)"
+              variant="desktop"
+              @open="openGroup(group.id)"
             />
           </div>
-          </div>
-      </div>
+        </div>
+      </section>
 
-    <!-- Rechte Spalte: sticky auf Desktop, scrollt über die gemeinsame Scrollbar ganz rechts -->
-    <aside :class="cn('flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-6 lg:mt-6 lg:w-[360px] lg:pl-4', dragState && 'pointer-events-none select-none')">
-      <!-- Aktionskarte (Vorschau, Klick öffnet Kartengestaltung) -->
-      <button
-        v-if="props.actionCard"
-        ref="cardButtonRef"
-        type="button"
-        aria-label="Aktionskarte gestalten"
-        class="relative block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        @click="emit('editCard')"
-      >
-        <ActionCard
-          :action="props.actionCard"
-          :stickers="props.actionCard.stickers"
-          :interactive="false"
-          :disable-transition="true"
-          :device-tilt="cardTilt"
-          :soft-shadow="isMobile"
-          class="aspect-[1.68/1]"
-        />
-        <!-- Mobile: sichtbarer Hinweis, dass die Karte gestaltet werden kann -->
-        <span
-          class="absolute -top-2 -right-2 z-20 flex size-9 items-center justify-center rounded-full bg-background text-foreground shadow-md md:hidden"
-          aria-hidden="true"
+      <!-- Bis zum Desktop stehen Karte, AKs und Anhänge untereinander, danach liegen Karte und Anhänge rechts. -->
+      <aside class="contents lg:sticky lg:top-2 lg:flex lg:w-[344px] lg:shrink-0 lg:flex-col lg:gap-8">
+        <!-- Klick öffnet die Kartengestaltung -->
+        <button
+          v-if="props.actionCard"
+          ref="cardButtonRef"
+          type="button"
+          aria-label="Aktionskarte gestalten"
+          class="order-1 block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:max-lg:max-w-[360px] lg:order-none"
+          @click="emit('editCard')"
         >
-          <Pencil class="size-4" />
-        </span>
-      </button>
+          <ActionCard
+            :action="props.actionCard"
+            :stickers="props.actionCard.stickers"
+            :interactive="false"
+            :disable-transition="true"
+            :device-tilt="cardTilt"
+            :soft-shadow="isMobile"
+            class="aspect-[1.68/1]"
+          />
+        </button>
 
-      <ActionTaskOverview v-if="!isMobile" variant="desktop" />
-    </aside>
-
-    <!-- Floating Wiggle Drag-Preview (wie in ActionPlaner & DraggableRowList) -->
-    <Teleport to="body">
-      <PersonTag
-        v-if="dragState"
-        :name="dragState.person.name"
-        :avatar="dragState.person.avatar"
-        :initials="dragState.person.initials"
-        :avatar-class="dragState.person.avatarClass"
-        variant="outline"
-        removable
-        :class="cn(
-          'pointer-events-none fixed z-50 shadow-lg',
-          dragWiggle.transitionClass.value,
-        )"
-        :style="floatingCardStyle"
-      />
-    </Teleport>
+        <div class="order-3 lg:order-none">
+          <PlanerAttachments
+            :attachments="displayedAttachments"
+            :accepted-files="props.acceptedAttachments"
+            :max-file-size-bytes="props.maxAttachmentBytes"
+            :show-link-action="true"
+            :is-uploading="props.isUploadingAttachment"
+            @add-files="handleAddFiles"
+            @files-rejected="handleFilesRejected"
+            @add-link="handleAddLink"
+            @remove="handleRemoveAttachment"
+          />
+        </div>
+      </aside>
     </div>
+
+    <ActionWorkgroupModal v-model:open="isCreateOpen" @create="handleCreate" />
+    <ActionWorkgroupDrawer
+      v-if="shownGroup"
+      v-model:picking-people="isPickingPeople"
+      :open="openGroupId === shownGroup.id"
+      :group="shownGroup"
+      :tasks="tasksOf(shownGroup)"
+      :can-manage-people="props.canManagePeople"
+      @update:open="(open) => { if (!open) closeGroup() }"
+      @update="handleUpdate(shownGroup, $event)"
+      @delete="handleDelete(shownGroup)"
+      @toggle-person="handleTogglePerson(shownGroup, $event)"
+      @remove-person="handleRemovePerson(shownGroup, $event)"
+    />
   </ScrollArea>
 </template>

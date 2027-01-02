@@ -5,7 +5,7 @@ import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import type { PersonOption } from '@/components/aktionen/planerConfig'
 import type { AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
 import type { PlannerPersonOptionDto } from '@/lib/actionPlannerModel'
-import type { ActionOrganizationMemberApiDto, ActionWorkgroupApiDto } from '@/lib/actionsApiModel'
+import type { ActionOrganizationMemberApiDto, ActionWorkgroupApiDto, ActionWorkgroupResponsibility } from '@/lib/actionsApiModel'
 import { defaultAvatar, getProfileAvatar } from '@/lib/profileImages'
 
 export interface ActionWorkgroup {
@@ -15,6 +15,8 @@ export interface ActionWorkgroup {
   memberIds: string[]
   isProtected?: boolean
   kind?: 'lead' | 'custom' | 'other'
+  /** Automatische Aufgaben, die der AK übernimmt */
+  responsibility?: ActionWorkgroupResponsibility | null
   revision?: number
 }
 
@@ -105,6 +107,7 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
     icon: 'utensils',
     memberIds: ['theresa', 'maya'],
     kind: 'custom',
+    responsibility: 'kitchen',
   },
   {
     id: 'ak-programm',
@@ -112,6 +115,7 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
     icon: 'compass',
     memberIds: ['benjamin', 'maya', 'lea', 'noah', 'simon'],
     kind: 'custom',
+    responsibility: 'program',
   },
   {
     id: 'ak-material',
@@ -119,6 +123,7 @@ const DEFAULT_WORKGROUPS: ActionWorkgroup[] = [
     icon: 'package',
     memberIds: ['simon'],
     kind: 'custom',
+    responsibility: 'material',
   },
   {
     id: 'ak-sonstige',
@@ -156,6 +161,7 @@ function remoteToWorkgroup(group: ActionWorkgroupApiDto): ActionWorkgroup {
     memberIds: [...group.memberIds],
     isProtected: group.isProtected,
     kind: group.kind,
+    responsibility: group.responsibility,
     revision: group.revision,
   }
 }
@@ -175,6 +181,7 @@ export function useActionWorkgroups() {
       icon: group.icon as AkIconKey,
       memberIds: [],
       kind: 'custom',
+      responsibility: group.responsibility ?? null,
     }))
     return [...groups.filter(group => group.kind === 'lead'), ...custom, ...groups.filter(group => group.kind === 'other')]
   }
@@ -224,6 +231,10 @@ export function useActionWorkgroups() {
     return [...lead, ...custom, ...other]
   })
 
+  /** Jede Zuständigkeit liegt höchstens bei einem AK. */
+  const takenResponsibilities = computed(() =>
+    workgroups.value.flatMap(group => group.responsibility ? [group.responsibility] : []))
+
   const uniqueMemberIds = computed(() => {
     const ids = new Set<string>()
     for (const group of workgroups.value) {
@@ -255,6 +266,13 @@ export function useActionWorkgroups() {
       .filter((person): person is PersonOption => Boolean(person))
   }
 
+  /** Weitere AKs der Person, ohne den angegebenen */
+  function getOtherWorkgroupNames(personId: string, groupId: string): string[] {
+    return orderedWorkgroups.value
+      .filter(group => group.id !== groupId && group.memberIds.includes(personId))
+      .map(group => group.name)
+  }
+
   function isPersonInWorkgroup(personId: string, groupId: string): boolean {
     const group = workgroups.value.find(item => item.id === groupId)
     return Boolean(group?.memberIds.includes(personId))
@@ -276,6 +294,9 @@ export function useActionWorkgroups() {
     }
     else {
       group.memberIds.push(personId)
+      // Mit einem AK ist die Person nicht mehr „Nicht zugeteilt“.
+      const open = workgroups.value.find(item => item.kind === 'other')
+      if (open && open.id !== groupId) open.memberIds = open.memberIds.filter(id => id !== personId)
     }
   }
 
@@ -291,21 +312,25 @@ export function useActionWorkgroups() {
     }
   }
 
-  function createWorkgroup(name: string, icon: AkIconKey) {
+  function createWorkgroup(name: string, icon: AkIconKey, responsibility: ActionWorkgroupResponsibility | null = null): string {
+    const id = `ak-${Date.now()}`
     workgroups.value.push({
-      id: `ak-${Date.now()}`,
+      id,
       name,
       icon,
       memberIds: [],
       kind: 'custom',
+      responsibility,
     })
+    return id
   }
 
-  function updateWorkgroup(groupId: string, name: string, icon: AkIconKey) {
+  function updateWorkgroup(groupId: string, name: string, icon: AkIconKey, responsibility?: ActionWorkgroupResponsibility | null) {
     const target = workgroups.value.find(group => group.id === groupId)
     if (!target) return
     target.name = name
     target.icon = icon
+    if (responsibility !== undefined) target.responsibility = responsibility
   }
 
   function deleteWorkgroup(groupId: string): DeletedWorkgroupSnapshot | null {
@@ -358,9 +383,11 @@ export function useActionWorkgroups() {
     allPeople,
     peopleById,
     orderedWorkgroups,
+    takenResponsibilities,
     uniqueMemberIds,
     actionPeople,
     getMembers,
+    getOtherWorkgroupNames,
     isPersonInWorkgroup,
     isLastLeadMember,
     togglePersonInWorkgroup,

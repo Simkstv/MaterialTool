@@ -7,7 +7,6 @@ import {
   MoreHorizontal,
   Package,
   Plus,
-  Printer,
   Settings,
   Share2,
   ShoppingCart,
@@ -24,8 +23,8 @@ import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionShareModal from '@/components/aktionen/ActionShareModal.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionTasksDrawer from '@/components/aktionen/ActionTasksDrawer.vue'
-import ActionWorkgroupForm, { getAkIcon, type AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
-import AppModal from '@/components/common/AppModal.vue'
+import { getAkIcon, type AkIconKey, type WorkgroupDraft } from '@/components/aktionen/ActionWorkgroupForm.vue'
+import ActionWorkgroupModal from '@/components/aktionen/ActionWorkgroupModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import MobileMenu from '@/components/common/MobileMenu.vue'
 import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
@@ -1123,15 +1122,15 @@ async function handleSaveParticipants() {
 
 const workgroupModalOpen = ref(false)
 
-async function handleCreateWorkgroup(payload: { name: string, icon: AkIconKey }) {
+/** Liefert die ID des neuen AKs, `null` bei einem Fehler. */
+async function handleCreateWorkgroup(payload: WorkgroupDraft): Promise<string | null> {
   const ctx = detailContext.value
   const current = detail.value
-  if (!ctx || !current) return
+  if (!ctx || !current) return null
   isMutatingChild.value = true
   try {
     const created = await actionApi.createWorkgroup(ctx.organizationId, ctx.actionId, {
-      name: payload.name,
-      icon: payload.icon,
+      ...payload,
       kind: 'custom',
       memberIds: [],
     })
@@ -1142,11 +1141,12 @@ async function handleCreateWorkgroup(payload: { name: string, icon: AkIconKey })
       error: '',
     }
     syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
-    workgroupModalOpen.value = false
-    toast.success(`Arbeitskreis „${created.name}“ erstellt`)
+    void reloadTasks()
+    return created.id
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Arbeitskreis konnte nicht erstellt werden.'))
+    return null
   }
   finally {
     isMutatingChild.value = false
@@ -1187,16 +1187,15 @@ async function handleToggleWorkgroupMember(workgroup: ActionWorkgroupApiDto, use
   }
 }
 
-async function handleUpdateWorkgroup(payload: { groupId: string, name: string, icon: AkIconKey }) {
+async function handleUpdateWorkgroup({ groupId, ...payload }: WorkgroupDraft & { groupId: string }) {
   const ctx = detailContext.value
   const current = detail.value
-  const target = current?.workgroups.find(wg => wg.id === payload.groupId)
+  const target = current?.workgroups.find(wg => wg.id === groupId)
   if (!ctx || !current || !target) return
   isMutatingChild.value = true
   try {
     const updated = await actionApi.updateWorkgroup(ctx.organizationId, ctx.actionId, target.id, {
-      name: payload.name,
-      icon: payload.icon,
+      ...payload,
       position: target.position,
       revision: target.revision,
     })
@@ -1207,6 +1206,7 @@ async function handleUpdateWorkgroup(payload: { groupId: string, name: string, i
       error: '',
     }
     syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
+    void reloadTasks()
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Arbeitskreis konnte nicht aktualisiert werden.'))
@@ -1216,10 +1216,20 @@ async function handleUpdateWorkgroup(payload: { groupId: string, name: string, i
   }
 }
 
-async function handleToggleWorkgroupMemberById(payload: { groupId: string, personId: string }) {
-  const workgroup = detail.value?.workgroups.find(wg => wg.id === payload.groupId)
-  if (!workgroup) return
-  await handleToggleWorkgroupMember(workgroup, payload.personId)
+/** Mehrere Personen schnell nacheinander: jede Änderung braucht die Versionsnummer der vorigen. */
+let memberChanges: Promise<unknown> = Promise.resolve()
+
+function handleToggleWorkgroupMemberById(payload: { groupId: string, personId: string }) {
+  memberChanges = memberChanges.then(async () => {
+    const workgroup = detail.value?.workgroups.find(wg => wg.id === payload.groupId)
+    if (!workgroup) return
+    await handleToggleWorkgroupMember(workgroup, payload.personId)
+    // Mit einem AK ist die Person nicht mehr „Nicht zugeteilt“.
+    const groups = detail.value?.workgroups ?? []
+    const open = groups.find(wg => wg.kind === 'other' && wg.memberIds.includes(payload.personId))
+    const isAdded = groups.some(wg => wg.id === payload.groupId && wg.memberIds.includes(payload.personId))
+    if (open && open.id !== payload.groupId && isAdded) await handleToggleWorkgroupMember(open, payload.personId)
+  })
 }
 
 async function handleRemovePersonFromWorkgroupById(payload: { groupId: string, personId: string }) {
@@ -1246,98 +1256,6 @@ async function handleRemovePersonFromActionById(personId: string) {
   }
 }
 
-async function handleMovePersonBetweenWorkgroups(payload: { personId: string, sourceGroupId: string, targetGroupId: string, insertIndex?: number }) {
-  const ctx = detailContext.value
-  const current = detail.value
-  if (!ctx || !current) return
-  const source = current.workgroups.find(wg => wg.id === payload.sourceGroupId)
-  const target = current.workgroups.find(wg => wg.id === payload.targetGroupId)
-  if (!source || !target || target.memberIds.includes(payload.personId)) return
-
-  const previousSource: ActionWorkgroupApiDto = { ...source, memberIds: [...source.memberIds] }
-  const previousTarget: ActionWorkgroupApiDto = { ...target, memberIds: [...target.memberIds] }
-  const nextSourceMemberIds = source.memberIds.filter(id => id !== payload.personId)
-  const nextTargetMemberIds = [...target.memberIds]
-  const rawIndex = typeof payload.insertIndex === 'number' ? payload.insertIndex : nextTargetMemberIds.length
-  const clampedIndex = Math.max(0, Math.min(rawIndex, nextTargetMemberIds.length))
-  nextTargetMemberIds.splice(clampedIndex, 0, payload.personId)
-
-  const optimisticWorkgroups = current.workgroups.map((wg) => {
-    if (wg.id === source.id) return { ...wg, memberIds: nextSourceMemberIds }
-    if (wg.id === target.id) return { ...wg, memberIds: nextTargetMemberIds }
-    return wg
-  })
-  liveDetailState.value = {
-    status: 'ready',
-    item: { ...current, workgroups: optimisticWorkgroups },
-    error: '',
-  }
-  syncRemoteWorkgroups(optimisticWorkgroups, current.organizationMembers)
-
-  isMutatingChild.value = true
-  try {
-    const [sourceResult, targetResult] = await Promise.allSettled([
-      actionApi.replaceWorkgroupMembers(
-        ctx.organizationId,
-        ctx.actionId,
-        source.id,
-        nextSourceMemberIds,
-        source.revision,
-      ),
-      actionApi.replaceWorkgroupMembers(
-        ctx.organizationId,
-        ctx.actionId,
-        target.id,
-        nextTargetMemberIds,
-        target.revision,
-      ),
-    ])
-
-    const latest = detail.value ?? current
-    const resolvedSource = sourceResult.status === 'fulfilled' ? sourceResult.value : previousSource
-    const resolvedTarget = targetResult.status === 'fulfilled' ? targetResult.value : previousTarget
-    const nextWorkgroups = latest.workgroups.map((wg) => {
-      if (wg.id === source.id) return resolvedSource
-      if (wg.id === target.id) return resolvedTarget
-      return wg
-    })
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...latest, workgroups: nextWorkgroups },
-      error: '',
-    }
-    syncRemoteWorkgroups(nextWorkgroups, latest.organizationMembers)
-
-    const firstError = sourceResult.status === 'rejected'
-      ? sourceResult.reason
-      : targetResult.status === 'rejected'
-        ? targetResult.reason
-        : null
-    if (firstError) {
-      toast.error(formatActionApiError(firstError, 'Zuordnung konnte nicht verschoben werden.'))
-    }
-    refreshAfterLeadChange(source, target)
-  }
-  catch (error) {
-    const latest = detail.value ?? current
-    const revertedWorkgroups = latest.workgroups.map((wg) => {
-      if (wg.id === source.id) return previousSource
-      if (wg.id === target.id) return previousTarget
-      return wg
-    })
-    liveDetailState.value = {
-      status: 'ready',
-      item: { ...latest, workgroups: revertedWorkgroups },
-      error: '',
-    }
-    syncRemoteWorkgroups(revertedWorkgroups, latest.organizationMembers)
-    toast.error(formatActionApiError(error, 'Zuordnung konnte nicht verschoben werden.'))
-  }
-  finally {
-    isMutatingChild.value = false
-  }
-}
-
 async function handleDeleteWorkgroupById(groupId: string) {
   const workgroup = detail.value?.workgroups.find(wg => wg.id === groupId)
   if (!workgroup) return
@@ -1352,13 +1270,24 @@ async function handleDeleteWorkgroup(workgroup: ActionWorkgroupApiDto) {
   try {
     await actionApi.archiveWorkgroup(ctx.organizationId, ctx.actionId, workgroup.id, workgroup.revision)
     const nextWorkgroups = current.workgroups.filter(wg => wg.id !== workgroup.id)
+    const orphanIds = workgroup.memberIds.filter(id => !nextWorkgroups.some(wg => wg.memberIds.includes(id)))
     liveDetailState.value = {
       status: 'ready',
       item: { ...current, workgroups: nextWorkgroups },
       error: '',
     }
     syncRemoteWorkgroups(nextWorkgroups, current.organizationMembers)
-    toast.success(`Arbeitskreis „${workgroup.name}“ gelöscht`)
+    toast.success(`${workgroup.name} gelöscht`)
+    void reloadTasks()
+    // Wer in keinem anderen AK ist, bleibt als „Nicht zugeteilt“ in der Aktion.
+    if (orphanIds.length > 0) {
+      try {
+        for (const id of orphanIds) await actionApi.setPerson(ctx.organizationId, ctx.actionId, id, false)
+      }
+      finally {
+        void detailSession.load({ silent: true })
+      }
+    }
   }
   catch (error) {
     toast.error(formatActionApiError(error, 'Arbeitskreis konnte nicht gelöscht werden.'))
@@ -1505,7 +1434,7 @@ function openTaskPlace(taskKey: string | null, linkTab: string | null, isDone = 
   }
 }
 
-const { taskTarget, readyCelebration, isActionReady } = provideActionTaskList({
+const { taskTarget, readyCelebration, isActionReady, reload: reloadTasks } = provideActionTaskList({
   actionId,
   actionTitle,
   dates: computed(() => {
@@ -1599,6 +1528,7 @@ watch(activeTab, (tab) => {
       parent-label="Alle Aktionen"
       parent-to="/actions"
       title-transition-name="action-hero-title"
+      mobile-title-align="start"
       @back="router.push('/actions')"
       @remove-tab="handleRemoveTab"
     >
@@ -1691,7 +1621,7 @@ watch(activeTab, (tab) => {
       </template>
 
       <template v-if="!isAccessRequired" #actions>
-        <ActionTasksDrawer v-if="activeTab !== 'overview'" />
+        <ActionTasksDrawer />
 
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
@@ -1733,23 +1663,14 @@ watch(activeTab, (tab) => {
 
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           class="hidden md:inline-flex"
-          @click="recipesPrintOpen = true"
-        >
-          <Printer class="size-4" />
-          Rezepte drucken
-        </Button>
-
-        <Button
-          variant="outline"
-          size="sm"
-          class="hidden md:inline-flex"
+          aria-label="Einstellungen"
+          title="Einstellungen"
           :disabled="!frontendOnly && !detail"
           @click="openSettingsModal"
         >
           <Settings class="size-4" />
-          Einstellungen
         </Button>
       </template>
 
@@ -1801,14 +1722,13 @@ watch(activeTab, (tab) => {
               :max-attachment-bytes="MAX_ACTION_ATTACHMENT_BYTES"
               :is-uploading-attachment="isUploadingAttachment"
               :can-manage-people="canManagePeople"
+              :create-live-workgroup="handleCreateWorkgroup"
               @edit-card="stickerModalOpen = true"
-              @create-workgroup="handleCreateWorkgroup"
               @update-workgroup="handleUpdateWorkgroup"
               @delete-workgroup="handleDeleteWorkgroupById"
               @toggle-workgroup-member="handleToggleWorkgroupMemberById"
               @remove-person-from-workgroup="handleRemovePersonFromWorkgroupById"
               @remove-person-from-action="handleRemovePersonFromActionById"
-              @move-person-between-workgroups="handleMovePersonBetweenWorkgroups"
               @upload-files="handleUploadAttachments"
               @files-rejected="handleOverviewFilesRejected"
               @add-link="handleAddLinkAttachment"
@@ -1819,7 +1739,7 @@ watch(activeTab, (tab) => {
 
         <!-- Planer -->
         <TabsContent value="calendar" class="m-0 flex min-h-0 flex-1 flex-col pt-0 md:pt-4">
-          <ActionPlaner />
+          <ActionPlaner @print-recipes="recipesPrintOpen = true" />
         </TabsContent>
 
         <!-- Einkaufsliste -->
@@ -2017,20 +1937,7 @@ watch(activeTab, (tab) => {
       @joined="detailSession.load()"
     />
 
-    <!-- Create Workgroup Modal -->
-    <AppModal
-      v-model:open="workgroupModalOpen"
-      title="Arbeitskreis erstellen"
-      description="Erstelle einen neuen Arbeitskreis für diese Aktion."
-      :show-footer="false"
-      size="sm"
-    >
-      <ActionWorkgroupForm
-        submit-label="Erstellen"
-        @submit="handleCreateWorkgroup"
-        @cancel="workgroupModalOpen = false"
-      />
-    </AppModal>
+    <ActionWorkgroupModal v-model:open="workgroupModalOpen" @create="handleCreateWorkgroup" />
 
     <ActionRecipesPrintModal
       v-if="recipesPrintMounted"
