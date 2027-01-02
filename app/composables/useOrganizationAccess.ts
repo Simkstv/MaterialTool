@@ -96,8 +96,12 @@ export function useOrganizationAccess() {
       if (account !== user.value.id) return
     }
     const started = performance.now()
-    const grants = await organizationAccessApi.listActive().catch(() => null)
+    const [grants, memberships] = await Promise.all([
+      organizationAccessApi.listActive().catch(() => null),
+      organizationAccessApi.listMemberships().catch(() => null),
+    ])
     if (account !== user.value.id) return
+    if (memberships) current().members = memberships
     // Die Liste verlangt ein bestätigtes Passwort. Ohne sie gilt, was das Konto selbst gemeldet hat;
     // für andere Organisationen fragt das Modal, dort wird der Fehler sichtbar.
     const reported = user.value.organizations.filter(isTemporaryOrganization).map(({ id }) => id)

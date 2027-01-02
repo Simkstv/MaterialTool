@@ -45,6 +45,14 @@ public sealed class OrganizationAccessController(OrganizationAccessRepository gr
     return Ok(await grants.ListActiveAsync(actor, ct));
   }
 
+  [HttpGet("api/platform/access-memberships")]
+  [AllowWithoutOrganizationAccess]
+  public async Task<IActionResult> Memberships(CancellationToken ct)
+  {
+    if (!Actor(out var actor)) return Unauthorized();
+    return Ok(await grants.ListActiveMembershipsAsync(actor, ct));
+  }
+
   [HttpGet("api/organizations/{organizationId}/access-history")]
   public async Task<IActionResult> History(ulong organizationId, [FromQuery] ulong? beforeId, CancellationToken ct)
   {

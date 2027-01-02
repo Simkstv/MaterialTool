@@ -47,12 +47,12 @@ test('the filter sees the organization of every guarded route', () => {
   }
 })
 
-test('only the three access grant endpoints work without a grant', () => {
+test('only the access grant endpoints and the own memberships work without a grant', () => {
   const exempt = controllers.flatMap(({ source }) => source.match(/\[AllowWithoutOrganizationAccess\]/g) ?? [])
-  assert.equal(exempt.length, 3)
+  assert.equal(exempt.length, 4)
   assert.deepEqual(
     actions.filter(({ attributes }) => attributes.includes('[AllowWithoutOrganizationAccess]')).map(({ route }) => route).sort(),
-    ['api/platform/access-grants', 'api/platform/organizations/{organizationId}/access-grant',
+    ['api/platform/access-grants', 'api/platform/access-memberships', 'api/platform/organizations/{organizationId}/access-grant',
       'api/platform/organizations/{organizationId}/access-grant'],
   )
 })
@@ -72,10 +72,12 @@ test('the access API keeps IDs as text and never caches', async () => {
   await api.end(id)
   await api.history(id, '9')
   await api.activities(id, '7', '8')
+  await api.listMemberships()
   assert.deepEqual(calls.map(({ method = 'GET', url }) => `${method} ${url}`), [
     `POST /api/platform/organizations/${id}/access-grant`, 'GET /api/platform/access-grants',
     `DELETE /api/platform/organizations/${id}/access-grant`,
     `GET /api/organizations/${id}/access-history`, `GET /api/organizations/${id}/access-history/7/activities`,
+    'GET /api/platform/access-memberships',
   ])
   assert.deepEqual({ ...calls[0].body }, { reason: 'Rückfrage zum Lager', minutes: 30 })
   assert.equal(calls[3].query.beforeId, '9')
@@ -109,6 +111,7 @@ function setup({ frontendOnly = false } = {}) {
   const calls = []
   const answers = {
     list: async () => [],
+    memberships: async () => [],
     create: async (organizationId, { minutes }) => ({ organizationId, remainingSeconds: minutes * 60 }),
     end: async () => {},
     fetchUser: async () => true,
@@ -119,7 +122,9 @@ function setup({ frontendOnly = false } = {}) {
     '@/lib/featureScope': { FEATURE_STATE_PREFIX: 'feature:' },
     '@/lib/organizationAccess': lib,
     '@/services/organizationAccessApi': {
-      organizationAccessApi: { listActive: call('list'), create: call('create'), end: call('end') },
+      organizationAccessApi: {
+        listActive: call('list'), listMemberships: () => answers.memberships(), create: call('create'), end: call('end'),
+      },
     },
   }, {
     performance: { now: () => clock.now },
@@ -265,6 +270,44 @@ test('an error keeps the question open, a new membership continues', async () =>
   await startAccess(reason, 30)
   assert.equal(await waiting, true)
   assert.equal(names().at(-1), 'fetchUser')
+  assert.equal(hasAccess(a.id), true)
+})
+
+test('a member of a suspended organization is not asked for a reason', async () => {
+  // Das Konto nennt nur aktive Organisationen; die Mitgliedschaft in Stamm A meldet das Backend eigens.
+  const { user, answers, ensureAccess, hasAccess, names, shown } = setup()
+  answers.memberships = async () => [a.id]
+  assert.equal(await Promise.race([ensureAccess(a), settle().then(() => shown())]), true)
+  assert.equal(hasAccess(a.id), true)
+  assert.deepEqual(names(), ['list'])
+  // Auswählbar wird die Organisation dadurch nicht, und andere bleiben fremd.
+  assert.deepEqual(user.value.organizations, [{ id: '2' }])
+  const other = ensureAccess(b)
+  await settle()
+  assert.equal(shown(), 'Stamm B')
+  void other
+})
+
+test('a membership that ended is foreign again after a rejection', async () => {
+  const { states, answers, composable, ensureAccess, hasAccess, shown } = setup()
+  answers.memberships = async () => [a.id]
+  void ensureAccess(a)
+  await settle()
+  assert.equal(hasAccess(a.id), true)
+  composable.rejectOrganizationAccess({ get value() { return Object.values(states)[0].value } })
+  answers.memberships = async () => []
+  void ensureAccess(a)
+  await settle()
+  assert.equal(shown(), 'Stamm A')
+})
+
+test('without an answer about memberships the known ones stay', async () => {
+  const { answers, ensureAccess, reloadGrants, hasAccess } = setup()
+  answers.memberships = async () => [a.id]
+  void ensureAccess(a)
+  await settle()
+  answers.memberships = async () => { throw apiError(500, 'X') }
+  await reloadGrants()
   assert.equal(hasAccess(a.id), true)
 })
 
@@ -647,6 +690,7 @@ function setupApp({ organizations = [own], cookie, platformRoles = ['PlatformAdm
   }
   const api = {
     listActive: async () => { calls.push('list'); return server.grants() },
+    listMemberships: async () => [],
     create: async (organizationId, { minutes }) => {
       calls.push('create')
       if (server.active) server.organizations = [...server.organizations.filter(({ id }) => id !== organizationId), temporary(minutes * 60)]
@@ -1178,6 +1222,9 @@ test('without access nothing attached to the body by the new mobile pages stays 
   for (const accessible of [true, false]) assert.equal((await renderSearchBar(accessible)).includes('hidden!'), !accessible)
   const page = path => readFileSync(new URL(`../app/pages/${path}/index.vue`, import.meta.url), 'utf8')
   assert.match(page('cookbook'), /v-if="isAnyRecipeModalOpen && accessible"/)
+  const stickers = readFileSync(new URL('../app/components/aktionen/ActionStickerModal.vue', import.meta.url), 'utf8')
+  for (const shown of ['scrimVisible', 'isFlying && props.action'])
+    assert.ok(new RegExp(`v-if="${shown}"\\s+v-show="accessible"`).test(stickers), shown)
   // Ohne sichtbaren Scanner läuft auch keine Kamera.
   assert.match(page('scanner'), /<ScannerCamera v-if="isMobile && accessible"/)
 })

@@ -79,13 +79,32 @@ public sealed class OrganizationAccessRepository(DatabaseService databaseService
   public async Task<AccessGrantDto[]> ListActiveAsync(ulong actor, CancellationToken ct)
   {
     await using var connection = await databaseService.OpenConnectionAsync(ct);
-    await using (var check = Command(connection, null, $"SELECT {IsPlatformAdmin};", ("@actor", actor)))
-    {
-      if (!Convert.ToBoolean(await check.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture)) throw Denied();
-    }
+    await RequireAdminAsync(connection, actor, ct);
     await using var select = Command(connection, null,
       $"{SelectGrants} WHERE user_id = @actor AND {IsActiveGrant} ORDER BY id DESC;", ("@actor", actor));
     return await ReadGrantsAsync(select, ct);
+  }
+
+  // Organisationen, für die dieser Tool-Admin keine Freigabe braucht, auch gesperrte und archivierte.
+  // Zugriff gibt die Liste nicht: Den regelt active_organization_access.
+  public async Task<string[]> ListActiveMembershipsAsync(ulong actor, CancellationToken ct)
+  {
+    await using var connection = await databaseService.OpenConnectionAsync(ct);
+    await RequireAdminAsync(connection, actor, ct);
+    await using var select = Command(connection, null, """
+      SELECT organization_id FROM organization_members
+      WHERE user_id = @actor AND status = 'active' ORDER BY organization_id;
+      """, ("@actor", actor));
+    var organizations = new List<string>();
+    await using var reader = await select.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct)) organizations.Add(IdText(reader.GetUInt64(0)));
+    return [.. organizations];
+  }
+
+  private static async Task RequireAdminAsync(MySqlConnection connection, ulong actor, CancellationToken ct)
+  {
+    await using var check = Command(connection, null, $"SELECT {IsPlatformAdmin};", ("@actor", actor));
+    if (!Convert.ToBoolean(await check.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture)) throw Denied();
   }
 
   public async Task EndAsync(ulong actor, ulong org, CancellationToken ct)
@@ -145,7 +164,7 @@ public sealed class OrganizationAccessRepository(DatabaseService databaseService
     ulong actor, ulong org, ulong grantId, string method, string route, string? targetId, CancellationToken ct)
   {
     await using var connection = await databaseService.OpenConnectionAsync(ct);
-    var action = OrganizationAccessPolicy.AuditAction(method);
+    var action = OrganizationAccessPolicy.AuditAction(method, route);
     if (action != OrganizationAccessPolicy.ReadAction)
     {
       await InsertAccessAsync(connection, actor, org, grantId, action, method, route, targetId, ct);

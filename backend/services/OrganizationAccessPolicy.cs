@@ -21,10 +21,12 @@ public static class OrganizationAccessPolicy
     ? minutes.Value
     : throw new AppException(400, "INVALID_ACCESS_DURATION", "Wähle 30 Minuten, 1 Stunde oder 4 Stunden.");
 
-  public static string AuditAction(string httpMethod) => httpMethod.ToUpperInvariant() switch
+  public static string AuditAction(string httpMethod, string route) => httpMethod.ToUpperInvariant() switch
   {
     "GET" or "HEAD" => ReadAction,
     "DELETE" => "OrganizationAccess.delete",
+    // Merkt sich nur, was die Person selbst schon gesehen hat.
+    "POST" when route == "api/organizations/{organizationId}/news/seen" => ReadAction,
     _ => "OrganizationAccess.change",
   };
 

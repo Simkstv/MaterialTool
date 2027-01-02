@@ -36,6 +36,7 @@ const props = defineProps<{
 
 const { frontendOnly } = useCurrentUser()
 const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
+const accessible = useOrganizationAccessible()
 const saving = ref(false)
 const saveError = ref('')
 
@@ -227,12 +228,14 @@ function handleCancel() {
       >
         <div
           v-if="scrimVisible"
+          v-show="accessible"
           class="fixed inset-0 z-50 bg-black/32"
           aria-hidden="true"
         />
       </Transition>
       <div
         v-if="isFlying && props.action"
+        v-show="accessible"
         ref="flyingCardRef"
         class="pointer-events-none fixed top-0 left-0 z-[60] aspect-[1.68/1] origin-top-left will-change-transform"
         :style="flyingStyle"

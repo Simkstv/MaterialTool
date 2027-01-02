@@ -482,6 +482,11 @@ internal static partial class Smoke
       Equal(200, response.Status, "gleichzeitiges Lesen");
     Equal(1, (await Entries(grant)).Split('|').Count(entry => entry == $"read {root}/damages"), "gleichzeitiges Lesen einmal");
 
+    // Als gelesen markieren ändert nichts an der Organisation.
+    for (var i = 0; i < 2; i++) Equal(204, (await admin.PostAsync(Organization(foreign, "news/seen"), new { })).Status, "Neuigkeiten gelesen");
+    Equal($"read {root}/news/seen", string.Join('|', (await Entries(grant)).Split('|').Where(entry => entry.Contains("/news/seen"))),
+      "Neuigkeiten gelesen ist Lesen");
+
     // Textschlüssel und Suchbegriffe stehen nirgends; das Ziel ist dann die Aktion.
     await admin.SendAsync(HttpMethod.Put, Organization(foreign, $"actions/{action}/auto-tasks/Geheim"), new { status = "done" });
     Equal(true, (await Entries(grant)).EndsWith($"|change {root}/actions/{{actionId}}/auto-tasks/{{taskKey}} {action}", StringComparison.Ordinal),

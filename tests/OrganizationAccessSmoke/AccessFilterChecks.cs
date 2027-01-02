@@ -98,7 +98,7 @@ internal static partial class Smoke
   [
     "DELETE api/platform/organizations/{organizationId}/access-grant",
     "POST api/platform/organizations/{organizationId}/access-grant",
-    "GET api/platform/access-grants",
+    "GET api/platform/access-grants", "GET api/platform/access-memberships",
     "GET api/platform/organizations", "POST api/platform/organizations",
     "GET api/platform/account-requests",
     "GET api/user-administration/organizations",

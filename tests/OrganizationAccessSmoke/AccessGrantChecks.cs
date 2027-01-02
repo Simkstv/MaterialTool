@@ -9,6 +9,7 @@ namespace OrganizationAccessSmoke;
 internal static partial class Smoke
 {
   private const string GrantList = "/api/platform/access-grants";
+  private const string MembershipList = "/api/platform/access-memberships";
   private const string ValidReason = "Rückfrage zum Lager";
 
   private static string GrantRoute(ulong organization) => $"/api/platform/organizations/{organization}/access-grant";
@@ -30,6 +31,14 @@ internal static partial class Smoke
     await api.SeedMembershipAsync(own, organizationAdminId, organizationAdmin: true);
     await api.SeedMembershipAsync(own, memberId);
 
+    // Aktive Mitgliedschaften in Organisationen, die das Konto nicht nennt, und eine gesperrte Mitgliedschaft.
+    var ownSuspended = await api.SeedOrganizationAsync("eigene-gesperrte", "suspended");
+    var ownArchived = await api.SeedOrganizationAsync("eigene-archivierte", "archived");
+    var blocked = await api.SeedOrganizationAsync("mitgliedschaft-gesperrt");
+    await api.SeedMembershipAsync(ownSuspended, adminId);
+    await api.SeedMembershipAsync(ownArchived, adminId);
+    await api.SeedMembershipAsync(blocked, adminId, "suspended");
+
     var admin = await api.SignInAsync("t@example.org");
 
     Task<ApiResponse> Create(ulong organization, string? reason = ValidReason, int? minutes = 30) =>
@@ -44,7 +53,7 @@ internal static partial class Smoke
     var unconfirmed = await api.SignInAsync("t@example.org", confirmPassword: false);
     foreach (var (method, path) in new[]
     {
-      (HttpMethod.Get, GrantList), (HttpMethod.Post, GrantRoute(foreign)), (HttpMethod.Delete, GrantRoute(foreign)),
+      (HttpMethod.Get, GrantList), (HttpMethod.Get, MembershipList), (HttpMethod.Post, GrantRoute(foreign)), (HttpMethod.Delete, GrantRoute(foreign)),
     })
       await Rejects(unconfirmed.SendAsync(method, path, method == HttpMethod.Post ? new { reason = ValidReason, minutes = 30 } : null),
         403, "PASSWORD_CONFIRMATION_REQUIRED", $"ohne Passwortbestätigung: {method} {path}");
@@ -60,6 +69,7 @@ internal static partial class Smoke
         await Rejects(other.DeleteAsync(GrantRoute(organization)), 403, "ACCESS_DENIED", $"{email}: Beenden für {organization}");
       }
       await Rejects(other.GetAsync(GrantList), 403, "ACCESS_DENIED", $"{email}: Liste");
+      await Rejects(other.GetAsync(MembershipList), 403, "ACCESS_DENIED", $"{email}: Mitgliedschaften");
     }
 
     foreach (var (reason, name) in new (string?, string)[]
@@ -77,6 +87,18 @@ internal static partial class Smoke
     await Rejects(Create(own), 409, "ORGANIZATION_ACCESS_NOT_NEEDED", "eigene Organisation");
     Equal("0", await ScalarAsync($"SELECT COUNT(*) FROM organization_access_grants WHERE user_id = {adminId}"),
       "abgelehnte Anfragen legen nichts an");
+
+    var memberships = await admin.GetAsync(MembershipList);
+    Equal($"""200 ["{own}","{ownSuspended}","{ownArchived}"]""", $"{memberships.Status} {memberships.Body}",
+      "aktive Mitgliedschaften unabhängig vom Status der Organisation");
+    var account = await admin.GetAsync("/api/auth/me");
+    Equal(own.ToString(), string.Join(',', account.Body.GetProperty("user").GetProperty("organizations").EnumerateArray()
+      .Select(organization => organization.GetProperty("id").ToString())), "das Konto nennt nur aktive Organisationen");
+    foreach (var organization in new[] { ownSuspended, ownArchived })
+    {
+      await Rejects(Create(organization), 409, "ORGANIZATION_ACCESS_NOT_NEEDED", "Mitglied einer nicht aktiven Organisation");
+      Equal(403, (await admin.GetAsync($"/api/organizations/{organization}/actions")).Status, "nicht aktive Organisation bleibt zu");
+    }
 
     Equal(201, (await Create(suspended)).Status, "gesperrte Organisation");
     Equal(201, (await Create(invited)).Status, "nur eingeladen gilt als fremd");
@@ -160,11 +182,14 @@ internal static partial class Smoke
 
   private static void CheckAccessPolicy()
   {
+    const string actions = "api/organizations/{organizationId}/actions";
     foreach (var (method, action) in new[]
     {
       ("GET", "read"), ("HEAD", "read"), ("get", "read"), ("POST", "change"), ("PUT", "change"), ("PATCH", "change"), ("DELETE", "delete"),
     })
-      Equal($"OrganizationAccess.{action}", OrganizationAccessPolicy.AuditAction(method), $"Aktion für {method}");
+      Equal($"OrganizationAccess.{action}", OrganizationAccessPolicy.AuditAction(method, actions), $"Aktion für {method}");
+    Equal("OrganizationAccess.read", OrganizationAccessPolicy.AuditAction("POST", "api/organizations/{organizationId}/news/seen"),
+      "Neuigkeiten als gelesen markieren");
     Equal("ORGANIZATION_ACCESS_REQUIRED", OrganizationAccessPolicy.RequiredCode, "Fehlercode");
   }
 
