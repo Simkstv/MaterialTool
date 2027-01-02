@@ -1,4 +1,5 @@
 import type { ActionTask } from '@/lib/actionTasks'
+import type { ActionWorkgroupResponsibility } from '@/lib/actionsApiModel'
 import type { NewsItem, NewsSource } from '@/lib/news'
 
 const ACTIONS = {
@@ -8,12 +9,19 @@ const ACTIONS = {
   jamboree: { id: 'world-scout-jamboree-2027', title: 'World Scout Jamboree' },
 } as const
 
+/** Dieselben IDs wie in `useActionWorkgroups` */
 const WORKGROUPS = {
-  lead: 'AK Leitung',
-  program: 'AK Programm',
-  kitchen: 'AK Küche',
-  material: 'AK Material',
+  lead: { id: 'ak-leitung', name: 'AK Leitung' },
+  program: { id: 'ak-programm', name: 'AK Programm' },
+  kitchen: { id: 'ak-kueche', name: 'AK Küche' },
+  material: { id: 'ak-material', name: 'AK Material' },
 } as const
+
+const RESPONSIBILITY_TASK_KEYS: Record<ActionWorkgroupResponsibility, readonly string[]> = {
+  program: ['schedule'],
+  kitchen: ['recipes', 'shopping', 'print'],
+  material: ['material', 'return'],
+}
 
 type TaskDetails = Partial<Pick<ActionTask, 'isMine' | 'targetDate' | 'progress' | 'progressLabel' | 'completedAt'>>
 
@@ -34,8 +42,8 @@ function autoTask(
     title,
     actionId,
     actionTitle,
-    workgroupId: `demo-${workgroup}`,
-    workgroupName: WORKGROUPS[workgroup],
+    workgroupId: WORKGROUPS[workgroup].id,
+    workgroupName: WORKGROUPS[workgroup].name,
     isMine: false,
     status,
     targetDate: null,
@@ -55,7 +63,7 @@ function customTask(
   actionTitle: string,
   title: string,
   id: string,
-  workgroup: keyof typeof WORKGROUPS | null = null,
+  workgroup: { id: string, name: string } | null = null,
 ): ActionTask {
   return {
     id: `custom:${id}`,
@@ -64,8 +72,8 @@ function customTask(
     title,
     actionId,
     actionTitle,
-    workgroupId: workgroup && `demo-${workgroup}`,
-    workgroupName: workgroup && WORKGROUPS[workgroup],
+    workgroupId: workgroup && workgroup.id,
+    workgroupName: workgroup && workgroup.name,
     isMine: true,
     status: 'now',
     targetDate: null,
@@ -88,7 +96,7 @@ function createDemoTasks(): ActionTask[] {
     autoTask('jamboree', 'team', 'Team aufstellen', 'lead', 'now', null, {
       targetDate: '2027-01-30', progress: { current: 1, total: 4 }, progressLabel: '1 von 4 AKs',
     }),
-    customTask(ACTIONS.jamboree.id, ACTIONS.jamboree.title, 'Bus anfragen', 'demo-bus', 'material'),
+    customTask(ACTIONS.jamboree.id, ACTIONS.jamboree.title, 'Bus anfragen', 'demo-bus', WORKGROUPS.material),
     autoTask('pfingstlager', 'participants', 'Teilnehmendenzahl eintragen', 'lead', 'later', null, {
       isMine: true, targetDate: '2027-03-14',
     }),
@@ -210,8 +218,20 @@ export function useDemoInbox() {
     },
   }
 
-  function addCustomTask(actionId: string, actionTitle: string, title: string) {
-    tasks.value = [...tasks.value, customTask(actionId, actionTitle, title, `demo-${Date.now()}`)]
+  function addCustomTask(actionId: string, actionTitle: string, title: string, workgroup?: { id: string, name: string }) {
+    tasks.value = [...tasks.value, customTask(actionId, actionTitle, title, `demo-${Date.now()}`, workgroup)]
+  }
+
+  /** Verteilt die Aufgaben wie das Backend: nach Zuständigkeit, sonst an die AK-Leitung. */
+  function assignWorkgroups(actionId: string, workgroups: readonly { id: string, name: string, responsibility?: ActionWorkgroupResponsibility | null }[]) {
+    tasks.value = tasks.value.map((task) => {
+      if (task.actionId !== actionId) return task
+      const group = task.taskKey
+        ? workgroups.find(entry => entry.responsibility && RESPONSIBILITY_TASK_KEYS[entry.responsibility].includes(task.taskKey!))
+        : workgroups.find(entry => entry.id === task.workgroupId)
+      const next = group ?? (task.taskKey ? WORKGROUPS.lead : null)
+      return { ...task, workgroupId: next?.id ?? null, workgroupName: next?.name ?? null }
+    })
   }
 
   function setTaskDone(id: string, done: boolean) {
@@ -239,5 +259,5 @@ export function useDemoInbox() {
     tasks.value = tasks.value.toSpliced(index, 0, task)
   }
 
-  return { tasks, newsSource, addCustomTask, setTaskDone, removeTask, restoreTask }
+  return { tasks, newsSource, addCustomTask, assignWorkgroups, setTaskDone, removeTask, restoreTask }
 }

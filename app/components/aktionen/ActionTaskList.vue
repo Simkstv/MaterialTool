@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { Plus } from '@lucide/vue'
 import ActionTaskRow from '@/components/aktionen/ActionTaskRow.vue'
 import InboxGroup from '@/components/inbox/InboxGroup.vue'
@@ -8,11 +8,14 @@ import InboxStatus from '@/components/inbox/InboxStatus.vue'
 import TaskDoneSection from '@/components/inbox/TaskDoneSection.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import MobileModal from '@/components/common/MobileModal.vue'
 import { useActionTaskList } from '@/composables/useActionTaskList'
-import type { ActionTask } from '@/lib/actionTasks'
+import { splitActionTasks, type ActionTask } from '@/lib/actionTasks'
 
 const props = defineProps<{
   variant: InboxVariant
+  /** Nur die Aufgaben dieses AKs; neue Aufgaben gehören ihm */
+  workgroup?: { id: string, name: string, tasks: ActionTask[] }
 }>()
 
 const emit = defineEmits<{
@@ -20,7 +23,13 @@ const emit = defineEmits<{
   navigate: []
 }>()
 
-const { state, groups, openTask, reload, addTask, removeTask, setDone, setAutoDone, setAutomatic, setNotNeeded } = useActionTaskList()
+const { state, groups: allGroups, openTask, reload, addTask, removeTask, handleTaskDone, setAutomatic, setNotNeeded } = useActionTaskList()
+
+const groups = computed(() => {
+  if (!props.workgroup) return allGroups.value
+  const { open, done } = splitActionTasks(props.workgroup.tasks)
+  return { open: open.length > 0 ? [{ title: undefined, tasks: open }] : [], done }
+})
 
 const isAdding = ref(false)
 const draft = ref('')
@@ -29,10 +38,6 @@ const inputRef = ref<{ $el?: HTMLElement } | null>(null)
 function handleOpen(task: ActionTask) {
   emit('navigate')
   openTask(task)
-}
-
-function handleDone(task: ActionTask, done: boolean) {
-  void (task.taskKey ? setAutoDone(task.taskKey, done) : setDone(task, done))
 }
 
 function startAdding() {
@@ -54,7 +59,7 @@ function cancelAdding() {
 function submitDraft() {
   const title = draft.value.trim()
   cancelAdding()
-  if (title) void addTask(title)
+  if (title) void addTask(title, props.workgroup)
 }
 </script>
 
@@ -69,7 +74,7 @@ function submitDraft() {
   <div v-else class="flex flex-col gap-4">
     <InboxGroup
       v-for="section in groups.open"
-      :key="section.title"
+      :key="section.title ?? 'workgroup'"
       :variant="props.variant"
       :title="section.title"
       title-size="md"
@@ -80,14 +85,14 @@ function submitDraft() {
         :task="task"
         :variant="props.variant"
         @open="handleOpen(task)"
-        @update:done="handleDone(task, $event)"
+        @update:done="handleTaskDone(task, $event)"
         @remove="removeTask(task)"
         @automatic="setAutomatic(task)"
         @not-needed="setNotNeeded(task)"
       />
     </InboxGroup>
 
-    <form v-if="isAdding" @submit.prevent="submitDraft">
+    <form v-if="isAdding && props.variant === 'desktop'" @submit.prevent="submitDraft">
       <Input
         ref="inputRef"
         v-model="draft"
@@ -110,6 +115,26 @@ function submitDraft() {
       Aufgabe hinzufügen
     </Button>
 
+    <MobileModal v-if="props.variant === 'mobile'" v-model:open="isAdding" title="Aufgabe hinzufügen">
+      <form @submit.prevent="submitDraft">
+        <Input
+          ref="inputRef"
+          v-model="draft"
+          placeholder="Aufgabe eingeben …"
+          aria-label="Neue Aufgabe"
+          maxlength="200"
+        />
+      </form>
+      <template #footer>
+        <Button type="button" variant="secondary" class="flex-1" @click="cancelAdding">
+          Abbrechen
+        </Button>
+        <Button type="button" class="flex-1" :disabled="!draft.trim()" @click="submitDraft">
+          Hinzufügen
+        </Button>
+      </template>
+    </MobileModal>
+
     <TaskDoneSection
       v-if="groups.done.length > 0"
       :variant="props.variant"
@@ -122,7 +147,7 @@ function submitDraft() {
         :task="task"
         :variant="props.variant"
         @open="handleOpen(task)"
-        @update:done="handleDone(task, $event)"
+        @update:done="handleTaskDone(task, $event)"
         @remove="removeTask(task)"
         @automatic="setAutomatic(task)"
       />

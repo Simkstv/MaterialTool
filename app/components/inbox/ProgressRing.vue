@@ -5,8 +5,8 @@ import { cn } from '@/lib/utils'
 const props = withDefaults(defineProps<{
   current?: number
   total?: number
-  /** `sm` = 24 px ohne Inhalt, `md` = 36 px mit Icon */
-  size?: 'sm' | 'md'
+  /** `xs` = 20 px und `sm` = 24 px ohne Inhalt, `compact` = 28 px und `md` = 36 px mit Icon */
+  size?: 'xs' | 'sm' | 'compact' | 'md'
 }>(), {
   current: 0,
   total: 0,
@@ -14,7 +14,13 @@ const props = withDefaults(defineProps<{
 })
 
 const STROKE = 3
-const diameter = computed(() => props.size === 'sm' ? 24 : 36)
+const SIZES = {
+  xs: { diameter: 20, class: 'size-5' },
+  sm: { diameter: 24, class: 'size-6' },
+  compact: { diameter: 28, class: 'size-7' },
+  md: { diameter: 36, class: 'size-9' },
+} as const
+const diameter = computed(() => SIZES[props.size].diameter)
 const center = computed(() => diameter.value / 2)
 const radius = computed(() => center.value - STROKE / 2)
 const percent = computed(() =>
@@ -27,7 +33,7 @@ const percent = computed(() =>
   <span
     :class="cn(
       'relative flex shrink-0 items-center justify-center rounded-full bg-background text-foreground',
-      props.size === 'sm' ? 'size-6' : 'size-9',
+      SIZES[props.size].class,
     )"
     aria-hidden="true"
   >

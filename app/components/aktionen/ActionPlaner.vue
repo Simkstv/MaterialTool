@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, LoaderCircle, Pencil, Plus, Redo2, RefreshCw, Trash2, Undo2 } from '@lucide/vue'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, LoaderCircle, Pencil, Plus, Printer, Redo2, RefreshCw, Trash2, Undo2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -104,6 +104,10 @@ const timeTicks = [
 
 const route = useRoute()
 const router = useRouter()
+const emit = defineEmits<{
+  printRecipes: []
+}>()
+
 const { user } = useCurrentUser()
 const {
   days,
@@ -3171,6 +3175,15 @@ onBeforeUnmount(() => {
         >
           <Plus class="size-4" />
           Block hinzufügen
+        </Button>
+
+        <Button
+          variant="outline"
+          size="sm"
+          @click="emit('printRecipes')"
+        >
+          <Printer class="size-4" />
+          Rezepte drucken
         </Button>
 
         <TooltipProvider :delay-duration="300">

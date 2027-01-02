@@ -122,10 +122,10 @@ function createActionTaskList(options: ActionTaskListOptions) {
     }
   }
 
-  async function addTask(title: string) {
-    if (demoInbox) return demoInbox.addCustomTask(actionId.value, options.actionTitle.value, title)
+  async function addTask(title: string, workgroup?: { id: string, name: string }) {
+    if (demoInbox) return demoInbox.addCustomTask(actionId.value, options.actionTitle.value, title, workgroup)
     const created = await save(
-      (organizationId, id) => actionApi.createTask(organizationId, id, { title, isDone: false, dueDate: null }),
+      (organizationId, id) => actionApi.createTask(organizationId, id, { title, isDone: false, dueDate: null, ...(workgroup && { workgroupId: workgroup.id }) }),
       'Aufgabe konnte nicht erstellt werden.',
     )
     if (created) options.onTaskCreated?.()
@@ -182,6 +182,10 @@ function createActionTaskList(options: ActionTaskListOptions) {
     else undoActions.delete(task.id)
     if (demoInbox) return demoInbox.setTaskDone(task.id, done)
     await saveAutoStatus(taskKey, done ? 'done' : 'open')
+  }
+
+  function handleTaskDone(task: ActionTask, done: boolean) {
+    return task.taskKey ? setAutoDone(task.taskKey, done) : setDone(task, done)
   }
 
   /** Das System entscheidet wieder selbst, ob die Aufgabe erledigt ist. */
@@ -352,6 +356,7 @@ function createActionTaskList(options: ActionTaskListOptions) {
     removeTask,
     setDone,
     setAutoDone,
+    handleTaskDone,
     setAutomatic,
     setNotNeeded,
     dismissSuccess,

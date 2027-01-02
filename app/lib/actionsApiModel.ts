@@ -157,6 +157,8 @@ export interface ActionWorkgroupApiDto {
   name: string
   icon: string
   kind: ActionWorkgroupKind
+  /** Automatische Aufgaben, die der AK übernimmt */
+  responsibility: ActionWorkgroupResponsibility | null
   isProtected: boolean
   position: number
   revision: number
@@ -286,6 +288,8 @@ export interface ActionWorkgroupWritePayload {
   name: string
   icon: string
   kind?: ActionWorkgroupKind
+  /** Fehlt das Feld, entscheidet das Backend anhand des Namens; `null` entfernt die Zuständigkeit. */
+  responsibility?: ActionWorkgroupResponsibility | null
   memberIds?: string[]
   position?: number
   revision?: number
@@ -296,6 +300,7 @@ export interface ActionTaskWritePayload {
   isDone?: boolean
   dueDate?: string | null
   assignedUserId?: string | null
+  workgroupId?: string | null
   position?: number
   revision?: number
 }
@@ -366,6 +371,7 @@ const colorSet = new Set<string>(ACTION_API_COLORS)
 const iconSet = new Set<string>(ACTION_API_ICONS)
 const moduleSet = new Set<string>(ACTION_API_MODULES)
 const workgroupKindSet = new Set<string>(WORKGROUP_API_KINDS)
+const workgroupResponsibilitySet = new Set<string>(['kitchen', 'program', 'material'])
 const attachmentTypeSet = new Set<string>(ALLOWED_ATTACHMENT_CONTENT_TYPES)
 
 export class InvalidActionResponseError extends Error {
@@ -622,6 +628,7 @@ export function mapActionWorkgroup(
     name: asString(row.name),
     icon: asString(row.icon),
     kind: kind as ActionWorkgroupKind,
+    responsibility: workgroupResponsibilitySet.has(asString(row.responsibility ?? '')) ? row.responsibility as ActionWorkgroupResponsibility : null,
     isProtected: row.isProtected,
     position: asUint(row.position, true),
     revision: asUint(row.revision, false),
