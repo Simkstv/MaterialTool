@@ -22,6 +22,10 @@ using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Ohne eigene Angabe genügen kleine Anfragen. Endpunkte mit Fotos, Dateien oder
+// großen Formularen heben die Grenze mit [RequestSizeLimit] an.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
+
 // --------------------------------------------------
 // Database
 // --------------------------------------------------
@@ -240,28 +244,42 @@ builder.Services.AddRateLimiter(options =>
   options.AddPolicy("login", context => PerClient(context, 30));
   options.AddPolicy("signup", context => PerClient(context, 10));
 
-  static RateLimitPartition<string> PerClient(HttpContext context, int permitLimit)
+  // Gilt zusätzlich für jede Anfrage. Angemeldete zählen je Konto, damit sich
+  // mehrere Personen hinter einem gemeinsamen Anschluss nicht gegenseitig sperren.
+  var requestsPerMinute = builder.Configuration.GetValue("RateLimiting:RequestsPerMinute", 600);
+  options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { Length: > 0 } user
+      ? PerMinute($"user:{user}", requestsPerMinute)
+      : PerClient(context, requestsPerMinute, requestsPerMinute * 4));
+
+  static RateLimitPartition<string> PerClient(HttpContext context, int permitLimit, int sharedLimit = 120)
   {
     var client = ClientAddress.Key(context.Connection.RemoteIpAddress);
 
-    return RateLimitPartition.GetFixedWindowLimiter(
-      client,
+    // Ohne übermittelte Client-IP teilen sich alle diese Grenze.
+    return PerMinute(client, client == ClientAddress.Unknown ? sharedLimit : permitLimit);
+  }
+
+  static RateLimitPartition<string> PerMinute(string key, int permitLimit) =>
+    RateLimitPartition.GetFixedWindowLimiter(
+      key,
       _ => new FixedWindowRateLimiterOptions
       {
-        // Ohne übermittelte Client-IP teilen sich alle diese Grenze.
-        PermitLimit = client == ClientAddress.Unknown ? 120 : permitLimit,
+        PermitLimit = permitLimit,
         Window = TimeSpan.FromMinutes(1),
         QueueLimit = 0
       }
     );
-  }
 });
 
 // --------------------------------------------------
 // Controllers
 // --------------------------------------------------
 
-builder.Services.AddControllers(options => options.Filters.Add<OrganizationAccessFilter>());
+builder.Services
+  .AddControllers(options => options.Filters.Add<OrganizationAccessFilter>())
+  // Meldungen des JSON-Lesers nennen sonst interne Klassennamen.
+  .AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
 
 // --------------------------------------------------
 // OpenAPI
@@ -283,6 +301,9 @@ builder.Services.AddProblemDetails(options =>
     context.ProblemDetails.Extensions["traceId"] =
       Activity.Current?.Id
       ?? context.HttpContext.TraceIdentifier;
+
+    if (context.ProblemDetails.Status == StatusCodes.Status429TooManyRequests)
+      context.ProblemDetails.Detail ??= "Zu viele Anfragen. Bitte warte kurz und versuche es erneut.";
   };
 });
 
@@ -296,8 +317,8 @@ builder.Services.AddCors(options =>
   {
     policy
       .WithOrigins(allowedOrigins.ToArray())
-      .AllowAnyHeader()
-      .AllowAnyMethod();
+      .WithHeaders("Content-Type", "X-Client-Id")
+      .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE");
   });
 });
 
@@ -362,16 +383,12 @@ app.Use(async (context, next) =>
 });
 
 // --------------------------------------------------
-// Rate Limiting Middleware
+// Authentication, Rate Limiting and Authorization Middleware
 // --------------------------------------------------
 
-app.UseRateLimiter();
-
-// --------------------------------------------------
-// Authentication and Authorization Middleware
-// --------------------------------------------------
-
+// Die Anfragegrenze zählt Angemeldete je Konto und braucht deshalb die Anmeldung.
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // --------------------------------------------------

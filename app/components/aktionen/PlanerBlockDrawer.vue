@@ -84,7 +84,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { getMaterialCategoryIcon } from '@/lib/actionMaterialList'
-import { formatFileSize, formatMinutes } from '@/lib/format'
+import { formatMinutes } from '@/lib/format'
 import { fileToBase64, inferAttachmentMimeType, MAX_PLANNER_ATTACHMENT_BYTES } from '@/lib/actionPlannerModel'
 import { resolveIngredientCategoryIcon } from '@/lib/ingredientCategories'
 import { needsSpaceBeforeSegment, scaleIngredientAmount, splitStepTextMetrics } from '@/lib/recipeFormatting'
@@ -94,6 +94,7 @@ import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vu
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
+import { usePendingPlanerAttachments } from '@/composables/usePendingPlanerAttachments'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   PLANER_BLOCK_TYPES,
@@ -313,7 +314,8 @@ const filledMaterialsCount = computed(() =>
   (draft.value?.materials ?? []).filter(m => m.name.trim().length > 0).length,
 )
 
-const createdObjectUrls = new Set<string>()
+/** Offener Anlege-Entwurf: Wird er verworfen, werden seine Objekt-URLs freigegeben. */
+let hasUnsavedCreateDraft = false
 let emitUpdateTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearEmitUpdateTimer() {
@@ -506,10 +508,6 @@ onBeforeUnmount(() => {
   disconnectLayoutObserver()
   flushEmitUpdate()
   clearSaveFeedbackTimer()
-  for (const url of createdObjectUrls) {
-    URL.revokeObjectURL(url)
-  }
-  createdObjectUrls.clear()
 })
 
 watch(
@@ -538,13 +536,18 @@ watch(
   ([isOpen, blockId], prev) => {
     if (prev && isOpen !== prev[0] && !isOpen) {
       flushEmitUpdate()
+      if (hasUnsavedCreateDraft) releaseAttachments(draft.value?.attachments ?? [])
+      hasUnsavedCreateDraft = false
+      startAttachmentSession()
     }
     if (!isOpen || !props.block) return
     if (prev && isOpen === prev[0] && blockId === prev[1]) return
     if (prev && blockId !== prev[1]) {
       flushEmitUpdate()
     }
+    startAttachmentSession()
     hydrateDraftFromBlock(props.block)
+    hasUnsavedCreateDraft = isCreateMode.value
     isLocalDirty.value = false
     const isMeal = props.block.type === 'Essen'
     const defaultTab = isMeal ? 'recipe' : 'overview'
@@ -655,7 +658,8 @@ function handleRecreateFromDeleted() {
 }
 
 function handleCreate() {
-  if (!draft.value) return
+  if (!open.value || !draft.value || isPreparingAttachments.value) return
+  hasUnsavedCreateDraft = false
   clearEmitUpdateTimer()
   clearSaveFeedbackTimer()
   emit('create', cloneDraftSnapshot(draft.value, draft.value.title.trim() || 'Neuer Block'))
@@ -745,22 +749,23 @@ const {
 })
 
 // ── Attachments helpers ─────────────────────────────────
-function handleFilesRejected(files: File[]) {
-  const names = files.map(f => f.name).join(', ')
-  toast.error(
-    files.length === 1
-      ? `„${names}“ ist größer als 5 MB und wurde nicht hochgeladen.`
-      : `Diese Dateien überschreiten das Limit von 5 MB: ${names}`,
-  )
-}
+const {
+  isPreparing: isPreparingAttachments,
+  startSession: startAttachmentSession,
+  addFiles: addPendingFiles,
+  addLink: addPendingLink,
+  remove: removePendingAttachment,
+  rejectFiles: handleFilesRejected,
+  release: releaseAttachments,
+} = usePendingPlanerAttachments({
+  read: () => draft.value?.attachments ?? [],
+  write: (attachments) => { if (draft.value) draft.value.attachments = attachments },
+  uploadedBy: () => props.currentUserName,
+})
 
 async function addFiles(files: File[]) {
   if (!draft.value) return
-  if (props.live) {
-    if (isCreateMode.value) {
-      toast.info('Bitte lege den Block zuerst an, um Anhänge hinzuzufügen.')
-      return
-    }
+  if (props.live && !isCreateMode.value) {
     if (!props.uploadFileAttachment) {
       toast.error('Anhang-Upload ist derzeit nicht verfügbar.')
       return
@@ -801,36 +806,13 @@ async function addFiles(files: File[]) {
     return
   }
 
-  const next = [...(draft.value.attachments ?? [])]
-  for (const rawFile of files) {
-    const file = rawFile.type.startsWith('image/')
-      ? await compressImageToWebP(rawFile, IMAGE_COMPRESSION_PRESETS.attachment)
-      : rawFile
-    if (file.size > MAX_FILE_SIZE_BYTES) continue
-    const ext = file.name.split('.').pop() ?? 'dat'
-    const url = URL.createObjectURL(file)
-    createdObjectUrls.add(url)
-    next.push({
-      id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      name: file.name,
-      ext,
-      sizeLabel: formatFileSize(file.size),
-      uploadedBy: props.currentUserName,
-      url,
-      isObjectUrl: true,
-    })
-  }
-  draft.value.attachments = next
+  await addPendingFiles(files)
   emitUpdate()
 }
 
 async function addLinkAttachment(attachment: PlanerAttachment) {
   if (!draft.value) return
-  if (props.live) {
-    if (isCreateMode.value) {
-      toast.info('Bitte lege den Block zuerst an, um Links hinzuzufügen.')
-      return
-    }
+  if (props.live && !isCreateMode.value) {
     if (!props.createLinkAttachment) {
       toast.error('Links können derzeit nicht gespeichert werden.')
       return
@@ -856,7 +838,7 @@ async function addLinkAttachment(attachment: PlanerAttachment) {
     return
   }
 
-  draft.value.attachments = [...(draft.value.attachments ?? []), attachment]
+  addPendingLink(attachment)
   emitUpdate()
 }
 
@@ -873,11 +855,7 @@ async function removeAttachment(id: string) {
     return
   }
 
-  if (target.isObjectUrl && target.url) {
-    URL.revokeObjectURL(target.url)
-    createdObjectUrls.delete(target.url)
-  }
-  draft.value.attachments = (draft.value.attachments ?? []).filter(a => a.id !== id)
+  removePendingAttachment(id)
   emitUpdate()
 }
 
@@ -1441,6 +1419,7 @@ function confirmDelete() {
                 type="button"
                 size="sm"
                 class="hidden md:inline-flex"
+                :disabled="isPreparingAttachments"
                 @click="handleCreate"
               >
                 Erstellen
@@ -1825,7 +1804,7 @@ function confirmDelete() {
                 :accepted-files="ACCEPTED_FILES"
                 :max-file-size-bytes="MAX_FILE_SIZE_BYTES"
                 :uploaded-by="props.currentUserName"
-                :is-uploading="isUploadingAttachment"
+                :is-uploading="isUploadingAttachment || isPreparingAttachments"
                 @add-files="addFiles"
                 @files-rejected="handleFilesRejected"
                 @add-link="addLinkAttachment"
@@ -2230,6 +2209,7 @@ function confirmDelete() {
           <Button
             type="button"
             class="pointer-events-auto h-14 gap-2 rounded-2xl px-5 shadow-[0_10px_28px_-4px_rgb(0_0_0/0.22),0_2px_10px_-2px_rgb(0_0_0/0.1)] transition-all duration-200 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100"
+            :disabled="isPreparingAttachments"
             @click="handleCreate"
           >
             <Check class="size-5 shrink-0" />

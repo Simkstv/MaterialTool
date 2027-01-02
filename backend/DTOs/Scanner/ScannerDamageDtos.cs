@@ -227,8 +227,11 @@ public static class ScannerDamageValidation
     return result;
   }
 
-  public static ValidatedDamagePhoto ValidatePhoto(DamagePhotoUploadRequest photo)
+  public static ValidatedDamagePhoto ValidatePhoto(DamagePhotoUploadRequest? photo)
   {
+    if (photo is null)
+      throw new AppException(400, "INVALID_PHOTO_DATA", "Die Fotodaten fehlen.");
+
     var contentType = photo.ContentType?.Trim().ToLowerInvariant();
     if (string.IsNullOrEmpty(contentType) || !AllowedPhotoMimeTypes.Contains(contentType))
       throw new AppException(400, "INVALID_PHOTO_TYPE", "Nur JPEG-, PNG- und WebP-Fotos sind erlaubt.");

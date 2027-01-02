@@ -45,6 +45,9 @@ export interface PlanerAttachment {
   isObjectUrl?: boolean
   kind?: PlanerAttachmentKind
   thumbnailUrl?: string
+  /** Noch nicht hochgeladen: wird erst nach dem Anlegen des Blocks gespeichert. */
+  pending?: boolean
+  file?: File
 }
 
 const props = withDefaults(defineProps<{

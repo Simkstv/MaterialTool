@@ -521,7 +521,9 @@ export function useActionPlaner(explicitActionId?: string) {
         ctx.actionId,
         blockId,
       )
-      patchBlockAttachmentsAndRevision(blockId, result.blockRevision, prev => [...prev, uiAttachment])
+      patchBlockAttachmentsAndRevision(blockId, result.blockRevision, prev =>
+        // Das Live-Ereignis zum selben Upload kann schon eingetroffen sein.
+        prev.some(item => item.id === uiAttachment.id) ? prev : [...prev, uiAttachment])
       return { attachment: uiAttachment, blockRevision: result.blockRevision }
     })
   }
@@ -539,7 +541,9 @@ export function useActionPlaner(explicitActionId?: string) {
         ctx.actionId,
         blockId,
       )
-      patchBlockAttachmentsAndRevision(blockId, result.blockRevision, prev => [...prev, uiAttachment])
+      patchBlockAttachmentsAndRevision(blockId, result.blockRevision, prev =>
+        // Das Live-Ereignis zum selben Upload kann schon eingetroffen sein.
+        prev.some(item => item.id === uiAttachment.id) ? prev : [...prev, uiAttachment])
       return { attachment: uiAttachment, blockRevision: result.blockRevision }
     })
   }

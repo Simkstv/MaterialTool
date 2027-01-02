@@ -11,11 +11,14 @@ import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import {
+  fileToBase64,
+  inferAttachmentMimeType,
   isUnsignedBigIntId,
   type PlannerBlockWritePayload,
   type PlannerCustomMaterialWriteItem,
 } from '@/lib/actionPlannerModel'
 import { formatMinutes } from '@/lib/format'
+import { addOwnRevision, releaseAttachmentUrls, uploadPendingAttachments } from '@/lib/plannerPendingAttachments'
 import {
   Popover,
   PopoverContent,
@@ -1239,18 +1242,94 @@ function openCreateDrawer(dayId: string, startMinutes: number, endMinutes: numbe
   }
 }
 
+/** Lädt Anhänge an einen schon gespeicherten Block. Ein neuer Versuch betrifft nur die fehlgeschlagenen. */
+async function uploadPendingToBlock(blockId: string, attachments: PlanerBlockAttachment[], contextAtCreate: string | null) {
+  const toastId = toast.loading(attachments.length === 1 ? 'Anhang wird hochgeladen …' : 'Anhänge werden hochgeladen …')
+  const result = await uploadPendingAttachments(attachments, async (attachment) => {
+    if (contextKey.value !== contextAtCreate) return { status: 'stale' }
+    const file = attachment.file
+    const outcome = file
+      ? await uploadBlockAttachment(blockId, {
+          fileName: file.name,
+          contentType: inferAttachmentMimeType(file),
+          contentBase64: await fileToBase64(file),
+        })
+      : await createBlockLinkAttachment(blockId, {
+          url: attachment.url ?? '',
+          title: attachment.name,
+          thumbnailUrl: attachment.thumbnailUrl ?? null,
+        })
+    if (outcome.status === 'success' && outcome.data) {
+      addOwnRevision(liveUndoStack.value, blockId, outcome.data.blockRevision)
+    }
+    return outcome
+  })
+  toast.dismiss(toastId)
+
+  const names = (list: PlanerBlockAttachment[]) => list.map(item => `„${item.name}“`).join(', ')
+  if (result.aborted.length > 0) {
+    toast.error('Der Block ist gespeichert, der Upload wurde aber durch den Wechsel der Ansicht abgebrochen.', {
+      description: `Bitte prüfe im Block: ${names([...result.failed, ...result.aborted])}`,
+      duration: Infinity,
+      closeButton: true,
+    })
+    return
+  }
+  if (result.failed.length === 0) return
+  toast.error('Der Block ist gespeichert, aber nicht alle Anhänge.', {
+    description: [`Nicht hochgeladen: ${names(result.failed)}.`, result.error].filter(Boolean).join(' '),
+    duration: Infinity,
+    closeButton: true,
+    action: {
+      label: 'Erneut versuchen',
+      onClick: () => void uploadPendingToBlock(blockId, result.failed, contextAtCreate),
+    },
+  })
+}
+
+function openCreateDraft(draft: PlanerDrawerBlock) {
+  editDrawerBlockId.value = null
+  editDrawerCreateBlock.value = draft
+  editDrawerOpen.value = true
+  void loadAvailability()
+}
+
+/** Einziger Weg, im Live-Modus einen Block aus Modal oder Drawer anzulegen. */
+async function createLiveBlock(draft: PlanerDrawerBlock) {
+  const contextAtCreate = contextKey.value
+  const pending = (draft.attachments ?? []).filter(attachment => attachment.pending)
+  const outcome = await createBlock(buildWritePayload(draft))
+  if (outcome.status === 'error') {
+    const message = outcome.error ?? 'Block konnte nicht erstellt werden.'
+    await nextTick()
+    if (pending.length === 0) {
+      toast.error(message)
+    }
+    else if (editDrawerOpen.value || editModalOpen.value) {
+      toast.error(message, {
+        duration: Infinity,
+        closeButton: true,
+        action: { label: 'Eingaben öffnen', onClick: () => openCreateDraft(draft) },
+      })
+    }
+    else {
+      toast.error(message)
+      openCreateDraft(draft)
+    }
+    return
+  }
+  // Ab hier zählen nur noch die Dateien selbst, die Vorschau ist geschlossen.
+  releaseAttachmentUrls(pending)
+  if (outcome.status === 'success' && outcome.data) {
+    pushLiveUndo({ kind: 'create', blockId: outcome.data.id, revision: outcome.data.revision ?? 1 })
+    void refreshAvailability()
+    if (pending.length > 0) await uploadPendingToBlock(outcome.data.id, pending, contextAtCreate)
+  }
+}
+
 async function handleCreateDrawerBlock(payload: PlanerDrawerBlock) {
   if (isLiveMode.value) {
-    const writePayload = buildWritePayload(payload)
-    const outcome = await createBlock(writePayload)
-    if (outcome.status === 'error') {
-      toast.error(outcome.error ?? 'Block konnte nicht erstellt werden.')
-      return
-    }
-    if (outcome.status === 'success' && outcome.data) {
-      pushLiveUndo({ kind: 'create', blockId: outcome.data.id, revision: outcome.data.revision ?? 1 })
-      void refreshAvailability()
-    }
+    await createLiveBlock(payload)
     return
   }
 
@@ -1428,27 +1507,12 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       return
     }
 
-    const writePayload = buildWritePayload({
-      dayId: payload.dayId,
-      title: payload.title,
-      startMinutes: payload.startMinutes,
-      endMinutes: payload.endMinutes,
-      type: payload.type,
-      people: payload.people,
-      peopleUserIds: payload.peopleUserIds,
+    await createLiveBlock({
+      ...payload,
+      id: '__create_drawer__',
       recipeId: modalRecipeIds[0],
       recipeIds: modalRecipeIds,
-      noRecipe: payload.noRecipe,
     })
-    const outcome = await createBlock(writePayload)
-    if (outcome.status === 'error') {
-      toast.error(outcome.error ?? 'Block konnte nicht erstellt werden.')
-      return
-    }
-    if (outcome.status === 'success' && outcome.data) {
-      pushLiveUndo({ kind: 'create', blockId: outcome.data.id, revision: outcome.data.revision ?? 1 })
-      void refreshAvailability()
-    }
     return
   }
 
@@ -1489,6 +1553,7 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       recipeName: payload.recipeName,
       recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
       noRecipe: payload.noRecipe,
+      attachments: payload.attachments,
     },
   ])
 }
@@ -1524,7 +1589,7 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
       recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : [],
       noRecipe: payload.noRecipe,
       notesHtml: '',
-      attachments: [],
+      attachments: payload.attachments ?? [],
       materials: [],
     }
     editDrawerOpen.value = true
@@ -1570,6 +1635,7 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
         recipeName: payload.recipeName,
         recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
         noRecipe: payload.noRecipe,
+        attachments: payload.attachments,
       },
     ])
   }
@@ -3671,6 +3737,7 @@ onBeforeUnmount(() => {
       :anchor-rect="editAnchorRect"
       :days="days"
       :people="mappedPeopleOptions"
+      :current-user-name="currentUserName"
       @save="handleSaveModalBlock"
       @delete="handleDeleteModalBlock"
       @more-options="handleMoreOptionsFromModal"

@@ -31,9 +31,11 @@ import {
   TabsTrigger,
 } from '@/components/ui/tabs'
 import { type PlanerBlockType } from './PlanerBlock.vue'
+import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
+import { usePendingPlanerAttachments } from '@/composables/usePendingPlanerAttachments'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
 import {
   resolvePersonFromOptions,
@@ -58,6 +60,8 @@ export interface PlanerModalBlock {
   recipeName?: string
   recipeIds?: string[]
   noRecipe?: boolean
+  /** Nur beim Anlegen: noch nicht hochgeladene Anhänge. */
+  attachments?: PlanerAttachment[]
 }
 
 export interface PlanerAnchorRect {
@@ -72,8 +76,10 @@ const props = withDefaults(defineProps<{
   anchorRect: PlanerAnchorRect | null
   days: PlanerDayOption[]
   people?: PersonOption[]
+  currentUserName?: string
 }>(), {
   people: () => [],
+  currentUserName: '',
 })
 
 const open = defineModel<boolean>('open', { default: false })
@@ -130,6 +136,23 @@ const form = reactive({
   peopleUserIds: [] as string[],
   recipeIds: [] as string[],
   noRecipe: false,
+  attachments: [] as PlanerAttachment[],
+})
+
+/** Offener Anlege-Entwurf: Wird er verworfen, werden seine Objekt-URLs freigegeben. */
+let hasUnsavedCreateDraft = false
+const {
+  isPreparing: isPreparingAttachments,
+  startSession: startAttachmentSession,
+  addFiles,
+  addLink,
+  remove: removeAttachment,
+  rejectFiles,
+  release: releaseAttachments,
+} = usePendingPlanerAttachments({
+  read: () => form.attachments,
+  write: (attachments) => { form.attachments = attachments },
+  uploadedBy: () => props.currentUserName,
 })
 
 const dayPickerOpen = ref(false)
@@ -199,7 +222,12 @@ const {
 watch(
   () => [open.value, props.block] as const,
   ([isOpen, block]) => {
+    startAttachmentSession()
+    if (hasUnsavedCreateDraft) releaseAttachments(form.attachments)
+    hasUnsavedCreateDraft = false
     if (!isOpen || !block) return
+    hasUnsavedCreateDraft = !block.id
+    form.attachments = [...(block.attachments ?? [])]
     form.id = block.id
     form.title = block.title
     form.type = block.type
@@ -274,15 +302,20 @@ function buildPayload(useFallbackTitle = true): PlanerModalBlock {
     recipeName: recipeNames.length > 0 ? recipeNames.join(', ') : undefined,
     recipeIds,
     noRecipe: isFood && recipeIds.length === 0 && form.noRecipe,
+    attachments: [...form.attachments],
   }
 }
 
 function save() {
+  if (!open.value || isPreparingAttachments.value) return
+  hasUnsavedCreateDraft = false
   emit('save', buildPayload(true))
   open.value = false
 }
 
 function openMoreOptions() {
+  if (!open.value || isPreparingAttachments.value) return
+  hasUnsavedCreateDraft = false
   emit('moreOptions', buildPayload(false))
   open.value = false
 }
@@ -522,6 +555,19 @@ function removeBlock() {
             </div>
           </div>
         </template>
+
+        <template v-if="!form.id">
+          <Separator />
+          <PlanerAttachments
+            :attachments="form.attachments"
+            :uploaded-by="props.currentUserName"
+            :is-uploading="isPreparingAttachments"
+            @add-files="addFiles"
+            @files-rejected="rejectFiles"
+            @add-link="addLink"
+            @remove="removeAttachment"
+          />
+        </template>
       </div>
 
       <!-- Footer -->
@@ -542,12 +588,14 @@ function removeBlock() {
           <Button
             type="button"
             variant="ghost"
+            :disabled="isPreparingAttachments"
             @click="openMoreOptions"
           >
             Weitere Optionen
           </Button>
           <Button
             type="button"
+            :disabled="isPreparingAttachments"
             @click="save"
           >
             Speichern

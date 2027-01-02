@@ -41,6 +41,9 @@
     "esbuild@0.28.2": true
   },
   "overrides": {
+    "@vercel/nft": {
+      "glob": "15.0.21"
+    },
     "@mapbox/node-pre-gyp": {
       "tar": "8.2.3"
     },

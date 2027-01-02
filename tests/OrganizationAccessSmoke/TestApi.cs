@@ -5,6 +5,9 @@ using Backend.Models;
 using Backend.Services;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -20,7 +23,7 @@ internal sealed class TestApi : IAsyncDisposable
   // Meldung eines absichtlich ausgelösten Datenbankfehlers; nur er fehlt in der Ausgabe.
   public const string ExpectedError = "smoke: erwarteter Fehler";
 
-  private const string Password = "Test-Passwort-2027!";
+  public const string Password = "Test-Passwort-2027!";
   // HTTPS, weil das Sitzungscookie außerhalb der Entwicklung „Secure“ ist.
   private static readonly Uri Origin = new("https://localhost");
   private static readonly string PasswordHash =
@@ -29,12 +32,13 @@ internal sealed class TestApi : IAsyncDisposable
   private readonly string connectionString;
   private readonly WebApplicationFactory<Program> factory;
 
-  public TestApi(string connectionString)
+  // Abweichende Einstellungen für einzelne Bereiche, etwa niedrige Anfragegrenzen.
+  public TestApi(string connectionString, params (string Key, string Value)[] settings)
   {
     this.connectionString = connectionString;
     // Mvc.Testing sucht sein Manifest im Arbeitsverzeichnis.
     Directory.SetCurrentDirectory(AppContext.BaseDirectory);
-    factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host => host
+    factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host => Apply(host, settings)
       .UseEnvironment("Production")
       .UseSetting("ConnectionStrings:MaterialTool", connectionString)
       .UseSetting("Auth:AllowedOrigin", Origin.GetLeftPart(UriPartial.Authority))
@@ -48,6 +52,14 @@ internal sealed class TestApi : IAsyncDisposable
         services.AddSingleton<ILogger<GlobalExceptionHandler>, ExpectedErrorFilter<GlobalExceptionHandler>>();
         services.AddSingleton<ILogger<ClientIpRetentionService>, ExpectedErrorFilter<ClientIpRetentionService>>();
       }));
+  }
+
+  private static IWebHostBuilder Apply(IWebHostBuilder host, (string Key, string Value)[] settings)
+  {
+    // Die Prüfungen stellen mehr Anfragen, als ein Mensch je Minute schafft.
+    host.UseSetting("RateLimiting:RequestsPerMinute", "1000000");
+    foreach (var (key, value) in settings) host.UseSetting(key, value);
+    return host;
   }
 
   public IServiceProvider Services => factory.Services;
@@ -83,6 +95,17 @@ internal sealed class TestApi : IAsyncDisposable
       """, ("@org", organization));
     await InsertAsync("INSERT INTO organization_member_roles (organization_id, user_id, role_id) VALUES (@org, @user, @role)",
       ("@org", organization), ("@user", user), ("@role", role));
+  }
+
+  // Größengrenzen je Anfrage kennt nur der echte Webserver, nicht der TestServer.
+  // Muss vor der ersten Anfrage stehen.
+  public HttpClient StartWebServer()
+  {
+    factory.UseKestrel(0);
+    factory.StartServer();
+    var address = factory.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses.First();
+    // Ohne Cookiespeicher: Das „Secure“-Cookie der Sitzung ginge über HTTP sonst nicht mit.
+    return new HttpClient(new SocketsHttpHandler { UseCookies = false }) { BaseAddress = new Uri(address) };
   }
 
   public HttpClient CreateClient() =>
@@ -146,6 +169,9 @@ internal sealed class ExpectedErrorFilter<T>(ILoggerFactory factory) : ILogger<T
 // Eine Anmeldung mit eigenem Cookiespeicher.
 internal sealed class ApiSession(HttpClient client)
 {
+  // Für Prüfungen der Kopfzeilen und des Rohinhalts.
+  public HttpClient Client => client;
+
   public Task<ApiResponse> GetAsync(string path) => SendAsync(HttpMethod.Get, path);
   public Task<ApiResponse> PostAsync(string path, object body) => SendAsync(HttpMethod.Post, path, body);
   public Task<ApiResponse> DeleteAsync(string path) => SendAsync(HttpMethod.Delete, path);
