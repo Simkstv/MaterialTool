@@ -39,9 +39,9 @@ import {
   ContextMenuShortcut,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import AppModal from '@/components/common/AppModal.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
+import MobileFab from '@/components/common/MobileFab.vue'
+import MobileModal from '@/components/common/MobileModal.vue'
 import { PLANER_TIME_BOUNDS, resolvePeopleUserIds } from './planerConfig'
 import PlanerDayStatus from './PlanerDayStatus.vue'
 import PlanerBlock, {
@@ -3315,24 +3315,34 @@ onBeforeUnmount(() => {
       <!-- Gepinnter Tageskopf (kompakt direkt unter der fixierten TabNav) -->
       <div
         v-if="activeMobileDay"
-        class="flex h-9 shrink-0 items-center justify-between border-b border-border bg-background px-5"
+        class="flex h-12 shrink-0 items-center justify-between border-b border-border bg-background pr-1 pl-2"
       >
-        <div class="flex items-center gap-1">
-          <span class="text-sm font-semibold leading-5 text-foreground">
-            {{ activeMobileDay.label }}
+        <Button
+          type="button"
+          variant="ghost"
+          class="min-w-0 shrink gap-1 font-semibold"
+          :aria-label="`Lagertag wählen, aktuell ${activeMobileDay.label}, ${activeMobileDay.date}`"
+          aria-haspopup="dialog"
+          :aria-expanded="mobileDayPickerOpen"
+          @click="mobileDayPickerOpen = true"
+        >
+          <span class="truncate">{{ activeMobileDay.label }}, {{ activeMobileDay.date }}</span>
+          <ChevronDown />
+        </Button>
+        <div class="flex shrink-0 items-center">
+          <span class="text-xs leading-4 text-muted-foreground">
+            Tag {{ activeMobileDay.dayNumber }}
           </span>
           <PlanerDayStatus
-            :day-label="activeMobileDay.label"
+            :day-label="`${activeMobileDay.label}, ${activeMobileDay.date}`"
             :done="finishedDays.has(activeMobileDay.id)"
+            show-label
             @update:done="handleDayDone(activeMobileDay.id, $event)"
           />
         </div>
-        <span class="text-xs font-normal leading-4 text-muted-foreground">
-          Tag {{ activeMobileDay.dayNumber }} · {{ activeMobileDay.date }}
-        </span>
       </div>
 
-      <!-- Vertikal scrollbare Timeline (gleitet unter Pagination & Bottom Nav) -->
+      <!-- Vertikal scrollbare Timeline (unten bleibt Platz für den Plus-Knopf) -->
       <div
         ref="mobileVerticalScrollRef"
         class="min-h-0 flex-1 overflow-y-auto scrollbar-hidden"
@@ -3425,45 +3435,26 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Floating Tages-Toolbar + FAB (M3 Expressive style) -->
-      <FloatingToolbar
-        aria-label="Lagertag wechseln"
-        position="fixed"
-        visibility-class="md:hidden"
-        :fab-icon="Plus"
-        fab-label="Block hinzufügen"
-        @fab-click="openCreateModal"
+      <MobileFab
+        label="Block hinzufügen"
+        class="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 md:hidden"
+        @click="openCreateModal"
       >
-        <Button
-          v-if="activeMobileDay"
-          type="button"
-          variant="ghost"
-          roundness="rounded"
-          :aria-label="`Lagertag wählen, aktuell ${activeMobileDay.label}, ${activeMobileDay.date}`"
-          :aria-expanded="mobileDayPickerOpen"
-          class="px-4"
-          @click="mobileDayPickerOpen = true"
-        >
-          <span>{{ activeMobileDay.shortLabel }}, {{ activeMobileDay.date }}</span>
-          <ChevronDown class="size-4 shrink-0 opacity-80" />
-        </Button>
-      </FloatingToolbar>
+        <Plus />
+      </MobileFab>
 
-      <AppModal
+      <MobileModal
         v-model:open="mobileDayPickerOpen"
         title="Lagertag wählen"
         :description="`${days.length} Tage insgesamt`"
-        size="sm"
-        :show-footer="false"
-        content-class="p-0 md:p-0"
       >
-        <div class="flex max-h-[60dvh] flex-col gap-1 overflow-y-auto p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <div class="-mx-2 flex flex-col gap-1">
           <button
             v-for="(day, index) in days"
             :key="day.id"
             type="button"
             :aria-current="mobileDayIndex === index ? 'date' : undefined"
-            class="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             :class="mobileDayIndex === index
               ? 'bg-secondary text-foreground'
               : 'text-foreground hover:bg-muted/70 active:bg-muted'"
@@ -3485,7 +3476,7 @@ onBeforeUnmount(() => {
                   </p>
                   <PlanerDayStatus
                     v-if="finishedDays.has(day.id)"
-                    :day-label="day.label"
+                    :day-label="`${day.label}, ${day.date}`"
                     done
                     readonly
                   />
@@ -3507,7 +3498,7 @@ onBeforeUnmount(() => {
             </div>
           </button>
         </div>
-      </AppModal>
+      </MobileModal>
     </div>
 
     <!-- Desktop: Zeitachse und Lagertage -->
@@ -3547,7 +3538,7 @@ onBeforeUnmount(() => {
                   {{ day.label }}
                 </span>
                 <PlanerDayStatus
-                  :day-label="day.label"
+                  :day-label="`${day.label}, ${day.date}`"
                   :done="finishedDays.has(day.id)"
                   @update:done="handleDayDone(day.id, $event)"
                 />
