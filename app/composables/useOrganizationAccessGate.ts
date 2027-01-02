@@ -1,4 +1,5 @@
-import { computed, inject, onBeforeUnmount, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
+import { computed, inject, markRaw, onBeforeUnmount, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
+import type { AccessOwner } from '@/composables/useOrganizationAccess'
 import type { AccessOrganization } from '@/lib/organizationAccess'
 
 const accessibleKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('organization-accessible')
@@ -44,14 +45,15 @@ export function useAccessibleDialog(open: Ref<boolean>) {
 
 /**
  * Verbirgt offene Dialoge ohne Zugriff, ohne sie abzubauen: Auch Eingaben, die nur im Dialog
- * liegen, sind nach der Verlängerung zurück.
+ * liegen, sind nach der Verlängerung zurück. Nur `!important` schlägt das `display`, das reka-ui
+ * bei Auswahllisten selbst als Stil setzt.
  */
-export function useAccessibleStyle() {
+export function useAccessibleClass() {
   const accessible = useOrganizationAccessible()
-  return computed(() => accessible.value ? undefined : { display: 'none' })
+  return computed(() => accessible.value ? undefined : 'hidden!')
 }
 
-/** Ein Klick neben einen verborgenen Dialog darf ihn nicht schließen und seine Eingaben verwerfen. */
+/** Weder ein Klick daneben noch Escape darf einen verborgenen Dialog schließen und seine Eingaben verwerfen. */
 export function useKeepHiddenDialog() {
   const accessible = useOrganizationAccessible()
   return (event: Event) => { if (!accessible.value) event.preventDefault() }
@@ -81,7 +83,7 @@ export function useOrganizationAccessGate(
     || (!!organization.value && hasAccess(organization.value.id) && options.usable?.value !== false))
   const outer = useOrganizationAccessible()
   const draftGuards = new Set<DraftGuard>()
-  const owner = Symbol('organization-access-gate')
+  const owner = markRaw<AccessOwner>({ released: false })
   let closed = false
   // Liegt die Seite selbst in einer temporären Organisation, gilt beides.
   useDraftGuard({ ask: askDrafts, release: releaseDrafts, arm: armDrafts })

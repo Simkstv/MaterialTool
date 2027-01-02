@@ -924,8 +924,6 @@ test('views that need a real membership ignore temporary entries', () => {
   assert.match(source('pages/toolverwaltung/organisationen/[id].vue'), /Organisation öffnen/)
   assert.match(source('components/administration/OrganizationAccessModal.vue').replace(/\s+/g, ' '),
     /Du bist kein Mitglied von \{\{ pending\.name \}\}\. Mit dem Zugriff kannst du alle Daten dieser Organisation sehen, ändern und löschen\. Er wird protokolliert und den Administratoren dort angezeigt\./)
-  for (const name of ['dialog/DialogContent', 'sheet/SheetContent', 'drawer/DrawerContent', 'alert-dialog/AlertDialogContent'])
-    assert.match(source(`components/ui/${name}.vue`), /useAccessibleStyle\(\)/, name)
 })
 
 // I1: Abgelehnte Verlängerung mit offenem Entwurf.
@@ -1067,11 +1065,82 @@ test('a failed opening guards the draft again', async () => {
   assert.match(page, /withReleasedDrafts\(\(\) => openOrganization\(/)
 })
 
-test('menus and dialog overlays are hidden with the content', () => {
-  const source = path => readFileSync(new URL(`../app/components/ui/${path}.vue`, import.meta.url), 'utf8')
-  for (const name of ['dropdown-menu/DropdownMenuContent', 'dropdown-menu/DropdownMenuSubContent', 'context-menu/ContextMenuContent',
-    'popover/PopoverContent', 'select/SelectContent', 'combobox/ComboboxList', 'dialog/DialogOverlay', 'sheet/SheetOverlay', 'drawer/DrawerOverlay'])
-    assert.match(source(name), /:style="accessibleStyle"/, name)
-  for (const name of ['dialog/DialogContent', 'sheet/SheetContent', 'drawer/DrawerContent', 'alert-dialog/AlertDialogContent'])
-    assert.match(source(name), /@interact-outside="keepHidden"/, name)
+// Die echten `ui`-Komponenten, nur die Bausteine aus reka-ui sind nachgebaut. Diese setzen wie dort
+// ein eigenes `display` nach den übergebenen Attributen.
+async function renderUi(name, accessible) {
+  const ts = require('typescript')
+  const sfc = require('vue/compiler-sfc')
+  const { renderToString } = require('@vue/server-renderer')
+  const [{ cn }, gateModule] = [await import('cn'), load('app/composables/useOrganizationAccessGate.ts', { vue: { ...vue, inject: () => vue.ref(accessible) } })]
+  const { descriptor } = sfc.parse(readFileSync(new URL(`../app/components/ui/${name}.vue`, import.meta.url), 'utf8'))
+  const { content } = sfc.compileScript(descriptor, { id: name, inlineTemplate: true })
+  const handlers = {}
+  const Part = { inheritAttrs: false, setup(_, { attrs, slots }) {
+    return () => {
+      if (/-(content|list)$/.test(attrs['data-slot'] ?? '')) Object.assign(handlers, attrs)
+      return vue.h('div', vue.mergeProps(attrs, { style: { display: 'flex' } }), slots.default?.())
+    }
+  } }
+  const reka = new Proxy({}, { get: (_, key) => key === 'useForwardPropsEmits' ? () => vue.computed(() => ({}))
+    : /^inject/.test(String(key)) ? () => ({ open: vue.ref(true) }) : Part })
+  const module = { exports: {} }
+  runInNewContext(ts.transpileModule(content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText, { module, exports: module.exports, require: (path) => {
+    if (path === 'vue') return vue
+    if (path === 'cn') return { cn }
+    if (path === 'reka-ui' || path === '@lucide/vue') return reka
+    if (path === '@vueuse/core') return { reactiveOmit: () => ({}) }
+    if (path.endsWith('useOrganizationAccessGate')) return gateModule
+    if (path.endsWith('.vue')) return { __esModule: true, default: Part }
+    return { useBackGestureClose() {}, useSheetSwipeToDismiss() {} }
+  } })
+  const html = await renderToString(vue.createSSRApp(module.exports.default, { class: 'grid' }))
+  const shown = [...html.matchAll(/<div[^>]*data-slot="([^"]+)"[^>]*>/g)].map(([tag, slot]) => ({
+    slot, classes: tag.match(/class="([^"]*)"/)?.[1].split(' ') ?? [],
+  }))
+  return { shown, handlers }
+}
+
+test('without access no dialog, menu or overlay is displayed', async () => {
+  // Nur eine Regel mit `!important` setzt sich gegen das eigene `display` durch.
+  const { compile } = await import('@tailwindcss/node')
+  const css = (await compile('@import "tailwindcss/utilities";', { base: fileURLToPath(new URL('..', import.meta.url)), onDependency() {} })).build(['hidden!'])
+  assert.match(css, /display:\s*none\s*!important/)
+  for (const name of ['dialog/DialogContent', 'dialog/DialogOverlay', 'sheet/SheetContent', 'sheet/SheetOverlay', 'drawer/DrawerContent', 'drawer/DrawerOverlay',
+    'alert-dialog/AlertDialogContent', 'dropdown-menu/DropdownMenuContent', 'dropdown-menu/DropdownMenuSubContent', 'context-menu/ContextMenuContent',
+    'context-menu/ContextMenuSubContent', 'popover/PopoverContent', 'select/SelectContent', 'combobox/ComboboxList', 'tooltip/TooltipContent']) {
+    for (const accessible of [true, false]) {
+      const parts = (await renderUi(name, accessible)).shown.filter(({ slot }) => /-(content|list|overlay)$/.test(slot))
+      assert.ok(parts.length, name)
+      for (const { slot, classes } of parts) assert.equal(classes.includes('hidden!'), !accessible, `${name}: ${slot}, ${accessible}`)
+    }
+  }
+})
+
+test('neither a click outside nor Escape closes a hidden dialog', async () => {
+  for (const name of ['dialog/DialogContent', 'sheet/SheetContent', 'drawer/DrawerContent', 'alert-dialog/AlertDialogContent', 'popover/PopoverContent']) {
+    for (const accessible of [true, false]) {
+      const { handlers } = await renderUi(name, accessible)
+      for (const handler of ['onInteractOutside', 'onEscapeKeyDown']) {
+        let prevented = false
+        handlers[handler]?.({ preventDefault() { prevented = true } })
+        assert.equal(prevented, !accessible, `${name}: ${handler}, ${accessible}`)
+      }
+    }
+  }
+})
+
+test('a question is not asked once its page is gone', async () => {
+  const app = setupApp()
+  await app.user.fetchUser()
+  let gate
+  const page = mountWithoutDom({ setup() { gate = app.globals.useOrganizationAccessGate(vue.ref(null), () => {}); return () => null } })
+  const entering = gate.enter(b)
+  // Die Liste der Freigaben lädt noch, es gibt also noch keine Frage.
+  assert.equal(app.pending.value, null)
+  page.unmount()
+  await settle()
+  assert.equal(app.pending.value, null)
+  assert.equal(await entering, false)
 })

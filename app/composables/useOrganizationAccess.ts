@@ -12,10 +12,12 @@ import {
 import { organizationAccessApi, type AccessGrant } from '@/services/organizationAccessApi'
 import type { OrganizationMembershipDto } from '@/types/dto'
 
+/** Ein Zugang, der fragt. Nach seinem Ende (`released`) stellt er keine Frage mehr. */
+export interface AccessOwner { released: boolean }
 interface AccessRequest {
   organization: AccessOrganization
   /** Zugänge, denen die Frage gehört. Ohne sie gehört sie zur Ansicht und endet mit ihrer Adresse. */
-  owners: symbol[]
+  owners: AccessOwner[]
   decision: Promise<boolean>
   finish: (allowed: boolean) => void
 }
@@ -112,7 +114,7 @@ export function useOrganizationAccess() {
     await (data.refreshing ??= refresh(user.value.id).finally(() => { data.refreshing = null }))
   }
 
-  function ask(organization: AccessOrganization, owner?: symbol): Promise<boolean> {
+  function ask(organization: AccessOrganization, owner?: AccessOwner): Promise<boolean> {
     const open = current().requests.find(request => request.organization.id === organization.id)
     if (open) {
       if (owner) open.owners.push(owner)
@@ -131,11 +133,11 @@ export function useOrganizationAccess() {
   }
 
   /** `true` bei Mitgliedschaft oder gültiger Freigabe, sonst fragt das Modal; `false` bei Abbruch. */
-  async function ensureAccess(organization: AccessOrganization, owner?: symbol): Promise<boolean> {
+  async function ensureAccess(organization: AccessOrganization, owner?: AccessOwner): Promise<boolean> {
     if (!hasAccess(organization.id)) {
       const account = user.value.id
       await reloadGrants()
-      if (!account || account !== user.value.id) return false
+      if (!account || account !== user.value.id || owner?.released) return false
       if (!hasAccess(organization.id)) return ask(organization, owner)
     }
     if (!frontendOnly && isMember(organization.id) && !current().members.includes(organization.id))
@@ -179,7 +181,8 @@ export function useOrganizationAccess() {
   function cancelViewQuestions() {
     for (const request of [...state.value?.requests ?? []]) if (!request.owners.length) request.finish(false)
   }
-  function releaseQuestions(owner: symbol) {
+  function releaseQuestions(owner: AccessOwner) {
+    owner.released = true
     for (const request of [...state.value?.requests ?? []]) {
       if (!request.owners.includes(owner)) continue
       request.owners = request.owners.filter(item => item !== owner)
