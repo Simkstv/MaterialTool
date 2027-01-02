@@ -14,7 +14,7 @@ const stored = defineModel<PlatformBranding>({ required: true })
 const emit = defineEmits<{ dirty: [value: boolean] }>()
 const { data: publicBranding } = useNuxtData<PlatformBranding>('platform-branding')
 const fields = [
-  { key: 'login', label: 'Login-Logo', fallback: defaultLogo },
+  { key: 'login', label: 'Plattformlogo', fallback: defaultLogo },
   { key: 'favicon', label: 'Tab-Icon (Favicon)', fallback: defaultIcon },
 ] as const
 const pending = reactive<Record<BrandingKind, string | null | undefined>>({ login: undefined, favicon: undefined })
@@ -94,7 +94,7 @@ async function save() {
   <Card variant="tonal">
     <CardContent>
       <PlatformContentForm class="max-w-xl" :dirty="dirty" :valid="valid" :can-edit="props.canEdit" :updated-at="stored.updatedAt" :save="save" @discard="discard">
-        <p class="text-sm text-muted-foreground">Das Logo erscheint nur auf der Login-Seite. Das Tab-Icon wird im Browser verwendet. Organisationslogos bleiben unverändert.</p>
+        <p class="text-sm text-muted-foreground">Das Logo erscheint auf der Login-Seite, in der Datenschutzerklärung, den Nutzungsbedingungen und im Impressum. Das Tab-Icon wird im Browser verwendet. Organisationslogos bleiben unverändert.</p>
         <div v-for="field in fields" :key="field.key" class="flex flex-col gap-2">
           <Label :for="`branding-${field.key}`">{{ field.label }}</Label>
           <div class="flex min-h-16 items-center justify-center rounded-lg bg-primary p-3">
