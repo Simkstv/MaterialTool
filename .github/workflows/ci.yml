@@ -48,9 +48,6 @@ jobs:
         image: mariadb:11.4
         env:
           MARIADB_ROOT_PASSWORD: ci
-          MARIADB_DATABASE: mt_smoke
-          MARIADB_CHARACTER_SET: utf8mb4
-          MARIADB_COLLATE: utf8mb4_unicode_ci
         ports:
           - 3306:3306
         options: >-
@@ -78,10 +75,14 @@ jobs:
 
       - name: Basisschema und Migrationen einspielen
         run: |
+          db() {
+            docker exec -i -e MYSQL_PWD=ci "${{ job.services.mariadb.id }}" \
+              mariadb --default-character-set=utf8mb4 -u root "$@"
+          }
+          echo "CREATE DATABASE mt_smoke CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" | db
           for file in backend/sql/materialtool.sql backend/sql/migrations/*.sql; do
             echo "$file"
-            docker exec -i -e MYSQL_PWD=ci "${{ job.services.mariadb.id }}" \
-              mariadb --default-character-set=utf8mb4 -u root mt_smoke < "$file"
+            db mt_smoke < "$file"
           done
 
       - name: Scanner-Tests mit Datenbank
