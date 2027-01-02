@@ -89,3 +89,8 @@ jobs:
         env:
           SCANNER_SMOKE_DB: Server=127.0.0.1;Port=3306;User ID=root;Password=ci;Database=mt_smoke
         run: dotnet run --project tests/ScannerActionsSmoke
+
+      - name: Neuigkeiten-Tests mit Datenbank
+        env:
+          NEWS_SMOKE_DB: Server=127.0.0.1;Port=3306;User ID=root;Password=ci;Database=mt_smoke
+        run: dotnet run --project tests/NewsSmoke

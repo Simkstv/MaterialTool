@@ -9,8 +9,9 @@ namespace Backend.Services;
 // Die aktive Mitgliedschaft in der Organisation prüft immer der Aufrufer.
 internal static class ActionAccess
 {
+  // Gehört selbst zur Aktion, ohne den Zugang über Admin-Rollen.
   // Erwartet den Alias a für actions und den Parameter @actor.
-  internal const string Predicate = """
+  internal const string InvolvedPredicate = """
     COALESCE(
       a.created_by_user_id = @actor
       OR EXISTS (
@@ -22,6 +23,13 @@ internal static class ActionAccess
           AND acc_wm.action_id = a.id AND acc_wm.user_id = @actor
       )
       OR JSON_SEARCH(a.participants_json, 'one', CAST(@actor AS CHAR), NULL, '$[*].userId') IS NOT NULL
+    , 0)
+    """;
+
+  // Erwartet den Alias a für actions und den Parameter @actor.
+  internal const string Predicate = $"""
+    COALESCE(
+      {InvolvedPredicate}
       OR EXISTS (
         SELECT 1 FROM organization_member_roles acc_mr
         JOIN roles acc_r ON acc_r.id = acc_mr.role_id AND acc_r.organization_id = acc_mr.organization_id

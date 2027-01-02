@@ -342,7 +342,8 @@ public sealed partial class ActionRepository(
       await CreateLeadWorkgroupAsync(c, t, orgId, actionId, actorId, ct);
       foreach (var (index, workgroup) in values.Workgroups.Index())
         await InsertWorkgroupAsync(c, t, orgId, actionId, workgroup, (uint)index + 1, ct);
-      await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.create", new { title = values.Title, startDate = FormatDate(values.StartDate), endDate = FormatDate(values.EndDate), scope = values.Scope }, ct);
+      await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.create", new { title = values.Title, startDate = FormatDate(values.StartDate), endDate = FormatDate(values.EndDate), scope = values.Scope,
+        addedUserIds = IdTexts(participantUserIds.Concat(values.Workgroups.SelectMany(w => w.MemberIds ?? []))) }, ct);
       return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
 
@@ -352,6 +353,7 @@ public sealed partial class ActionRepository(
       await LockActionRevisionAsync(c, t, orgId, actionId, values.Revision!.Value, ct);
       if (!await CanManagePeopleAsync(c, t, actorId, orgId, actionId, ct))
         values = await KeepStoredParticipantsAsync(c, t, orgId, actionId, values, ct);
+      var before = await ReadAuditStateAsync(c, t, orgId, actionId, ct);
       var participantUserIds = values.ParticipantMembers
         .Where(m => !string.IsNullOrEmpty(m.UserId))
         .Select(m => ulong.Parse(m.UserId!, CultureInfo.InvariantCulture))
@@ -403,7 +405,16 @@ public sealed partial class ActionRepository(
         ("@moduleMaterial", (object?)values.Modules?.Material ?? DBNull.Value));
       await cmd.ExecuteNonQueryAsync(ct);
 
-      await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.edit", new { title = values.Title }, ct);
+      await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.edit", new
+      {
+        title = values.Title,
+        startDate = FormatDate(values.StartDate),
+        endDate = FormatDate(values.EndDate),
+        locationName = values.LocationName,
+        datesChanged = before.StartDate != values.StartDate || before.EndDate != values.EndDate,
+        locationChanged = before.LocationName != values.LocationName || before.LocationAddress != values.LocationAddress,
+        addedUserIds = IdTexts(participantUserIds.Except(before.ParticipantIds)),
+      }, ct);
       return await ReadDetailAsync(c, t, actorId, orgId, actionId, ct);
     }, ct);
 
@@ -442,7 +453,7 @@ public sealed partial class ActionRepository(
     var position = values.Position ?? await NextPositionAsync(c, t, "action_workgroups", orgId, actionId, ct);
     var workgroupId = await InsertWorkgroupAsync(c, t, orgId, actionId, values, position, ct);
     await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, workgroupId, memberIds, ct);
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.create", new { workgroupId = IdText(workgroupId), name = values.Name }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.create", new { workgroupId = IdText(workgroupId), name = values.Name, addedUserIds = IdTexts(memberIds) }, ct);
     return await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
   }, ct);
 
@@ -476,7 +487,7 @@ public sealed partial class ActionRepository(
     if (values.MemberIds is not null)
       await ReplaceWorkgroupMembersAsync(c, t, orgId, actionId, workgroupId, values.MemberIds, ct);
 
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.edit", new { workgroupId = IdText(workgroupId), name = values.Name }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.edit", new { workgroupId = IdText(workgroupId), name = values.Name, addedUserIds = AddedMembers(current, values.MemberIds) }, ct);
     return await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
   }, ct);
 
@@ -499,7 +510,7 @@ public sealed partial class ActionRepository(
       """, ("@org", orgId), ("@action", actionId), ("@id", workgroupId));
     await cmd.ExecuteNonQueryAsync(ct);
 
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.members", new { workgroupId = IdText(workgroupId), count = values.MemberIds.Count }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.workgroup.members", new { workgroupId = IdText(workgroupId), name = current.Name, count = values.MemberIds.Count, addedUserIds = AddedMembers(current, values.MemberIds) }, ct);
     return await ReadWorkgroupByIdAsync(c, t, orgId, actionId, workgroupId, ct);
   }, ct);
 
@@ -564,7 +575,7 @@ public sealed partial class ActionRepository(
     await cmd.ExecuteNonQueryAsync(ct);
 
     var taskId = checked((ulong)cmd.LastInsertedId);
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.task.create", new { taskId = IdText(taskId), title = values.Title }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.task.create", new { taskId = IdText(taskId), title = values.Title, assignedUserId = AssigneeText(values.AssignedUserId), isDone = values.IsDone }, ct);
     return await ReadTaskByIdAsync(c, t, orgId, actionId, taskId, ct);
   }, ct);
 
@@ -576,6 +587,7 @@ public sealed partial class ActionRepository(
     await LockChildRevisionAsync(c, t, "action_tasks", orgId, actionId, taskId, values.Revision!.Value,
       "ACTION_TASK_NOT_FOUND", "Die Aufgabe wurde nicht gefunden.",
       "ACTION_TASK_CONFLICT", "Die Aufgabe wurde zwischenzeitlich geändert.", ct);
+    var before = await ReadTaskByIdAsync(c, t, orgId, actionId, taskId, ct);
     if (values.AssignedUserId.HasValue)
       await ValidateOrgMembersExistAsync(c, t, orgId, [values.AssignedUserId.Value], ct);
     if (values.WorkgroupId.HasValue)
@@ -600,7 +612,15 @@ public sealed partial class ActionRepository(
       ("@position", values.Position.HasValue ? (object)values.Position.Value : DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
 
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.task.edit", new { taskId = IdText(taskId), title = values.Title, isDone = values.IsDone }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.task.edit", new
+    {
+      taskId = IdText(taskId),
+      title = values.Title,
+      isDone = values.IsDone,
+      doneChanged = before.IsDone != values.IsDone,
+      assignedUserId = AssigneeText(values.AssignedUserId),
+      assigneeChanged = before.AssignedUserId != AssigneeText(values.AssignedUserId),
+    }, ct);
     return await ReadTaskByIdAsync(c, t, orgId, actionId, taskId, ct);
   }, ct);
 
@@ -1119,6 +1139,36 @@ public sealed partial class ActionRepository(
   // Ausschnitt für alle außerhalb der AK-Leitung: nur die Namen.
   private static List<ActionParticipantMemberDto> RedactParticipantMembers(IEnumerable<ActionParticipantMemberDto> members) =>
     members.Select(m => new ActionParticipantMemberDto(null, m.Name, "")).ToList();
+
+  // Stand vor dem Speichern, damit das Protokoll festhält, was sich geändert hat.
+  private sealed record ActionAuditState(
+    DateOnly StartDate, DateOnly EndDate, string LocationName, string LocationAddress, IReadOnlyList<ulong> ParticipantIds
+  );
+
+  private static async Task<ActionAuditState> ReadAuditStateAsync(
+    MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT start_date, end_date, COALESCE(location_name, ''), COALESCE(location_address, ''), participants_json
+      FROM actions WHERE organization_id = @org AND id = @id;
+      """, ("@org", orgId), ("@id", actionId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    if (!await reader.ReadAsync(ct))
+      throw new AppException(404, "ACTION_NOT_FOUND", "Die Aktion wurde nicht gefunden.");
+    return new ActionAuditState(
+      DateOnly.FromDateTime(reader.GetDateTime(0)), DateOnly.FromDateTime(reader.GetDateTime(1)),
+      reader.GetString(2), reader.GetString(3),
+      ReadParticipantMembers(reader.IsDBNull(4) ? null : reader.GetString(4))
+        .Select(m => ulong.TryParse(m.UserId, out var id) ? id : 0).Where(id => id != 0).ToList());
+  }
+
+  private static string[] IdTexts(IEnumerable<ulong> ids) => ids.Distinct().Select(IdText).ToArray();
+
+  private static string[] AddedMembers(ActionWorkgroupDto current, IReadOnlyList<ulong>? memberIds) =>
+    (memberIds ?? []).Select(IdText).Except(current.MemberIds, StringComparer.Ordinal).ToArray();
+
+  private static string? AssigneeText(ulong? userId) => userId.HasValue ? IdText(userId.Value) : null;
 
   private static async Task LockActionRevisionAsync(
     MySqlConnection c, MySqlTransaction t, ulong orgId, ulong actionId, uint revision, CancellationToken ct

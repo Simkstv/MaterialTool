@@ -11,7 +11,7 @@ definePageMeta({
 })
 
 const router = useRouter()
-const { state, reload, open, close } = useNews()
+const { state, reload, open, close, dismiss } = useNews()
 
 onMounted(open)
 onBeforeUnmount(close)
@@ -33,8 +33,8 @@ function goBack() {
       </MobileBackHeader>
     </header>
 
-    <div class="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-y-none px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:mx-0 md:flex-none md:overflow-visible md:px-0 md:pb-6">
-      <NewsList :state="state" variant="mobile" @retry="reload" />
+    <div class="-mx-5 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-none px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:mx-0 md:flex-none md:overflow-visible md:px-0 md:pb-6">
+      <NewsList :state="state" variant="mobile" @retry="reload" @dismiss="dismiss" />
     </div>
   </div>
 </template>

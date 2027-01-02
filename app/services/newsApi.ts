@@ -13,16 +13,21 @@ function newsPath(organizationId: string): string {
   return `/api/organizations/${assertUnsignedBigIntId(organizationId, 'Organisations-ID')}/news`
 }
 
+async function post(organizationId: string, action: string, body?: { ids: string[] }) {
+  await $fetch(`${newsPath(organizationId)}/${action}`, {
+    ...options,
+    method: 'POST',
+    headers: realtimeClientHeaders(),
+    body,
+  })
+}
+
 export const newsApi: NewsSource = {
   async load(organizationId, signal) {
     return await $fetch<unknown>(newsPath(organizationId), { ...options, signal })
   },
 
-  async markSeen(organizationId) {
-    await $fetch(`${newsPath(organizationId)}/seen`, {
-      ...options,
-      method: 'POST',
-      headers: realtimeClientHeaders(),
-    })
-  },
+  markSeen: organizationId => post(organizationId, 'seen'),
+  dismiss: (organizationId, ids) => post(organizationId, 'dismiss', { ids }),
+  restore: (organizationId, ids) => post(organizationId, 'restore', { ids }),
 }
