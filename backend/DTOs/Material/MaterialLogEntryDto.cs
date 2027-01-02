@@ -25,7 +25,13 @@ public sealed record MaterialLogEntryDto(
 
 public sealed record MaterialLogMutationResult(
   MaterialLogEntryDto Entry,
-  bool MaterialStatusChanged
+  bool MaterialStatusChanged,
+  ulong? DamageReportId = null
+);
+
+public sealed record MaterialLogArchiveResult(
+  bool MaterialStatusChanged,
+  ulong? DamageReportId
 );
 
 public sealed record MaterialLogPageDto(

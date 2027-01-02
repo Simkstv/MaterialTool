@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { toast } from 'vue-sonner'
 import { Building2, Check, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 
@@ -23,9 +23,8 @@ import {
 } from '@/components/ui/sidebar'
 
 const { isMobile, open } = useSidebar()
-const { user, organizations, activeOrganization, selectOrganization, fetchUser } = useCurrentUser()
+const { user, organizations, activeOrganization, selectOrganization, switchingOrganization, fetchUser } = useCurrentUser()
 const router = useRouter()
-const switchingOrganization = ref(false)
 const activeOrganizationLogo = computed(() => getOrganizationLogo(activeOrganization.value?.logoKey))
 
 // The profile belongs to the account and shows no organization data. It is open

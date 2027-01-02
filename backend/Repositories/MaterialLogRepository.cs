@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Backend.DTOs.Material;
 using Backend.DTOs.Organization;
+using Backend.DTOs.Scanner;
 using Backend.Exceptions;
 using Backend.Services;
 using MySqlConnector;
@@ -286,14 +287,21 @@ public sealed class MaterialLogRepository(
       await cmd.ExecuteNonQueryAsync(ct);
 
       var statusChanged = false;
+      ulong? changedDamageId = null;
       if (current.EntryType == "issue" && nextResolved != current.IsResolved)
       {
+        var link = await DamageLogbook.ReadLinkAsync(c, t, orgId, entryId, ct);
+        changedDamageId = link.DamageId;
+        if (link.DamageId.HasValue)
+          await DamageLogbook.SetReportResolvedAsync(c, t, orgId, link.DamageId.Value, actorId, nextResolved, ct);
         var hasStatusCol = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct);
         statusChanged = await SyncMaterialStatusFromIssuesAsync(
           c, t, orgId, materialId, hasStatusCol,
           forceEscalate: !nextResolved,
           requestedStatus: !nextResolved ? current.MaterialStatus : null,
-          ct);
+          ct,
+          closesScannerIssue: nextResolved && link.FromScanner,
+          restoreQuantity: nextResolved && link.FromScanner);
       }
 
       await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.flags",
@@ -304,10 +312,11 @@ public sealed class MaterialLogRepository(
           isPinned = nextPinned,
           isResolved = nextResolved,
           materialStatusChanged = statusChanged,
+          damageReportId = changedDamageId?.ToString(CultureInfo.InvariantCulture),
         }, ct);
 
       var entry = await ReadEntryByIdAsync(c, t, actorId, orgId, materialId, entryId, ct);
-      return new MaterialLogMutationResult(entry, statusChanged);
+      return new MaterialLogMutationResult(entry, statusChanged, changedDamageId);
     }, ct);
 
   public Task<MaterialLogEntryDto> UploadPhotoAsync(
@@ -403,7 +412,7 @@ public sealed class MaterialLogRepository(
         (byte[])reader["content"]);
     }, ct);
 
-  public Task<bool> ArchiveAsync(
+  public Task<MaterialLogArchiveResult> ArchiveAsync(
     ulong actorId,
     ulong orgId,
     uint materialId,
@@ -438,17 +447,21 @@ public sealed class MaterialLogRepository(
       await cmd.ExecuteNonQueryAsync(ct);
 
       var statusChanged = false;
+      var link = await DamageLogbook.ReadLinkAsync(c, t, orgId, entryId, ct);
+      if (link.DamageId.HasValue)
+        await DamageLogbook.ArchiveReportAsync(c, t, orgId, link.DamageId.Value, ct);
       if (current.EntryType == "issue" && !current.IsResolved)
       {
         var hasStatusCol = await MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "material_status", ct);
         statusChanged = await SyncMaterialStatusFromIssuesAsync(
-          c, t, orgId, materialId, hasStatusCol, forceEscalate: false, requestedStatus: null, ct);
+          c, t, orgId, materialId, hasStatusCol, forceEscalate: false, requestedStatus: null, ct,
+          closesScannerIssue: link.FromScanner);
       }
 
       await AuditLogEntryAsync(c, t, actorId, orgId, entryId, "MaterialLog.delete",
-        new { materialId, entryType = current.EntryType, materialStatusChanged = statusChanged }, ct);
+        new { materialId, entryType = current.EntryType, materialStatusChanged = statusChanged, damageReportId = link.DamageId?.ToString(CultureInfo.InvariantCulture) }, ct);
 
-      return statusChanged;
+      return new MaterialLogArchiveResult(statusChanged, link.DamageId);
     }, ct);
 
   // All material log reads/writes take the organization row lock so module
@@ -580,7 +593,9 @@ public sealed class MaterialLogRepository(
     bool hasStatusCol,
     bool forceEscalate,
     string? requestedStatus,
-    CancellationToken ct
+    CancellationToken ct,
+    bool closesScannerIssue = false,
+    bool restoreQuantity = false
   )
   {
     string currentStatus;
@@ -606,6 +621,7 @@ public sealed class MaterialLogRepository(
         WHERE organization_id = @org
           AND material_id = @material
           AND entry_type = 'issue'
+          AND material_status IS NOT NULL
           AND is_resolved = FALSE
           AND archived_at IS NULL;
         """
@@ -635,6 +651,8 @@ public sealed class MaterialLogRepository(
       : hasDefect
         ? "Defekt"
         : "Beschädigt";
+    if (openCount == 0 && requestedStatus is null)
+      highestOpenStatus = await DamageLogbook.ReadOpenStatusWithoutSeverityAsync(c, t, orgId, materialId, ct);
 
     string nextStatus = currentStatus;
     if (forceEscalate)
@@ -643,8 +661,11 @@ public sealed class MaterialLogRepository(
         nextStatus = "Defekt";
       else if (highestOpenStatus == "Beschädigt" && currentStatus is not ("Defekt" or "Beschädigt"))
         nextStatus = "Beschädigt";
+      else if (highestOpenStatus is not null && currentStatus == "Im Lager")
+        nextStatus = highestOpenStatus;
     }
-    else if (currentStatus is "Defekt" or "Beschädigt")
+    else if (currentStatus is "Defekt" or "Beschädigt"
+      || (closesScannerIssue && ScannerDamageValidation.IssueMaterialStatuses.Contains(currentStatus)))
     {
       nextStatus = highestOpenStatus ?? "Im Lager";
     }
@@ -655,11 +676,13 @@ public sealed class MaterialLogRepository(
     await using var updateCmd = Command(c, t, """
       UPDATE materials
       SET status = @status,
+          quantity = IF(@restore AND quantity < target_quantity, target_quantity, quantity),
           revision = revision + 1
       WHERE organization_id = @org
         AND id = @id
         AND archived_at IS NULL;
-      """, ("@org", orgId), ("@id", materialId), ("@status", nextStatus));
+      """, ("@org", orgId), ("@id", materialId), ("@status", nextStatus),
+      ("@restore", restoreQuantity && nextStatus == "Im Lager"));
     await updateCmd.ExecuteNonQueryAsync(ct);
     return true;
   }

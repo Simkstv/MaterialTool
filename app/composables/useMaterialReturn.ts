@@ -5,7 +5,7 @@ import { useOrganizationModules } from '@/composables/useOrganizationModules'
 import { usePermissions } from '@/composables/usePermissions'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
-import { isValidRealtimeId } from '@/lib/realtimeEvents'
+import { isValidRealtimeId, type RealtimeEventType } from '@/lib/realtimeEvents'
 import {
   canTransitionRepairStatus,
   canUpdateDamageMaterialStatus,
@@ -18,13 +18,19 @@ import {
   mapDamageReport,
   mapDamageReportPage,
   mapMaterialReturnPage,
+  mapScannerActionList,
   mapScannerMaterial,
+  mapScannerOpenItems,
+  mapUndoReturnResponse,
   normalizeQrCode,
   scannerDamageErrorMessage,
   type CorrectLiveReturnPayload,
   type LiveDamageReport,
+  type LiveKnownDamage,
   type LiveMaterialReturn,
+  type LiveScannerAction,
   type LiveScannerMaterial,
+  type LiveScannerOpenItem,
   type RepairStatus,
   type ReturnIssueTag,
   type ReturnStatusOption,
@@ -50,6 +56,9 @@ export interface ReturnableMaterial extends Material {
   returnedAt?: string
   returnOutcome?: ReturnStatusOption
   lastReturnNote?: string
+  /** Aktionen, für die das Material noch zurück muss */
+  actions?: LiveScannerAction[]
+  knownDamages?: LiveKnownDamage[]
 }
 
 export interface ReturnActionSession {
@@ -112,8 +121,44 @@ export interface MaterialDamagePayload {
   photoPreviewUrl?: string | null
 }
 
+export interface MaterialReturnResult {
+  record: MaterialReturnRecord
+  /** Stand der Aktion nach der Rückgabe, falls das Material zu einer gehört */
+  action: LiveScannerAction | null
+}
+
+export interface MaterialReturnUndoResult {
+  /** `false`, wenn inzwischen eine neuere Rückgabe gilt */
+  isAway: boolean
+  action: LiveScannerAction | null
+}
+
+export interface ReportedDamage {
+  id: string
+  revision: number
+  /** Zustand vor der Meldung, nur gesetzt, wenn sie ihn geändert hat */
+  previousStatus: MaterialStatus | null
+}
+
 /** Muss zu MaxTitleLength im Backend passen. */
 const MAX_DAMAGE_TITLE_LENGTH = 150
+
+/** Ereignisse, die den Stand der offenen Aktionen ändern können */
+const ACTION_PROGRESS_EVENTS = new Set<RealtimeEventType>([
+  'scanner.return.changed',
+  'action.updated',
+  'action.archived',
+  'action.workgroup.changed',
+  'action.task.changed',
+  'action.material.changed',
+  'planner.block.created',
+  'planner.block.updated',
+  'planner.block.archived',
+  'material.changed',
+  'material.group.changed',
+])
+/** Mehrere Ereignisse kurz nacheinander laden den Stand nur einmal */
+const ACTION_PROGRESS_DELAY_MS = 300
 
 const EMPTY_ACTION_SESSION: ReturnActionSession = {
   id: '',
@@ -170,6 +215,8 @@ function toReturnableMaterial(dto: LiveScannerMaterial): ReturnableMaterial {
     qrCode: dto.qrCode ?? dto.inventoryNumber ?? String(dto.id),
     isContainer: dto.isContainer,
     children: dto.children.map(child => toReturnableMaterial(child)),
+    actions: dto.actions,
+    knownDamages: dto.knownDamages,
   }
 }
 
@@ -297,6 +344,11 @@ export function useMaterialReturn() {
     () => emptyScopedReadState<LiveDamageReport[]>(),
   )
 
+  const actionsState = useScopedFeatureState<ScopedReadState<LiveScannerAction[]>>(
+    'material-return:actions-state',
+    () => emptyScopedReadState<LiveScannerAction[]>(),
+  )
+
   const isSubmitting = ref(false)
   const isLookingUp = ref(false)
   const lastError = ref<string | null>(null)
@@ -360,6 +412,24 @@ export function useMaterialReturn() {
     'Die Schadensmeldungen konnten nicht geladen werden.',
   )
 
+  const actionsSession = createScopedReadSession(
+    () => scannerContext.value,
+    (organizationId, signal) => scannerDamagesApi.getActions(organizationId, signal),
+    mapScannerActionList,
+    (next) => { actionsState.value = next },
+    'Die offenen Aktionen konnten nicht geladen werden.',
+  )
+
+  // Nur der Scanner zeigt die Aktionen, andere Seiten sollen sie nicht mitladen
+  let actionsRequested = false
+  let actionsTimer: ReturnType<typeof setTimeout> | undefined
+
+  function refreshActions() {
+    if (!actionsRequested || !scannerContext.value) return
+    clearTimeout(actionsTimer)
+    actionsTimer = setTimeout(() => { void actionsSession.load({ silent: true }) }, ACTION_PROGRESS_DELAY_MS)
+  }
+
   const realtimeTarget = computed(() => {
     const orgId = activeOrganization.value?.id
     if (frontendOnly || !orgId || !isValidRealtimeId(orgId)) return null
@@ -376,8 +446,10 @@ export function useMaterialReturn() {
       if (event.type === 'damage.changed' && damagesContext.value) {
         void damagesSession.load({ silent: true })
       }
+      if (ACTION_PROGRESS_EVENTS.has(event.type)) refreshActions()
     },
     onReconnect() {
+      refreshActions()
       if (scannerContext.value && returnsState.value.status === 'ready') {
         void returnsSession.load({ silent: true })
       }
@@ -390,6 +462,7 @@ export function useMaterialReturn() {
   watch(scannerContextKey, () => {
     if (frontendOnly) return
     returnsSession.invalidate()
+    actionsSession.invalidate()
     materials.value = []
     records.value = []
     lastError.value = null
@@ -403,7 +476,9 @@ export function useMaterialReturn() {
   }, { flush: 'sync' })
 
   onScopeDispose(() => {
+    clearTimeout(actionsTimer)
     returnsSession.invalidate()
+    if (actionsRequested) actionsSession.invalidate()
     damagesSession.invalidate()
   })
 
@@ -416,6 +491,29 @@ export function useMaterialReturn() {
   async function loadDamages(): Promise<void> {
     if (frontendOnly) return
     await damagesSession.load()
+  }
+
+  async function loadActions(): Promise<void> {
+    if (frontendOnly) return
+    actionsRequested = true
+    await actionsSession.load()
+  }
+
+  async function loadOpenItems(actionId: string): Promise<LiveScannerOpenItem[]> {
+    if (frontendOnly) {
+      return actionItems.value
+        .filter(item => !item.returnedAt)
+        .map(({ id, name, category, location }) => ({ materialId: id, name, category, location }))
+    }
+    const context = scannerContext.value
+    if (!context) throw new Error('Keine Berechtigung für den QR-Scanner.')
+    try {
+      const raw = await scannerDamagesApi.getOpenItems(context.organizationId, actionId)
+      return mapScannerOpenItems(raw, context.organizationId, actionId)
+    }
+    catch (error) {
+      throw new Error(scannerDamageErrorMessage(error, 'Das offene Material konnte nicht geladen werden.'))
+    }
   }
 
   const canReportDamage = computed(() =>
@@ -438,6 +536,25 @@ export function useMaterialReturn() {
       .map(id => materials.value.find(item => item.id === id))
       .filter((item): item is ReturnableMaterial => Boolean(item)),
   )
+
+  const scannerActions = computed<LiveScannerAction[]>(() => {
+    if (!frontendOnly) return actionsState.value.data ?? []
+    if (!activeAction.value.id) return []
+    return [{
+      id: activeAction.value.id,
+      title: activeAction.value.actionName,
+      icon: 'tent',
+      color: 'indigo',
+      total: actionItems.value.length,
+      returned: actionItems.value.filter(item => item.returnedAt).length,
+    }]
+  })
+
+  /** Aktionen, für die dieses Material noch zurück muss */
+  function openActionsFor(material: ReturnableMaterial): LiveScannerAction[] {
+    if (!frontendOnly) return material.actions ?? []
+    return !material.returnedAt && activeAction.value.itemIds.includes(material.id) ? scannerActions.value : []
+  }
 
   const actionProgress = computed(() => {
     if (!frontendOnly) {
@@ -584,7 +701,18 @@ export function useMaterialReturn() {
     }
   }
 
-  async function submitReturn(payload: MaterialReturnPayload): Promise<MaterialReturnRecord> {
+  /** Zeigt den neuen Stand sofort und gleicht ihn danach mit dem Server ab */
+  function applyActionProgress(action: LiveScannerAction | null) {
+    if (action && actionsState.value.data) {
+      actionsState.value = {
+        ...actionsState.value,
+        data: actionsState.value.data.map(entry => entry.id === action.id ? action : entry),
+      }
+    }
+    refreshActions()
+  }
+
+  async function submitReturn(payload: MaterialReturnPayload): Promise<MaterialReturnResult> {
     isSubmitting.value = true
     lastError.value = null
 
@@ -631,7 +759,8 @@ export function useMaterialReturn() {
           ]
         }
 
-        return mappedRecord
+        applyActionProgress(response.action)
+        return { record: mappedRecord, action: response.action }
       }
 
       const target = materials.value.find(item => item.id === payload.materialId)
@@ -686,7 +815,7 @@ export function useMaterialReturn() {
       }
 
       records.value = [record, ...records.value]
-      return record
+      return { record, action: scannerActions.value.find(action => action.id === payload.actionId) ?? null }
     }
     catch (error) {
       const message = frontendOnly
@@ -701,18 +830,20 @@ export function useMaterialReturn() {
   }
 
   /** Meldet einen Mangel, ohne das Material zurückzugeben. */
-  async function reportDamage(payload: MaterialDamagePayload): Promise<void> {
+  async function reportDamage(payload: MaterialDamagePayload): Promise<ReportedDamage> {
     const { material } = payload
     // Unterwegs bleibt „Außer Haus“ stehen, sonst ließe sich das Material danach nicht mehr zurückgeben
     const updateMaterialStatus = material.status !== 'Außer Haus' && hasPermission('Material.edit')
+    const previousStatus = updateMaterialStatus ? material.status : null
 
     isSubmitting.value = true
     lastError.value = null
     try {
       if (frontendOnly) {
         const target = materials.value.find(item => item.id === material.id)
+        const id = `rep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
         records.value = [{
-          id: `rep-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id,
           materialId: material.id,
           materialName: material.name,
           inventoryNumber: material.inventoryNumber,
@@ -730,7 +861,7 @@ export function useMaterialReturn() {
           reportedOnly: true,
         }, ...records.value]
         if (target && updateMaterialStatus) target.status = payload.status
-        return
+        return { id, revision: 1, previousStatus }
       }
 
       const organizationId = activeOrganization.value?.id
@@ -751,6 +882,7 @@ export function useMaterialReturn() {
       const report = mapDamageReport(raw, organizationId)
       revokeRecordPhoto(payload.photoPreviewUrl)
       damageReports.value = [report, ...damageReports.value.filter(entry => entry.id !== report.id)]
+      return { id: report.id, revision: report.revision, previousStatus }
     }
     catch (error) {
       const message = scannerDamageErrorMessage(error, 'Der Mangel konnte nicht gemeldet werden.')
@@ -778,6 +910,7 @@ export function useMaterialReturn() {
       const response = mapCreateReturnResponse(raw, context.organizationId)
       upsertCachedMaterial(toReturnableMaterial(response.material))
       await returnsSession.load()
+      refreshActions()
       return toMaterialReturnRecord(response.returnEntry)
     }
     catch (error) {
@@ -903,30 +1036,88 @@ export function useMaterialReturn() {
     }
   }
 
-  async function undoReturn(recordId: string): Promise<boolean> {
-    if (!frontendOnly) {
-      lastError.value = 'Rückgaben können im Live-Modus nur korrigiert, nicht gelöscht werden.'
-      return false
+  /** Nimmt eine eigene Rückgabe samt der dabei erfassten Meldung zurück. */
+  async function undoReturn(record: MaterialReturnRecord): Promise<MaterialReturnUndoResult> {
+    isSubmitting.value = true
+    lastError.value = null
+    try {
+      if (frontendOnly) {
+        const target = materials.value.find(item => item.id === record.materialId)
+        if (target) {
+          target.status = record.previousStatus
+          target.quantity = record.previousQuantity
+          target.returnedAt = undefined
+          target.returnOutcome = undefined
+          target.lastReturnNote = undefined
+        }
+        revokeRecordPhoto(record.photoPreviewUrl)
+        records.value = records.value.filter(entry => entry.id !== record.id)
+        return {
+          isAway: true,
+          action: scannerActions.value.find(action => action.id === record.actionId) ?? null,
+        }
+      }
+
+      const context = scannerContext.value
+      if (!context || !record.revision) {
+        throw new Error('Keine Berechtigung, die Rückgabe rückgängig zu machen.')
+      }
+      const raw = await scannerDamagesApi.undoReturn(context.organizationId, record.id, record.revision)
+      const response = mapUndoReturnResponse(raw, context.organizationId)
+      const material = toReturnableMaterial(response.material)
+      upsertCachedMaterial(material)
+      records.value = records.value.filter(entry => entry.id !== record.id)
+      if (response.archivedDamageReportId) {
+        damageReports.value = damageReports.value.filter(entry => entry.id !== response.archivedDamageReportId)
+      }
+      applyActionProgress(response.action)
+      return {
+        isAway: material.status === 'Außer Haus' || openActionsFor(material).length > 0,
+        action: response.action,
+      }
     }
-
-    const index = records.value.findIndex(entry => entry.id === recordId)
-    if (index === -1) return false
-
-    const record = records.value[index]
-    if (!record) return false
-
-    const target = materials.value.find(item => item.id === record.materialId)
-    if (target) {
-      target.status = record.previousStatus
-      target.quantity = record.previousQuantity
-      target.returnedAt = undefined
-      target.returnOutcome = undefined
-      target.lastReturnNote = undefined
+    catch (error) {
+      const message = scannerDamageErrorMessage(error, 'Die Rückgabe konnte nicht rückgängig gemacht werden.')
+      lastError.value = message
+      throw new Error(message)
     }
+    finally {
+      isSubmitting.value = false
+    }
+  }
 
-    revokeRecordPhoto(record.photoPreviewUrl)
-    records.value = records.value.filter(entry => entry.id !== recordId)
-    return true
+  /** Nimmt eine eben abgeschickte eigene Meldung zurück. */
+  async function undoDamage(report: ReportedDamage): Promise<void> {
+    isSubmitting.value = true
+    lastError.value = null
+    try {
+      if (frontendOnly) {
+        const record = records.value.find(entry => entry.id === report.id)
+        const target = materials.value.find(item => item.id === record?.materialId)
+        if (target && report.previousStatus) target.status = report.previousStatus
+        revokeRecordPhoto(record?.photoPreviewUrl)
+        records.value = records.value.filter(entry => entry.id !== report.id)
+        return
+      }
+
+      const organizationId = activeOrganization.value?.id
+      if (!canReportDamage.value || !organizationId) {
+        throw new Error('Keine Berechtigung, die Meldung zurückzunehmen.')
+      }
+      await scannerDamagesApi.undoDamage(organizationId, report.id, {
+        expectedRevision: report.revision,
+        previousMaterialStatus: report.previousStatus,
+      })
+      damageReports.value = damageReports.value.filter(entry => entry.id !== report.id)
+    }
+    catch (error) {
+      const message = scannerDamageErrorMessage(error, 'Die Meldung konnte nicht zurückgenommen werden.')
+      lastError.value = message
+      throw new Error(message)
+    }
+    finally {
+      isSubmitting.value = false
+    }
   }
 
   function resetDemo() {
@@ -965,6 +1156,11 @@ export function useMaterialReturn() {
     lastError,
     scannerContext,
     damagesContext,
+    actionsState,
+    scannerActions,
+    openActionsFor,
+    loadActions,
+    loadOpenItems,
     loadReturns,
     loadDamages,
     lookupByCode,
@@ -980,6 +1176,7 @@ export function useMaterialReturn() {
     canDeleteDamageReport,
     updateIssueStatus,
     undoReturn,
+    undoDamage,
     resetDemo,
     getRecordsForMaterial,
   }

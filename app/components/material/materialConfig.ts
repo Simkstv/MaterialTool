@@ -151,6 +151,8 @@ export function resolveMaterialIcon(
 
   const name = material.name.toLowerCase()
 
+  // Vor Kothe und Jurte, sonst bekämen Jurtenstangen das Icon der Jurte
+  if (/(kothen|jurten)[\s-]?stange/.test(name)) return 'Stangen'
   if (name.includes('kothenblatt')) return 'Kothenblatt'
   if (name.includes('jurtenbahn')) return 'Jurtenbahn'
   if (name.includes('kothe')) return 'Kothe'

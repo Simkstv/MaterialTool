@@ -6,6 +6,9 @@ import { toast } from 'vue-sonner'
 import MobileListItem from '@/components/common/MobileListItem.vue'
 import MobileListWrapper from '@/components/common/MobileListWrapper.vue'
 import MobileModal from '@/components/common/MobileModal.vue'
+import MaterialIconWrapper from '@/components/material/MaterialIconWrapper.vue'
+import { resolveMaterialIcon } from '@/components/material/materialConfig'
+import ScannerActionIcon from '@/components/scanner/ScannerActionIcon.vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -15,7 +18,7 @@ import {
   type ReturnableMaterial,
 } from '@/composables/useMaterialReturn'
 import { compressImageToWebP, IMAGE_COMPRESSION_PRESETS } from '@/lib/imageCompression'
-import type { ReturnIssueTag } from '@/lib/scannerDamagesModel'
+import { openItemsText, type LiveScannerAction, type ReturnIssueTag } from '@/lib/scannerDamagesModel'
 import { getIssueDisplay, SCANNER_ISSUE_TYPES, type ScannerIssueType } from '@/lib/scannerIssues'
 
 export interface ScannerIssueInput {
@@ -34,7 +37,8 @@ export interface ScannerKnownDamage {
 
 interface DetailRow {
   key: string
-  icon: Component
+  icon?: Component
+  action?: LiveScannerAction
   label: string
   description: string
   onClick?: () => void
@@ -48,6 +52,10 @@ const props = withDefaults(defineProps<{
   entry?: MaterialReturnRecord | null
   /** Wer und wann, z. B. „Du · 14:32“ */
   entryMeta?: string
+  /** Aktion, für die zurückgegeben wird oder wurde */
+  action?: LiveScannerAction | null
+  /** Ab zwei Aktionen lässt sich die Aktion ändern */
+  actionOptions?: LiveScannerAction[]
   knownDamages?: ScannerKnownDamage[]
   loading?: boolean
   submitting?: boolean
@@ -55,9 +63,12 @@ const props = withDefaults(defineProps<{
   canReport?: boolean
   canAssignQr?: boolean
   canCorrect?: boolean
+  canUndo?: boolean
 }>(), {
   entry: null,
   entryMeta: '',
+  action: null,
+  actionOptions: () => [],
   knownDamages: () => [],
   loading: false,
   submitting: false,
@@ -65,6 +76,7 @@ const props = withDefaults(defineProps<{
   canReport: false,
   canAssignQr: false,
   canCorrect: false,
+  canUndo: false,
 })
 
 const emit = defineEmits<{
@@ -74,13 +86,15 @@ const emit = defineEmits<{
   'view-photo': []
   'assign-qr': []
   'correct': []
+  'undo': []
+  'select-action': [actionId: string]
 }>()
 
 const open = defineModel<boolean>('open', { required: true })
 
 const MAX_NOTE_LENGTH = 2000
 
-const step = ref<'details' | 'issue'>('details')
+const step = ref<'details' | 'issue' | 'action'>('details')
 const issueType = ref<ScannerIssueType | null>(null)
 const note = ref('')
 const photoInputRef = ref<HTMLInputElement | null>(null)
@@ -89,6 +103,32 @@ const photoPreviewUrl = ref<string | null>(null)
 
 // Ohne Recht auf Meldungen lässt sich der Zustand noch zusammen mit der Rückgabe festhalten
 const canOpenIssue = computed(() => Boolean(props.material) && (props.canReport || props.canReturn))
+
+/** Unterwegs ist Material auch mit Status „Im Lager“, wenn es bei einer Aktion noch offen ist */
+const isAway = computed(() => props.material?.status === 'Außer Haus'
+  || (props.canReturn && props.material?.status === 'Im Lager'))
+
+const sheetTitle = computed(() => {
+  if (step.value === 'issue') return `Mangel an ${props.title}`
+  return step.value === 'action' ? 'Aktion wählen' : props.title
+})
+
+/** Bis das Material geladen ist, bestimmt wie in „Zuletzt“ nur der Name das Icon */
+const materialIcon = computed(() =>
+  resolveMaterialIcon(props.material ?? { name: props.title, category: 'sonstiges' }),
+)
+
+const sheetDescription = computed(() => {
+  if (step.value === 'issue') return 'Art des Mangels wählen und melden'
+  return step.value === 'action'
+    ? 'Aktion wählen, für die das Material zurückgegeben wird'
+    : 'Material zurückgeben oder Mangel melden'
+})
+
+function selectAction(actionId: string) {
+  emit('select-action', actionId)
+  step.value = 'details'
+}
 
 /** Die Notiz beginnt mit den Schlagworten, die schon als Art in der Zeile stehen */
 function stripTags(text: string, tags: ReturnIssueTag[]): string {
@@ -112,7 +152,18 @@ const rows = computed<DetailRow[]>(() => {
       key: 'location',
       icon: MapPin,
       label: material.location || 'Kein Lagerort',
-      description: entry || material.status === 'Außer Haus' ? 'Lagerort' : material.status,
+      description: entry || isAway.value ? 'Lagerort' : material.status,
+    })
+  }
+
+  if (props.action) {
+    const canChange = props.actionOptions.length > 1
+    list.push({
+      key: 'action',
+      action: props.action,
+      label: props.action.title,
+      description: canChange ? 'Aktion ändern' : 'Aktion',
+      onClick: canChange ? () => { step.value = 'action' } : undefined,
     })
   }
 
@@ -210,12 +261,16 @@ onBeforeUnmount(removePhoto)
 <template>
   <MobileModal
     v-model:open="open"
-    :title="step === 'issue' ? `Mangel an ${props.title}` : props.title"
-    :description="step === 'issue' ? 'Art des Mangels wählen und melden' : 'Material zurückgeben oder Mangel melden'"
-    :show-back="step === 'issue'"
+    :title="sheetTitle"
+    :description="sheetDescription"
+    :show-back="step !== 'details'"
     @back="step = 'details'"
     @open-auto-focus="focusSheet"
   >
+    <template #title-leading>
+      <MaterialIconWrapper :icon="materialIcon" class="size-9" aria-hidden="true" />
+    </template>
+
     <div v-if="step === 'details'" class="flex flex-col gap-4">
       <MobileListWrapper>
         <div
@@ -237,7 +292,9 @@ onBeforeUnmount(removePhoto)
           @click="row.onClick?.()"
         >
           <template #leading>
+            <ScannerActionIcon v-if="row.action" :icon="row.action.icon" :color="row.action.color" />
             <span
+              v-else
               class="flex size-9 shrink-0 items-center justify-center rounded-md bg-background"
               aria-hidden="true"
             >
@@ -248,6 +305,17 @@ onBeforeUnmount(removePhoto)
       </MobileListWrapper>
 
       <div class="flex flex-col gap-2 empty:hidden">
+        <Button
+          v-if="props.canUndo"
+          type="button"
+          variant="secondary"
+          class="w-full"
+          :disabled="props.submitting"
+          @click="emit('undo')"
+        >
+          <Loader2 v-if="props.submitting" class="animate-spin" />
+          Rückgabe rückgängig
+        </Button>
         <Button
           v-if="props.canCorrect"
           type="button"
@@ -280,6 +348,23 @@ onBeforeUnmount(removePhoto)
         </Button>
       </div>
     </div>
+
+    <MobileListWrapper v-else-if="step === 'action'" class="shrink-0">
+      <MobileListItem
+        v-for="option in props.actionOptions"
+        :key="option.id"
+        :label="option.title"
+        :description="option.id === props.action?.id ? 'Ausgewählt' : openItemsText(option)"
+        :aria-current="option.id === props.action?.id || undefined"
+        detailed
+        interactive
+        @click="selectAction(option.id)"
+      >
+        <template #leading>
+          <ScannerActionIcon :icon="option.icon" :color="option.color" />
+        </template>
+      </MobileListItem>
+    </MobileListWrapper>
 
     <div v-else class="flex flex-col gap-4">
       <div

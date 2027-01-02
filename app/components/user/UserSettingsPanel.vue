@@ -442,7 +442,7 @@ async function handleLogout() {
 <template>
   <div
     class="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row"
-    :class="isModal ? 'h-full overflow-hidden' : 'pt-4 md:-mr-4 md:-mb-4'"
+    :class="isModal ? 'h-full overflow-hidden' : 'pt-4'"
   >
     <!-- ========================================== -->
     <!-- Linke Spalte: Gruppierte Navigation        -->
@@ -453,9 +453,7 @@ async function handleLogout() {
       :class="[
         mobileShowDetail ? 'hidden md:flex' : 'flex',
         mobileHasSwitched && 'max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-left-8 max-md:duration-250 max-md:ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:animate-none',
-        isModal
-          ? 'p-4 md:w-60 md:border-r md:border-border/60 md:bg-muted/30 lg:w-64'
-          : 'md:w-[272px] md:border-r md:border-border/60 md:pr-4 md:pb-6',
+        isModal && 'p-4 md:w-60 md:border-r md:border-border/60 md:bg-muted/30 lg:w-64',
       ]"
     >
       <!-- Mobile Kopfzeile im Modal -->
@@ -631,7 +629,7 @@ async function handleLogout() {
       :class="[
         mobileShowDetail ? 'flex flex-col' : 'hidden md:flex md:flex-col',
         'max-md:animate-in max-md:fade-in-0 max-md:slide-in-from-right-8 max-md:duration-250 max-md:ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:animate-none',
-        isModal ? 'min-h-0 overflow-hidden bg-background' : 'pb-8 md:overflow-y-auto md:pb-0',
+        isModal ? 'min-h-0 overflow-hidden bg-background' : 'pb-8',
       ]"
     >
       <!-- Fixierter Header im Modal-Modus -->
@@ -673,9 +671,9 @@ async function handleLogout() {
         class="flex w-full flex-col gap-6"
         :class="isModal
           ? 'min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-7 md:py-6'
-          : 'mx-auto max-w-3xl md:px-10 md:pt-2 md:pb-10 xl:px-14'"
+          : 'mx-auto max-w-3xl'"
       >
-        <!-- Page-Modus: Abschnitts-Kopf -->
+        <!-- Page-Modus (nur Mobile): Abschnitts-Kopf -->
         <div
           v-if="!isModal"
           class="flex items-start gap-2"

@@ -14,6 +14,8 @@ public static class ScannerDamageValidation
   public const int MaxPhotoCount = 5;
   public const int MaxIssueTagCount = 5;
   public const int MaxMissingChildCount = 200;
+  // Muss zu UNDO_WINDOW_MS im Frontend passen.
+  public const int UndoHours = 12;
 
   public static readonly HashSet<string> AllowedReturnStatuses = new(StringComparer.Ordinal)
   {
@@ -29,6 +31,17 @@ public static class ScannerDamageValidation
   {
     "Im Lager",
     "Außer Haus",
+    "In Reparatur",
+    "Überprüfen",
+    "Beschädigt",
+    "Defekt",
+    "Verbraucht",
+    "Leer",
+  };
+
+  // Diese Zustände bleiben bei einer Rückgabe ohne neuen Mangel bestehen.
+  public static readonly HashSet<string> IssueMaterialStatuses = new(StringComparer.Ordinal)
+  {
     "In Reparatur",
     "Überprüfen",
     "Beschädigt",
@@ -321,6 +334,18 @@ public sealed class CreateMaterialReturnRequest
   public string? DamageTitle { get; init; }
 }
 
+public sealed class UndoMaterialReturnRequest
+{
+  public uint? ExpectedRevision { get; init; }
+}
+
+public sealed class UndoDamageReportRequest
+{
+  public uint? ExpectedRevision { get; init; }
+  // Zustand vor der Meldung, falls sie ihn geändert hat
+  public string? PreviousMaterialStatus { get; init; }
+}
+
 public sealed class CorrectMaterialReturnRequest
 {
   public uint? ExpectedRevision { get; init; }
@@ -379,7 +404,35 @@ public sealed record ScannerMaterialDto(
   uint Revision,
   bool IsContainer,
   List<ScannerMaterialDto> Children
+)
+{
+  // Nur beim Nachschlagen gefüllt: Aktionen, für die das Material noch zurück muss, und offene Mängel.
+  public List<ScannerActionDto> Actions { get; init; } = [];
+  public List<ScannerKnownDamageDto> KnownDamages { get; init; } = [];
+}
+
+// Total und Returned fehlen, wenn die Person keinen Zugang zur Aktion hat.
+public sealed record ScannerActionDto(
+  string Id,
+  string Title,
+  string Icon,
+  string Color,
+  int? Total,
+  int? Returned
 );
+
+public sealed record ScannerKnownDamageDto(
+  string Id,
+  string MaterialStatus,
+  List<string> IssueTags,
+  string Description
+);
+
+public sealed record ScannerActionListDto(string OrganizationId, List<ScannerActionDto> Items);
+
+public sealed record ScannerOpenItemDto(uint MaterialId, string Name, string Category, string Location);
+
+public sealed record ScannerOpenItemListDto(string OrganizationId, string ActionId, List<ScannerOpenItemDto> Items);
 
 public sealed record DamagePhotoDto(
   string Id,
@@ -431,7 +484,14 @@ public sealed record MaterialReturnPageDto(
 public sealed record CreateMaterialReturnResponse(
   MaterialReturnDto ReturnEntry,
   ScannerMaterialDto Material,
-  DamageReportDto? DamageReport
+  DamageReportDto? DamageReport,
+  ScannerActionDto? Action = null
+);
+
+public sealed record UndoMaterialReturnResponse(
+  ScannerMaterialDto Material,
+  ScannerActionDto? Action,
+  string? ArchivedDamageReportId
 );
 
 public sealed record DamageReportDto(

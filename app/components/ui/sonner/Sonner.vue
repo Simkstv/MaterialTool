@@ -52,7 +52,12 @@ const props = defineProps<ToasterProps>()
   padding: 12px 14px;
 }
 
-[data-sonner-toast][data-styled='true'] [data-button] {
+/* Mit Toaster davor, damit die Regeln unabhängig von der Ladereihenfolge vor denen der Bibliothek gelten */
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-description] {
+  color: var(--muted-foreground);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button] {
   height: 36px;
   padding: 0 14px;
   border-radius: calc(var(--radius) * 0.8);
@@ -66,16 +71,16 @@ const props = defineProps<ToasterProps>()
   transition: background-color 150ms ease, transform 120ms ease;
 }
 
-[data-sonner-toast][data-styled='true'] [data-button]:hover {
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button]:hover {
   background-color: color-mix(in oklch, var(--secondary) 80%, var(--foreground) 6%);
 }
 
-[data-sonner-toast][data-styled='true'] [data-button]:active {
+[data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button]:active {
   transform: scale(0.97);
 }
 
 @media (min-width: 768px) {
-  [data-sonner-toast][data-styled='true'] [data-button] {
+  [data-sonner-toaster] [data-sonner-toast][data-styled='true'] [data-button] {
     height: 32px;
     padding: 0 12px;
   }
