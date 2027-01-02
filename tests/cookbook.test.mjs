@@ -353,6 +353,8 @@ test('recipe list accepts shared recipes of other organizations with creator nam
   assert.equal(list.recipes[1].createdByName, null)
   assert.equal(list.recipes[1].canEdit, false)
   assert.equal(mapRecipeDto(sampleRecipeDto({ canEdit: true }), ORG).canEdit, true)
+  assert.equal(list.recipes[1].canDelete, false)
+  assert.equal(mapRecipeDto(sampleRecipeDto({ canDelete: true }), ORG).canDelete, true)
   assert.throws(() => mapRecipeList({ organizationId: ORG, recipes: [sampleRecipeDto({ organizationId: '0' })] }, ORG))
   assert.throws(() => mapRecipeDto(sampleRecipeDto({ createdByName: 5 }), ORG))
 })

@@ -12,6 +12,7 @@ export const ACTION_API_SCOPES = [
   'Rover',
   'Leiter',
   'Diözese',
+  'Bundeslager/-aktion',
   'International',
 ] as const satisfies readonly ActionScope[]
 

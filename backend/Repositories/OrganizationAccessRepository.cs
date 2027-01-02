@@ -11,7 +11,7 @@ namespace Backend.Repositories;
 // Freigaben für fremde Organisationen. Alle Zeitpunkte stehen in UTC.
 public sealed class OrganizationAccessRepository(DatabaseService databaseService)
 {
-  private const string IsPlatformAdmin = """
+  internal const string IsPlatformAdmin = """
     EXISTS (
       SELECT 1 FROM users u
       JOIN user_platform_roles p ON p.user_id = u.id

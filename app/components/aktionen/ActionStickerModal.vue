@@ -4,7 +4,6 @@ import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 
 import ActionCard from '@/components/aktionen/ActionCard.vue'
-import ActionIconMenu from '@/components/aktionen/ActionIconMenu.vue'
 import ActionCardEditor from '@/components/aktionen/ActionCardEditor.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import MobileModal from '@/components/common/MobileModal.vue'
@@ -16,7 +15,7 @@ import {
   normalizeActionStickersForApi,
   validateActionStickers,
 } from '@/lib/actionsApiModel'
-import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
+import type { ActionColorKey } from '@/lib/actionAppearance'
 import type { ActionItem } from '@/lib/actionsData'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
@@ -30,7 +29,7 @@ const props = defineProps<{
   saveStickers?: (
     actionId: string,
     stickers: ActionSticker[],
-    appearance?: { icon?: ActionIconKey, color?: ActionColorKey },
+    appearance?: { color?: ActionColorKey },
   ) => Promise<{ status: 'success' | 'error' | 'stale', error?: string }>
 }>()
 
@@ -41,7 +40,6 @@ const saving = ref(false)
 const saveError = ref('')
 
 const draftStickers = ref<ActionSticker[]>([])
-const draftIcon = ref<ActionIconKey>('tent')
 const draftColor = ref<ActionColorKey>('indigo')
 const stickersOpen = ref(true)
 
@@ -52,7 +50,6 @@ watch(
       const source = frontendOnly ? getStickers(actionId) : (props.action.stickers ?? [])
       const savedAppearance = frontendOnly ? getAppearance(actionId) : null
       draftStickers.value = source.map(s => ({ ...s }))
-      draftIcon.value = savedAppearance?.icon ?? props.action.icon
       draftColor.value = savedAppearance?.color ?? props.action.color
       stickersOpen.value = true
       saveError.value = ''
@@ -119,7 +116,7 @@ async function handleSave() {
   if (frontendOnly || !props.saveStickers) {
     setStickers(props.action.id, normalized)
     setAppearance(props.action.id, {
-      icon: draftIcon.value,
+      ...getAppearance(props.action.id),
       color: draftColor.value,
     })
     toast.success('Card gespeichert.')
@@ -130,7 +127,6 @@ async function handleSave() {
   saving.value = true
   try {
     const result = await props.saveStickers(props.action.id, normalized, {
-      icon: draftIcon.value,
       color: draftColor.value,
     })
     if (result.status === 'success') {
@@ -165,14 +161,6 @@ function handleCancel() {
       :content-class="mobileContentClass"
       @update:open="(isOpen) => !isOpen && handleCancel()"
     >
-      <template #header-action>
-        <ActionIconMenu
-          v-model="draftIcon"
-          :color="draftColor"
-          :disabled="saving"
-        />
-      </template>
-
       <p
         v-if="saveError"
         role="alert"
@@ -184,7 +172,6 @@ function handleCancel() {
       <ActionCardEditor
         v-if="props.action"
         ref="editorRef"
-        v-model:icon="draftIcon"
         v-model:color="draftColor"
         v-model:stickers="draftStickers"
         v-model:stickers-open="stickersOpen"
@@ -275,7 +262,6 @@ function handleCancel() {
 
     <ActionCardEditor
       v-if="props.action"
-      v-model:icon="draftIcon"
       v-model:color="draftColor"
       v-model:stickers="draftStickers"
       v-model:stickers-open="stickersOpen"

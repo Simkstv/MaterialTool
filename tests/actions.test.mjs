@@ -439,3 +439,14 @@ test('module keys map to tabs, the participants tab is not a module', () => {
   assert.equal(tabValueToModuleKey('teilnehmer'), null)
   assert.equal(tabValueToModuleKey('overview'), null)
 })
+
+test('all action scopes match the API and database allowlists', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const values = (source, pattern) => [...source.match(pattern)[1].matchAll(/['"]([^'"]+)['"]/g)].map(match => match[1])
+  const scopes = values(read('../app/lib/actionsData.ts'), /ACTION_SCOPES = \[([^\]]+)\]/)
+
+  assert.ok(scopes.includes('Bundeslager/-aktion'))
+  assert.deepEqual(values(read('../app/lib/actionsApiModel.ts'), /ACTION_API_SCOPES = \[([^\]]+)\]/), scopes)
+  assert.deepEqual(values(read('../backend/DTOs/Action/ActionDtos.cs'), /AllowedScopes[^{]*\{([^}]+)\}/), scopes)
+  assert.deepEqual(values(read('../backend/sql/migrations/049_action_scope_federal.sql'), /scope IN \(([^)]+)\)/), scopes)
+})

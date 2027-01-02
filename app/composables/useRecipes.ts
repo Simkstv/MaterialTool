@@ -79,8 +79,10 @@ export interface RecipeOption {
   imageUrl?: string
   portions: number
   revision?: number
-  /** Bearbeiten und löschen darf nur, wer das Rezept erstellt hat. */
+  /** Bearbeiten darf nur, wer das Rezept erstellt hat. */
   readOnly?: boolean
+  /** Löschen dürfen außerdem Plattform-Admins. */
+  canDelete?: boolean
   createdByName?: string
   ingredients: RecipeIngredientSummary[]
   steps: RecipeStepSummary[]
@@ -229,6 +231,7 @@ function mapApiRecipeToOption(dto: ApiRecipeDto, existingUsage?: RecipeArchiveEn
     portions: dto.portions,
     revision: dto.revision,
     readOnly: !dto.canEdit,
+    canDelete: dto.canDelete,
     createdByName: dto.createdByName ?? undefined,
     ingredients: dto.ingredients.map(ing => ({
       name: ing.name,

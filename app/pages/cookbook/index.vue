@@ -35,7 +35,7 @@ const router = useRouter()
 // Der Hintergrund hängt am `body` und verschwindet nicht mit der Seite.
 const accessible = useOrganizationAccessible()
 const { recipes, recipesBusy, availableTags, addRecipe, updateRecipe, deleteRecipe, findRecipe } = useRecipes()
-const { canCreateRecipes, canDeleteRecipes } = useRecipePermissions()
+const { canCreateRecipes } = useRecipePermissions()
 
 const tabs = [
   { label: 'Alle', value: 'alle', icon: LayoutGrid },
@@ -381,7 +381,7 @@ function handleRecipeClick(recipe: RecipeOption) {
       v-model:open="detailModalOpen"
       :recipe="selectedRecipe"
       :show-overlay="false"
-      :show-delete="canDeleteRecipes"
+      show-delete
       @edit="handleEditRecipe"
       @delete="handleDeleteRecipe"
     />
