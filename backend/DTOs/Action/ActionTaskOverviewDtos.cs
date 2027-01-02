@@ -22,7 +22,8 @@ public sealed record TaskItemDto(
   string? CompletedAt,
   string Link,
   uint? Revision,
-  bool CanEdit
+  bool CanEdit,
+  bool IsManual
 );
 
 public sealed record TaskOverviewDto(string OrganizationId, IReadOnlyList<TaskItemDto> Items);
@@ -31,15 +32,13 @@ public sealed class AutoTaskStatusRequest
 {
   public string? Status { get; init; }
 
-  // null: wieder offen.
+  // null: Das System entscheidet wieder selbst.
   public string? Validate(string taskKey)
   {
     if (!ActionTaskRules.IsKnownKey(taskKey))
       throw new AppException(404, "AUTO_TASK_NOT_FOUND", "Diese Aufgabe gibt es nicht.");
-    if (Status is not (null or ActionTaskRules.Done or ActionTaskRules.NotNeeded))
+    if (Status is not (null or ActionTaskRules.Done or ActionTaskRules.Open or ActionTaskRules.NotNeeded))
       throw new AppException(400, "INVALID_TASK_STATUS", "Ungültiger Aufgabenstatus.");
-    if (Status == ActionTaskRules.Done && !ActionTaskRules.CanSetDone(taskKey))
-      throw new AppException(400, "AUTO_TASK_NOT_CHECKABLE", "Diese Aufgabe erledigt sich von selbst, sobald alles eingetragen ist.");
     return Status;
   }
 }

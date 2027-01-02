@@ -15,7 +15,7 @@ function load(path, imports = {}, globals = {}) {
 }
 const format = load('../app/lib/format.ts')
 const {
-  countActionTasks, countDueNow, createActionTasksSession, formatTaskDetails, formatTaskHint, formatTaskStatusLine,
+  countActionTasks, countDueNow, createActionTasksSession, formatTaskDetails, formatTaskHint, formatTaskStatusLine, getTaskLink,
   groupActionTasksByAction,
   groupActionTasksByWorkgroup, listActionTaskSuccesses, parseActionTasksResponse,
 } = load('../app/lib/actionTasks.ts', {
@@ -26,7 +26,7 @@ const {
 const auto = (id, extra = {}) => ({
   id, kind: 'auto', taskKey: 'team', title: 'Team aufstellen', actionId: '5', actionTitle: 'Sommerlager',
   workgroupId: '7', workgroupName: 'AK Leitung', isMine: true, status: 'now', targetDate: '2027-03-14',
-  progress: null, progressLabel: null, completedAt: null, link: '/actions/5?tab=teilnehmer', revision: null, canEdit: false, ...extra,
+  progress: null, progressLabel: null, completedAt: null, link: '/actions/5?tab=teilnehmer', revision: null, canEdit: false, isManual: false, ...extra,
 })
 const custom = (id, extra = {}) => auto(id, {
   kind: 'custom', taskKey: null, title: 'Bus anfragen', targetDate: null, link: '/actions/5', revision: 3, canEdit: true, ...extra,
@@ -56,7 +56,7 @@ test('the response is validated and must belong to the organization', () => {
   for (const value of [null, [], {}, response([], '20'), { organizationId: '10' }])
     assert.throws(() => parseActionTasksResponse(value, '10'))
   for (const extra of [{ id: '' }, { kind: 'other' }, { taskKey: null }, { isMine: 1 }, { status: 'overdue' }, { targetDate: '14.03.2027' },
-    { progress: { current: -1, total: 4 } }, { progress: {} }, { completedAt: 'gestern' }, { link: null }, { link: '//example.org' }, { revision: 2 }])
+    { progress: { current: -1, total: 4 } }, { progress: {} }, { completedAt: 'gestern' }, { link: null }, { link: '//example.org' }, { revision: 2 }, { isManual: undefined }])
     assert.throws(() => parseActionTasksResponse(response([auto('a', extra)]), '10'), JSON.stringify(extra))
   for (const extra of [{ taskKey: 'team' }, { revision: null }, { canEdit: undefined }])
     assert.throws(() => parseActionTasksResponse(response([custom('c', extra)]), '10'), JSON.stringify(extra))
@@ -117,6 +117,13 @@ test('the row names the due date, the hint progress or completion', () => {
   assert.equal(formatTaskHint(auto('a', { status: 'later' })), undefined)
   assert.equal(formatTaskHint(auto('a', { status: 'done', completedAt: '2026-12-27T23:30:00Z' })), '28. Dez.')
   assert.equal(formatTaskHint(auto('a', { status: 'done', progressLabel: '4 von 4 AKs' })), undefined)
+})
+
+test('links of open automatic tasks name the task, so the action opens the exact place', () => {
+  assert.equal(getTaskLink(auto('a', { taskKey: 'recipes', link: '/actions/5?tab=calendar' })), '/actions/5?tab=calendar&task=recipes')
+  assert.equal(getTaskLink(auto('a', { taskKey: 'location', link: '/actions/5' })), '/actions/5?task=location')
+  assert.equal(getTaskLink(auto('a', { status: 'done', link: '/actions/5?tab=calendar' })), '/actions/5?tab=calendar')
+  assert.equal(getTaskLink(custom('c')), '/actions/5')
 })
 
 test('several views opening together cause one request', async () => {
@@ -250,9 +257,13 @@ test('the status line names progress, date or completion', () => {
   assert.equal(line({ taskKey: 'recipes', progress: { current: 0, total: 1 } }), 'Jetzt dran · 0 von 1 Mahlzeit')
   assert.equal(line({ progress: { current: 2, total: 4 }, progressLabel: '2 von 4 AKs' }), 'Jetzt dran · 2 von 4 AKs')
   assert.equal(line({ taskKey: 'location' }), 'Jetzt dran')
+  assert.equal(line({ taskKey: 'recipes', progressLabel: 'Tagesplan noch offen' }), 'Jetzt dran · Tagesplan noch offen')
   assert.equal(line({ status: 'later', targetDate: '2027-05-07', progress: { current: 1, total: 2 } }), 'bis 7. Mai')
   assert.equal(line({ status: 'done' }), 'Erledigt')
   assert.equal(line({ status: 'done', completedAt: '2026-12-28T17:00:00Z' }), 'Erledigt am 28. Dezember')
+  assert.equal(line({ status: 'done', isManual: true, completedAt: '2026-12-28T17:00:00Z' }), 'Von Hand erledigt am 28. Dezember')
+  assert.equal(line({ isManual: true }), 'Jetzt dran · von Hand geöffnet')
+  assert.equal(line({ status: 'later', targetDate: '2027-05-07', isManual: true }), 'bis 7. Mai · von Hand geöffnet')
   assert.equal(formatTaskStatusLine(custom('c')), undefined)
   assert.equal(formatTaskStatusLine(custom('c', { targetDate: '2027-04-05' })), 'bis 5. April')
 })

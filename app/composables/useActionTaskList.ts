@@ -1,4 +1,4 @@
-import { computed, inject, markRaw, onMounted, onScopeDispose, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
+import { computed, inject, markRaw, onBeforeUnmount, onMounted, onScopeDispose, provide, ref, watch, type InjectionKey, type Ref } from 'vue'
 import { toast } from 'vue-sonner'
 import TaskDoneToast from '@/components/aktionen/TaskDoneToast.vue'
 import { TASK_REFRESH_DELAY_MS, TASK_REFRESH_EVENTS } from '@/composables/useActionTasks'
@@ -37,6 +37,8 @@ interface ActionTaskListOptions {
 const CELEBRATION_TOAST_MS = 5500
 /** Erst die Seite zeigen, dann eine verpasste Feier nachholen */
 const MISSED_CELEBRATION_DELAY_MS = 800
+/** Erst muss der Aufgaben-Drawer zu sein, sonst holt er sich beim Schließen den Fokus zurück. */
+export const TASK_TARGET_DELAY_MS = 300
 
 function createActionTaskList(options: ActionTaskListOptions) {
   const { frontendOnly } = useCurrentUser()
@@ -161,7 +163,7 @@ function createActionTaskList(options: ActionTaskListOptions) {
   /** Von Hand abgehakte Aufgaben lassen sich aus dem Hinweis heraus wieder öffnen. */
   const undoActions = new Map<string, () => Promise<unknown>>()
 
-  function saveAutoStatus(taskKey: string, status: 'done' | 'not_needed' | null) {
+  function saveAutoStatus(taskKey: string, status: 'done' | 'open' | 'not_needed' | null) {
     return save(
       (organizationId, id) => actionApi.setAutoTaskStatus(organizationId, id, taskKey, status),
       'Die Aufgabe konnte nicht gespeichert werden.',
@@ -172,14 +174,22 @@ function createActionTaskList(options: ActionTaskListOptions) {
     return state.value.items.find(task => task.taskKey === taskKey)
   }
 
-  /** Nur für Aufgaben, die jemand von Hand abhakt, z. B. die Materialliste */
-  async function setAutoDone(taskKey: 'material' | 'return', done: boolean) {
+  /** Von Hand abhaken oder wieder öffnen; geht dem vor, was sich aus den Daten ergibt. */
+  async function setAutoDone(taskKey: string, done: boolean) {
     const task = findAutoTask(taskKey)
     if (!task) return
     if (done) undoActions.set(task.id, () => setAutoDone(taskKey, false))
     else undoActions.delete(task.id)
     if (demoInbox) return demoInbox.setTaskDone(task.id, done)
-    await saveAutoStatus(taskKey, done ? 'done' : null)
+    await saveAutoStatus(taskKey, done ? 'done' : 'open')
+  }
+
+  /** Das System entscheidet wieder selbst, ob die Aufgabe erledigt ist. */
+  async function setAutomatic(task: ActionTask) {
+    if (!task.taskKey) return
+    undoActions.delete(task.id)
+    if (demoInbox) return demoInbox.setTaskDone(task.id, task.status !== 'done')
+    await saveAutoStatus(task.taskKey, null)
   }
 
   /** Blendet die Aufgabe für alle aus. */
@@ -322,7 +332,11 @@ function createActionTaskList(options: ActionTaskListOptions) {
     endCelebration()
   })
 
+  /** Aufgabe, deren genaue Stelle der geöffnete Tab noch zeigen soll */
+  const taskTarget = ref<string | null>(null)
+
   return {
+    taskTarget,
     readyCelebration,
     state,
     groups,
@@ -338,6 +352,7 @@ function createActionTaskList(options: ActionTaskListOptions) {
     removeTask,
     setDone,
     setAutoDone,
+    setAutomatic,
     setNotNeeded,
     dismissSuccess,
   }
@@ -356,4 +371,25 @@ export function useActionTaskList() {
   const list = inject(actionTaskListKey)
   if (!list) throw new Error('useActionTaskList braucht provideActionTaskList in einer übergeordneten Komponente.')
   return list
+}
+
+/** Zeigt im Tab die genaue Stelle einer angeklickten Aufgabe, sobald dessen Daten da sind. */
+export function useTaskTarget(taskKeys: readonly string[], isReady: () => boolean, show: (taskKey: string) => void) {
+  const { taskTarget } = useActionTaskList()
+  const ownTarget = () => taskTarget.value && taskKeys.includes(taskTarget.value) ? taskTarget.value : null
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  onMounted(() => {
+    watch(() => isReady() ? ownTarget() : null, (taskKey) => {
+      if (!taskKey) return
+      taskTarget.value = null
+      clearTimeout(timer)
+      timer = setTimeout(() => show(taskKey), TASK_TARGET_DELAY_MS)
+    }, { immediate: true })
+  })
+
+  onBeforeUnmount(() => {
+    clearTimeout(timer)
+    if (ownTarget()) taskTarget.value = null
+  })
 }

@@ -22,14 +22,32 @@ const emit = defineEmits<{
   'update:done': [done: boolean]
   remove: []
   notNeeded: []
+  /** Das System entscheidet wieder selbst */
+  automatic: []
 }>()
 
 const isCustom = computed(() => props.task.kind === 'custom')
 const isDone = computed(() => props.task.status === 'done')
 const isMobile = computed(() => props.variant === 'mobile')
 const statusLine = computed(() => formatTaskStatusLine(props.task))
-// „Nicht nötig“ geht bei jeder offenen automatischen Aufgabe; `canEdit` meint dort nur das Abhaken von Hand.
-const hasMenu = computed(() => isCustom.value ? props.task.canEdit : !isDone.value)
+interface TaskMenuItem {
+  label: string
+  select: () => void
+  destructive?: boolean
+}
+
+const menuItems = computed<TaskMenuItem[]>(() => {
+  if (isCustom.value) {
+    return props.task.canEdit ? [{ label: 'Löschen', select: () => emit('remove'), destructive: true }] : []
+  }
+  return [
+    isDone.value
+      ? { label: 'Wieder öffnen', select: () => emit('update:done', false) }
+      : { label: 'Als erledigt markieren', select: () => emit('update:done', true) },
+    ...(props.task.isManual ? [{ label: 'Automatisch', select: () => emit('automatic') }] : []),
+    ...(isDone.value ? [] : [{ label: 'Nicht nötig', select: () => emit('notNeeded') }]),
+  ]
+})
 </script>
 
 <template>
@@ -71,7 +89,7 @@ const hasMenu = computed(() => isCustom.value ? props.task.canEdit : !isDone.val
       </span>
     </component>
 
-    <DropdownMenu v-if="hasMenu">
+    <DropdownMenu v-if="menuItems.length > 0">
       <DropdownMenuTrigger as-child>
         <Button
           type="button"
@@ -84,19 +102,23 @@ const hasMenu = computed(() => isCustom.value ? props.task.canEdit : !isDone.val
         </Button>
       </DropdownMenuTrigger>
       <MobileMenu v-if="isMobile">
-        <MobileMenuItem v-if="isCustom" state="destructive" @select="emit('remove')">
-          Löschen
-        </MobileMenuItem>
-        <MobileMenuItem v-else @select="emit('notNeeded')">
-          Nicht nötig
+        <MobileMenuItem
+          v-for="item in menuItems"
+          :key="item.label"
+          :state="item.destructive ? 'destructive' : 'default'"
+          @select="item.select()"
+        >
+          {{ item.label }}
         </MobileMenuItem>
       </MobileMenu>
-      <DropdownMenuContent v-else align="end" class="w-44">
-        <DropdownMenuItem v-if="isCustom" variant="destructive" @select="emit('remove')">
-          Löschen
-        </DropdownMenuItem>
-        <DropdownMenuItem v-else @select="emit('notNeeded')">
-          Nicht nötig
+      <DropdownMenuContent v-else align="end" class="w-52">
+        <DropdownMenuItem
+          v-for="item in menuItems"
+          :key="item.label"
+          :variant="item.destructive ? 'destructive' : 'default'"
+          @select="item.select()"
+        >
+          {{ item.label }}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

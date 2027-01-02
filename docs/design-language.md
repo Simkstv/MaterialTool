@@ -122,6 +122,12 @@ Ergänzend zu den App-Farben nutzt [materialConfig.ts](file:///Users/benni/Docum
   - *Loading:* Disabled-State + Textwechsel (z. B. `Wird gespeichert ...`) oder `LoaderCircle`-Spinner.
   - *Destructive-Aktionen:* Immer rot markiert (`variant="destructive"`) und bei Löschen über `AlertDialog` absichern.
   - *Direkte Manipulation:* Subtiles Drag-Wiggle (`useDragWiggle`), Undo/Redo im Planer.
+- **Bottom-Sheets auf Mobile – ein Sheet ist ein Schritt:** Wer tiefer muss, braucht eine Seite. Im Sheet gibt es keinen Zurück-Pfeil und keine zweite Ebene, und Sheets werden nicht gestapelt.
+  - *Ansehen und darin weiterarbeiten* (z. B. ein AK mit Personen und Aufgaben): ganze Seite mit Zurück-Pfeil. Sheets öffnen sich nur von dort aus, nie umgekehrt eine Seite aus einem Sheet.
+  - *Auswählen, hinzufügen, kurz ändern* (z. B. „Person hinzufügen“): ein Sheet, zu Beginn höchstens halb so hoch wie der Bildschirm. Mit offener Tastatur sitzt es direkt darüber.
+  - *Kleine Zusatzangabe* (z. B. Name für „Eigener AK“): klappt im selben Sheet auf oder ersetzt dort die Auswahl. „Abbrechen“ schließt das ganze Sheet.
+  - *Löschen bestätigen:* `AlertDialog`.
+  - Grundlage: [Material 3, Bottom Sheets](https://m3.material.io/components/bottom-sheets/guidelines).
 - **Icons:** Ausschließlich `@lucide/vue`, meist `size-4` (in Header-Icon-Box `size-5`).
 
 ---
@@ -147,6 +153,7 @@ Ergänzend zu den App-Farben nutzt [materialConfig.ts](file:///Users/benni/Docum
 | `TabsList`/`TabsTrigger` mit `variant="nav"` für Seiten-Navigation nutzen | Manuell umgestylte Tab-Leisten per `class="..."` |
 | Reguläre `Button`-Komponenten mit solider Fläche (`bg-background` o. Ä.) und Standard-Radius (`rounded-md`/`rounded-lg`) verwenden | **Keine Blur-Buttons** (`backdrop-blur-*`) und **keine Pill-Buttons** (`rounded-full`) für normale Aktionen |
 | Pastellfarben im Light Mode mit dunkler Schrift, im Dark Mode transparent (`/15`–`/30`) | Helle Schrift auf Pastell oder nicht angepasste Light-Hex-Farben im Dark Mode |
+| Für tiefere Ebenen auf Mobile eine ganze Seite öffnen | Im Bottom-Sheet weiterblättern (Zurück-Pfeil) oder Sheets stapeln |
 | Aktionen wie Löschen mit `AlertDialog` und `variant="destructive"` absichern | Destruktive Aktionen ohne Kontrast oder Rückfrage |
 
 ---
@@ -157,3 +164,5 @@ Folgende Punkte wurden bewusst belassen, bis entschieden wird, ob sie tokenisier
 - **`RecipeModal.vue`** nutzt für einzelne Zutaten-Kategorien eigene bunte Pastellfarben (`emerald`, `amber`, `yellow`, `orange`, `slate`).
 - **`AppSidebar.vue`** nutzt `bg-white` für die Logo-Box (damit das Logo auf dunklen Hintergründen lesbar bleibt).
 - **`NavUser.vue`** nutzt `bg-amber-500/10 text-amber-600` für einen einzelnen Status-/Warnhinweis.
+- **`ScannerItemSheet.vue`** blättert bei „Aktion wählen“ und „Mangel melden“ im Sheet weiter (`showBack` in `MobileModal`). Das widerspricht der Regel „ein Sheet ist ein Schritt“ und soll umgebaut werden.
+- **`TwoFactorModal.vue`** behält „Zurück“ wegen der Sicherheitsschritte.

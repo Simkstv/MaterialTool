@@ -185,12 +185,12 @@ export const actionApi = {
     })
   },
 
-  /** Nur für automatische Aufgaben; `null` öffnet die Aufgabe wieder */
+  /** Nur für automatische Aufgaben; bei `null` entscheidet das System wieder selbst */
   async setAutoTaskStatus(
     organizationId: string,
     actionId: string,
     taskKey: string,
-    status: 'done' | 'not_needed' | null,
+    status: 'done' | 'open' | 'not_needed' | null,
   ): Promise<void> {
     await $fetch(`${actionDetailPath(organizationId, actionId)}/auto-tasks/${taskKey}`, {
       ...mutationOptions(),

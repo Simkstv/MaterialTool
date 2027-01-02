@@ -43,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { TASK_TARGET_DELAY_MS } from '@/composables/useActionTaskList'
 import { useLocationAutocomplete, type LocationSuggestion } from '@/composables/useLocationAutocomplete'
 import {
   DEFAULT_ACTION_APPEARANCE,
@@ -103,10 +104,13 @@ const props = withDefaults(defineProps<{
   canArchive?: boolean
   loading?: boolean
   error?: string
+  /** Feld, das beim Öffnen aktiv ist */
+  initialFocus?: 'location'
 }>(), {
   canArchive: true,
   loading: false,
   error: '',
+  initialFocus: undefined,
 })
 
 const emit = defineEmits<{
@@ -328,6 +332,13 @@ watch(
     clearLocationSuggestions()
     confirmArchive.value = false
     validationError.value = ''
+    if (props.initialFocus === 'location') {
+      setTimeout(() => {
+        const input = document.getElementById('action-form-location')
+        input?.focus({ preventScroll: true })
+        input?.scrollIntoView({ block: 'center' })
+      }, TASK_TARGET_DELAY_MS)
+    }
   },
   { immediate: true },
 )

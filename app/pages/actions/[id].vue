@@ -31,7 +31,7 @@ import MobileMenu from '@/components/common/MobileMenu.vue'
 import MobileMenuItem from '@/components/common/MobileMenuItem.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { useActionPlaner } from '@/composables/useActionPlaner'
-import { provideActionTaskList } from '@/composables/useActionTaskList'
+import { provideActionTaskList, TASK_TARGET_DELAY_MS } from '@/composables/useActionTaskList'
 import { useActionStickers } from '@/composables/useActionStickers'
 import { useActionWorkgroups } from '@/composables/useActionWorkgroups'
 import { useCurrentUser } from '@/composables/useCurrentUser'
@@ -601,6 +601,12 @@ const settingsInitialValues = ref<ActionFormInitialValues>({
   locationName: '',
   stickers: [],
   modules: defaultActionModules(),
+})
+
+/** Beim Öffnen über die Aufgabe „Ort festlegen“ ist das Ortsfeld gleich aktiv. */
+const settingsFocus = ref<'location'>()
+watch(settingsOpen, (open) => {
+  if (!open) settingsFocus.value = undefined
 })
 
 function openSettingsModal() {
@@ -1460,22 +1466,36 @@ watch([plannerContextKey, activeTab], () => {
   if (plannerState.value.status === 'idle') void reloadPlanner()
 }, { immediate: true })
 
-/** Bringt dorthin, wo sich die Aufgabe erledigen lässt. */
 function openTask(task: ActionTask) {
-  if (task.taskKey === 'location') {
+  openTaskPlace(task.taskKey, new URLSearchParams(task.link.split('?')[1]).get('tab'), task.status === 'done')
+}
+
+/** Bringt genau dorthin, wo sich die Aufgabe erledigen lässt. Erledigtes öffnet nur den Tab. */
+function openTaskPlace(taskKey: string | null, linkTab: string | null, isDone = false) {
+  if (taskKey === 'location') {
+    settingsFocus.value = 'location'
     openSettingsModal()
     return
   }
-  const tab = task.taskKey === 'participants'
-    ? PARTICIPANTS_TAB
-    : new URLSearchParams(task.link.split('?')[1]).get('tab')
+  if (taskKey === 'print') {
+    recipesPrintOpen.value = true
+    return
+  }
+  const tab = taskKey === 'participants' ? PARTICIPANTS_TAB : taskKey === 'team' ? 'overview' : linkTab
   if (!tab || !validTabValues.has(tab)) return
   // Der Tab „Teilnehmende“ kann ausgeblendet sein
   if (enabledTabs.value.includes(tab)) activeTab.value = tab
   else handleAddTab(tab)
+  if (isDone) return
+  if (taskKey === 'participants') {
+    setTimeout(() => document.getElementById('part-count')?.focus(), TASK_TARGET_DELAY_MS)
+  }
+  else {
+    taskTarget.value = taskKey
+  }
 }
 
-const { readyCelebration, isActionReady } = provideActionTaskList({
+const { taskTarget, readyCelebration, isActionReady } = provideActionTaskList({
   actionId,
   actionTitle,
   dates: computed(() => {
@@ -1521,6 +1541,17 @@ onBeforeUnmount(() => {
 onScopeDispose(() => {
   detailSession.invalidate()
 })
+
+// Links aus der Aufgabenliste nennen die Aufgabe; geöffnet wird sie, sobald die Aktion geladen ist.
+watch(
+  () => isBodyMounted.value && (frontendOnly || detail.value) ? route.query.task : undefined,
+  async (taskKey) => {
+    if (typeof taskKey !== 'string') return
+    const { task: _task, ...query } = route.query
+    await router.replace({ query })
+    openTaskPlace(taskKey, resolveTabFromQuery(query.tab))
+  },
+)
 
 watch(
   () => route.query.tab,
@@ -1957,6 +1988,7 @@ watch(activeTab, (tab) => {
       :can-archive="frontendOnly || detail?.canArchive === true"
       :loading="isSavingAction"
       :error="settingsError"
+      :initial-focus="settingsFocus"
       @submit="handleSaveSettings"
       @archive="handleArchiveAction"
     />

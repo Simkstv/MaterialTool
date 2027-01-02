@@ -45,6 +45,7 @@ function autoTask(
     link: `/actions/${actionId}${tab ? `?tab=${tab}` : ''}`,
     revision: null,
     canEdit: true,
+    isManual: false,
     ...details,
   }
 }
@@ -74,16 +75,17 @@ function customTask(
     link: `/actions/${actionId}`,
     revision: 1,
     canEdit: true,
+    isManual: false,
   }
 }
 
 function createDemoTasks(): ActionTask[] {
   return [
-    autoTask('jupfi', 'team', 'Team aufstellen', 'lead', 'now', 'teilnehmer', {
+    autoTask('jupfi', 'team', 'Team aufstellen', 'lead', 'now', null, {
       isMine: true, targetDate: '2026-12-12', progress: { current: 2, total: 4 }, progressLabel: '2 von 4 AKs',
     }),
     autoTask('pfingstlager', 'location', 'Ort festlegen', 'lead', 'now', null, { isMine: true, targetDate: '2026-11-14' }),
-    autoTask('jamboree', 'team', 'Team aufstellen', 'lead', 'now', 'teilnehmer', {
+    autoTask('jamboree', 'team', 'Team aufstellen', 'lead', 'now', null, {
       targetDate: '2027-01-30', progress: { current: 1, total: 4 }, progressLabel: '1 von 4 AKs',
     }),
     customTask(ACTIONS.jamboree.id, ACTIONS.jamboree.title, 'Bus anfragen', 'demo-bus', 'material'),
@@ -111,10 +113,10 @@ function createDemoTasks(): ActionTask[] {
     autoTask('jupfi', 'location', 'Ort festlegen', 'lead', 'done', null, {
       isMine: true, targetDate: '2026-12-12', completedAt: '2026-12-28T17:00:00Z',
     }),
-    autoTask('pfingstlager', 'team', 'Team aufstellen', 'lead', 'done', 'teilnehmer', {
+    autoTask('pfingstlager', 'team', 'Team aufstellen', 'lead', 'done', null, {
       isMine: true, targetDate: '2026-11-14', completedAt: '2026-12-19T17:00:00Z',
     }),
-    autoTask('sommerlager', 'team', 'Team aufstellen', 'lead', 'done', 'teilnehmer', { targetDate: '2026-11-14' }),
+    autoTask('sommerlager', 'team', 'Team aufstellen', 'lead', 'done', null, { targetDate: '2026-11-14' }),
     autoTask('sommerlager', 'location', 'Ort festlegen', 'lead', 'done', null, { targetDate: '2026-11-14' }),
     autoTask('sommerlager', 'participants', 'Teilnehmendenzahl eintragen', 'lead', 'done', null, { targetDate: '2027-03-14' }),
   ]
@@ -213,9 +215,18 @@ export function useDemoInbox() {
   }
 
   function setTaskDone(id: string, done: boolean) {
-    tasks.value = tasks.value.map(task => task.id === id
-      ? { ...task, status: done ? 'done' : task.kind === 'auto' ? 'later' : 'now', completedAt: done ? new Date().toISOString() : null }
-      : task)
+    tasks.value = tasks.value.map((task) => {
+      if (task.id !== id) return task
+      // Ohne Backend gibt es keine Berechnung: Zurückgesetzt entspricht wieder dem ursprünglichen Stand.
+      const isCalculated = task.kind === 'auto' && !['material', 'return', 'print'].includes(task.taskKey ?? '')
+      const hasChanged = (task.status === 'done') !== done
+      return {
+        ...task,
+        status: done ? 'done' : task.kind === 'auto' ? 'later' : 'now',
+        completedAt: done ? new Date().toISOString() : null,
+        isManual: isCalculated && hasChanged ? !task.isManual : task.isManual,
+      }
+    })
   }
 
   function removeTask(id: string) {

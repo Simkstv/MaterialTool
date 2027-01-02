@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { ScrollAreaRoot, ScrollAreaViewport } from 'reka-ui'
 import { ScrollBar } from '@/components/ui/scroll-area'
+import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useCurrentUser } from '@/composables/useCurrentUser'
-import { useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
+import { getEventRecipeIds, useActionPlaner, type PlanerEvent } from '@/composables/useActionPlaner'
 import { useDragWiggle } from '@/composables/useDragWiggle'
 import {
   fileToBase64,
@@ -1958,6 +1959,29 @@ onMounted(async () => {
     setupDesktopObserver()
   }
 })
+
+function showDay(index: number) {
+  if (isMobileViewport.value) scrollToMobileDay(index)
+  else scrollToDayIndex(index)
+}
+
+// Aufgaben führen zum ersten Essen ohne Rezept oder zum ersten Tag, der noch nicht fertig ist.
+useTaskTarget(
+  ['schedule', 'recipes'],
+  () => days.value.length > 0 && (!isLiveMode.value || plannerState.value.status === 'ready'),
+  (taskKey) => {
+    const meal = taskKey === 'recipes'
+      ? days.value
+          .flatMap(day => events.value
+            .filter(event => event.dayId === day.id)
+            .sort((a, b) => a.startMinutes - b.startMinutes))
+          .find(event => event.type === 'Essen' && !event.noRecipe && getEventRecipeIds(event).length === 0)
+      : undefined
+    const index = days.value.findIndex(day => meal ? day.id === meal.dayId : !finishedDays.value.has(day.id))
+    if (index !== -1) showDay(index)
+    if (meal) openEditModal(meal, undefined, 'recipe')
+  },
+)
 
 function setDayColumnRef(dayId: string, el: HTMLElement | null) {
   if (el) {

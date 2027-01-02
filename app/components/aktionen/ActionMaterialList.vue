@@ -25,7 +25,7 @@ import {
   PopoverContent,
 } from '@/components/ui/popover'
 import { useActionPlaner } from '@/composables/useActionPlaner'
-import { useActionTaskList } from '@/composables/useActionTaskList'
+import { useActionTaskList, useTaskTarget } from '@/composables/useActionTaskList'
 import {
   buildPlannerMaterialGroups,
   formatMaterialQuantity,
@@ -328,6 +328,8 @@ function focusDraftName() {
     if (el && typeof el.focus === 'function') el.focus()
   })
 }
+
+useTaskTarget(['material'], () => !props.busy, focusDraftName)
 
 function focusDraftAmount() {
   nextTick(() => {

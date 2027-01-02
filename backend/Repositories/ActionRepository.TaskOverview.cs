@@ -125,7 +125,7 @@ public sealed partial class ActionRepository
       task.Status, FormatDate(task.TargetDate),
       task.Progress is null ? null : new TaskProgressDto(task.Progress.Current, task.Progress.Total), task.ProgressLabel,
       task.CompletedAtUtc?.ToString(UtcFormat, CultureInfo.InvariantCulture),
-      link, null, ActionTaskRules.CanSetDone(task.Key)));
+      link, null, ActionTaskRules.CanSetDone(task.Key), task.IsManual));
   }
 
   private static (int Group, TaskItemDto Item) ToItem(
@@ -140,7 +140,7 @@ public sealed partial class ActionRepository
       task.AssignedUserId == actorId || workgroup?.HasActor == true,
       task.IsDone ? ActionTaskRules.Done : ActionTaskRules.Now,
       task.DueDate is null ? null : FormatDate(task.DueDate.Value), null, null, null,
-      $"/actions/{IdText(action.Id)}", task.Revision, true));
+      $"/actions/{IdText(action.Id)}", task.Revision, true, false));
   }
 
   // Laufende und kommende Aktionen; vergangene nur, solange noch Material zurückkommen kann.
@@ -338,6 +338,13 @@ public sealed partial class ActionRepository
   ) => ExecuteForActionAsync(actorId, orgId, actionId, async (c, t) =>
   {
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
+    if (status is ActionTaskRules.Done or ActionTaskRules.Open)
+    {
+      var today = ActionTaskRules.Today(DateTimeOffset.UtcNow);
+      var disabled = await OrganizationAccess.RequireMemberAsync(c, t, actorId, orgId, ct);
+      var actions = await LoadTaskFactsAsync(c, t, actorId, orgId, actionId, today, disabled, onlyAccessible: false, ct);
+      if (actions.Count > 0) status = ActionTaskRules.StateToStore(actions[0].Facts, today, taskKey, status);
+    }
     if (status is null)
     {
       await using var delete = Command(c, t, """
