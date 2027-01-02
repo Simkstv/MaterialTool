@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
+const read = async path => (await readFile(new URL(`../${path}`, import.meta.url), 'utf8')).replaceAll('\r\n', '\n')
 
 test('AKs und Personen verwaltet nur die AK-Leitung', async () => {
   const repository = await read('backend/Repositories/ActionRepository.cs')

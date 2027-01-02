@@ -258,22 +258,32 @@ function cleanTitle(
   return title.slice(0, 500) || null
 }
 
+// Sucht mit festen Positionen statt mit verschachtelten Mustern: Die Seite bestimmt
+// ein Fremder, und ein Muster darüber könnte den Server minutenlang beschäftigen.
 function extractTitleFromHtml(
   html: string,
 ): string | null {
-  const ogMatch = html.match(
-    /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i,
-  ) ?? html.match(
-    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i,
-  )
+  const lower = html.replace(/[A-Z]+/g, text => text.toLowerCase())
 
-  if (ogMatch?.[1]) return ogMatch[1]
+  let start = lower.indexOf('<meta')
+  while (start !== -1) {
+    const end = lower.indexOf('>', start)
+    if (end === -1) break
 
-  const titleMatch = html.match(
-    /<title[^>]*>([\s\S]*?)<\/title>/i,
-  )
+    const tag = html.slice(start, end)
+    const content = /\sproperty=["']og:title["']/i.test(tag)
+      ? tag.match(/\scontent=["']([^"']+)["']/i)?.[1]
+      : undefined
 
-  return titleMatch?.[1] ?? null
+    if (content) return content
+    start = lower.indexOf('<meta', end)
+  }
+
+  const title = lower.indexOf('<title')
+  const open = title === -1 ? -1 : lower.indexOf('>', title)
+  const close = open === -1 ? -1 : lower.indexOf('</title>', open)
+
+  return close === -1 ? null : html.slice(open + 1, close)
 }
 
 async function fetchTitle(

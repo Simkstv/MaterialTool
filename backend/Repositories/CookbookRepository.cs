@@ -254,6 +254,7 @@ public sealed class CookbookRepository(
       var portionsExpr = hasPortions ? "COALESCE(b.portions, 0)" : "0";
       var archivedClause = hasArchivedAt ? "AND a.archived_at IS NULL" : "";
 
+      // Wo ein Rezept eingeplant ist, gehört zum Inhalt der Aktion und bleibt ohne Zugang oder Modul verborgen.
       var entries = new List<RecipeUsageEntryDto>();
       await using var cmd = Command(c, t, $"""
         SELECT b.id, a.title, {dateExpr}, {portionsExpr}
@@ -262,9 +263,11 @@ public sealed class CookbookRepository(
         WHERE b.organization_id = @org
           AND b.recipe_id = @recipeId
           {archivedClause}
+          AND {ActionAccess.Predicate}
+          AND EXISTS (SELECT 1 FROM organizations o WHERE o.id = @org AND (o.disabled_modules & @actionsModule) = 0)
         ORDER BY b.id DESC
         LIMIT 50;
-        """, ("@org", orgId), ("@recipeId", recipeId));
+        """, ("@org", orgId), ("@recipeId", recipeId), ("@actor", actorId), ("@actionsModule", OrganizationModulePolicy.Actions));
       await using var reader = await cmd.ExecuteReaderAsync(ct);
       while (await reader.ReadAsync(ct))
       {

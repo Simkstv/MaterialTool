@@ -62,12 +62,19 @@ internal static class TestDatabase
     }
   }
 
+  // TestApi wechselt später das Arbeitsverzeichnis, deshalb der Stand vom Start.
+  private static readonly string StartDirectory = Directory.GetCurrentDirectory();
+
+  // Mit --artifacts-path liegt der Build außerhalb des Repositorys, dann zählt das Startverzeichnis.
   public static string FindSqlDirectory()
   {
-    for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+    foreach (var start in new[] { AppContext.BaseDirectory, StartDirectory })
     {
-      var sql = Path.Combine(directory.FullName, "backend", "sql");
-      if (Directory.Exists(sql)) return sql;
+      for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+      {
+        var sql = Path.Combine(directory.FullName, "backend", "sql");
+        if (Directory.Exists(sql)) return sql;
+      }
     }
     throw new InvalidOperationException("backend/sql wurde nicht gefunden.");
   }

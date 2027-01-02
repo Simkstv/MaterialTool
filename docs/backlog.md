@@ -6,6 +6,10 @@ Nur offene und zurückgestellte Punkte. Erledigtes steht in der Git-Historie die
 - Zwei-Faktor-Authentifizierung und Recovery-Codes: Code und Migration `011` vorhanden; `Auth:EnableTwoFactor=false` bleibt unverändert. Nicht als erledigt gewertet.
 - E-Mail-Änderung/-Verifizierung, E-Mail-Versand/SMTP und Passwort-Wiederherstellung per E-Mail: vorhandene Implementierungen unverändert lassen; keine weitere Entwicklung, Aktivierung oder Konfigurationsänderung ohne ausdrückliche Freigabe.
 
+## Entscheidungen und Handgriffe des Betreibers
+- [ ] **Dringend:** SSH-Schlüssel `MaterialTool` austauschen. Der private Schlüssel steht seit Commit `a947c35` in der Historie von `main`, das Entfernen in `273936d` macht ihn nicht ungültig. Öffentlichen Teil auf allen Servern und bei GitHub entfernen, neuen Schlüssel erzeugen.
+- [ ] Datenschutz: sieben offene Entscheidungen in [data-rules.md](security/data-rules.md#5-offene-entscheidungen), vor allem Kontolöschung (Name und E-Mail bleiben bisher gespeichert) und Löschfrist für archivierte Inhalte.
+
 ## P0 – QR-Scanner & Schadensmeldungen
 - [ ] Flow erstellen und umsetzen. @benni
 
@@ -72,7 +76,6 @@ Quelle: Security-Checkliste aus dem bereitgestellten Instagram-Reel, ergänzt um
 ### P0/P1 – Sicherheitsdokumentation und Release-Freigabe
 - [ ] SEC-028 (P0) – Security Rules: `docs/security/security-rules.md` erstellen; Eingabevalidierung, Passwort- und Secret-Handling, Brute-Force-Schutz, HTTPS und Sicherheitsupdates verbindlich dokumentieren. Bestehende technische SEC-Aufgaben referenzieren.
 - [ ] SEC-029 (P0) – Login Rules: `docs/security/login-rules.md` erstellen; Rollen- und Berechtigungsmatrix, Organisations- und Modulzugriffe, administrative Rechte, Session-Laufzeiten und Inaktivitätsregeln dokumentieren. Grenzwerte begründen und abstimmen.
-- [ ] SEC-030 (P0) – Data Rules: `docs/security/data-rules.md` erstellen; personenbezogene Daten, Verarbeitungszwecke, Aufbewahrung und Löschung, Verschlüsselung bei Übertragung und Speicherung, Datenminimierung und DSGVO-Anforderungen dokumentieren; offene rechtliche Entscheidungen kennzeichnen.
 - [ ] SEC-031 (P0) – Threat Map: `docs/security/threat-map.md` erstellen; Architektur, Datenflüsse, Vertrauensgrenzen, Login, Registrierung, API, Uploads, Administration und Mandantentrennung erfassen; Risiken nach Wahrscheinlichkeit und Auswirkung bewerten, Schutzmaßnahmen zuordnen und autorisierte Sicherheitstests sowie Restrisiken dokumentieren.
 - [ ] SEC-032 (P1) – Launch Checklist: `docs/security/launch-checklist.md` erstellen; Sicherheitsregeln, Authentifizierung, Berechtigungen, Verschlüsselung, Bedrohungsmodell und Testergebnisse vor künftigen Produktionsfreigaben prüfen; kritische Befunde beheben und technische sowie projektverantwortliche Freigabe dokumentieren.
 

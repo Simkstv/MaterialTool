@@ -1,0 +1,16 @@
+# Zusatzregeln für den Secret-Scan in workflows/ci.yml
+[extend]
+useDefault = true
+
+[[rules]]
+id = "aspnet-identity-password-hash"
+description = "Passwort-Hash von ASP.NET Core Identity"
+regex = '''\bAQAAAA[A-Za-z0-9+/=]{40,}'''
+keywords = ["AQAAAA"]
+
+# Tests enthalten erfundene Passwörter und Tokens; die übrigen Regeln gelten dort weiter.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+paths = ['''^tests/''', '''^/repo/tests/''']
