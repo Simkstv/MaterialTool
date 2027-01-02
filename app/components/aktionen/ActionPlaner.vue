@@ -1294,7 +1294,7 @@ function openCreateDraft(draft: PlanerDrawerBlock) {
   void loadAvailability()
 }
 
-/** Einziger Weg, im Live-Modus einen Block aus Modal oder Drawer anzulegen. */
+/** Einziger Weg, im Live-Modus einen Block aus Modal oder Drawer anzulegen. Anhänge kommen nur aus dem Drawer. */
 async function createLiveBlock(draft: PlanerDrawerBlock) {
   const contextAtCreate = contextKey.value
   const pending = (draft.attachments ?? []).filter(attachment => attachment.pending)
@@ -1553,7 +1553,6 @@ async function handleSaveModalBlock(payload: PlanerModalBlock) {
       recipeName: payload.recipeName,
       recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
       noRecipe: payload.noRecipe,
-      attachments: payload.attachments,
     },
   ])
 }
@@ -1589,7 +1588,7 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
       recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : [],
       noRecipe: payload.noRecipe,
       notesHtml: '',
-      attachments: payload.attachments ?? [],
+      attachments: [],
       materials: [],
     }
     editDrawerOpen.value = true
@@ -1635,7 +1634,6 @@ async function handleMoreOptionsFromModal(payload: PlanerModalBlock) {
         recipeName: payload.recipeName,
         recipeIds: modalRecipeIds.length > 0 ? [...modalRecipeIds] : undefined,
         noRecipe: payload.noRecipe,
-        attachments: payload.attachments,
       },
     ])
   }
@@ -3737,7 +3735,6 @@ onBeforeUnmount(() => {
       :anchor-rect="editAnchorRect"
       :days="days"
       :people="mappedPeopleOptions"
-      :current-user-name="currentUserName"
       @save="handleSaveModalBlock"
       @delete="handleDeleteModalBlock"
       @more-options="handleMoreOptionsFromModal"

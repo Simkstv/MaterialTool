@@ -314,6 +314,21 @@ const filledMaterialsCount = computed(() =>
   (draft.value?.materials ?? []).filter(m => m.name.trim().length > 0).length,
 )
 
+// Vor den Watchern: Der sofort laufende ruft startAttachmentSession schon beim Einrichten auf.
+const {
+  isPreparing: isPreparingAttachments,
+  startSession: startAttachmentSession,
+  addFiles: addPendingFiles,
+  addLink: addPendingLink,
+  remove: removePendingAttachment,
+  rejectFiles: handleFilesRejected,
+  release: releaseAttachments,
+} = usePendingPlanerAttachments({
+  read: () => draft.value?.attachments ?? [],
+  write: (attachments) => { if (draft.value) draft.value.attachments = attachments },
+  uploadedBy: () => props.currentUserName,
+})
+
 /** Offener Anlege-Entwurf: Wird er verworfen, werden seine Objekt-URLs freigegeben. */
 let hasUnsavedCreateDraft = false
 let emitUpdateTimer: ReturnType<typeof setTimeout> | null = null
@@ -749,20 +764,6 @@ const {
 })
 
 // ── Attachments helpers ─────────────────────────────────
-const {
-  isPreparing: isPreparingAttachments,
-  startSession: startAttachmentSession,
-  addFiles: addPendingFiles,
-  addLink: addPendingLink,
-  remove: removePendingAttachment,
-  rejectFiles: handleFilesRejected,
-  release: releaseAttachments,
-} = usePendingPlanerAttachments({
-  read: () => draft.value?.attachments ?? [],
-  write: (attachments) => { if (draft.value) draft.value.attachments = attachments },
-  uploadedBy: () => props.currentUserName,
-})
-
 async function addFiles(files: File[]) {
   if (!draft.value) return
   if (props.live && !isCreateMode.value) {

@@ -8,7 +8,7 @@ import {
   releaseAttachmentUrls,
 } from '@/lib/plannerPendingAttachments'
 
-/** Anhänge, die erst beim Speichern des Blocks hochgeladen werden. Gemeinsam für Modal und Drawer. */
+/** Anhänge, die erst beim Speichern des Blocks hochgeladen werden. */
 export function usePendingPlanerAttachments(options: {
   read: () => PlanerAttachment[]
   write: (attachments: PlanerAttachment[]) => void

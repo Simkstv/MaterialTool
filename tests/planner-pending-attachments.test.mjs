@@ -159,13 +159,14 @@ test('Rückgängig bleibt nach eigenen Uploads möglich', () => {
   assert.equal(commands[1].items[1].revision, 2)
 })
 
-test('Modal und Drawer nutzen beim Anlegen dieselbe Anhang-Komponente und denselben Ablauf', () => {
+test('Anhänge gibt es beim Anlegen nur im Drawer, der Anlegeweg ist derselbe', () => {
   const [modal, drawer, planner] = ['PlanerBlockModal', 'PlanerBlockDrawer', 'ActionPlaner']
     .map(name => read(`components/aktionen/${name}.vue`))
-  for (const source of [modal, drawer]) {
-    assert.match(source, /<PlanerAttachments/)
-    assert.match(source, /usePendingPlanerAttachments\(/)
-  }
+  assert.doesNotMatch(modal, /PlanerAttachments/)
+  assert.match(drawer, /<PlanerAttachments/)
+  // Ein sofort laufender Watcher nutzt startAttachmentSession; erst danach angelegt, bliebe der Planer leer.
+  const setup = drawer.indexOf('= usePendingPlanerAttachments(')
+  assert.ok(setup > 0 && setup < drawer.indexOf('startAttachmentSession()'))
   assert.doesNotMatch(drawer, /Bitte lege den Block zuerst an/)
   // Genau ein Anlegeweg im Live-Modus, der Wiederholversuch legt keinen Block an.
   assert.equal(planner.match(/await createLiveBlock\(/g).length, 2)
