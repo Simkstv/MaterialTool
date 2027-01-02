@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Backend.DTOs.Action;
+using Backend.DTOs.News;
 using Backend.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -42,6 +43,24 @@ public sealed class OrganizationInboxController(
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId);
     await newsRepository.MarkSeenAsync(userId, organizationId, until?.UtcDateTime, ct);
+    return NoContent();
+  }
+
+  [HttpPost("news/dismiss")]
+  public async Task<IActionResult> DismissNews(ulong organizationId, [FromBody] NewsDismissRequest request, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId);
+    await newsRepository.DismissAsync(userId, organizationId, request.Validate(), ct);
+    return NoContent();
+  }
+
+  [HttpPost("news/restore")]
+  public async Task<IActionResult> RestoreNews(ulong organizationId, [FromBody] NewsDismissRequest request, CancellationToken ct)
+  {
+    if (!TryActor(out var userId)) return Unauthorized();
+    ActionValidation.RequireScopeIds(organizationId);
+    await newsRepository.RestoreAsync(userId, organizationId, request.Validate(), ct);
     return NoContent();
   }
 }

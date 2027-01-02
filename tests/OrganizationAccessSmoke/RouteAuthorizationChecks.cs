@@ -312,6 +312,7 @@ internal static partial class Smoke
       object body = template switch
       {
         "api/platform/content/branding" => new { changeLogin = true, loginSvg = (string?)null, changeFavicon = false, expectedRevision = 1 },
+        "api/platform/content/branding/preview" => new { svg = "<svg/>" },
         "api/platform/content/legal/{key}" => new { body = "Text", expectedRevision = 1 },
         "api/platform/content/program-data" => new { name = "Neu", description = "Neu", version = "1", developer = "Neu", expectedRevision = 1 },
         "api/platform/settings" => new { signupEnabled = false, organizationSignupEnabled = false, signupNotice = "", expectedRevision = 1 },

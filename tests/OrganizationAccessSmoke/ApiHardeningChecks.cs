@@ -307,13 +307,14 @@ internal static partial class Smoke
   }
 
   // Nach allen Prüfungen dieses Laufs: In keinem Eintrag steht ein Passwort, ein Hash oder ein Cookie.
+  // Einige Testkonten haben nur „x“ als Hash, das kommt auch in harmlosen Einträgen vor.
   private static async Task CheckAuditWithoutSecretsAsync()
   {
     Equal("0", await ScalarAsync("""
       SELECT COUNT(*) FROM audit_logs
       WHERE details LIKE '%Passwort-2027%' OR details LIKE '%Geheim-falsch%' OR details LIKE '%kurz-aber-15%' OR details LIKE '%AQAAAA%'
         OR details LIKE '%password%' OR details LIKE '%vatiplani.session%'
-        OR EXISTS (SELECT 1 FROM users u WHERE u.password_hash IS NOT NULL AND LOCATE(u.password_hash, audit_logs.details) > 0)
+        OR EXISTS (SELECT 1 FROM users u WHERE CHAR_LENGTH(u.password_hash) > 20 AND LOCATE(u.password_hash, audit_logs.details) > 0)
       """), "keine Geheimnisse im Protokoll");
   }
 

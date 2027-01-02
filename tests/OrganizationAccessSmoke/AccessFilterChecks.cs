@@ -105,7 +105,7 @@ internal static partial class Smoke
     "GET api/platform/users", "GET api/platform/users/{id}", "DELETE api/platform/users/{id}",
     "PATCH api/platform/users/{id}/status", "PATCH api/platform/users/{id}/platform-admin",
     "GET api/platform/content", "PUT api/platform/content/program-data", "PUT api/platform/content/legal/{key}",
-    "GET api/platform/content/branding", "PUT api/platform/content/branding",
+    "GET api/platform/content/branding", "PUT api/platform/content/branding", "POST api/platform/content/branding/preview",
     "GET api/platform/settings", "PUT api/platform/settings",
   ];
 

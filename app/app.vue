@@ -7,6 +7,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { useActionTransition } from '@/composables/useActionTransition'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
 import { isValidRealtimeId } from '@/lib/realtimeEvents'
+import defaultIcon from '~/assets/img/logo/vatiplani-icon.svg?url'
 import { brandingImageUrl, defaultBranding, type PlatformBranding } from '@/services/platformBrandingApi'
 
 const { state: resolvedColorMode } = useColorMode({
@@ -29,7 +30,7 @@ const { data: branding } = useAsyncData<PlatformBranding>('platform-branding', (
   frontendOnly ? Promise.resolve(defaultBranding) : brandingFetch<PlatformBranding>('/api/public/branding', { cache: 'no-store', retry: 0, timeout: 5000 }).catch(() => defaultBranding),
 )
 useHead(() => ({
-  link: [{ key: 'platform-favicon', rel: 'icon', type: 'image/svg+xml', href: brandingImageUrl(branding.value, 'favicon') || '/icons/icon.svg' }],
+  link: [{ key: 'platform-favicon', rel: 'icon', type: 'image/svg+xml', href: brandingImageUrl(branding.value, 'favicon') || defaultIcon }],
 }))
 const featureContextKey = computed(() => JSON.stringify([user.value.id, activeOrganization.value?.id ?? null]))
 

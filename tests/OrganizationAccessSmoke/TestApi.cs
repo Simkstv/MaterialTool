@@ -77,9 +77,15 @@ internal sealed class TestApi : IAsyncDisposable
     return id;
   }
 
-  public Task<ulong> SeedOrganizationAsync(string slug, string status = "active") => InsertAsync(
-    "INSERT INTO organizations (name, slug, status) VALUES (@slug, @slug, @status)",
-    ("@slug", slug), ("@status", status));
+  // Ohne Inventarkürzel lässt sich kein Material anlegen.
+  public async Task<ulong> SeedOrganizationAsync(string slug, string status = "active")
+  {
+    var organization = await InsertAsync(
+      "INSERT INTO organizations (name, slug, status) VALUES (@slug, @slug, @status)",
+      ("@slug", slug), ("@status", status));
+    await InsertAsync("UPDATE organizations SET inventory_code = CONCAT('T', id) WHERE id = @org", ("@org", organization));
+    return organization;
+  }
 
   public async Task SeedMembershipAsync(ulong organization, ulong user, string status = "active", bool organizationAdmin = false)
   {

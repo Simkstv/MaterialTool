@@ -11,5 +11,7 @@ public sealed record OrganizationMembershipDto(
   string[] Permissions,
   Dictionary<string, bool> Modules,
   // null: echte Mitgliedschaft, sonst die Restzeit der Freigabe.
-  int? TemporaryAccessSeconds
+  int? TemporaryAccessSeconds,
+  string? InventoryCode = null,
+  bool InventoryCodeLocked = false
 );

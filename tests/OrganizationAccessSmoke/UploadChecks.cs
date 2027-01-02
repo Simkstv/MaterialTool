@@ -181,6 +181,8 @@ internal static partial class Smoke
   {
     await using var api = new TestApi(connectionString);
     using var client = api.StartWebServer();
+    // Erst die Antwort auf die Kopfzeilen abwarten: Lehnt der Server mitten im Senden ab, bricht sonst die Verbindung ab.
+    client.DefaultRequestHeaders.ExpectContinue = true;
     client.DefaultRequestHeaders.Add("Origin", FrontendOrigin);
     await api.SeedUserAsync("groesse-a@example.org");
 

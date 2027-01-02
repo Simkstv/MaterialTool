@@ -65,6 +65,7 @@ internal static partial class Smoke
     [
       new("GET", "events", AnyMember), new("GET", "logo", AnyMember),
       new("GET", "tasks", AnyMember), new("GET", "news", AnyMember), new("POST", "news/seen", AnyMember, new { }),
+      new("POST", "news/dismiss", AnyMember, new { ids = new[] { ids["auditId"] } }), new("POST", "news/restore", AnyMember, new { ids = new[] { ids["auditId"] } }),
 
       new("GET", "materials", view), new("GET", "materials/{materialId}/history", "Material.history+Material.view"),
       new("POST", "materials", "Material.view+Material.create", MaterialBody("Topf")),

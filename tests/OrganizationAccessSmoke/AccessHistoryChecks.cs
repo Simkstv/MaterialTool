@@ -221,7 +221,7 @@ internal static partial class Smoke
       + string.Join(',', Enumerable.Repeat($$"""({{organization}}, {{memberId}}, 'Cookbook.recipe.create', '1', '{"name":"Dal"}', CURRENT_TIMESTAMP(6) + INTERVAL 1 MINUTE)""", 310)));
     var all = Items(await organizationAdmin.GetAsync(news));
     Equal($"access:{running}", Field(all.FirstOrDefault(), "id"), "Freigabe vor neueren Neuigkeiten");
-    Equal("4 34", $"{all.Count(item => Field(item, "kind") == "access" && Field(item, "isNew") == "True")} {all.Length}", "trotz voller Liste");
+    Equal("4 314", $"{all.Count(item => Field(item, "kind") == "access" && Field(item, "isNew") == "True")} {all.Length}", "trotz voller Liste");
     await ExecuteAsync($"UPDATE organizations SET disabled_modules = 63 WHERE id = {organization}");
     Equal(4, Items(await organizationAdmin.GetAsync(news)).Length, "nur Freigaben bei abgeschalteten Modulen");
     await ExecuteAsync($"UPDATE organizations SET disabled_modules = 0 WHERE id = {organization}");
@@ -236,7 +236,7 @@ internal static partial class Smoke
     Equal("", Ids((await Access(organizationAdmin)).Where(item => Field(item, "isNew") == "True")), "nach dem Lesen");
     await organizationAdmin.PostAsync($"{news}/seen?until={Uri.EscapeDataString(loadedAt)}", new { });
     Equal("", Ids((await Access(organizationAdmin)).Where(item => Field(item, "isNew") == "True")), "ein älterer Stand macht nichts wieder neu");
-    Equal(30, Items(await organizationAdmin.GetAsync(news)).Length, "gelesene Freigaben zählen zur Listengrenze");
+    Equal(5, (await Access(organizationAdmin)).Length, "gelesene Freigaben bleiben stehen");
 
     // Ein Stand in der Zukunft gilt nur bis jetzt.
     await organizationAdmin.PostAsync($"{news}/seen?until=2099-01-01T00:00:00Z", new { });

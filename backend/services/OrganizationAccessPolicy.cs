@@ -25,8 +25,10 @@ public static class OrganizationAccessPolicy
   {
     "GET" or "HEAD" => ReadAction,
     "DELETE" => "OrganizationAccess.delete",
-    // Merkt sich nur, was die Person selbst schon gesehen hat.
-    "POST" when route == "api/organizations/{organizationId}/news/seen" => ReadAction,
+    // Merkt sich nur, was die Person selbst schon gesehen oder für sich ausgeblendet hat.
+    "POST" when route is "api/organizations/{organizationId}/news/seen"
+      or "api/organizations/{organizationId}/news/dismiss"
+      or "api/organizations/{organizationId}/news/restore" => ReadAction,
     _ => "OrganizationAccess.change",
   };
 
