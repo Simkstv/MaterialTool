@@ -3,15 +3,12 @@ import { berlinCalendarDate } from '@/lib/format'
 import { useMediaQuery } from '@vueuse/core'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  CalendarDays,
   CircleDot,
   Layers,
-  LayoutGrid,
   Plus,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 
-import ActionAgendaView from '@/components/aktionen/ActionAgendaView.vue'
 import ActionFormModal, { type ActionFormInitialValues, type ActionFormSubmitPayload } from '@/components/aktionen/ActionFormModal.vue'
 import ActionJoinModal from '@/components/aktionen/ActionJoinModal.vue'
 import ActionYearCalendar from '@/components/aktionen/ActionYearCalendar.vue'
@@ -33,7 +30,6 @@ import { useActiveTabTap } from '@/composables/useMobileBottomNav'
 import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { TabsContent } from '@/components/ui/tabs'
 import {
   DEFAULT_ACTION_APPEARANCE,
 } from '@/lib/actionAppearance'
@@ -58,23 +54,8 @@ definePageMeta({
   mobileSearchBar: true,
 })
 
-type ViewMode = 'cards' | 'agenda'
 type ActionStatusFilter = 'mine' | 'planning'
 
-const VIEW_MODE_STORAGE_KEY = 'actions-view-mode'
-
-function readStoredViewMode(): ViewMode | null {
-  if (!import.meta.client) return null
-  try {
-    const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY)
-    return saved === 'cards' || saved === 'agenda' ? saved : null
-  }
-  catch {
-    return null
-  }
-}
-
-const nuxtApp = useNuxtApp()
 const {
   frontendOnly,
   state: actionsState,
@@ -147,28 +128,12 @@ watch(availableYears, (years) => {
   }
 })
 
-// Hydration-safe: initial SSR load stays 'cards' and syncs in onMounted;
-// client-side SPA returns read localStorage synchronously so View Transitions
-// immediately capture the active view ('cards' or 'agenda').
-const viewMode = ref<ViewMode>(
-  import.meta.client && !nuxtApp.isHydrating
-    ? (readStoredViewMode() ?? 'cards')
-    : 'cards',
-)
-
-const savedScrollPositions = useState<Record<ViewMode, number | null>>(
-  'actions-scroll-positions',
-  () => ({ cards: null, agenda: null }),
-)
+const savedScrollPositions = useState<{ cards: number | null }>('actions-scroll-positions', () => ({ cards: null }))
 const scrollAreaRef = ref<HTMLElement | null>(null)
-const pendingScrollRestoreMode = ref<ViewMode | null>(
-  savedScrollPositions.value[viewMode.value] !== null ? viewMode.value : null,
-)
-let skipNextPrevModeSave = false
+const pendingScrollRestore = ref(savedScrollPositions.value.cards !== null)
 let restoreRafId: number | null = null
 
 const shouldSkipCardsInitialScroll = computed(() => savedScrollPositions.value.cards !== null)
-const shouldSkipAgendaInitialScroll = computed(() => savedScrollPositions.value.agenda !== null)
 
 function cancelPendingRestoreRaf() {
   if (restoreRafId !== null && import.meta.client) {
@@ -191,19 +156,19 @@ function getActiveScrollContainer(): HTMLElement | null {
   return el
 }
 
-function saveCurrentScrollPosition(mode: ViewMode = viewMode.value) {
+function saveCurrentScrollPosition() {
   if (!import.meta.client) return
   // Never overwrite a valid saved position while skeletons/errors/empty placeholders are shown
   if (!hasRenderableActions.value) return
   const scroller = getActiveScrollContainer()
   if (scroller) {
-    savedScrollPositions.value[mode] = scroller.scrollTop
+    savedScrollPositions.value.cards = scroller.scrollTop
   }
 }
 
-function applyScrollRestore(mode: ViewMode): boolean {
+function applyScrollRestore(): boolean {
   if (!import.meta.client) return false
-  const saved = savedScrollPositions.value[mode]
+  const saved = savedScrollPositions.value.cards
   if (saved === null) return true
   if (!hasRenderableActions.value) return false
   const scroller = getActiveScrollContainer()
@@ -212,17 +177,17 @@ function applyScrollRestore(mode: ViewMode): boolean {
   return Math.abs(scroller.scrollTop - saved) <= 1
 }
 
-function scheduleScrollRestore(mode: ViewMode, attemptSync = false) {
+function scheduleScrollRestore(attemptSync = false) {
   if (!import.meta.client) return
   cancelPendingRestoreRaf()
-  if (savedScrollPositions.value[mode] === null) {
-    if (pendingScrollRestoreMode.value === mode) {
-      pendingScrollRestoreMode.value = null
+  if (savedScrollPositions.value.cards === null) {
+    if (pendingScrollRestore.value) {
+      pendingScrollRestore.value = false
     }
     return
   }
 
-  pendingScrollRestoreMode.value = mode
+  pendingScrollRestore.value = true
 
   if (!hasRenderableActions.value) {
     return
@@ -230,48 +195,25 @@ function scheduleScrollRestore(mode: ViewMode, attemptSync = false) {
 
   // Synchron in onMounted (vor dem View-Transition-Snapshot) wiederherstellen
   if (attemptSync) {
-    applyScrollRestore(mode)
+    applyScrollRestore()
   }
 
   nextTick(() => {
-    if (pendingScrollRestoreMode.value !== mode || viewMode.value !== mode) return
-    const exactMatch = applyScrollRestore(mode)
+    if (!pendingScrollRestore.value) return
+    const exactMatch = applyScrollRestore()
     if (exactMatch) {
-      pendingScrollRestoreMode.value = null
+      pendingScrollRestore.value = false
       return
     }
     restoreRafId = requestAnimationFrame(() => {
       restoreRafId = null
-      if (pendingScrollRestoreMode.value !== mode || viewMode.value !== mode) return
+      if (!pendingScrollRestore.value) return
       if (!hasRenderableActions.value) return
-      applyScrollRestore(mode)
-      pendingScrollRestoreMode.value = null
+      applyScrollRestore()
+      pendingScrollRestore.value = false
     })
   })
 }
-
-watch(viewMode, (mode, prevMode) => {
-  if (!import.meta.client) return
-  if (skipNextPrevModeSave) {
-    skipNextPrevModeSave = false
-  }
-  else if (prevMode) {
-    saveCurrentScrollPosition(prevMode)
-  }
-  try {
-    window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode)
-  }
-  catch {
-    // ignore storage errors
-  }
-  if (savedScrollPositions.value[mode] !== null) {
-    scheduleScrollRestore(mode)
-  }
-  else {
-    cancelPendingRestoreRaf()
-    pendingScrollRestoreMode.value = null
-  }
-})
 
 onBeforeRouteLeave(() => {
   cancelPendingRestoreRaf()
@@ -279,21 +221,8 @@ onBeforeRouteLeave(() => {
 })
 
 onMounted(() => {
-  if (nuxtApp.isHydrating) {
-    const stored = readStoredViewMode()
-    if (stored && stored !== viewMode.value) {
-      skipNextPrevModeSave = true
-      viewMode.value = stored
-    }
-  }
-  if (savedScrollPositions.value[viewMode.value] !== null) {
-    scheduleScrollRestore(viewMode.value, true)
-  }
+  if (savedScrollPositions.value.cards !== null) scheduleScrollRestore(true)
 })
-const viewTabs = [
-  { label: 'Cards', value: 'cards', icon: LayoutGrid },
-  { label: 'Terminübersicht', value: 'agenda', icon: CalendarDays },
-]
 const searchQuery = ref('')
 const selectedScopes = ref<ActionScope[]>([])
 const selectedStatuses = ref<ActionStatusFilter[]>([])
@@ -370,16 +299,14 @@ function handleActionFilterToggle({ groupKey, value }: { groupKey: string, value
 const mobileFilterOpen = ref(false)
 const mobileSearchFocused = ref(false)
 
-const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
 const calendarRef = ref<InstanceType<typeof ActionYearCalendar> | null>(null)
 
 // Der Tipp auf den aktiven Tab führt zum laufenden Kalenderjahr.
 useActiveTabTap((behavior) => {
   if (!hasRenderableActions.value) return false
   const currentYear = defaultYear.value
-  if (viewMode.value === 'agenda') agendaRef.value?.scrollToYear(currentYear, behavior)
   // Mit Filter zeigt der Kalender nur Jahre mit Treffern und wählt das passende selbst
-  else if (isFiltered.value) calendarRef.value?.scrollToInitialPosition(currentYear, behavior)
+  if (isFiltered.value) calendarRef.value?.scrollToInitialPosition(currentYear, behavior)
   else calendarRef.value?.scrollToYear(currentYear, behavior)
   return true
 })
@@ -410,16 +337,10 @@ const hasRenderableActions = computed(() =>
 
 watch(hasRenderableActions, (ready) => {
   if (!import.meta.client || !ready) return
-  if (pendingScrollRestoreMode.value === viewMode.value) {
-    scheduleScrollRestore(viewMode.value)
+  if (pendingScrollRestore.value) {
+    scheduleScrollRestore()
   }
 })
-
-function handleActiveYearChange(year: number) {
-  if (viewMode.value === 'agenda' && availableYears.value.includes(year)) {
-    selectedYear.value = year
-  }
-}
 
 function resetFilters() {
   searchQuery.value = ''
@@ -431,46 +352,7 @@ function resetFilterSheet() {
   selectedStatuses.value = []
 }
 
-let searchScrollTimer: ReturnType<typeof setTimeout> | null = null
-let lastAutoScrolledActionId: string | null = null
-
-function scrollToFirstAgendaMatch() {
-  if (viewMode.value !== 'agenda') return
-  const query = searchQuery.value.trim()
-  if (!query && activeFilterCount.value === 0) {
-    lastAutoScrolledActionId = null
-    return
-  }
-
-  const preferredMatch = filteredAllActions.value.find(a => getActionYear(a) === selectedYear.value)
-    ?? filteredAllActions.value[0]
-  if (!preferredMatch || preferredMatch.id === lastAutoScrolledActionId) return
-
-  lastAutoScrolledActionId = preferredMatch.id
-  nextTick(() => {
-    agendaRef.value?.scrollToAction(preferredMatch.id, 'instant')
-  })
-}
-
-watch(
-  [searchQuery, selectedScopes, selectedStatuses],
-  () => {
-    if (searchScrollTimer) {
-      clearTimeout(searchScrollTimer)
-    }
-    searchScrollTimer = setTimeout(() => {
-      scrollToFirstAgendaMatch()
-    }, 200)
-  },
-)
-
-onBeforeUnmount(() => {
-  cancelPendingRestoreRaf()
-  if (searchScrollTimer) {
-    clearTimeout(searchScrollTimer)
-    searchScrollTimer = null
-  }
-})
+onBeforeUnmount(cancelPendingRestoreRaf)
 
 // ---------------------------------------------------------------------------
 // Anlegen-Dialog (mit vorausgewähltem Kalendermonat)
@@ -594,11 +476,8 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
 
 <template>
   <PageHeader
-    v-model="viewMode"
     title="Aktionen/Lager"
-    :tabs="viewTabs"
     hide-tab-actions-on-mobile
-    sticky-tab-nav
     mobile-variant="tonal"
   >
     <template #actions>
@@ -671,7 +550,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
 
       <template v-else>
         <!-- Content: Yearly Calendar View with Month Stacks -->
-        <TabsContent value="cards" class="m-0">
           <EmptyState
             v-if="filteredAllActions.length === 0 && isFiltered"
             title="Keine Aktionen gefunden"
@@ -690,28 +568,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
             :save-stickers="saveActionStickers"
             @add-in-month="handleAddInMonth"
           />
-        </TabsContent>
-
-        <!-- Content: Continuous Multi-Year Agenda View -->
-        <TabsContent value="agenda" class="m-0">
-          <EmptyState
-            v-if="filteredAllActions.length === 0 && isFiltered"
-            title="Keine Aktionen gefunden"
-            description="Passe Suche oder Filter an, um Aktionen in der Terminübersicht zu sehen."
-            action-label="Filter zurücksetzen"
-            @action="resetFilters"
-          />
-          <ActionAgendaView
-            v-else
-            ref="agendaRef"
-            :actions="filteredAllActions"
-            :years="availableYears"
-            :initial-year="selectedYear"
-            :skip-initial-scroll="shouldSkipAgendaInitialScroll"
-            @active-year-change="handleActiveYearChange"
-            @add-in-month="handleAddInMonth"
-          />
-        </TabsContent>
 
         <div
           v-if="!isFiltered && availableYears.length < MAX_CALENDAR_YEAR - FIRST_CALENDAR_YEAR + 1"
