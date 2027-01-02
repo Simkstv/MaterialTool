@@ -19,7 +19,7 @@ export function usePlanerPeoplePicker(options: UsePlanerPeoplePickerOptions) {
     const q = query.value.trim().toLowerCase()
     if (!q) return sourcePeople
     return sourcePeople.filter(p =>
-      p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q),
+      [p.name, p.role, p.email].some(text => text?.toLowerCase().includes(q)),
     )
   })
 

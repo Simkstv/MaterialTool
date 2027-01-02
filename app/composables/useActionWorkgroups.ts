@@ -141,6 +141,7 @@ export function memberToPersonOption(member: ActionOrganizationMemberApiDto): Pe
     name,
     shortName,
     role: 'Mitglied',
+    email: member.email,
     initials,
     avatar: member.avatarKey ? getProfileAvatar(member.avatarKey) : defaultAvatar,
     avatarClass: 'bg-secondary text-secondary-foreground',
