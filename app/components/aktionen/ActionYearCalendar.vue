@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
       <!-- Mobil bei Suche oder Filter: jeder Treffer einzeln mit seinem Monat -->
       <div
         v-if="showHitsOnly"
-        class="grid grid-cols-2 gap-x-3 gap-y-3.5"
+        class="grid grid-cols-2 gap-x-3 gap-y-8"
       >
         <template
           v-for="cell in group.months"
