@@ -9,13 +9,15 @@ public sealed partial class UserRepository
   // Muss zu app/services/platformContentApi.ts passen.
   private const int LegalBodyMaxLength = 60000;
   private static readonly string[] LegalDocumentKeys = ["datenschutz", "nutzungsbedingungen", "impressum"];
+  // Der Hinweis für Admins wird hier mitgepflegt, ist aber nicht öffentlich.
+  private static readonly string[] EditableLegalDocumentKeys = [.. LegalDocumentKeys, AdminNoticeKey];
 
   private static DateTime? UtcOrNull(MySqlDataReader r, int ordinal) =>
     r.IsDBNull(ordinal) ? null : DateTime.SpecifyKind(r.GetDateTime(ordinal), DateTimeKind.Utc);
 
-  private static void RequireLegalKey(string key)
+  private static void RequireLegalKey(string key, string[] allowed)
   {
-    if (!LegalDocumentKeys.Contains(key, StringComparer.Ordinal))
+    if (!allowed.Contains(key, StringComparer.Ordinal))
       throw AdminError(404, "LEGAL_DOCUMENT_NOT_FOUND", "Der Rechtstext wurde nicht gefunden.");
   }
 
@@ -53,7 +55,7 @@ public sealed partial class UserRepository
 
   public async Task<PublicLegalDocumentDto> GetPublicLegalDocumentAsync(string key, CancellationToken ct)
   {
-    RequireLegalKey(key);
+    RequireLegalKey(key, LegalDocumentKeys);
     await using var c = await _databaseService.OpenConnectionAsync(ct);
     var document = await ReadLegalDocumentAsync(c, null, key, false, ct);
     return new(document.Key, document.Body, document.UpdatedAt);
@@ -66,7 +68,7 @@ public sealed partial class UserRepository
     await RequirePlatformSettingsPermission(c, t, actor, false, ct);
     var programData = await ReadProgramDataAsync(c, t, false, ct);
     var documents = new List<LegalDocumentDto>();
-    foreach (var key in LegalDocumentKeys)
+    foreach (var key in EditableLegalDocumentKeys)
       documents.Add(await ReadLegalDocumentAsync(c, t, key, false, ct));
     await t.CommitAsync(ct);
     return new(programData, documents);
@@ -117,7 +119,7 @@ public sealed partial class UserRepository
     await using var c = await _databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
     await RequirePlatformContentWriteAsync(c, t, actor, ct);
-    RequireLegalKey(key);
+    RequireLegalKey(key, EditableLegalDocumentKeys);
 
     // Reiner Text: Das Frontend rendert die Auszeichnung ohne HTML.
     var body = request.Body?.Replace("\r\n", "\n").Replace('\r', '\n').Trim();

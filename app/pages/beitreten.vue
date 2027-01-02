@@ -14,6 +14,7 @@ import {
 } from '@/lib/actionJoinLink'
 import { formatActionApiError, mapActionSummary } from '@/lib/actionsApiModel'
 import { formatDateDe } from '@/lib/format'
+import { memberOrganizations } from '@/lib/organizationAccess'
 import { HOME_ROUTE } from '@/lib/homePath'
 import { actionApi } from '@/services/actionApi'
 
@@ -65,7 +66,8 @@ async function openLink(fragment: string) {
     await navigateTo('/auth/login', { replace: true })
     return
   }
-  if (!organizations.value.some(organization => organization.id === target.organizationId)) {
+  // Mit temporärem Zugriff kann niemand beitreten.
+  if (!memberOrganizations(organizations.value).some(organization => organization.id === target.organizationId)) {
     return fail('Diese Aktion gehört zu einer Organisation, in der du kein Mitglied bist. Der Link gilt nur für Mitglieder dieser Organisation.')
   }
 

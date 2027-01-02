@@ -21,6 +21,9 @@ export const platformBrandingApi = {
   get(signal?: AbortSignal) {
     return $fetch<PlatformBranding>('/api/platform/content/branding', { cache: 'no-store', retry: 0, signal })
   },
+  preview(svg: string) {
+    return $fetch<{ svg: string }>('/api/platform/content/branding/preview', { method: 'POST', cache: 'no-store', retry: 0, body: { svg } })
+  },
   update(body: BrandingUpdate) {
     return $fetch<PlatformBranding>('/api/platform/content/branding', { method: 'PUT', cache: 'no-store', retry: 0, body })
   },

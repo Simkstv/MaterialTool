@@ -1,10 +1,10 @@
 import type { Component } from 'vue'
 
-import { Blocks, Building2, Database, FileText, History, Settings, Shield, UserPlus, Users } from '@lucide/vue'
+import { Blocks, Building2, Database, FileText, History, Settings, Shield, ShieldAlert, UserPlus, Users } from '@lucide/vue'
 
 import type { OrganizationStatus } from '../types/dto/organizationCreation'
 import type { OrganizationModuleKey } from './organizationModules'
-import { legalDocumentKeys, legalDocuments } from './legalDocuments'
+import { editableLegalDocumentKeys, editableLegalDocuments } from './legalDocuments'
 
 export interface AdministrationSection {
   value: string
@@ -60,6 +60,7 @@ export const organizationAdministration: AdministrationArea = {
       ],
     },
     single('protokoll', 'Protokoll', History, '/admin/AuditLog'),
+    single('zugriffe', 'Zugriffe', ShieldAlert, '/admin/AccessHistory'),
   ],
   aliases: {
     uebersicht: { tab: 'organisation' },
@@ -88,9 +89,9 @@ export const platformAdministration: AdministrationArea = {
       sections: [
         { value: 'programmdaten', label: 'Programmdaten', accessPath: '/toolverwaltung/ContentAdministration' },
         { value: 'branding', label: 'Logo & Tab-Icon', accessPath: '/toolverwaltung/ContentAdministration' },
-        ...legalDocumentKeys.map(key => ({
+        ...editableLegalDocumentKeys.map(key => ({
           value: key,
-          label: legalDocuments[key].title,
+          label: editableLegalDocuments[key].title,
           accessPath: '/toolverwaltung/ContentAdministration',
         })),
       ],
@@ -103,6 +104,8 @@ export const platformAdministration: AdministrationArea = {
 export const organizationStatusLabels: Record<OrganizationStatus, string> = {
   active: 'Aktiv', suspended: 'Gesperrt', archived: 'Archiviert',
 }
+
+export const platformOrganizationsPath = '/toolverwaltung?tab=organisationen'
 
 /** Einziger Zugang zu Organisationen, in denen ein Tool-Admin nicht Mitglied ist. */
 export function platformOrganizationPath(organizationId: string): string {

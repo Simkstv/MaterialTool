@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { toast } from 'vue-sonner'
+import UnsavedChangesGuard from '@/components/administration/UnsavedChangesGuard.vue'
 import AppModal from '@/components/common/AppModal.vue'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -13,6 +14,7 @@ import type { ManagedUser } from '@/types/dto/userManagement'
 
 const props = defineProps<{ organizationId: string; member: ManagedUser }>()
 const open = defineModel<boolean>('open', { required: true })
+const visible = useAccessibleDialog(open)
 const emit = defineEmits<{ saved: [] }>()
 
 const { user } = useCurrentUser()
@@ -58,7 +60,7 @@ onMounted(load)
 
 <template>
   <AppModal
-    v-model:open="open" :title="`Rollen: ${member.firstName} ${member.lastName}`" :loading="saving" :prevent-close="saving"
+    v-model:open="visible" :title="`Rollen: ${member.firstName} ${member.lastName}`" :loading="saving" :prevent-close="saving"
     :disabled="loading || !roles.length || !dirty || !selected.length" @save="save"
   >
     <div class="flex flex-col gap-4">
@@ -78,4 +80,5 @@ onMounted(load)
       </p>
     </div>
   </AppModal>
+  <UnsavedChangesGuard :dirty="dirty" />
 </template>

@@ -241,3 +241,44 @@ endAccess(organizationId: string): Promise<void>
 - [ ] **Step 2:** Backend gegen die Testdatenbank starten und in Chrome über `chrome_devtools_9222` prüfen: Hinweis, Warnfenster, Abbruch, Ablauf, vorzeitiges Beenden, Neuigkeit, Historie; jeweils Desktop, 390 px, hell, dunkel und nur mit Tastatur; Konsole ohne neue Fehler
 - [ ] **Step 3:** README um Aufbewahrung, Trigger und die Grenze „kein Schutz vor vollem Datenbankzugang“ ergänzen
 - [ ] **Step 4:** Nur den selbst gestarteten Container `materialtool-sec-test` entfernen und offene Punkte (Rechtstext, 12 Monate) im Abschluss nennen
+
+### Task 8: Temporärer Adminzugriff auf die ganze Organisation
+
+Nachtrag vom 2027-01-02, Spezifikation: Abschnitt „Ergänzung 2027-01-02“. Zwei Teile, 8a Backend und 8b Frontend.
+
+#### Task 8a: Backend
+
+**Files:**
+- Create: `backend/sql/migrations/048_temporary_organization_access.sql`, `tests/OrganizationAccessSmoke/TemporaryAccessChecks.cs`
+- Modify: `backend/services/OrganizationAccess.cs`, `backend/services/OrganizationAccessFilter.cs`, `backend/Repositories/OrganizationAccessRepository.cs`, `backend/Repositories/ActionRepository.cs`, `backend/Repositories/ActionPlannerRepository.cs`, `backend/Repositories/UserRepository.MasterLocations.cs`, `backend/Repositories/UserRepository.Organizations.cs`, `backend/Repositories/UserRepository.OrganizationLogo.cs`, `backend/Controllers/RealtimeEventsController.cs`, `backend/DTOs/Organization/` (OrganizationMembershipDto), README-Liste der Migrationen, `app/lib/auditLabels.ts` nur bei neuem Schlüssel
+
+**Interfaces – Produces:**
+- Sicht `active_organization_access(organization_id, user_id, grant_id, expires_at)`: laufende Freigaben, deren Person aktiv und PlatformAdmin ist und deren Organisation aktiv ist, ohne Personen mit echter aktiver Mitgliedschaft.
+- Sicht `effective_organization_permissions` (gleiche Spalten): bisheriger Inhalt UNION die Rechte der Systemrolle `OrganizationAdmin` derselben Organisation für jede Zeile aus `active_organization_access`.
+- `/api/auth/me`, Feld `organizations[]`: zusätzlich `temporaryAccessSeconds: number | null`. `null` = echte Mitgliedschaft. Temporäre Einträge: `roles: ["OrganizationAdmin"]`, `permissions` = Rechte der Systemrolle, `temporaryAccessSeconds` = aufgerundete Restsekunden.
+
+- [ ] **Step 1: Tests in `TemporaryAccessChecks.cs` (vorher rot).** Für jeden Punkt ein Test mit echter HTTP-Anfrage:
+  - ohne Freigabe 403 auf Aktionen, Planer, Material, Kochbuch, Stammdaten-Lagerorte und Live-Updates; mit Freigabe lesbar; nach Beenden und nach Ablauf wieder 403
+  - Anlegen, Ändern und Löschen einer Aktion und eines Materials mit Freigabe; Inhalt besteht danach weiter
+  - Entzug von `PlatformAdmin`, Sperren des Kontos und Sperren der Organisation beenden den Zugriff trotz laufender Freigabe
+  - eine Freigabe für Organisation A öffnet B nicht; abgeschaltetes Modul bleibt zu
+  - keine Zeile in `organization_members`/`organization_member_roles`; nicht in Mitglieder- und Personenlisten; Zuweisung und Beitritt werden abgelehnt; letzter Organisationsadmin bleibt geschützt
+  - Tab „Zugriffe“ und Zugriffsmeldungen bleiben der Person verwehrt
+  - Protokoll: zweimal dieselbe Liste lesen = ein Eintrag, andere Aktion = weiterer Eintrag, zwei Änderungen = zwei Einträge, neue Freigabe = neuer Eintrag; `details` enthält nur `grantId`, `method`, `route`
+  - echte Mitglieder: Rechte, `/me` und Protokoll unverändert
+- [ ] **Step 2: Migration 048.** Wiederholbar (`CREATE OR REPLACE VIEW`), Zeitvergleich mit `UTC_TIMESTAMP(6)`, `SQL SECURITY DEFINER` wie bisher, lauffähig ab MariaDB 10.6.
+- [ ] **Step 3: Prüfungen der handelnden Person** erweitern (Mitgliedschaft oder Zeile in `active_organization_access`), über einen gemeinsamen SQL-Baustein. Abfragen, die andere Personen auflisten, zählen oder zuweisen, bleiben bei `organization_members`.
+- [ ] **Step 4: Protokoll.** Der globale Filter erfasst alle Aktionen unter `api/organizations/{organizationId}`. Bereits geschützte Endpunkte verhalten sich unverändert. Für die übrigen wird nur bei laufender Freigabe protokolliert; ohne Freigabe entscheidet die bestehende Prüfung.
+- [ ] **Step 5:** `OrganizationAccessSmoke` auf 11.8 (3399) und 10.6 (3398), `SecuritySmoke`, `ActionTasksSmoke`, `MaterialDepthSmoke`, `npm test` grün.
+
+#### Task 8b: Frontend
+
+**Files:**
+- Modify: `app/composables/useCurrentUser.ts`, `app/composables/useOrganizationAccess.ts`, `app/layouts/default.vue`, `app/pages/toolverwaltung/organisationen/[id].vue`, `app/components/administration/OrganizationAccessStatus.vue`, `app/components/administration/OrganizationAccessModal.vue`, Organisationsauswahl der Seitenleiste, zugehörige Typen
+- Test: `tests/organization-access.test.mjs`
+
+**Interfaces – Consumes:** `temporaryAccessSeconds` aus 8a.
+
+- [ ] **Step 1: Tests (vorher rot):** temporäre Organisation gilt nirgends als echte Mitgliedschaft (Warnfenster, Selbstzuordnung, Bearbeiten von Konten); „Organisation öffnen“ wählt sie aus und führt zur Startseite; Ablauf verbirgt den Inhalt und bietet die Verlängerung an; Abbrechen und Beenden wählen wieder die eigene Organisation; ohne eigene Organisation führt der Weg zur Tool-Verwaltung; Entwürfe werden vor Beenden erfragt.
+- [ ] **Step 2: Umsetzen** mit vorhandenen Bausteinen. Texte: Knopf „Organisation öffnen“, Kennzeichnung „Temporärer Zugriff“, Warntext „Du bist kein Mitglied von {Name}. Mit dem Zugriff kannst du alle Daten dieser Organisation sehen, ändern und löschen. Er wird protokolliert und den Administratoren dort angezeigt.“
+- [ ] **Step 3:** `npm test`, Typprüfung; Browserprüfung durch den Auftraggeber-Agenten in Task 7.

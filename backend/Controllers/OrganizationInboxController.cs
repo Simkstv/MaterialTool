@@ -37,11 +37,12 @@ public sealed class OrganizationInboxController(
   }
 
   [HttpPost("news/seen")]
-  public async Task<IActionResult> MarkNewsSeen(ulong organizationId, CancellationToken ct)
+  public async Task<IActionResult> MarkNewsSeen(
+    ulong organizationId, [FromQuery] DateTimeOffset? until, CancellationToken ct)
   {
     if (!TryActor(out var userId)) return Unauthorized();
     ActionValidation.RequireScopeIds(organizationId);
-    await newsRepository.MarkSeenAsync(userId, organizationId, ct);
+    await newsRepository.MarkSeenAsync(userId, organizationId, until?.UtcDateTime, ct);
     return NoContent();
   }
 

@@ -6,9 +6,13 @@ export interface OrganizationMembershipDto {
   name: string
   description: string | null
   logoKey: string | null
+  inventoryCode?: string | null
+  inventoryCodeLocked?: boolean
   roles: string[]
   permissions: string[]
   modules: OrganizationModuleSettings
+  /** Restsekunden eines temporären Zugriffs; `null` bei echter Mitgliedschaft, fehlt bei älterer API. */
+  temporaryAccessSeconds?: number | null
 }
 
 /**

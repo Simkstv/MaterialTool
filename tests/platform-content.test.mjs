@@ -80,3 +80,12 @@ test('document keys match in frontend, backend, migration and public routes', ()
   }
   assert.match(migration, /nach 30 Tagen automatisch gelöscht/)
 })
+test('the admin notice is editable but not public', async () => {
+  const { editableLegalDocumentKeys, editableLegalDocuments, legalDocumentKeys } = load('../app/lib/legalDocuments.ts')
+  assert.deepEqual(plain(legalDocumentKeys), ['datenschutz', 'nutzungsbedingungen', 'impressum'])
+  assert.deepEqual(plain(editableLegalDocumentKeys), [...legalDocumentKeys, 'admin-hinweis'])
+  assert.equal(editableLegalDocuments['admin-hinweis'].path, null)
+  assert.doesNotMatch(read('../app/middleware/access.global.ts'), /admin-hinweis/)
+  await api.platformContentApi.updateLegalDocument('admin-hinweis', 'a', 1)
+  assert.equal(calls.at(-1).url, '/api/platform/content/legal/admin-hinweis')
+})

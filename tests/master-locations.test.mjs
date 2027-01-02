@@ -43,7 +43,7 @@ test('backend source guards enforce tenant rights, revisions, non-destructive ch
   const c = read('../backend/Controllers/MasterLocationController.cs')
   assert.match(m, /UNIQUE KEY uq_master_location_name \(organization_id, name\)/)
   assert.match(m, /FROM materials[\s\S]*?GROUP BY organization_id/)
-  assert.match(r, /m\.organization_id = @org AND m\.status = 'active'/)
+  assert.match(r, /o\.id = @org AND o\.status = 'active' AND \{OrganizationAccess\.MayEnter\}/)
   assert.match(r, /p\.organization_id = @org/)
   assert.match(r, /"MasterData.view"/)
   for (const permission of ['create','edit','delete']) assert.ok(r.includes('"MasterData.'+permission+'"'))

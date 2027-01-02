@@ -91,6 +91,10 @@ Das Basisschema legt Benutzer, Organisationen, Mitgliedschaften, Rollen und Bere
 
 **Achtung:** `materialtool.sql` ist nur für eine leere Datenbank vorgesehen. Verwende für den Import ein Administratorkonto, da das Skript Views und eine Stored Procedure mit dem Definer `root@localhost` erstellt. In einer bestehenden Datenbank führst du nur die Migrationen aus, die dort noch fehlen.
 
+`047_security_access.sql` muss auch in bestehenden Datenbanken mit dem Administratorkonto eingespielt werden, weil sie Trigger anlegt. Die Trigger hindern das Anwendungskonto aus 3.3 daran, Protokoll und Zugriffsfreigaben nachträglich zu ändern oder vorzeitig zu löschen. Es erhält dafür keine zusätzlichen Rechte. Die Grenzen dieses Schutzes stehen in 3.5.
+
+`048_temporary_organization_access.sql` braucht ebenfalls das Administratorkonto, weil sie Sichten anlegt und ersetzt. Sie gibt einem Tool-Admin mit laufender Zugriffsfreigabe für deren Dauer die Rechte eines Organisations-Admins, ohne eine Mitgliedschaft zu speichern. Spiele sie ein, bevor du das zugehörige Backend startest.
+
 ### 3.3 Datenbankbenutzer erstellen
 
 Erstelle einen eigenen Benutzer für das Backend. Ersetze den Platzhalter durch ein individuelles lokales Passwort. Das Administratorkonto soll nicht als Anwendungsbenutzer verwendet werden.
@@ -138,6 +142,31 @@ WHERE u.email = 'admin@example.org';
 ```
 
 Weitere Benutzer und Organisationen lassen sich danach in der App über „Tool-Verwaltung“ im Fenster „Profil & Einstellungen“ anlegen. Committe weder den Hash noch einen Datenbankexport mit Benutzerdaten.
+
+### 3.5 Update einer bestehenden Installation
+
+Halte beim Update auf „Sicherheit 2.0“ diese Reihenfolge ein:
+
+1. Sichere die Datenbank.
+2. Spiele von den Migrationen `046` bis `048` die fehlenden in numerischer Reihenfolge mit dem Administratorkonto der Datenbank ein.
+3. Aktualisiere danach Backend und Frontend gemeinsam.
+
+Sonst fallen Teile der App aus:
+
+- Ohne `048` schlagen das Laden des Kontos und alle Organisationsrouten für alle Mitglieder fehl.
+- Ohne `047` schlägt die Verwaltung fehl.
+- Ein altes Frontend mit neuem Backend sperrt die Verwaltung, weil es den Admin-Hinweis nicht anzeigen und bestätigen kann.
+
+**Admin-Hinweis:** Der mitgelieferte Text ist nur ein „Vorläufiger Entwurf“. Ein Tool-Admin muss ihn vor dem Produktivbetrieb prüfen und ersetzen: „Tool-Verwaltung“ → „Inhalte“ → „Admin-Hinweis“. Nach jeder Änderung müssen alle Administratoren den Hinweis erneut bestätigen.
+
+**Aufbewahrung:** Das Backend löscht Zugriffsdaten (Freigaben und zugehörige Protokolleinträge) nach 12 Monaten und IP-Adressen fehlgeschlagener Anmeldungen nach 30 Tagen. Es prüft das beim Start und danach alle 6 Stunden.
+
+**Grenzen der Trigger:** Sie schützen nicht vor Personen mit vollem Datenbankzugriff und nicht, wenn das Anwendungskonto die Rechte `TRIGGER`, `DROP` oder `ALL` besitzt. Vergib nur die Rechte aus 3.3.
+
+**Einstellungen des Datenbankservers:**
+
+- Starte MariaDB nicht mit `--sysdate-is-now`. Sonst lassen sich die Fristen der Trigger über die Sitzungszeit umgehen.
+- Verwende bei eingeschaltetem Binärlog nicht `binlog_format=STATEMENT`. Die Trigger verursachen damit Warnungen, und MariaDB lehnt Schreibvorgänge in Transaktionen mit `READ COMMITTED` ab, die das Backend verwendet. `MIXED` (Standard) und `ROW` sind geeignet.
 
 ## 4. Backend einrichten und starten
 
@@ -305,6 +334,17 @@ Bei neuen organisationsbezogenen Funktionen müssen Berechtigungen und Organisat
 | `npm run preview` | Hauptordner | Erstellten Build lokal prüfen |
 | `dotnet restore` | `backend/` | NuGet-Abhängigkeiten installieren |
 | `dotnet build` | `backend/` | Backend kompilieren |
+| `dotnet run --project tests/OrganizationAccessSmoke` | Hauptordner | Datenbanktests zum Zugriffsschutz (siehe unten) |
+
+`OrganizationAccessSmoke` braucht das .NET-10-SDK und einen Wegwerf-MariaDB-Server. Jeder Lauf legt eine eigene Datenbank `materialtool_test_…` an, importiert Basisschema und Migrationen und löscht sie danach wieder. Verwende dafür nie die Entwicklungsdatenbank; Hosts außer `localhost` und `127.0.0.1` werden abgelehnt.
+
+```bash
+docker run -d --name materialtool-sec-test -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3399:3306 mariadb:11
+export MATERIALTOOL_TEST_CONNECTION="Server=127.0.0.1;Port=3399;User ID=root;Password=test"
+dotnet run --project tests/OrganizationAccessSmoke
+```
+
+Unter Windows PowerShell setzt du die Variable mit `$env:MATERIALTOOL_TEST_CONNECTION = "…"`.
 
 ### Empfohlene Visual-Studio-Code-Erweiterungen
 

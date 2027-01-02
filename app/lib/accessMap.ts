@@ -12,6 +12,8 @@ export interface AccessRule {
   /** Gilt auch für Tool-Admins, aber nur in der ausgewählten Organisation. */
   allowPlatformAdmin?: boolean
   requiredPlatformRole?: 'PlatformAdmin'
+  /** Nur für echte Mitglieder, nicht mit temporärem Zugriff. */
+  requiresMembership?: boolean
   /** Zugriff, sobald mindestens eine dieser Routen freigegeben ist. */
   anyOfRoutes?: string[]
 }
@@ -71,7 +73,7 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
     permissions: [],
     anyOfRoutes: [
       '/admin/OrganisationsManagement', '/admin/UserManagement', '/admin/AccountRequests', '/admin/Roles',
-      '/stammdata', '/admin/AuditLog',
+      '/stammdata', '/admin/AuditLog', '/admin/AccessHistory',
     ],
     navigation: {
       title: 'Stammesverwaltung',
@@ -86,6 +88,8 @@ export const accessMap: Partial<Record<string, AccessMapEntry>> = {
   // Kein eigener Tab: Name, Beschreibung und Bild im Tab „Organisation“ ändern.
   '/admin/OrganizationDetails': organizationAdminRule,
   '/admin/AuditLog': { scope: 'organization', permissions: ['AuditLog.view'] },
+  // Zugriffe von Tool-Admins: ohne Ausnahme für sie, das Backend verlangt die Rolle selbst.
+  '/admin/AccessHistory': { scope: 'organization', permissions: [], requiredOrganizationRole: 'OrganizationAdmin', requiresMembership: true },
   '/stammdata': { scope: 'organization', permissions: ['MasterData.view'] },
 
   // Tool-Verwaltung (nur über das Account-Fenster erreichbar, nicht in der Sidebar).

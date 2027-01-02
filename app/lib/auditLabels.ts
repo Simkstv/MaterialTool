@@ -1,6 +1,7 @@
 import type { AuditDetail, AuditEntry } from '@/services/auditLogApi'
+import type { AccessActivity } from '@/services/organizationAccessApi'
 
-import { legalDocuments } from './legalDocuments'
+import { editableLegalDocuments } from './legalDocuments'
 import { organizationModules } from './organizationModules'
 
 /** Alle Aktionen, die das Backend protokolliert; `tests/audit-log.test.mjs` meldet fehlende Bezeichnungen. */
@@ -74,6 +75,13 @@ const actionGroups: Record<string, Record<string, string>> = {
     'Organization.status.active': 'Organisation reaktiviert',
     'Organization.status.suspended': 'Organisation gesperrt',
     'Organization.status.archived': 'Organisation archiviert',
+  },
+  'Zugriffe auf fremde Organisationen': {
+    'OrganizationAccess.grant': 'Zugriff gestartet',
+    'OrganizationAccess.end': 'Zugriff beendet',
+    'OrganizationAccess.read': 'Lesezugriff',
+    'OrganizationAccess.change': 'Änderungszugriff',
+    'OrganizationAccess.delete': 'Löschzugriff',
   },
   'Stammdaten': {
     'MasterData.location.create': 'Lagerort angelegt',
@@ -221,12 +229,13 @@ const targetLabels = new Map(Object.entries({
   material_group_log_entry: 'Logbucheintrag',
   material_return: 'Rückgabe',
   damage_report: 'Schadensmeldung',
+  organization_access_grant: 'Zugriffsfreigabe',
 }))
 
 const contentLabels = new Map<string, string>([
   ['program-data', 'Programmdaten'],
   ['branding', 'Logo & Tab-Icon'],
-  ...Object.entries(legalDocuments).map(([key, document]) => [key, document.title] as [string, string]),
+  ...Object.entries(editableLegalDocuments).map(([key, document]) => [key, document.title] as [string, string]),
 ])
 
 export function auditTargetLabel(entry: Pick<AuditEntry, 'targetType' | 'targetId' | 'targetName'>): string {
@@ -246,6 +255,9 @@ const detailLabels = new Map<string, string>([
   ['removedRole', 'Bisherige Rolle'],
   ['role', 'Neue Rolle'],
   ['clientIp', 'IP-Adresse'],
+  ['grantId', 'Zugriffsfreigabe'],
+  ['method', 'Methode'],
+  ['route', 'Schnittstelle'],
   ['signupEnabledBefore', 'Account-Anfragen vorher'],
   ['signupEnabledAfter', 'Account-Anfragen nachher'],
   ['organizationSignupEnabledBefore', 'Organisationsanfragen vorher'],
@@ -263,4 +275,34 @@ export function auditDetailRows(details: NonNullable<AuditDetail['details']>): {
         ? [key === 'signupNoticeChanged' ? (value ? 'Ja' : 'Nein') : value ? 'Aktiv' : 'Inaktiv']
         : [value],
   }))
+}
+
+/** Bereiche aus `OrganizationAccessPolicy.Area` im Backend. */
+const accessAreaLabels = new Map<string, string>([
+  ['organization', 'Organisationsdaten'],
+  ['modules', 'Module'],
+  ['members', 'Mitglieder'],
+  ['roles', 'Rollen und Berechtigungen'],
+  ['requests', 'Account-Anfragen'],
+  ['auditLog', 'Protokoll'],
+  ['accessHistory', 'Zugriffe'],
+  ['locations', 'Lagerorte'],
+  ['actions', 'Aktionen und Aufgaben'],
+  ['cookbook', 'Kochbuch'],
+  ['material', 'Material'],
+  ['scanner', 'Scanner'],
+  ['damages', 'Schäden'],
+  ['news', 'Neuigkeiten'],
+  ['other', 'Sonstiger Bereich'],
+])
+
+export function accessAreaLabel(area: string): string {
+  return accessAreaLabels.get(area) ?? 'Sonstiger Bereich'
+}
+
+const accessKindLabels = { read: 'Lesezugriff', change: 'Änderungszugriff', delete: 'Löschzugriff' }
+
+/** Nennt nur den Zugriff: Der Eintrag entsteht vor der Ausführung, auch wenn sie danach scheitert. */
+export function accessActivityLabel({ kind, area }: Pick<AccessActivity, 'kind' | 'area'>): string {
+  return `${accessKindLabels[kind]} auf „${accessAreaLabel(area)}“`
 }

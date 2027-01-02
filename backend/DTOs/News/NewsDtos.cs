@@ -6,7 +6,7 @@ namespace Backend.DTOs.News;
 // Der Satz entsteht im Frontend: Actor + Text, darunter Subject.
 public sealed record NewsItemDto(
   string Id,
-  // Alle Protokolleinträge, die in dieser Neuigkeit zusammengefasst sind
+  // Alle Protokolleinträge, die in dieser Neuigkeit zusammengefasst sind; leer, wenn sie sich nicht löschen lässt
   IReadOnlyList<string> SourceIds,
   string Kind,
   // personal, action oder organization
@@ -24,6 +24,8 @@ public sealed record NewsItemDto(
 public sealed record NewsDto(
   string OrganizationId,
   string? LastSeenAt,
+  // Stand der Liste. „Gelesen“ gilt höchstens bis hierhin.
+  string LoadedAt,
   IReadOnlyList<NewsItemDto> Items
 );
 

@@ -76,6 +76,7 @@ const {
 
 // Die Kamera startet von selbst und darf deshalb nur laufen, wo der Scanner auch sichtbar ist
 const isMobile = useMediaQuery('(max-width: 767px)')
+const accessible = useOrganizationAccessible()
 
 /** Dauer der Schließanimation; vorher würde der Zurück-Schritt des alten Sheets das neue treffen */
 const SHEET_CLOSE_MS = 250
@@ -453,7 +454,7 @@ onMounted(async () => {
 
         <div v-else class="-mx-1 flex flex-col gap-6 pb-4">
           <div class="flex flex-col gap-3">
-            <ScannerCamera v-if="isMobile" :paused="isPaused" @scan="handleScan" />
+            <ScannerCamera v-if="isMobile && accessible" :paused="isPaused" @scan="handleScan" />
             <Button type="button" variant="secondary" class="w-full" @click="openCodeSheet">
               Code eingeben
             </Button>

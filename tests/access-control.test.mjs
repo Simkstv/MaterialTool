@@ -305,3 +305,12 @@ for (const { task, organization, platform, guards } of responsibilities) {
     for (const [file, name, guard] of guards) assert.match(method(file, name), guard, name)
   })
 }
+
+test('the access history stays closed for temporary access', () => {
+  const route = '/admin/AccessHistory'
+  assert.equal(context({ organization: admin() }).canAccessRoute(route), true)
+  assert.equal(context({ organization: { ...admin(), temporaryAccessSeconds: null } }).canAccessRoute(route), true)
+  const access = context({ platformRoles: ['PlatformAdmin'], organization: { ...admin('Material.all'), temporaryAccessSeconds: 60 } })
+  assert.equal(access.canAccessRoute(route), false)
+  for (const open of ['/admin/UserManagement', '/material', '/actions']) assert.equal(access.canAccessRoute(open), true, open)
+})

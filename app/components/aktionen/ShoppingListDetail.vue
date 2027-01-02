@@ -685,10 +685,10 @@ function handleDownloadCsv() {
                     {{ entry.recipe.name }}
                   </span>
                   <span class="whitespace-nowrap text-xs leading-tight text-muted-foreground tabular-nums">
-                    {{ entry.dayLabel }} · {{ entry.mealTitle }}
-                    <template v-if="hasCustomPortions(entry.key)">
-                      · <strong class="font-medium text-foreground">{{ getEffectivePortions(entry) }} Port.</strong>
-                    </template>
+                    {{ entry.dayLabel }} ·
+                    <span :class="hasCustomPortions(entry.key) && 'font-medium text-foreground'">
+                      {{ getEffectivePortions(entry) }} {{ getEffectivePortions(entry) === 1 ? 'Person' : 'Personen' }}
+                    </span>
                   </span>
                 </div>
               </div>

@@ -69,6 +69,7 @@ export function usePermissions() {
     if (rule.scope === 'organization') {
       const organization = activeOrganization.value
       if (!organization) return false
+      if (rule.requiresMembership && typeof organization.temporaryAccessSeconds === 'number') return false
       if (rule.requiredOrganizationRole && !organization.roles.includes(rule.requiredOrganizationRole)) {
         return false
       }

@@ -93,6 +93,26 @@ test('every action the backend writes has a German label', () => {
   assert.equal(labels.auditActionLabel('Role.assign'), 'Rolle zugewiesen')
   assert.equal(labels.auditActionLabel('Old.key'), 'Old.key')
 })
+test('access grant actions have German labels', () => {
+  for (const [action, label] of [
+    ['grant', 'Zugriff gestartet'], ['end', 'Zugriff beendet'], ['read', 'Lesezugriff'],
+    ['change', 'Änderungszugriff'], ['delete', 'Löschzugriff'],
+  ]) assert.equal(labels.auditActionLabel(`OrganizationAccess.${action}`), label)
+  assert.equal(labels.auditTargetLabel({ targetType: 'organization_access_grant', targetId: '7', targetName: null }), 'Zugriffsfreigabe Nr. 7')
+})
+test('access activities name kind and area without claiming success', () => {
+  const policy = read('../backend/services/OrganizationAccessPolicy.cs')
+  const areas = [...policy.slice(policy.indexOf('string Area(')).matchAll(/=> "([A-Za-z]+)"/g)].map(match => match[1])
+  assert.ok(areas.length >= 9)
+  for (const area of areas) assert.notEqual(labels.accessAreaLabel(area), area, area)
+  assert.equal(labels.accessAreaLabel('neu'), labels.accessAreaLabel('other'))
+  assert.equal(labels.accessActivityLabel({ kind: 'read', area: 'members' }), 'Lesezugriff auf „Mitglieder“')
+  assert.equal(labels.accessActivityLabel({ kind: 'change', area: 'roles' }), 'Änderungszugriff auf „Rollen und Berechtigungen“')
+  assert.equal(labels.accessActivityLabel({ kind: 'delete', area: 'locations' }), 'Löschzugriff auf „Lagerorte“')
+  assert.deepEqual(JSON.parse(JSON.stringify(labels.auditDetailRows({ grantId: '7', method: 'GET', route: 'api/x' }))), [
+    { label: 'Zugriffsfreigabe', values: ['7'] }, { label: 'Methode', values: ['GET'] }, { label: 'Schnittstelle', values: ['api/x'] },
+  ])
+})
 test('filter groups and search use the displayed labels', () => {
   const groups = labels.groupAuditActions(['Role.assign', 'Old.key', 'Role.create'])
   assert.deepEqual(JSON.parse(JSON.stringify(groups)), [

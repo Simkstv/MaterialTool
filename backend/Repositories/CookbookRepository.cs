@@ -17,7 +17,7 @@ public sealed class CookbookRepository(
 
   private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-  // Only the creator may change a recipe, without exception.
+  // Only the creator may edit a recipe, without exception. Platform admins may additionally delete any recipe.
   private const string RecipeEditorFilter =
     "(r.organization_id = @org AND COALESCE(r.created_by = @actor, FALSE))";
 
@@ -29,14 +29,13 @@ public sealed class CookbookRepository(
     ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, granted) =>
     {
       var org = orgId.ToString(CultureInfo.InvariantCulture);
-      var mayEdit = MayEditRecipes(granted);
       // Recipes are shared: every organization with cookbook access reads all of them.
-      // Writes stay limited to the creator (see LockRecipeAsync).
+      // Writes stay limited to the creator (see LockRecipeAsync); only deleting is open to platform admins.
       var recipes = new List<RecipeBuilder>();
       await using (var cmd = Command(c, t, $"""
         SELECT r.id, r.organization_id, r.name, r.category, r.diet_form, r.tags_json, r.portions, r.image_data_url,
                r.revision, r.created_at, r.updated_at, NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.lastname)), ''),
-               {RecipeEditorFilter}
+               {RecipeEditorFilter}, {OrganizationAccessRepository.IsPlatformAdmin}
         FROM recipes r
         LEFT JOIN users u ON u.id = r.created_by AND u.deleted_at IS NULL
         WHERE r.archived_at IS NULL
@@ -46,7 +45,7 @@ public sealed class CookbookRepository(
       {
         while (await reader.ReadAsync(ct))
         {
-          recipes.Add(ReadRecipeRow(reader, mayEdit));
+          recipes.Add(ReadRecipeRow(reader, granted));
         }
       }
 
@@ -131,7 +130,7 @@ public sealed class CookbookRepository(
         new { name = values.Name, category = values.Category, ingredientCount = values.Ingredients.Count, stepCount = values.Steps.Count },
         ct);
 
-      return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, MayEditRecipes(granted), ct);
+      return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, granted, ct);
     }, ct);
 
   public Task<RecipeDto> UpdateRecipeAsync(
@@ -177,7 +176,7 @@ public sealed class CookbookRepository(
         new { name = values.Name, category = values.Category, revision = values.Revision.Value + 1 },
         ct);
 
-      return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, MayEditRecipes(granted), ct);
+      return await ReadRecipeByIdAsync(c, t, actorId, orgId, recipeId, granted, ct);
     }, ct);
 
   public Task ArchiveRecipeAsync(
@@ -187,19 +186,37 @@ public sealed class CookbookRepository(
     uint revision,
     CancellationToken ct = default
   ) =>
-    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.delete"], async (c, t, _) =>
+    ExecuteCookbookAsync(actorId, orgId, ["Cookbook.view"], async (c, t, granted) =>
     {
-      await LockRecipeAsync(c, t, actorId, orgId, recipeId, revision, ct);
+      // Recipes are shared, so a platform admin may also delete one that belongs to another organization.
+      bool byPlatformAdmin;
+      await using (var check = Command(c, t, $"SELECT {OrganizationAccessRepository.IsPlatformAdmin};", ("@actor", actorId)))
+        byPlatformAdmin = Convert.ToBoolean(await check.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture);
+
+      var (ownerOrgId, name) = (orgId, (string?)null);
+      if (byPlatformAdmin)
+      {
+        (ownerOrgId, name) = await LockAnyRecipeAsync(c, t, recipeId, revision, ct);
+      }
+      else
+      {
+        RequirePermission(granted, ["Cookbook.delete"]);
+        await LockRecipeAsync(c, t, actorId, orgId, recipeId, revision, ct);
+      }
+
       await using var cmd = Command(c, t, """
         UPDATE recipes
         SET archived_at = UTC_TIMESTAMP(6), revision = revision + 1
         WHERE organization_id = @org AND id = @id AND archived_at IS NULL;
-        """, ("@org", orgId), ("@id", recipeId));
+        """, ("@org", ownerOrgId), ("@id", recipeId));
       await cmd.ExecuteNonQueryAsync(ct);
 
-      await AuditAsync(c, t, actorId, orgId, "Cookbook.recipe.delete", "recipe",
+      // The entry belongs in the log of the organization that owned the recipe.
+      await AuditAsync(c, t, actorId, ownerOrgId, "Cookbook.recipe.delete", "recipe",
         recipeId.ToString(CultureInfo.InvariantCulture),
-        new { revision = revision + 1 },
+        byPlatformAdmin
+          ? (object)new { revision = revision + 1, name, byPlatformAdmin }
+          : new { revision = revision + 1 },
         ct);
       return true;
     }, ct);
@@ -813,6 +830,9 @@ public sealed class CookbookRepository(
   private static bool MayEditRecipes(HashSet<string> granted) =>
     granted.Contains("Cookbook.all") || granted.Contains("Cookbook.edit");
 
+  private static bool MayDeleteRecipes(HashSet<string> granted) =>
+    granted.Contains("Cookbook.all") || granted.Contains("Cookbook.delete");
+
   private static async Task<string?> LockRecipeAsync(
     MySqlConnection c,
     MySqlTransaction t,
@@ -835,6 +855,27 @@ public sealed class CookbookRepository(
     if (reader.GetUInt32(0) != revision)
       throw new AppException(409, "RECIPE_REVISION_CONFLICT", "Das Rezept wurde zwischenzeitlich geändert. Lade es erneut.");
     return reader.IsDBNull(1) ? null : reader.GetString(1);
+  }
+
+  // Only for platform admins: the caller checks the role.
+  private static async Task<(ulong OrganizationId, string? Name)> LockAnyRecipeAsync(
+    MySqlConnection c,
+    MySqlTransaction t,
+    ulong recipeId,
+    uint revision,
+    CancellationToken ct
+  )
+  {
+    await using var cmd = Command(c, t, """
+      SELECT revision, organization_id, name FROM recipes
+      WHERE id = @id AND archived_at IS NULL FOR UPDATE;
+      """, ("@id", recipeId));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    if (!await reader.ReadAsync(ct))
+      throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
+    if (reader.GetUInt32(0) != revision)
+      throw new AppException(409, "RECIPE_REVISION_CONFLICT", "Das Rezept wurde zwischenzeitlich geändert. Lade es erneut.");
+    return (reader.GetUInt64(1), reader.GetString(2));
   }
 
   private static async Task EnsureRecipeExistsAsync(
@@ -908,7 +949,7 @@ public sealed class CookbookRepository(
     }
   }
 
-  private static RecipeBuilder ReadRecipeRow(MySqlDataReader reader, bool mayEdit) => new(
+  private static RecipeBuilder ReadRecipeRow(MySqlDataReader reader, HashSet<string> granted) => new(
     reader.GetUInt64(0),
     reader.GetUInt64(1).ToString(CultureInfo.InvariantCulture),
     reader.GetString(2),
@@ -921,7 +962,8 @@ public sealed class CookbookRepository(
     FormatDate(reader.GetDateTime(9)),
     FormatDate(reader.GetDateTime(10)),
     reader.IsDBNull(11) ? null : reader.GetString(11),
-    mayEdit && reader.GetBoolean(12)
+    MayEditRecipes(granted) && reader.GetBoolean(12),
+    reader.GetBoolean(13) || (MayDeleteRecipes(granted) && reader.GetBoolean(12))
   );
 
   private static async Task<RecipeDto> ReadRecipeByIdAsync(
@@ -930,7 +972,7 @@ public sealed class CookbookRepository(
     ulong actorId,
     ulong orgId,
     ulong recipeId,
-    bool mayEdit,
+    HashSet<string> granted,
     CancellationToken ct
   )
   {
@@ -938,7 +980,7 @@ public sealed class CookbookRepository(
     await using (var cmd = Command(c, t, $"""
       SELECT r.id, r.organization_id, r.name, r.category, r.diet_form, r.tags_json, r.portions, r.image_data_url,
              r.revision, r.created_at, r.updated_at, NULLIF(TRIM(CONCAT_WS(' ', u.firstname, u.lastname)), ''),
-             {RecipeEditorFilter}
+             {RecipeEditorFilter}, {OrganizationAccessRepository.IsPlatformAdmin}
       FROM recipes r
       LEFT JOIN users u ON u.id = r.created_by AND u.deleted_at IS NULL
       WHERE r.organization_id = @org AND r.id = @id AND r.archived_at IS NULL;
@@ -947,7 +989,7 @@ public sealed class CookbookRepository(
     {
       if (!await reader.ReadAsync(ct))
         throw new AppException(404, "RECIPE_NOT_FOUND", "Das Rezept wurde nicht gefunden.");
-      builder = ReadRecipeRow(reader, mayEdit);
+      builder = ReadRecipeRow(reader, granted);
     }
 
     await using (var cmd = Command(c, t, """
@@ -1223,7 +1265,8 @@ public sealed class CookbookRepository(
     string createdAt,
     string updatedAt,
     string? createdByName,
-    bool canEdit
+    bool canEdit,
+    bool canDelete
   )
   {
     public ulong Id { get; } = id;
@@ -1245,7 +1288,8 @@ public sealed class CookbookRepository(
       createdAt,
       updatedAt,
       createdByName,
-      canEdit
+      canEdit,
+      canDelete
     );
   }
 

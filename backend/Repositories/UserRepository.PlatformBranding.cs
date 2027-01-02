@@ -36,6 +36,16 @@ public sealed partial class UserRepository
     return await cmd.ExecuteScalarAsync(ct) as string;
   }
 
+  public async Task<string?> PreviewPlatformBrandingAsync(ulong actor, string svg, CancellationToken ct)
+  {
+    await using var c = await _databaseService.OpenConnectionAsync(ct);
+    await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+    await RequirePlatformContentWriteAsync(c, t, actor, ct);
+    var validated = PlatformSvg.Validate(svg);
+    await t.CommitAsync(ct);
+    return validated;
+  }
+
   public async Task<PlatformBrandingDto> UpdatePlatformBrandingAsync(ulong actor, UpdatePlatformBrandingRequest request, CancellationToken ct)
   {
     await using var c = await _databaseService.OpenConnectionAsync(ct);

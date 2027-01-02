@@ -23,7 +23,7 @@ public sealed partial class UserRepository
     await RequirePlatformOrganizationRead(c, t, actorId, ct);
     var rows = new List<CreatedOrganizationDto>();
     await using (var cmd = Cmd(c, t, """
-      SELECT id, name, slug, description, status, logo_key
+      SELECT id, name, slug, description, status, logo_key, inventory_code, inventory_sequence
       FROM organizations ORDER BY name, id;
       """))
     await using (var reader = await cmd.ExecuteReaderAsync(ct))
@@ -35,7 +35,8 @@ public sealed partial class UserRepository
   private static CreatedOrganizationDto ReadOrganizationRow(MySqlDataReader reader) =>
     new(IdText(reader.GetUInt64(0)), reader.GetString(1), reader.GetString(2),
       reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4),
-      reader.IsDBNull(5) ? null : reader.GetString(5));
+      reader.IsDBNull(5) ? null : reader.GetString(5),
+      reader.IsDBNull(6) ? null : reader.GetString(6), reader.GetUInt64(7) != 0);
 
   public Task<CreatedOrganizationDto> UpdateOrganizationStatusAsync(
     ulong actorId, ulong organizationId, string status, string expectedStatus, CancellationToken ct) =>
@@ -60,7 +61,7 @@ public sealed partial class UserRepository
     MySqlConnection c, MySqlTransaction t, ulong organizationId, CancellationToken ct, bool activeOnly = true)
   {
     await using var command = Cmd(c, t, """
-      SELECT id, name, slug, description, status, logo_key
+      SELECT id, name, slug, description, status, logo_key, inventory_code, inventory_sequence
       FROM organizations WHERE id = @org AND (@activeOnly = 0 OR status = 'active') FOR UPDATE;
       """, ("@org", organizationId), ("@activeOnly", activeOnly));
     await using var reader = await command.ExecuteReaderAsync(ct);
@@ -76,7 +77,7 @@ public sealed partial class UserRepository
 
   public Task<CreatedOrganizationDto> UpdateOrganizationDetailsAsync(
     ulong actorId, ulong organizationId, string name, string slug, string? description,
-    OrganizationDetailsSnapshot expected, CancellationToken ct, bool platform = true) =>
+    OrganizationDetailsSnapshot expected, CancellationToken ct, bool platform = true, string? inventoryCode = null) =>
     WriteAdmin<CreatedOrganizationDto>(actorId, platform ? null : organizationId, async (c, t) =>
     {
       var previous = await ReadOrganizationDetailsAsync(c, t, organizationId, ct);
@@ -84,18 +85,23 @@ public sealed partial class UserRepository
       if (!platform && slug != previous.Slug) throw Denied();
       if (previous.Name != expected.Name || previous.Slug != expected.Slug || previous.Description != expected.Description)
         throw AdminError(409, "ORGANIZATION_DETAILS_CONFLICT", "Die Organisationsdaten wurden zwischenzeitlich geändert. Lade die Seite neu.");
-      if (previous.Name == name && previous.Slug == slug && previous.Description == description)
+      if (inventoryCode is not null && previous.InventoryCode != expected.InventoryCode)
+        throw AdminError(409, "ORGANIZATION_DETAILS_CONFLICT", "Das Inventarkürzel wurde zwischenzeitlich geändert.");
+      if (inventoryCode is not null && previous.InventoryCodeLocked && inventoryCode != previous.InventoryCode)
+        throw AdminError(409, "INVENTORY_CODE_LOCKED", "Das Inventarkürzel kann nach der ersten Nummernvergabe nicht geändert werden.");
+      if (previous.Name == name && previous.Slug == slug && previous.Description == description && (inventoryCode is null || inventoryCode == previous.InventoryCode))
         return previous;
       try
       {
         await Exec(c, t, """
-          UPDATE organizations SET name = @name, slug = @slug, description = @description
+          UPDATE organizations SET name = @name, slug = @slug, description = @description,
+            inventory_code = COALESCE(@code, inventory_code)
           WHERE id = @org AND status = 'active';
-          """, ct, ("@name", name), ("@slug", slug), ("@description", description), ("@org", organizationId));
+          """, ct, ("@name", name), ("@slug", slug), ("@description", description), ("@org", organizationId), ("@code", inventoryCode));
       }
       catch (MySqlException ex) when (ex.Number == 1062)
       {
-        throw new AppException(409, "ORGANIZATION_SLUG_EXISTS", "Diese Organisationskennung ist bereits vergeben.");
+        throw new AppException(409, "ORGANIZATION_IDENTIFIER_EXISTS", "Die Organisationskennung oder das Inventarkürzel ist bereits vergeben.");
       }
 
       await Exec(c, t, """

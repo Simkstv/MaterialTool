@@ -20,6 +20,7 @@ const saving = ref(false)
 const error = ref('')
 
 const statusOpen = ref(false)
+const visibleStatus = useAccessibleDialog(statusOpen)
 const nextStatus = ref<OrganizationStatus>('active')
 const statusAction = computed(() => nextStatus.value === 'active' ? 'Reaktivieren'
   : nextStatus.value === 'suspended' ? 'Sperren' : 'Archivieren')
@@ -75,7 +76,7 @@ async function saveStatus() {
     </Card>
 
     <ConfirmDialog
-      v-model:open="statusOpen"
+      v-model:open="visibleStatus"
       :title="`Organisation ${statusAction.toLowerCase()}?`"
       :description="nextStatus === 'active'
         ? `„${organization.name}“ wird wieder für ihre aktiven Mitglieder verfügbar.`

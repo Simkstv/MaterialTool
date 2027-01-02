@@ -7,6 +7,7 @@ import IngredientCatalogPanel from '@/components/administration/IngredientCatalo
 import MasterLocationPanel from '@/components/administration/MasterLocationPanel.vue'
 import MaterialCategoryPanel from '@/components/administration/MaterialCategoryPanel.vue'
 import MaterialPresetCatalogPanel from '@/components/administration/MaterialPresetCatalogPanel.vue'
+import OrganizationAccessHistory from '@/components/administration/OrganizationAccessHistory.vue'
 import OrganizationIdentity from '@/components/administration/OrganizationIdentity.vue'
 import OrganizationOverviewPanel from '@/components/administration/OrganizationOverviewPanel.vue'
 import OrganizationRolesPanel from '@/components/administration/OrganizationRolesPanel.vue'
@@ -46,6 +47,7 @@ const badges = computed(() => {
         <MasterLocationPanel v-else />
       </div>
       <AuditLogView v-else-if="tab === 'protokoll'" :platform="false" />
+      <OrganizationAccessHistory v-else-if="tab === 'zugriffe' && activeOrganization" :key="activeOrganization.id" :organization-id="activeOrganization.id" />
     </template>
   </AdministrationPage>
 </template>

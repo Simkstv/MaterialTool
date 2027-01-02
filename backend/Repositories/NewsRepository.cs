@@ -17,6 +17,11 @@ public sealed class NewsRepository(DatabaseService databaseService)
   // So viele Einträge lassen sich auch auf einmal löschen.
   private const int MaxRows = NewsDismissRequest.MaxIds;
   private static readonly TimeSpan MergeWindow = TimeSpan.FromHours(12);
+  // Mehr gelesene Zugriffe zeigt nur die Historie.
+  private const int MaxSeenAccess = 30;
+  // Auf weitere ungelesene Zugriffe weist ein eigener Eintrag hin.
+  private const int MaxUnseenAccess = 100;
+  private const string AccessLink = "/admin?tab=zugriffe";
 
   private static readonly (string Action, int Module)[] Sources =
   [
@@ -66,6 +71,10 @@ public sealed class NewsRepository(DatabaseService databaseService)
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
     var disabled = await OrganizationAccess.RequireMemberAsync(c, t, actorId, orgId, ct);
 
+    DateTime loadedAt;
+    await using (var cmd = Command(c, t, "SELECT UTC_TIMESTAMP(6);"))
+      loadedAt = (DateTime)(await cmd.ExecuteScalarAsync(ct))!;
+
     DateTime? lastSeen;
     await using (var cmd = Command(c, t, """
       SELECT last_seen_at FROM organization_news_reads WHERE organization_id = @org AND user_id = @actor;
@@ -74,24 +83,29 @@ public sealed class NewsRepository(DatabaseService databaseService)
 
     var permissions = await LoadPermissionsAsync(c, t, actorId, orgId, ct);
     var rows = await LoadRowsAsync(c, t, actorId, orgId, disabled, ct);
+    var access = await OrganizationAccess.IsAdministratorAsync(c, t, actorId, orgId, ct)
+      ? await LoadAccessAsync(c, t, actorId, orgId, lastSeen, ct)
+      : [];
     await t.CommitAsync(ct);
 
     return new NewsDto(
       IdText(orgId),
       lastSeen?.ToString(UtcFormat, CultureInfo.InvariantCulture),
-      BuildItems(rows, IdText(actorId), permissions, lastSeen));
+      loadedAt.ToString(UtcFormat, CultureInfo.InvariantCulture),
+      MergeItems(access, BuildItems(rows, IdText(actorId), permissions, lastSeen)));
   }
 
-  public async Task MarkSeenAsync(ulong actorId, ulong orgId, CancellationToken ct = default)
+  // until: Stand der angezeigten Liste. Was danach geschah, bleibt neu.
+  public async Task MarkSeenAsync(ulong actorId, ulong orgId, DateTime? until, CancellationToken ct = default)
   {
     await using var c = await databaseService.OpenConnectionAsync(ct);
     await using var t = await c.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
     await OrganizationAccess.RequireMemberAsync(c, t, actorId, orgId, ct);
     await using var cmd = Command(c, t, """
       INSERT INTO organization_news_reads (organization_id, user_id, last_seen_at)
-      VALUES (@org, @actor, UTC_TIMESTAMP(6))
-      ON DUPLICATE KEY UPDATE last_seen_at = VALUES(last_seen_at);
-      """, ("@org", orgId), ("@actor", actorId));
+      VALUES (@org, @actor, LEAST(UTC_TIMESTAMP(6), COALESCE(@until, UTC_TIMESTAMP(6))))
+      ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, VALUES(last_seen_at));
+      """, ("@org", orgId), ("@actor", actorId), ("@until", (object?)until ?? DBNull.Value));
     await cmd.ExecuteNonQueryAsync(ct);
     await t.CommitAsync(ct);
   }
@@ -208,6 +222,63 @@ public sealed class NewsRepository(DatabaseService databaseService)
     }
     return rows;
   }
+
+  // Zugriffe von Tool-Admins, nur für Organisations-Admins. Unabhängig von Modulen und Protokollzeilen.
+  // Ohne früheren Besuch ist jede noch aufbewahrte Freigabe neu.
+  private static async Task<List<NewsItemDto>> LoadAccessAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, DateTime? lastSeen, CancellationToken ct
+  )
+  {
+    var (unseen, total) = await LoadGrantsAsync(
+      c, t, actorId, orgId, lastSeen, "(@seen IS NULL OR g.created_at > @seen)", MaxUnseenAccess, true, ct);
+    var (seen, _) = await LoadGrantsAsync(c, t, actorId, orgId, lastSeen, "g.created_at <= @seen", MaxSeenAccess, false, ct);
+    var more = total - unseen.Count;
+    if (more == 0) return [.. unseen, .. seen];
+    var hint = AccessItem(
+      "access:more", "",
+      more == 1 ? "Es gibt 1 weiteren Zugriff auf eure Organisation" : $"Es gibt {more} weitere Zugriffe auf eure Organisation",
+      "", unseen[^1].CreatedAt, true);
+    return [hint, .. unseen, .. seen];
+  }
+
+  private static async Task<(List<NewsItemDto> Items, int Total)> LoadGrantsAsync(
+    MySqlConnection c, MySqlTransaction t, ulong actorId, ulong orgId, DateTime? lastSeen,
+    string condition, int limit, bool isNew, CancellationToken ct
+  )
+  {
+    var items = new List<NewsItemDto>();
+    var total = 0;
+    await using var cmd = Command(c, t, $"""
+      SELECT g.id, CONCAT(u.firstname, ' ', u.lastname), g.reason, g.created_at, COUNT(*) OVER ()
+      FROM organization_access_grants g
+      JOIN users u ON u.id = g.user_id
+      WHERE g.organization_id = @org AND g.user_id <> @actor AND {condition}
+      ORDER BY g.created_at DESC, g.id DESC
+      LIMIT {limit};
+      """, ("@org", orgId), ("@actor", actorId), ("@seen", (object?)lastSeen ?? DBNull.Value));
+    await using var reader = await cmd.ExecuteReaderAsync(ct);
+    while (await reader.ReadAsync(ct))
+    {
+      total = reader.GetInt32(4);
+      items.Add(AccessItem(
+        $"access:{IdText(reader.GetUInt64(0))}", reader.GetString(1),
+        "hat Zugriff auf eure Organisation gestartet", reader.GetString(2),
+        reader.GetDateTime(3).ToString(UtcFormat, CultureInfo.InvariantCulture), isNew));
+    }
+    return (items, total);
+  }
+
+  // Ohne SourceIds: Zugriffe sind ein Sicherheitshinweis und lassen sich nicht löschen.
+  private static NewsItemDto AccessItem(string id, string actor, string text, string subject, string createdAt, bool isNew) =>
+    new(id, [], "access", "personal", null, null, actor, text, subject, createdAt, AccessLink, isNew);
+
+  // Ungelesene Zugriffe stehen immer oben, gelesene reihen sich nach der Zeit ein.
+  private static List<NewsItemDto> MergeItems(List<NewsItemDto> access, List<NewsItemDto> others) =>
+  [
+    .. access.Where(item => item.IsNew),
+    .. access.Where(item => !item.IsNew).Concat(others)
+      .OrderByDescending(item => item.CreatedAt, StringComparer.Ordinal),
+  ];
 
   private static List<NewsItemDto> BuildItems(List<AuditRow> rows, string actorId, Permissions permissions, DateTime? lastSeen)
   {

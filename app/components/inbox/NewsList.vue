@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import type { Component } from 'vue'
 import {
-  Archive, Bell, CalendarDays, CookingPot, ListTodo, Package, ShoppingCart, Tent, Trash2, TriangleAlert, UserPlus, Users,
+  Archive, Bell, CalendarDays, CookingPot, ListTodo, Package, ShieldAlert, ShoppingCart, Tent, Trash2, TriangleAlert, UserPlus,
+  Users,
 } from '@lucide/vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import SwipeToDismiss from '@/components/common/SwipeToDismiss.vue'
@@ -37,6 +38,7 @@ const kindIcons: Record<NewsKind, Component> = {
   action: Tent,
   recipe: CookingPot,
   shopping: ShoppingCart,
+  access: ShieldAlert,
 }
 
 const isMobile = computed(() => props.variant === 'mobile')
@@ -48,7 +50,7 @@ const sourceIds = (items: NewsItem[]) => items.flatMap(item => item.sourceIds)
 
 function tone(item: NewsItem) {
   if (item.kind === 'damage') return 'damage'
-  return item.kind === 'schedule' || item.kind === 'archive' ? 'notice' : 'personal'
+  return item.kind === 'schedule' || item.kind === 'archive' || item.kind === 'access' ? 'notice' : 'personal'
 }
 
 function toggle(bundle: NewsBundle) {
@@ -106,7 +108,7 @@ const listClass = computed(() => isMobile.value
           v-for="(item, index) in groups.personal"
           :key="item.id"
           v-slot="{ moving }"
-          :disabled="!isMobile"
+          :disabled="!isMobile || !item.sourceIds.length"
           @dismiss="emit('dismiss', item.sourceIds)"
         >
           <NewsRow
@@ -119,7 +121,7 @@ const listClass = computed(() => isMobile.value
             :created-at="item.createdAt"
             :to="item.link ?? undefined"
             :new-count="item.isNew ? 1 : 0"
-            :dismiss-label="`„${headline(item)}“ löschen`"
+            :dismiss-label="item.sourceIds.length ? `„${headline(item)}“ löschen` : undefined"
             @navigate="emit('navigate')"
             @dismiss="emit('dismiss', item.sourceIds)"
           />
@@ -182,7 +184,7 @@ const listClass = computed(() => isMobile.value
       </SwipeToDismiss>
     </InboxGroup>
 
-    <div class="flex justify-center">
+    <div v-if="sourceIds(props.state.items).length" class="flex justify-center">
       <Button
         type="button"
         variant="secondary"

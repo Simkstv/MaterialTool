@@ -28,9 +28,15 @@ const at = (area, query, tabs = all(area)) => {
 
 test('both areas show the agreed tabs', () => {
   assert.deepEqual(values(all(organizationAdministration)),
-    ['organisation', 'mitglieder', 'rollen', 'stammdaten', 'protokoll'])
+    ['organisation', 'mitglieder', 'rollen', 'stammdaten', 'protokoll', 'zugriffe'])
   assert.deepEqual(values(all(platformAdministration)),
     ['organisationen', 'benutzer', 'anfragen', 'inhalte', 'system', 'protokoll'])
+})
+
+test('the admin notice is edited under „Inhalte“', () => {
+  const contents = platformAdministration.tabs.find(tab => tab.value === 'inhalte')
+  assert.equal(contents.sections.find(section => section.value === 'admin-hinweis')?.label, 'Admin-Hinweis')
+  assert.equal(at(platformAdministration, { tab: 'inhalte', bereich: 'admin-hinweis' }), 'inhalte/admin-hinweis')
 })
 
 test('organization sections use organization rules, platform sections use platform rules', () => {
@@ -77,6 +83,17 @@ test('earlier tab values and page addresses still lead to their content', () => 
       }
     }
   }
+})
+
+test('only organization admins open „Zugriffe“, tool admins get no exception', () => {
+  const tab = organizationAdministration.tabs.find(item => item.value === 'zugriffe')
+  assert.equal(tab?.label, 'Zugriffe')
+  assert.equal(tab.sections[0].accessPath, '/admin/AccessHistory')
+  const rule = getAccessRule('/admin/AccessHistory')
+  assert.equal(rule?.requiredOrganizationRole, 'OrganizationAdmin')
+  assert.ok(!rule.allowPlatformAdmin)
+  assert.match(read('app/pages/admin/index.vue'),
+    /<OrganizationAccessHistory v-else-if="tab === 'zugriffe' && activeOrganization" :key="activeOrganization\.id"/)
 })
 
 test('the organization name stays visible in the Stammesverwaltung and phones can reach it', () => {

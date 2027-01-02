@@ -150,8 +150,11 @@ Equal("", await Feed(ben), "zurückgenommener Schaden");
 
 await actions.ArchiveAsync(miriam, org, campId, await Revision());
 Equal("personal/archive: Sommerlager wurde archiviert | Von Miriam", await Feed(ben), "Archivierung");
-await Run("UPDATE audit_logs SET created_at = created_at - INTERVAL 31 DAY WHERE organization_id = @0", org);
-Equal("", await Feed(ben), "nach 30 Tagen weg");
+await Clear(ben);
+// Protokolleinträge lassen sich nicht nachträglich ändern, deshalb gleich mit altem Datum.
+foreach (var (days, name) in new[] { (29, "Dal"), (31, "Stockbrot") })
+  await Run("INSERT INTO audit_logs (organization_id, actor_user_id, action, target_id, details, created_at) VALUES (@0, @1, 'Cookbook.recipe.create', '1', JSON_OBJECT('name', @2), CURRENT_TIMESTAMP(6) - INTERVAL @3 DAY)", org, miriam, name, days);
+Equal("organization/recipe: Miriam hat ein Rezept angelegt | Dal", await Feed(ben), "nach 30 Tagen weg");
 
 Equal("INVALID_NEWS_IDS", await Code(() => Task.FromResult(new NewsDismissRequest { Ids = [] }.Validate())), "leere Auswahl");
 Equal("INVALID_NEWS_IDS", await Code(() => Task.FromResult(new NewsDismissRequest { Ids = ["1) OR (1=1"] }.Validate())), "nur Zahlen");

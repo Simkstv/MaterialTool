@@ -33,13 +33,15 @@ const props = withDefaults(defineProps<{
   newCount?: number
   /** Gesetzt: Kopf eines Bündels, auf- oder zugeklappt */
   expanded?: boolean
-  dismissLabel: string
+  /** Ohne Angabe lässt sich die Zeile nicht löschen */
+  dismissLabel?: string
 }>(), {
   description: '',
   to: undefined,
   newCount: 0,
   // Ohne das würde Vue die fehlende Angabe zu `false` machen
   expanded: undefined,
+  dismissLabel: undefined,
 })
 
 const emit = defineEmits<{
@@ -116,7 +118,7 @@ const details = computed(() => isMobile.value
 
     <!-- Mobil wird gewischt; der Knopf bleibt für Screenreader und Tastatur erreichbar -->
     <button
-      v-if="isMobile"
+      v-if="isMobile && props.dismissLabel"
       type="button"
       class="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:inset-y-2 focus-visible:right-2 focus-visible:flex focus-visible:items-center focus-visible:rounded-md focus-visible:bg-background focus-visible:px-3 focus-visible:text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       :aria-label="props.dismissLabel"
@@ -125,7 +127,7 @@ const details = computed(() => isMobile.value
       Löschen
     </button>
     <div
-      v-else
+      v-else-if="props.dismissLabel"
       :class="cn(
         'absolute inset-y-0 flex items-center opacity-0 transition-opacity group-focus-within/news:opacity-100 group-hover/news:opacity-100 [@media(hover:none)]:opacity-100',
         isBundle ? 'right-9' : 'right-1',

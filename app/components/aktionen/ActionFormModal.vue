@@ -391,7 +391,6 @@ function handleCancel() {
       <!-- Left Column: Live ActionCard + Bottom-Docked Toolbar & Inline Sticker Panel -->
       <div class="border-b border-border md:min-h-0 md:border-r md:border-b-0">
         <ActionCardEditor
-          v-model:icon="form.icon"
           v-model:color="form.color"
           v-model:stickers="form.stickers"
           v-model:stickers-open="stickersOpen"

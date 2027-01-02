@@ -1,7 +1,7 @@
 import { berlinCalendarDate, formatDateDe } from '@/lib/format'
 
 export const NEWS_KINDS = [
-  'task', 'membership', 'schedule', 'archive', 'damage', 'material', 'team', 'action', 'recipe', 'shopping',
+  'task', 'membership', 'schedule', 'archive', 'damage', 'material', 'team', 'action', 'recipe', 'shopping', 'access',
 ] as const
 export type NewsKind = (typeof NEWS_KINDS)[number]
 
@@ -11,7 +11,7 @@ export type NewsScope = (typeof NEWS_SCOPES)[number]
 
 export interface NewsItem {
   id: string
-  /** Alle Einträge, die hier zusammengefasst sind; damit wird gelöscht */
+  /** Alle Einträge, die hier zusammengefasst sind; damit wird gelöscht. Leer: nicht löschbar */
   sourceIds: string[]
   kind: NewsKind
   scope: NewsScope
@@ -55,7 +55,8 @@ export interface NewsState {
 
 export interface NewsSource {
   load: (organizationId: string, signal: AbortSignal) => Promise<unknown>
-  markSeen: (organizationId: string) => Promise<void>
+  /** `until`: Stand der angezeigten Liste; was danach geschah, bleibt neu */
+  markSeen: (organizationId: string, until?: string) => Promise<void>
   dismiss: (organizationId: string, sourceIds: string[]) => Promise<void>
   restore: (organizationId: string, sourceIds: string[]) => Promise<void>
 }
@@ -76,13 +77,14 @@ export function isInternalPath(value: unknown): value is string {
   return typeof value === 'string' && /^\/(?![/\\])/.test(value)
 }
 
-function parseNewsItem(value: unknown): NewsItem {
+/** `null` bei einer Art, die diese Version der App noch nicht kennt. */
+function parseNewsItem(value: unknown): NewsItem | null {
   if (
     !isRecord(value)
     || typeof value.id !== 'string' || !value.id
-    || !Array.isArray(value.sourceIds) || value.sourceIds.length === 0
+    || !Array.isArray(value.sourceIds)
     || !value.sourceIds.every(id => typeof id === 'string' && id)
-    || !NEWS_KINDS.includes(value.kind as NewsKind)
+    || typeof value.kind !== 'string'
     || !NEWS_SCOPES.includes(value.scope as NewsScope)
     || (value.scope === 'action' && (typeof value.actionId !== 'string' || !value.actionId))
     || (value.actionTitle !== null && typeof value.actionTitle !== 'string')
@@ -93,6 +95,7 @@ function parseNewsItem(value: unknown): NewsItem {
     || (value.link !== null && !isInternalPath(value.link))
     || typeof value.isNew !== 'boolean'
   ) throw new Error('Ungültige Neuigkeit in der API-Antwort.')
+  if (!NEWS_KINDS.includes(value.kind as NewsKind)) return null
   return {
     id: value.id,
     sourceIds: value.sourceIds as string[],
@@ -113,7 +116,7 @@ export function parseNewsResponse(value: unknown, organizationId: string): NewsI
   if (!isRecord(value) || value.organizationId !== organizationId || !Array.isArray(value.items)) {
     throw new Error('Die Neuigkeiten passen nicht zur aktiven Organisation.')
   }
-  return value.items.map(parseNewsItem)
+  return value.items.map(parseNewsItem).filter(item => item !== null)
 }
 
 const ACTION_TOPICS: Partial<Record<NewsKind, string>> = { material: 'Packliste', task: 'Aufgaben', team: 'Team' }
@@ -199,13 +202,14 @@ export function createNewsSession(
   let generation = 0
   let controller: AbortController | undefined
   let items: NewsItem[] | null = null
+  let loadedAt: string | undefined
   let viewing = false
   let marked = false
   const highlighted = new Set<string>()
 
   function visible() {
     const hidden = new Set(dismissed.value)
-    return (items ?? []).filter(item => !item.sourceIds.every(id => hidden.has(id)))
+    return (items ?? []).filter(item => !item.sourceIds.length || !item.sourceIds.every(id => hidden.has(id)))
   }
 
   const unseen = () => visible().filter(item => item.isNew && !seen.value.includes(seenKey(item)))
@@ -229,7 +233,19 @@ export function createNewsSession(
     if (marked && !fresh.length) return
     marked = true
     // Schlägt das fehl, sind die Einträge beim nächsten Besuch noch einmal neu.
-    void source.markSeen(context.organizationId).catch(() => {})
+    void source.markSeen(context.organizationId, loadedAt).catch(() => {})
+  }
+
+  /**
+   * Nach dem Öffnen kennt der Server alle Zugriffe als gelesen und kürzt die Liste.
+   * Die gerade gezeigten bleiben trotzdem stehen, bis die Ansicht das nächste Mal geöffnet wird.
+   */
+  function keepShownAccess(next: NewsItem[]): NewsItem[] {
+    const shown = viewing ? (items ?? []).filter(item => item.kind === 'access' && highlighted.has(item.id)) : []
+    const shownIds = new Set(shown.map(item => item.id))
+    const added = next.filter(item => !shownIds.has(item.id))
+    const isNewAccess = (item: NewsItem) => item.kind === 'access' && item.isNew
+    return [...added.filter(isNewAccess), ...shown, ...added.filter(item => !isNewAccess(item))]
   }
 
   function invalidate() {
@@ -237,6 +253,7 @@ export function createNewsSession(
     controller?.abort()
     controller = undefined
     items = null
+    loadedAt = undefined
     marked = false
     highlighted.clear()
     publish(emptyNewsState())
@@ -258,9 +275,11 @@ export function createNewsSession(
     // Beim Aktualisieren bleibt die bisherige Liste stehen
     if (!items) publish({ ...emptyNewsState(), status: 'loading' })
     try {
-      const next = parseNewsResponse(await source.load(organizationId, abort.signal), organizationId)
+      const response = await source.load(organizationId, abort.signal)
+      const next = parseNewsResponse(response, organizationId)
       if (!isCurrent()) return
-      items = next
+      items = keepShownAccess(next)
+      loadedAt = isRecord(response) && typeof response.loadedAt === 'string' ? response.loadedAt : undefined
       markVisibleAsSeen()
       publishItems()
     }
@@ -289,7 +308,8 @@ export function createNewsSession(
       markVisibleAsSeen()
       publishItems()
     }
-    else if (!controller) void load()
+    // Zugriffe von Tool-Admins melden sich nicht live, deshalb beim Öffnen immer nachsehen.
+    if (!controller) void load()
   }
 
   /** Die Hervorhebung endet erst beim nächsten Öffnen, damit beim Ausblenden nichts springt. */

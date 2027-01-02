@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Backend.DTOs.Action;
 using Backend.Exceptions;
+using Backend.Services;
 using MySqlConnector;
 
 namespace Backend.Repositories;
@@ -63,6 +64,8 @@ public sealed partial class ActionRepository
     ulong actorId, ulong orgId, ulong actionId, string? rawCode, CancellationToken ct = default
   ) => ExecuteAuthorizedAsync(actorId, orgId, async (c, t) =>
   {
+    if (!await OrganizationAccess.IsMemberAsync(c, t, actorId, orgId, ct))
+      throw new AppException(403, "TEMPORARY_ACCESS_CANNOT_JOIN", "Mit temporärem Zugriff kannst du keiner Aktion beitreten.");
     await EnsureActiveActionAsync(c, t, orgId, actionId, ct);
     var expected = (await ReadJoinCodeAsync(c, t, orgId, actionId, ct)).Code;
     var entered = new string((rawCode ?? "").Where(ch => !char.IsWhiteSpace(ch) && ch != '-').ToArray()).ToUpperInvariant();

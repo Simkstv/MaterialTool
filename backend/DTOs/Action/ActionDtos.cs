@@ -591,7 +591,7 @@ internal static partial class ActionValidation
 
   private static readonly HashSet<string> AllowedScopes = new(StringComparer.Ordinal)
   {
-    "Stamm", "Wös", "Jupfis", "Pfadis", "Rover", "Leiter", "Diözese", "International"
+    "Stamm", "Wös", "Jupfis", "Pfadis", "Rover", "Leiter", "Diözese", "Bundeslager/-aktion", "International"
   };
 
   private static readonly HashSet<string> AllowedColors = new(StringComparer.Ordinal)

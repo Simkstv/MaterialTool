@@ -1,6 +1,6 @@
 import { ACTION_JOIN_PATH, readPendingActionJoin } from '@/lib/actionJoinLink'
-import { platformOrganizationPath } from '@/lib/administrationTabs'
-import { getModulePath, isProtectedPath } from '@/lib/accessMap'
+import { platformOrganizationPath, platformOrganizationsPath } from '@/lib/administrationTabs'
+import { getAccessRule, getModulePath, isProtectedPath } from '@/lib/accessMap'
 import { HOME_ROUTE, isHomeRoute, resolveHomePath } from '@/lib/homePath'
 import {
   PASSWORD_CONFIRMATION_PATH,
@@ -12,6 +12,7 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   const {
     fetchUser,
     frontendOnly,
+    activeOrganization,
   } = useCurrentUser()
 
   const {
@@ -77,6 +78,13 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   if (to.path === '/admin' && typeof to.query.organizationId === 'string') {
     const target = platformOrganizationPath(to.query.organizationId)
     if (canOpen(target)) return navigateTo(`${target}?tab=mitglieder`, { replace: true })
+  }
+
+  // Ohne gewählte Organisation, zum Beispiel nach abgelaufenem temporärem Zugriff: statt einer
+  // Fehlerseite dorthin, wo Tool-Admins ihn neu starten.
+  if (authenticated && activeOrganization && !activeOrganization.value
+    && getAccessRule(to.path)?.scope === 'organization' && canOpen('/toolverwaltung/StammAdministration')) {
+    return navigateTo(platformOrganizationsPath, { replace: true })
   }
 
   // Berechtigungen überprüfen

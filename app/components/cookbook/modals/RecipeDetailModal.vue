@@ -270,7 +270,7 @@ const stepsCountLabel = computed(() => {
 })
 
 const canEdit = computed(() => props.showEdit && !displayedRecipe.value?.readOnly)
-const canDelete = computed(() => props.showDelete && !displayedRecipe.value?.readOnly)
+const canDelete = computed(() => props.showDelete && (displayedRecipe.value?.canDelete ?? !displayedRecipe.value?.readOnly))
 
 const usageHistory = computed(() => displayedRecipe.value?.usageHistory ?? [])
 
@@ -506,6 +506,30 @@ function openPrintView() {
               </Tooltip>
             </template>
 
+            <template v-if="canDelete && !canEdit">
+              <Separator
+                orientation="vertical"
+                class="mx-1 data-[orientation=vertical]:h-4"
+              />
+
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Rezept löschen"
+                    @click="confirmDeleteOpen = true"
+                  >
+                    <Trash2 class="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  Rezept löschen
+                </TooltipContent>
+              </Tooltip>
+            </template>
+
             <Separator
               orientation="vertical"
               class="mx-1 data-[orientation=vertical]:h-4"
@@ -634,6 +658,30 @@ function openPrintView() {
                     </TooltipTrigger>
                     <TooltipContent>
                       Rezept bearbeiten
+                    </TooltipContent>
+                  </Tooltip>
+                </template>
+
+                <template v-if="canDelete && !canEdit">
+                  <Separator
+                    orientation="vertical"
+                    class="mx-1 data-[orientation=vertical]:h-4"
+                  />
+
+                  <Tooltip>
+                    <TooltipTrigger as-child>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label="Rezept löschen"
+                        @click="confirmDeleteOpen = true"
+                      >
+                        <Trash2 class="size-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      Rezept löschen
                     </TooltipContent>
                   </Tooltip>
                 </template>
