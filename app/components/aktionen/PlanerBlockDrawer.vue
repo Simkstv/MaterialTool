@@ -42,7 +42,6 @@ import RowRemoveButton from '@/components/common/RowRemoveButton.vue'
 import MenuScrollContainer from '@/components/common/MenuScrollContainer.vue'
 import OverflowBadgeList from '@/components/common/OverflowBadgeList.vue'
 import PersonTag from '@/components/common/PersonTag.vue'
-import SearchInput from '@/components/common/SearchInput.vue'
 import ResponsivePopover from '@/components/common/ResponsivePopover.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -92,13 +91,12 @@ import { cn } from '@/lib/utils'
 import type { PlanerBlockType } from './PlanerBlock.vue'
 import PlanerAttachments, { type PlanerAttachment } from './PlanerAttachments.vue'
 import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
-import PlanerPeopleList from './PlanerPeopleList.vue'
+import PlanerPeoplePicker from './PlanerPeoplePicker.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
 import { usePendingPlanerAttachments } from '@/composables/usePendingPlanerAttachments'
-import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
+import { usePlanerPeopleSelection } from '@/composables/usePlanerPeopleSelection'
 import {
   PLANER_BLOCK_TYPES,
-  resolvePersonFromOptions,
   usePlanerRecipes,
   type PersonOption,
   type PlanerDayOption,
@@ -569,7 +567,6 @@ watch(
     activeTab.value = props.initialTab && (props.initialTab !== 'recipe' || isMeal)
       ? props.initialTab
       : defaultTab
-    resetPeoplePicker()
     recipeOpen.value = false
     recipeQuery.value = ''
     detailRecipe.value = null
@@ -715,52 +712,16 @@ function handleTitleInput(event: Event) {
 }
 
 // ── People helpers ──────────────────────────────────────
-function isPersonSelected(person: PersonOption): boolean {
-  if (!draft.value) return false
-  return Boolean(draft.value.peopleUserIds?.includes(person.id))
-    || draft.value.people.includes(person.shortName)
-    || draft.value.people.includes(person.name)
-}
-
-function togglePerson(person: PersonOption) {
-  if (!draft.value) return
-  const currentIds = draft.value.peopleUserIds ?? []
-  if (isPersonSelected(person)) {
-    draft.value.people = draft.value.people.filter(e => e !== person.shortName && e !== person.name && e !== person.id)
-    draft.value.peopleUserIds = currentIds.filter(id => id !== person.id)
-  }
-  else {
-    draft.value.people = [...draft.value.people, person.name]
-    draft.value.peopleUserIds = currentIds.includes(person.id)
-      ? currentIds
-      : [...currentIds, person.id]
-  }
-  emitUpdate()
-}
-
-function removePerson(label: string) {
-  if (!draft.value) return
-  const match = resolvePersonFromOptions(label, props.people)
-  draft.value.people = draft.value.people.filter(e => e !== label)
-  if (match && draft.value.peopleUserIds) {
-    draft.value.peopleUserIds = draft.value.peopleUserIds.filter(id => id !== match.id)
-  }
-  emitUpdate()
-}
-
-const {
-  query: personQuery,
-  highlightedIndex: highlightedPersonIndex,
-  filteredPeople,
-  completionSuffix: personCompletionSuffix,
-  handleKeydown: handlePersonSearchKeydown,
-  reset: resetPeoplePicker,
-} = usePlanerPeoplePicker({
-  open: peopleOpen,
-  people: computed(() => props.people),
-  isSelected: isPersonSelected,
-  onToggle: togglePerson,
-  blurOnEmptyEnter: true,
+const { selectedPeople, selectedIds: selectedPeopleIds, togglePerson, removePerson } = usePlanerPeopleSelection({
+  labels: () => draft.value?.people ?? [],
+  ids: () => draft.value?.peopleUserIds,
+  people: () => props.people,
+  onChange: (labels, ids) => {
+    if (!draft.value) return
+    draft.value.people = labels
+    draft.value.peopleUserIds = ids
+    emitUpdate()
+  },
 })
 
 // ── Attachments helpers ─────────────────────────────────
@@ -1642,26 +1603,26 @@ function confirmDelete() {
                 class="flex flex-wrap items-center gap-2"
               >
                 <PersonTag
-                  v-for="label in draft.people"
-                  :key="label"
-                  :name="label"
-                  :avatar="resolvePersonFromOptions(label, props.people)?.avatar"
-                  :initials="resolvePersonFromOptions(label, props.people)?.initials"
-                  :avatar-class="resolvePersonFromOptions(label, props.people)?.avatarClass"
+                  v-for="entry in selectedPeople"
+                  :key="entry.key"
+                  :name="entry.label"
+                  :avatar="entry.person?.avatar"
+                  :initials="entry.person?.initials"
+                  :avatar-class="entry.person?.avatarClass"
                   variant="outline"
                   removable
-                  @remove="removePerson(label)"
+                  @remove="removePerson(entry.key)"
                 />
 
-                <ResponsivePopover
+                <PlanerPeoplePicker
                   v-model:open="peopleOpen"
                   title="Verantwortliche hinzufügen"
                   description="Suche und wähle eine oder mehrere verantwortliche Personen aus."
-                  align="start"
+                  :people="props.people"
+                  :selected-ids="selectedPeopleIds"
                   :anchor="peopleRowRef ?? undefined"
-                  :side-offset="6"
-                  content-class="w-76 overflow-hidden p-0"
-                  drawer-content-class="h-[75dvh]"
+                  blur-on-empty-enter
+                  @toggle="togglePerson"
                 >
                   <template #trigger>
                     <Button
@@ -1676,53 +1637,7 @@ function confirmDelete() {
                       <span v-if="showAddPersonLabel">Verantwortliche hinzufügen</span>
                     </Button>
                   </template>
-
-                  <template #drawer-subheader>
-                    <SearchInput
-                      v-model="personQuery"
-                      type="search"
-                      enterkeyhint="search"
-                      clearable
-                      placeholder="Person suchen …"
-                      aria-label="Person suchen"
-                      @keydown="handlePersonSearchKeydown"
-                    />
-                  </template>
-
-                  <template #default="{ isMobile }">
-                    <PlanerPeopleList
-                      v-if="isMobile"
-                      variant="sheet"
-                      :people="filteredPeople"
-                      :selected="draft.people"
-                      @toggle="togglePerson"
-                    />
-                    <div
-                      v-else
-                      class="flex flex-col"
-                    >
-                      <div class="border-b border-border p-1.5">
-                        <SearchInput
-                          v-model="personQuery"
-                          variant="subtle"
-                          :completion-suffix="personCompletionSuffix"
-                          :show-enter-hint="Boolean(personCompletionSuffix) || highlightedPersonIndex >= 0"
-                          placeholder="Person suchen …"
-                          aria-label="Person suchen"
-                          @keydown="handlePersonSearchKeydown"
-                        />
-                      </div>
-                      <PlanerPeopleList
-                        :people="filteredPeople"
-                        :selected="draft.people"
-                        :highlighted-index="highlightedPersonIndex"
-                        max-height="220px"
-                        @highlight="highlightedPersonIndex = $event"
-                        @toggle="togglePerson"
-                      />
-                    </div>
-                  </template>
-                </ResponsivePopover>
+                </PlanerPeoplePicker>
               </div>
             </div>
           </div>

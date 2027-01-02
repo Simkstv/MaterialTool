@@ -134,6 +134,8 @@ const { syncRemoteWorkgroups } = useActionWorkgroups()
 const { getStickers, setStickers, getAppearance, setAppearance } = useActionStickers()
 const {
   reloadPlanner,
+  loadPeople: loadPlannerPeople,
+  mappedPeopleOptions: plannerPeopleOptions,
   refreshAvailability,
   setLocalDateRange,
   isLiveMode: isPlannerLive,
@@ -1464,6 +1466,12 @@ const activeTab = ref(resolveTabFromQuery(route.query.tab) ?? 'overview')
 watch([plannerContextKey, activeTab], () => {
   if (!import.meta.client || !isPlannerLive.value || activeTab.value === 'calendar') return
   if (plannerState.value.status === 'idle') void reloadPlanner()
+}, { immediate: true })
+
+// Die Personenauswahl bei den AKs und im Teilen-Fenster zeigt dieselben Rollen wie im Planer.
+watch([plannerContextKey, activeTab, canManagePeople, shareModalOpen], () => {
+  if (!import.meta.client || !isPlannerLive.value || !canManagePeople.value || (activeTab.value !== 'overview' && !shareModalOpen.value)) return
+  if (plannerPeopleOptions.value.length === 0) void loadPlannerPeople()
 }, { immediate: true })
 
 function openTask(task: ActionTask) {

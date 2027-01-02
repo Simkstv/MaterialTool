@@ -4,6 +4,7 @@ import { useDemoActionWorkgroups } from '@/composables/useDemoActionWorkgroups'
 import { useScopedFeatureState } from '@/composables/useScopedFeatureState'
 import type { PersonOption } from '@/components/aktionen/planerConfig'
 import type { AkIconKey } from '@/components/aktionen/ActionWorkgroupForm.vue'
+import type { PlannerPersonOptionDto } from '@/lib/actionPlannerModel'
 import type { ActionOrganizationMemberApiDto, ActionWorkgroupApiDto } from '@/lib/actionsApiModel'
 import { defaultAvatar, getProfileAvatar } from '@/lib/profileImages'
 
@@ -140,6 +141,7 @@ export function memberToPersonOption(member: ActionOrganizationMemberApiDto): Pe
     name,
     shortName,
     role: 'Mitglied',
+    email: member.email,
     initials,
     avatar: member.avatarKey ? getProfileAvatar(member.avatarKey) : defaultAvatar,
     avatarClass: 'bg-secondary text-secondary-foreground',
@@ -188,9 +190,14 @@ export function useActionWorkgroups() {
     { action: true },
   )
 
-  const allPeople = computed<PersonOption[]>(() =>
-    frontendOnly ? FRONTEND_ONLY_WORKGROUP_PEOPLE : remotePeople.value,
-  )
+  // Die Rollen im Stamm liefert nur die Personenliste des Planers, so zeigen beide Auswahlen dasselbe.
+  const plannerPeople = useScopedFeatureState<PlannerPersonOptionDto[]>('planer-people', () => [], { action: true })
+
+  const allPeople = computed<PersonOption[]>(() => {
+    if (frontendOnly) return FRONTEND_ONLY_WORKGROUP_PEOPLE
+    const roles = new Map(plannerPeople.value.map(person => [person.id, person.roleLabel?.trim()]))
+    return remotePeople.value.map(person => ({ ...person, role: roles.get(person.id) || person.role }))
+  })
 
   function syncRemoteWorkgroups(
     nextWorkgroups: ActionWorkgroupApiDto[],

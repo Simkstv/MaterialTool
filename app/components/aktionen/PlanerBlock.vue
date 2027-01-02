@@ -363,8 +363,8 @@ watch(
           )"
         >
           <Badge
-            v-for="person in visiblePersonNames"
-            :key="person"
+            v-for="(person, idx) in visiblePersonNames"
+            :key="`${idx}-${person}`"
             size="sm"
             class="shrink-0 whitespace-nowrap border-transparent bg-background text-foreground"
           >

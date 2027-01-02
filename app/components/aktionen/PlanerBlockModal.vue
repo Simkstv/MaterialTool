@@ -35,8 +35,8 @@ import PlanerDateTimeRange from './PlanerDateTimeRange.vue'
 import PlanerPeopleList from './PlanerPeopleList.vue'
 import PlanerRecipePicker from './PlanerRecipePicker.vue'
 import { usePlanerPeoplePicker } from '@/composables/usePlanerPeoplePicker'
+import { usePlanerPeopleSelection } from '@/composables/usePlanerPeopleSelection'
 import {
-  resolvePersonFromOptions,
   usePlanerRecipes,
   type PersonOption,
   type PlanerDayOption,
@@ -141,34 +141,15 @@ const recipeQuery = ref('')
 const recipeModalOpen = ref(false)
 const { canCreateRecipes } = useRecipePermissions()
 
-function isPersonSelected(person: PersonOption): boolean {
-  return form.peopleUserIds.includes(person.id)
-    || form.people.includes(person.shortName)
-    || form.people.includes(person.name)
-}
-
-function togglePerson(person: PersonOption) {
-  if (isPersonSelected(person)) {
-    form.people = form.people.filter(
-      entry => entry !== person.shortName && entry !== person.name && entry !== person.id,
-    )
-    form.peopleUserIds = form.peopleUserIds.filter(id => id !== person.id)
-  }
-  else {
-    form.people = [...form.people, person.name]
-    form.peopleUserIds = form.peopleUserIds.includes(person.id)
-      ? form.peopleUserIds
-      : [...form.peopleUserIds, person.id]
-  }
-}
-
-function removePerson(label: string) {
-  const match = resolvePersonFromOptions(label, props.people)
-  form.people = form.people.filter(entry => entry !== label)
-  if (match) {
-    form.peopleUserIds = form.peopleUserIds.filter(id => id !== match.id)
-  }
-}
+const { selectedPeople, selectedIds: selectedPeopleIds, togglePerson, removePerson, removeLastPerson } = usePlanerPeopleSelection({
+  labels: () => form.people,
+  ids: () => form.peopleUserIds,
+  people: () => props.people,
+  onChange: (labels, ids) => {
+    form.people = labels
+    form.peopleUserIds = ids
+  },
+})
 
 const {
   query: personQuery,
@@ -180,20 +161,9 @@ const {
 } = usePlanerPeoplePicker({
   open: peopleOpen,
   people: computed(() => props.people),
-  isSelected: isPersonSelected,
+  isSelected: person => selectedPeopleIds.value.includes(person.id),
   onToggle: togglePerson,
-  onBackspaceEmpty: () => {
-    if (form.people.length > 0) {
-      const removed = form.people[form.people.length - 1]
-      form.people = form.people.slice(0, -1)
-      if (removed) {
-        const match = resolvePersonFromOptions(removed, props.people)
-        if (match) {
-          form.peopleUserIds = form.peopleUserIds.filter(id => id !== match.id)
-        }
-      }
-    }
-  },
+  onBackspaceEmpty: removeLastPerson,
 })
 
 watch(
@@ -396,15 +366,15 @@ function removeBlock() {
             >
               <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                 <PersonTag
-                  v-for="person in form.people"
-                  :key="person"
-                  :name="person"
-                  :avatar="resolvePersonFromOptions(person, props.people)?.avatar"
-                  :initials="resolvePersonFromOptions(person, props.people)?.initials"
-                  :avatar-class="resolvePersonFromOptions(person, props.people)?.avatarClass"
+                  v-for="entry in selectedPeople"
+                  :key="entry.key"
+                  :name="entry.label"
+                  :avatar="entry.person?.avatar"
+                  :initials="entry.person?.initials"
+                  :avatar-class="entry.person?.avatarClass"
                   variant="outline"
                   removable
-                  @remove="removePerson(person)"
+                  @remove="removePerson(entry.key)"
                 />
 
                 <div class="relative min-w-[100px] flex-1">
@@ -442,7 +412,7 @@ function removeBlock() {
           >
             <PlanerPeopleList
               :people="filteredPeople"
-              :selected="form.people"
+              :selected-ids="selectedPeopleIds"
               :highlighted-index="highlightedPersonIndex"
               max-height="216px"
               @highlight="highlightedPersonIndex = $event"

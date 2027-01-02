@@ -23,6 +23,8 @@ export interface PersonOption {
   name: string
   shortName: string
   role: string
+  /** Nur für die Suche */
+  email?: string
   initials: string
   avatar: string
   avatarClass: string
