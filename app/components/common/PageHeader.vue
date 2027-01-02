@@ -45,6 +45,8 @@ const props = withDefaults(defineProps<{
   titleTransitionName?: string
   /** `tonal` = Mobile-Kopf nach Figma (MobileAppBar RootAdd): 22-px-Titel, 16-px-Rand, keine Trennlinie. */
   mobileVariant?: 'default' | 'tonal'
+  /** `start` = Titel mobil direkt neben dem Zurück-Pfeil */
+  mobileTitleAlign?: 'center' | 'start'
   class?: HTMLAttributes['class']
 }>(), {
   meta: undefined,
@@ -60,6 +62,7 @@ const props = withDefaults(defineProps<{
   parentTo: undefined,
   titleTransitionName: undefined,
   mobileVariant: 'default',
+  mobileTitleAlign: 'center',
 })
 
 const emit = defineEmits<{
@@ -213,7 +216,8 @@ onBeforeUnmount(() => {
       <MobileBackHeader
         v-if="props.showBack"
         :back-label="props.backLabel"
-        content-class="flex items-center justify-center md:flex-col md:items-start md:justify-start md:gap-1"
+        :content-class="cn('flex items-center md:flex-col md:items-start md:justify-start md:gap-1', props.mobileTitleAlign === 'center' && 'justify-center')"
+        :back-button-class="props.mobileTitleAlign === 'start' ? '-ml-4' : undefined"
         :actions-class="mobileActionsResetClass"
         @back="emit('back', $event)"
       >
