@@ -549,7 +549,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     >
       <div
         v-if="isLiveLoading"
-        class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-3.5 py-4 md:mx-0 md:gap-x-4 md:gap-y-5 lg:grid-cols-4"
+        class="-mx-1 grid grid-cols-2 gap-x-3 gap-y-8 py-4 md:mx-0 md:gap-x-4 lg:grid-cols-4"
         aria-busy="true"
         aria-label="Aktionen werden geladen"
       >
