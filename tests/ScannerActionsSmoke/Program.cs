@@ -1,6 +1,7 @@
 // Braucht eine leere Testdatenbank mit Basisschema und allen Migrationen, deren Name auf „_smoke“ endet.
 // Ausführen: SCANNER_SMOKE_DB="Server=…;Database=mt_smoke;…" dotnet run --project tests/ScannerActionsSmoke
 using Backend.Data;
+using Backend.DTOs.Material;
 using Backend.DTOs.Scanner;
 using Backend.Exceptions;
 using Backend.Repositories;
@@ -258,6 +259,69 @@ await Run("UPDATE organizations SET disabled_modules = 0 WHERE id = @0", org);
 await Run("INSERT INTO action_task_states (organization_id, action_id, task_key, status, set_at) VALUES (@0, @1, 'return', 'done', UTC_TIMESTAMP(6))", org, camp);
 Equal("", await List(anna), "als erledigt abgehakt");
 Equal("", Show((await Scan(anna, "RESERVE")).Actions), "abgehakte Aktion ist nicht mehr offen");
+
+// Mängel im Logbuch
+var database = new DatabaseService(new Database(configuration));
+var logbook = new MaterialLogRepository(database);
+var groupLogbook = new MaterialGroupLogRepository(database);
+async Task<string> Log(uint material) => string.Join(", ", (await logbook.GetAsync(anna, org, material, null)).Entries
+  .Where(e => e.EntryType == "issue")
+  .Select(e => $"{e.MaterialStatus ?? "-"}: {e.Body} ({(e.IsResolved ? "behoben" : "offen")})"));
+async Task Resolve(uint material, bool resolved = true)
+{
+  var entry = (await logbook.GetAsync(anna, org, material, null)).Entries.First(e => e.EntryType == "issue" && e.IsResolved != resolved);
+  await logbook.UpdateFlagsAsync(anna, org, material, ulong.Parse(entry.Id), entry.Revision, new MaterialLogFlagsValues(null, resolved));
+}
+Task<DamageReportDto> Damage(uint material, string status, string description) =>
+  repository.CreateDamageAsync(anna, org, new CreateDamageReportRequest
+  {
+    MaterialId = material, Title = status, Description = description, MaterialStatus = status, UpdateMaterialStatus = true,
+  });
+async Task SetRepair(DamageReportDto report, string repairStatus)
+{
+  var revision = uint.Parse(await Scalar("SELECT revision FROM damage_reports WHERE id = @0", report.Id));
+  await repository.UpdateDamageStatusAsync(anna, org, ulong.Parse(report.Id), new UpdateDamageStatusRequest
+  {
+    Revision = revision, RepairStatus = repairStatus, UpdateMaterialStatus = true,
+  });
+}
+Task<string> Repair(DamageReportDto report) => Scalar("SELECT repair_status FROM damage_reports WHERE id = @0", report.Id);
+
+var tent = await Material("ZELT");
+var tents = (uint)await Run("INSERT INTO material_groups (organization_id, name, category, notes) VALUES (@0, 'Zelte', 'zelt', '')", org);
+await Run("INSERT INTO material_group_items (organization_id, group_id, material_id, amount, position) VALUES (@0, @1, @2, 1, 0)", org, tents, tent);
+var tear = await Damage(tent, "Beschädigt", "Riss im Dach");
+Equal("Beschädigt: Riss im Dach (offen)", await Log(tent), "Meldung steht im Logbuch");
+Equal("Riss im Dach", string.Join(",", (await groupLogbook.GetFeedAsync(anna, org, tents, default)).Entries.Select(e => e.Body)), "Meldung steht im Gruppenlogbuch");
+await Resolve(tent);
+Equal("resolved", await Repair(tear), "im Logbuch behoben schließt die Meldung");
+Equal("Im Lager", await MaterialStatus(tent), "im Logbuch behoben, wieder im Lager");
+await Resolve(tent, false);
+Equal("open", await Repair(tear), "im Logbuch wieder geöffnet");
+Equal("Beschädigt", await MaterialStatus(tent), "wieder geöffnet, wieder beschädigt");
+await SetRepair(tear, "in_repair");
+Equal("Beschädigt: Riss im Dach (offen)", await Log(tent), "in Reparatur bleibt im Logbuch offen");
+await SetRepair(tear, "resolved");
+Equal("Beschädigt: Riss im Dach (behoben)", await Log(tent), "in der Übersicht behoben schließt den Eintrag");
+
+var stove = await Material("KOCHER");
+await Damage(stove, "Leer", "");
+await Damage(stove, "Defekt", "Ventil klemmt");
+Equal("Defekt: Ventil klemmt (offen), -: Leer (offen)", await Log(stove), "Zustand ohne Schweregrad steht im Text");
+await Resolve(stove);
+Equal("Leer", await MaterialStatus(stove), "älterer Mangel bleibt bestehen");
+await Resolve(stove);
+Equal("Im Lager", await MaterialStatus(stove), "letzter Mangel behoben");
+
+var tarp = await Material("PLANE", "Außer Haus");
+var tarpReturn = await Return(anna, "PLANE", status: "Defekt");
+Equal("Defekt", (await logbook.GetAsync(anna, org, tarp, null)).Entries.Single().MaterialStatus, "Rückgabe mit Mangel steht im Logbuch");
+await Undo(anna, tarpReturn);
+Equal("", await Log(tarp), "Rückgabe zurückgenommen, Eintrag weg");
+await Damage(tarp, "Defekt", "Loch");
+var hole = (await logbook.GetAsync(anna, org, tarp, null)).Entries.Single();
+await logbook.ArchiveAsync(anna, org, tarp, ulong.Parse(hole.Id), hole.Revision);
+Equal("0", await OpenDamages(tarp), "Eintrag gelöscht, Meldung weg");
 
 Console.WriteLine(failed == 0 ? "Alle Prüfungen bestanden." : $"{failed} Prüfungen fehlgeschlagen.");
 return failed == 0 ? 0 : 1;
