@@ -47,7 +47,6 @@ import {
   ACTION_SCOPES,
   countActionFilterOptions,
   getActionYear,
-  isActionInPlanning,
   matchesActionFilters,
   type ActionFilters,
   type ActionItem,
@@ -104,26 +103,42 @@ const sourceActions = computed<ActionItem[]>(() =>
     : liveActionItems.value,
 )
 
+// ISO dates and the backend date type support four-digit calendar years.
+const FIRST_CALENDAR_YEAR = 2027
+const MAX_CALENDAR_YEAR = 9999
+const currentCalendarYear = Math.max(FIRST_CALENDAR_YEAR, berlinCalendarDate().getUTCFullYear())
+const loadedThroughYear = useState<number>('actions-calendar-loaded-through-year', () =>
+  Math.min(MAX_CALENDAR_YEAR, currentCalendarYear + 1),
+)
+
 const availableYears = computed<number[]>(() => {
-  if (frontendOnly) return [2026, 2027, 2028]
-  const currentYear = berlinCalendarDate().getUTCFullYear()
-  const years = new Set<number>([currentYear - 1, currentYear, currentYear + 1])
+  let lastYear = Math.max(currentCalendarYear, loadedThroughYear.value)
   for (const action of sourceActions.value) {
-    years.add(getActionYear(action))
+    const year = getActionYear(action)
+    if (Number.isInteger(year) && year >= FIRST_CALENDAR_YEAR && year <= MAX_CALENDAR_YEAR) {
+      lastYear = Math.max(lastYear, year)
+    }
   }
-  return Array.from(years).sort((a, b) => a - b)
+  lastYear = Math.min(MAX_CALENDAR_YEAR, lastYear)
+  return Array.from({ length: lastYear - FIRST_CALENDAR_YEAR + 1 }, (_, index) => FIRST_CALENDAR_YEAR + index)
 })
 
-const defaultYear = computed(() => {
-  const currentYear = berlinCalendarDate().getUTCFullYear()
-  if (availableYears.value.includes(currentYear)) return currentYear
-  const planningAction = sourceActions.value.find(action => isActionInPlanning(action))
-  if (planningAction) {
-    const year = getActionYear(planningAction)
-    if (availableYears.value.includes(year)) return year
-  }
-  return availableYears.value[0]!
-})
+function loadNextCalendarYear() {
+  const lastYear = availableYears.value.at(-1)!
+  if (lastYear < MAX_CALENDAR_YEAR) loadedThroughYear.value = lastYear + 1
+}
+
+const calendarEndRef = ref<HTMLElement | null>(null)
+watch(calendarEndRef, (element, _, onCleanup) => {
+  if (!element || typeof IntersectionObserver === 'undefined') return
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some(entry => entry.isIntersecting)) loadNextCalendarYear()
+  }, { rootMargin: '0px 0px 120px 0px' })
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+
+const defaultYear = computed(() => Math.min(MAX_CALENDAR_YEAR, currentCalendarYear))
 const selectedYear = ref(defaultYear.value)
 
 watch(availableYears, (years) => {
@@ -302,8 +317,9 @@ const actionFilters = computed<ActionFilters>(() => ({
 
 const searchedActions = computed(() => {
   const query = searchQuery.value.trim()
-  if (!query) return sourceActions.value
-  return sourceActions.value.filter(action => matchesFuzzyQuery(query, [
+  const calendarActions = sourceActions.value.filter(action => getActionYear(action) >= FIRST_CALENDAR_YEAR)
+  if (!query) return calendarActions
+  return calendarActions.filter(action => matchesFuzzyQuery(query, [
     action.title,
     action.location,
     action.scope,
@@ -357,10 +373,10 @@ const mobileSearchFocused = ref(false)
 const agendaRef = ref<InstanceType<typeof ActionAgendaView> | null>(null)
 const calendarRef = ref<InstanceType<typeof ActionYearCalendar> | null>(null)
 
-// Oben stehen vergangene Jahre, der Tipp auf den aktiven Tab führt deshalb zum laufenden Jahr
+// Der Tipp auf den aktiven Tab führt zum laufenden Kalenderjahr.
 useActiveTabTap((behavior) => {
   if (!hasRenderableActions.value) return false
-  const currentYear = berlinCalendarDate().getUTCFullYear()
+  const currentYear = defaultYear.value
   if (viewMode.value === 'agenda') agendaRef.value?.scrollToYear(currentYear, behavior)
   // Mit Filter zeigt der Kalender nur Jahre mit Treffern und wählt das passende selbst
   else if (isFiltered.value) calendarRef.value?.scrollToInitialPosition(currentYear, behavior)
@@ -377,7 +393,6 @@ const activeFilterCount = computed(() =>
 
 const isLiveLoading = computed(() => !frontendOnly && (actionsState.value.status === 'idle' || actionsState.value.status === 'loading'))
 const isLiveError = computed(() => !frontendOnly && actionsState.value.status === 'error')
-const isLiveEmpty = computed(() => !frontendOnly && actionsState.value.status === 'ready' && sourceActions.value.length === 0)
 
 const isFiltered = computed(() => activeFilterCount.value > 0 || searchQuery.value.trim() !== '')
 
@@ -390,8 +405,7 @@ const filteredAllActions = computed(() =>
 const hasRenderableActions = computed(() =>
   !isLiveLoading.value
   && !isLiveError.value
-  && !isLiveEmpty.value
-  && filteredAllActions.value.length > 0,
+  && (!isFiltered.value || filteredAllActions.value.length > 0),
 )
 
 watch(hasRenderableActions, (ready) => {
@@ -655,14 +669,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         @action="reloadActions()"
       />
 
-      <EmptyState
-        v-else-if="isLiveEmpty"
-        title="Noch keine Aktionen angelegt"
-        description="Lege deine erste Aktion oder dein nächstes Lager an, um Planung, Arbeitskreise und Material zu verknüpfen."
-        action-label="Aktion anlegen"
-        @action="openCreateDialog()"
-      />
-
       <template v-else>
         <!-- Content: Yearly Calendar View with Month Stacks -->
         <TabsContent value="cards" class="m-0">
@@ -689,7 +695,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         <!-- Content: Continuous Multi-Year Agenda View -->
         <TabsContent value="agenda" class="m-0">
           <EmptyState
-            v-if="filteredAllActions.length === 0"
+            v-if="filteredAllActions.length === 0 && isFiltered"
             title="Keine Aktionen gefunden"
             description="Passe Suche oder Filter an, um Aktionen in der Terminübersicht zu sehen."
             action-label="Filter zurücksetzen"
@@ -706,6 +712,20 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
             @add-in-month="handleAddInMonth"
           />
         </TabsContent>
+
+        <div
+          v-if="!isFiltered && availableYears.length < MAX_CALENDAR_YEAR - FIRST_CALENDAR_YEAR + 1"
+          ref="calendarEndRef"
+          class="flex justify-center pb-6"
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            @click="loadNextCalendarYear"
+          >
+            Weiteres Jahr anzeigen
+          </Button>
+        </div>
       </template>
     </div>
 
