@@ -1704,7 +1704,7 @@ watch(activeTab, (tab) => {
 
       <template v-else>
         <!-- Übersicht -->
-        <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col max-md:-mx-5 overflow-x-hidden overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1rem)] lg:-mx-4 lg:-mb-4 lg:overflow-hidden lg:pt-4 lg:pb-4">
+        <TabsContent value="overview" class="m-0 flex min-h-0 flex-1 flex-col max-md:-mx-5 overflow-hidden md:-mx-4 md:-mb-4">
           <div
             :class="cn(
               'flex min-h-0 flex-1 origin-center flex-col transition-[opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]',
@@ -1743,7 +1743,7 @@ watch(activeTab, (tab) => {
         </TabsContent>
 
         <!-- Einkaufsliste -->
-        <TabsContent value="shoppinglist" class="m-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+5.25rem)] md:overflow-visible md:pt-4 md:pb-0">
+        <TabsContent value="shoppinglist" class="m-0 -mx-5 flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+5.25rem)] md:mx-0 md:overflow-visible md:px-0 md:pt-4 md:pb-0">
           <ActionShoppingList
             :action-title="actionTitle"
             @open-planer="activeTab = 'calendar'"
@@ -1751,7 +1751,7 @@ watch(activeTab, (tab) => {
         </TabsContent>
 
         <!-- Materialliste -->
-        <TabsContent value="materiallist" class="m-0 -mx-4 min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:-mx-4 md:px-4 md:pb-4">
+        <TabsContent value="materiallist" class="m-0 -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:-mx-4 md:-mb-4 md:px-4 md:pb-4">
           <ActionMaterialList
             :action-id="actionId"
             :action-title="actionTitle"
@@ -1768,7 +1768,7 @@ watch(activeTab, (tab) => {
         </TabsContent>
 
         <!-- Teilnehmende & Arbeitskreise -->
-        <TabsContent value="teilnehmer" class="m-0 min-h-0 flex-1 overflow-y-auto pt-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:pt-4 md:pb-4">
+        <TabsContent value="teilnehmer" class="m-0 -mx-5 min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] md:-mx-4 md:-mb-4 md:px-4 md:pt-4 md:pb-4">
           <div v-if="frontendOnly">
             Teilnehmer
           </div>

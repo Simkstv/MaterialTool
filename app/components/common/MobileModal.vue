@@ -74,7 +74,13 @@ const emit = defineEmits<{
         <slot name="header-action" />
       </DrawerHeader>
 
-      <div class="-mx-5 flex min-h-0 flex-1 flex-col overflow-y-auto px-5">
+      <!-- Ohne Footer scrollt der Inhalt bis an die Unterkante des Sheets -->
+      <div
+        :class="cn(
+          '-mx-5 flex min-h-0 flex-1 flex-col overflow-y-auto px-5',
+          !$slots.footer && '-mb-[max(1.75rem,env(safe-area-inset-bottom))] pb-[max(1.75rem,env(safe-area-inset-bottom))]',
+        )"
+      >
         <slot />
       </div>
 

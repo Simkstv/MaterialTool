@@ -255,7 +255,7 @@ function handleRemoveAttachment(id: string) {
 
 <template>
   <ScrollArea class="min-h-0 flex-1">
-    <div class="flex flex-col gap-6 pb-4 max-md:px-5 lg:flex-row lg:items-start lg:gap-8 lg:px-4 lg:pt-2 lg:pb-10">
+    <div class="flex flex-col gap-6 px-5 pt-5 pb-[calc(env(safe-area-inset-bottom)+2rem)] md:px-4 lg:flex-row lg:items-start lg:gap-8 lg:pt-6 lg:pb-10">
       <section class="order-2 flex min-w-0 flex-1 flex-col gap-2 lg:order-none">
         <div class="flex min-h-8 items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -297,7 +297,7 @@ function handleRemoveAttachment(id: string) {
       </section>
 
       <!-- Bis zum Desktop stehen Karte, AKs und Anhänge untereinander, danach liegen Karte und Anhänge rechts. -->
-      <aside class="contents lg:sticky lg:top-2 lg:flex lg:w-[344px] lg:shrink-0 lg:flex-col lg:gap-8">
+      <aside class="contents lg:sticky lg:top-6 lg:flex lg:w-[344px] lg:shrink-0 lg:flex-col lg:gap-8">
         <!-- Klick öffnet die Kartengestaltung -->
         <button
           v-if="props.actionCard"

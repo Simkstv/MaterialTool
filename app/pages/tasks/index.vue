@@ -20,7 +20,7 @@ const { view, views } = useTaskViews()
       v-for="option in views"
       :key="option.value"
       :value="option.value"
-      class="m-0 -mx-1 flex-none pt-3 pb-4 md:-mr-4 md:-mb-4 md:ml-0 md:min-h-0 md:flex-1 md:overflow-y-auto md:pt-4 md:pr-4 md:scrollbar-subtle"
+      class="m-0 -mx-1 flex-none pt-3 pb-4 md:-mx-4 md:-mb-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:px-4 md:pt-4 md:scrollbar-subtle"
     >
       <MaterialIssueList v-if="option.value === 'material'" variant="mobile" />
       <TaskList v-else :scope="option.value" variant="mobile" />

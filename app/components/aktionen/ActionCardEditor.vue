@@ -652,7 +652,7 @@ defineExpose({ resetTransientState, getCardElement: () => cardStageRef.value })
 <template>
   <div
     ref="editorRef"
-    :class="cn('flex min-h-0 flex-col', isSheet ? 'flex-1 gap-4' : 'h-full bg-muted/40 p-4')"
+    :class="cn('flex min-h-0 flex-col', isSheet ? 'flex-1 gap-4' : 'h-full overflow-y-auto bg-muted/40 p-4 scrollbar-subtle')"
   >
     <!-- Top Centered Card Stage -->
     <div
