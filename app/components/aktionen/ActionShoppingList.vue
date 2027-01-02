@@ -4,6 +4,8 @@ import { Plus } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { useActionPlaner, type PlanerDay } from '@/composables/useActionPlaner'
 import { useTaskTarget } from '@/composables/useActionTaskList'
 import { useRecipes } from '@/composables/useRecipes'
@@ -139,7 +141,7 @@ const entryByKey = computed(() => {
       map.set(entry.key, {
         ...entry,
         day: group.day,
-        dayLabel: `Tag ${group.day.dayNumber} · ${group.day.shortLabel}`,
+        dayLabel: group.day.shortLabel,
       })
     }
   }
@@ -159,12 +161,8 @@ const listSummaries = computed(() =>
   shoppingLists.value.map((list) => {
     const entries = resolveEntries(list)
     const { title, totalIngredients, checkedCount } = summarizeShoppingList(list, entries, {
-      actionTitle: props.actionTitle,
       defaultPortions: defaultPortions.value,
     })
-    const progressPercent = totalIngredients > 0
-      ? Math.round((checkedCount / totalIngredients) * 100)
-      : 0
 
     return {
       list,
@@ -172,7 +170,6 @@ const listSummaries = computed(() =>
       entries,
       totalIngredients,
       checkedCount,
-      progressPercent,
       isComplete: totalIngredients > 0 && checkedCount === totalIngredients,
     }
   }),
@@ -183,6 +180,11 @@ const activeListEntries = computed(() =>
 )
 
 const activeListTitle = computed(() =>
+  formatShoppingListDaysTitle(activeListEntries.value.map(e => e.day)),
+)
+
+/** Außerhalb der App fehlt der Zusammenhang, dort steht die Aktion mit im Titel. */
+const activeListExportTitle = computed(() =>
   formatShoppingListDaysTitle(activeListEntries.value.map(e => e.day), props.actionTitle),
 )
 
@@ -331,55 +333,45 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
         @action="openCreateModal"
       />
 
-      <!-- Karten-Raster der vorbereiteten Einkaufslisten -->
-      <div
-        v-else
-        class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
-      >
-        <ShoppingListCard
-          v-for="summary in listSummaries"
-          :key="summary.list.id"
-          :title="summary.title"
-          :entries="summary.entries"
-          :portion-overrides="summary.list.recipePortionOverrides"
-          :default-portions="defaultPortions"
-          :total-ingredients="summary.totalIngredients"
-          :checked-count="summary.checkedCount"
-          :progress-percent="summary.progressPercent"
-          :is-complete="summary.isComplete"
-          @click="openDetail(summary.list.id)"
-          @delete="requestDeleteList(summary.list.id, summary.title)"
-        />
+      <section v-else class="flex flex-col gap-3">
+        <div class="flex min-h-8 items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-medium leading-5 text-muted-foreground">
+              Einkaufslisten
+            </h2>
+            <Badge variant="secondary" size="sm" class="text-muted-foreground tabular-nums">
+              {{ listSummaries.length }}
+            </Badge>
+          </div>
+          <Button type="button" variant="ghost" size="sm" @click="openCreateModal">
+            <Plus class="size-4" />
+            Liste anlegen
+          </Button>
+        </div>
 
-        <!-- Inline-Karte zum Anlegen einer weiteren Einkaufsliste -->
-        <button
-          type="button"
-          class="group flex min-h-[168px] flex-col items-center justify-center gap-2.5 rounded-xl border border-dashed border-border bg-background/50 p-4 text-center transition-colors hover:border-foreground/30 hover:bg-accent/30 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          @click="openCreateModal"
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 xl:grid-cols-3">
+          <ShoppingListCard
+            v-for="summary in listSummaries"
+            :key="summary.list.id"
+            :title="summary.title"
+            :entries="summary.entries"
+            :portion-overrides="summary.list.recipePortionOverrides"
+            :default-portions="defaultPortions"
+            :total-ingredients="summary.totalIngredients"
+            :checked-count="summary.checkedCount"
+            :is-complete="summary.isComplete"
+            @click="openDetail(summary.list.id)"
+            @delete="requestDeleteList(summary.list.id, summary.title)"
+          />
+        </div>
+
+        <p
+          v-if="unscheduledRecipeCount > 0"
+          class="text-center text-sm leading-5 text-muted-foreground tabular-nums md:text-left md:text-xs md:leading-4"
         >
-          <div class="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-secondary group-hover:text-foreground">
-            <Plus class="size-5" />
-          </div>
-
-          <div class="flex flex-col gap-0.5">
-            <span class="text-sm font-medium text-foreground">
-              Einkaufsliste anlegen
-            </span>
-            <span
-              v-if="unscheduledRecipeCount > 0"
-              class="text-xs text-muted-foreground tabular-nums"
-            >
-              {{ unscheduledRecipeCount }} {{ unscheduledRecipeCount === 1 ? 'eingeplante Mahlzeit' : 'eingeplante Mahlzeiten' }} noch ohne Liste
-            </span>
-            <span
-              v-else
-              class="text-xs text-muted-foreground"
-            >
-              Alle Mahlzeiten sind zugeordnet
-            </span>
-          </div>
-        </button>
-      </div>
+          {{ unscheduledRecipeCount }} {{ unscheduledRecipeCount === 1 ? 'eingeplante Mahlzeit' : 'eingeplante Mahlzeiten' }} noch ohne Liste
+        </p>
+      </section>
     </template>
 
     <!-- Detail-Sheet (rechts auf Desktop, Full-Screen auf Mobile) -->
@@ -387,6 +379,7 @@ function handleRemoveItem(listId: string, item: AggregatedIngredient) {
       v-model:open="detailOpen"
       :list="displayList"
       :title="activeListTitle"
+      :export-title="activeListExportTitle"
       :entries="activeListEntries"
       :default-portions="defaultPortions"
       @edit="displayList && openEditModal(displayList)"

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, CircleDashed } from '@lucide/vue'
+import { CircleDashed } from '@lucide/vue'
 import { createReusableTemplate } from '@vueuse/core'
+import DoneCheck from '@/components/common/DoneCheck.vue'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -32,12 +33,7 @@ function toggle() {
 
 <template>
   <DefineStatusIcon>
-    <span
-      v-if="props.done"
-      class="flex size-4 shrink-0 items-center justify-center rounded-full bg-brand-mint-solid text-background"
-    >
-      <Check class="size-3" />
-    </span>
+    <DoneCheck v-if="props.done" />
     <CircleDashed v-else class="size-4 text-muted-foreground" />
   </DefineStatusIcon>
 

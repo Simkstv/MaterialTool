@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
         tabindex="0"
         :style="foregroundStyle"
         :class="cn(
-          'relative flex min-h-[54px] cursor-pointer items-center justify-between gap-3 bg-background px-4 py-3 touch-pan-y select-none active:bg-accent/60 hover:bg-muted/35 md:min-h-[48px] md:px-5',
+          'relative flex min-h-14 cursor-pointer items-center justify-between gap-3 bg-background px-4 py-2.5 touch-pan-y select-none active:bg-accent/60 hover:bg-muted/35 md:px-6',
           isDragging
             ? 'transition-colors duration-500'
             : isDeleting
@@ -236,7 +236,7 @@ onBeforeUnmount(() => {
           <Checkbox
             :model-value="props.checked"
             :aria-label="props.checked ? `${props.item.name} wieder öffnen` : `${props.item.name} abhaken`"
-            class="size-5 rounded-md md:size-4 md:rounded-[4px]"
+            class="size-5 rounded-md"
             @click.stop
             @update:model-value="handleCheckboxUpdate"
           />
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
             <div class="flex min-w-0 items-center gap-1.5">
               <span
                 :class="cn(
-                  'truncate text-[15px] leading-snug font-medium transition-colors md:text-sm',
+                  'truncate text-sm leading-5 font-medium transition-colors',
                   props.checked ? 'text-muted-foreground line-through' : 'text-foreground',
                 )"
               >
@@ -276,7 +276,7 @@ onBeforeUnmount(() => {
         >
           <span
             :class="cn(
-              'rounded-md px-2 py-1 text-right text-sm font-semibold tabular-nums transition-colors md:bg-transparent md:px-0 md:py-0',
+              'rounded-md px-2 py-1 text-right text-sm font-semibold tabular-nums leading-5 transition-colors',
               props.checked
                 ? 'bg-secondary/60 text-muted-foreground line-through'
                 : 'bg-secondary text-foreground',
