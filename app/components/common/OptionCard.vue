@@ -21,7 +21,7 @@ const selected = defineModel<boolean>('selected', { required: true })
     :class="cn(
       'flex min-h-12 w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-11',
       selected
-        ? 'border-foreground bg-muted text-foreground'
+        ? 'border-border bg-muted text-foreground'
         : 'border-border bg-background text-foreground hover:bg-muted/50',
     )"
     @click="selected = !selected"
