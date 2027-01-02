@@ -17,6 +17,7 @@ const fields = [
   { key: 'favicon', label: 'Tab-Icon (Favicon)', fallback: defaultIcon },
 ] as const
 const pending = reactive<Record<BrandingKind, string | null | undefined>>({ login: undefined, favicon: undefined })
+const selectedNames = reactive<Record<BrandingKind, string>>({ login: '', favicon: '' })
 const errors = reactive<Record<BrandingKind, string>>({ login: '', favicon: '' })
 const busy = reactive<Record<BrandingKind, boolean>>({ login: false, favicon: false })
 const sequence = { login: 0, favicon: 0 }
@@ -36,6 +37,7 @@ async function select(key: BrandingKind, event: Event) {
   const token = ++sequence[key]
   errors[key] = ''
   pending[key] = undefined
+  selectedNames[key] = ''
   if (!file.name.toLowerCase().endsWith('.svg') || file.size > 128 * 1024) {
     errors[key] = 'Bitte wähle eine SVG-Datei mit maximal 128 KB.'
     busy[key] = false
@@ -47,6 +49,7 @@ async function select(key: BrandingKind, event: Event) {
     if (sequence[key] !== token) return
     if (!svg.trim()) throw new Error('Die SVG-Datei ist leer.')
     pending[key] = svg
+    selectedNames[key] = file.name
   } catch (e) {
     if (sequence[key] === token) errors[key] = e instanceof Error ? e.message : 'Die Datei konnte nicht gelesen werden.'
   } finally {
@@ -54,6 +57,7 @@ async function select(key: BrandingKind, event: Event) {
   }
 }
 function reset(key: BrandingKind) {
+  selectedNames[key] = ''
   sequence[key]++
   busy[key] = false
   errors[key] = ''
@@ -62,6 +66,7 @@ function reset(key: BrandingKind) {
 function discard() {
   for (const { key } of fields) {
     sequence[key]++
+    selectedNames[key] = ''
     pending[key] = undefined
     errors[key] = ''
     busy[key] = false
@@ -92,7 +97,7 @@ async function save() {
           <input :id="`branding-${field.key}`" type="file" accept=".svg,image/svg+xml" class="block w-full text-sm" @change="select(field.key, $event)" />
           <Button type="button" variant="outline" class="w-fit" @click="reset(field.key)">Standard wiederherstellen</Button>
           <p v-if="busy[field.key]" role="status" class="text-xs text-muted-foreground">Datei wird gelesen …</p>
-          <p v-else-if="pending[field.key] !== undefined" class="text-xs text-muted-foreground">Ungespeicherte Änderung – Vorschau nach dem Speichern.</p>
+          <p v-else-if="pending[field.key] !== undefined" class="text-xs text-muted-foreground">{{ selectedNames[field.key] ? `${selectedNames[field.key]} ausgewählt – bitte speichern. Die Vorschau zeigt bis dahin das bisherige Logo.` : 'Standardlogo wird beim Speichern wiederhergestellt.' }}</p>
           <p v-if="errors[field.key]" role="alert" class="text-sm text-destructive">{{ errors[field.key] }}</p>
         </div>
         <p class="text-xs text-muted-foreground">SVG bis 128 KB. Exportiere Schriften als Pfade und verzichte auf eingebettete Bilder, Skripte oder externe Ressourcen. Für das Tab-Icon empfiehlt sich ein quadratisches Format.</p>
