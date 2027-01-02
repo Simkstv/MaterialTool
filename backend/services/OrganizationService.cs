@@ -45,7 +45,10 @@ public sealed class OrganizationService(UserRepository users)
   {
     var (name, slug, description) = ValidateDetails(request.Name, request.Slug, request.Description);
     if (request.Expected is null) throw Invalid("Die ursprünglichen Organisationsdaten fehlen.");
-    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, request.Expected, ct, platform);
+    var code = request.InventoryCode?.Trim().ToUpperInvariant();
+    if (code is not null && !Regex.IsMatch(code, @"\A[A-Z0-9]{2,6}\z", RegexOptions.CultureInvariant))
+      throw Invalid("Das Inventarkürzel muss aus 2 bis 6 Buchstaben oder Zahlen bestehen.");
+    return users.UpdateOrganizationDetailsAsync(actorId, organizationId, name, slug, description, request.Expected, ct, platform, code);
   }
 
   internal static (string Name, string Slug, string? Description) ValidateDetails(
