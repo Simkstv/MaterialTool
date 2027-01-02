@@ -35,7 +35,7 @@
 ### Task 1: Datenbankschema und Manipulationsschutz
 
 **Files:**
-- Create: `backend/sql/migrations/046_security_access.sql`
+- Create: `backend/sql/migrations/047_security_access.sql`
 - Create: `tests/OrganizationAccessSmoke/OrganizationAccessSmoke.csproj`, `Program.cs`, `TestDatabase.cs`
 - Modify: `README.md` (Testbefehl, Hinweis: Migration braucht das Administratorkonto)
 
