@@ -5,6 +5,8 @@ import {
   getProfileAvatar,
 } from '@/lib/profileImages'
 import { formatDateDe } from '@/lib/format'
+import { isTemporaryOrganization, memberOrganizations } from '@/lib/organizationAccess'
+import { syncTemporaryAccess, useOrganizationAccessState } from '@/composables/useOrganizationAccess'
 import { usePasswordConfirmationState } from '@/composables/usePasswordConfirmation'
 import type { AuthMeResponseDto, AuthUserDto, OrganizationMembershipDto } from '@/types/dto'
 
@@ -102,7 +104,7 @@ export function useCurrentUser() {
   // die Berechtigung wird immer gegen /api/auth/me validiert).
   // Kein `default: () => null`, da sonst zweite useCookie-Instanzen im selben
   // SSR-Request `null !== undefined` sehen und den gesetzten Cookie mit Max-Age=0 löschen.
-  const activeOrganizationCookie = useCookie<string | null | undefined>(
+  const createOrganizationCookie = () => useCookie<string | null | undefined>(
     ACTIVE_ORGANIZATION_COOKIE_NAME,
     {
       maxAge: ACTIVE_ORGANIZATION_COOKIE_MAX_AGE,
@@ -111,6 +113,12 @@ export function useCurrentUser() {
       secure: !import.meta.dev,
     },
   )
+  // Im Browser erst beim Zugriff holen: Eine beim Aufbau erzeugte Instanz gehört der Komponente und
+  // speichert nichts mehr, wenn diese beim Organisationswechsel schon abgebaut ist. Außerhalb eines
+  // Aufbaus liefert Nuxt die gemeinsame Instanz der App.
+  const serverCookie = import.meta.server ? createOrganizationCookie() : null
+  const organizationCookie = () =>
+    serverCookie ?? nuxtApp.runWithContext(createOrganizationCookie) as ReturnType<typeof createOrganizationCookie>
 
   const authenticated = computed(() => !!user.value.id)
   const passwordConfirmation = usePasswordConfirmationState()
@@ -120,19 +128,29 @@ export function useCurrentUser() {
   const activeOrganization = computed(() =>
     organizations.value.find(org => org.id === activeOrganizationId.value) ?? null,
   )
+  const accessState = useOrganizationAccessState()
+  // Zuletzt gewählte echte Mitgliedschaft, sonst die erste. Temporärer Zugriff zählt nicht.
+  const ownOrganizationId = useState<string | null>('own-organization-id', () => null)
+  const ownOrganization = computed(() => {
+    const memberships = memberOrganizations(organizations.value)
+    return memberships.find(org => org.id === ownOrganizationId.value) ?? memberships[0] ?? null
+  })
 
   function syncOrganizationCookie(userId: string, organizationId: string | null) {
     const next = organizationId ? formatOrganizationCookie(userId, organizationId) : undefined
-    if (activeOrganizationCookie.value !== next) {
-      activeOrganizationCookie.value = next
-    }
+    const cookie = organizationCookie()
+    if (cookie.value !== next) cookie.value = next
   }
 
   function applyOrganization(organization: OrganizationMembershipDto | null) {
     activeOrganizationId.value = organization?.id ?? null
-    user.value.organization = organization?.name ?? 'Keine Organisation ausgewählt'
+    const temporary = !!organization && isTemporaryOrganization(organization)
+    if (organization && !temporary) ownOrganizationId.value = organization.id
+    // Das Profil nennt nur echte Mitgliedschaften.
+    const membership = temporary ? ownOrganization.value : organization
+    user.value.organization = membership?.name ?? 'Keine Organisation ausgewählt'
     user.value.organizationPermissions = [...(organization?.permissions ?? [])]
-    user.value.role = [...new Set([...user.value.platformRoles, ...(organization?.roles ?? [])])]
+    user.value.role = [...new Set([...user.value.platformRoles, ...(membership?.roles ?? [])])]
       .map(role => roleLabels[role] ?? role)
       .join(', ') || 'Keine Rolle'
   }
@@ -145,35 +163,51 @@ export function useCurrentUser() {
     return true
   }
 
+  /** Für Konten ohne eigene Organisation nach dem Ende eines temporären Zugriffs. */
+  function clearOrganization() {
+    applyOrganization(null)
+    syncOrganizationCookie(user.value.id, null)
+  }
+
   // API-Daten übernehmen; Auswahl aus State oder Cookie nur behalten,
   // wenn dasselbe Konto noch Zugriff auf diese Organisation hat.
-  function setUser(data: ApiUser) {
+  function setUser(data: ApiUser, started: number) {
     if (user.value.id && user.value.id !== data.id) {
       nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(FEATURE_STATE_PREFIX)))
     }
     const isSameUser = user.value.id === data.id
-    const cookieOrganizationId = parseOrganizationCookie(activeOrganizationCookie.value, data.id)
-    const previousId = isSameUser
-      ? (activeOrganizationId.value ?? cookieOrganizationId)
-      : cookieOrganizationId
+    const cookieOrganizationId = parseOrganizationCookie(organizationCookie().value, data.id)
     const memberships = Array.isArray(data.organizations) ? data.organizations : []
+    // Ein offener Tab ohne Auswahl übernimmt nicht die temporäre Organisation eines anderen Tabs.
+    const previousId = isSameUser
+      ? (activeOrganizationId.value
+          ?? memberOrganizations(memberships).find(org => org.id === cookieOrganizationId)?.id)
+      : cookieOrganizationId
+    // Endet der temporäre Zugriff, während die Organisation ausgewählt ist, bleibt ihr Eintrag ohne
+    // Restzeit stehen: Die Seite wird verborgen statt ausgetauscht, bis die Person entschieden hat.
+    const ended = isSameUser && data.platformRoles.includes('PlatformAdmin')
+      ? user.value.organizations.find(org => org.id === activeOrganizationId.value
+          && isTemporaryOrganization(org) && !memberships.some(({ id }) => id === org.id))
+      : undefined
+    const available = ended ? [...memberships, { ...ended, temporaryAccessSeconds: 0 }] : memberships
+    syncTemporaryAccess(accessState, isSameUser ? user.value.organizations : [], memberships, started)
     user.value = {
       ...data,
-      organizations: memberships,
+      organizations: available,
       organizationPermissions: [],
       avatar: data.avatarKey ? getProfileAvatar(data.avatarKey) : defaultAvatar,
       group: data.platformRoles.length ? 'Plattform' : 'Benutzer',
       role: '',
       organization: '',
     }
-    const selected = memberships.find(org => org.id === previousId) ?? memberships[0] ?? null
+    const selected = available.find(org => org.id === previousId) ?? ownOrganization.value
     applyOrganization(selected)
 
     // Cookie bei initialem Laden, Konto-Wechsel oder ungültigem/entferntem Eintrag aktualisieren,
     // aber bei Hintergrund-Refreshs nicht die gültige Auswahl eines anderen Tabs überschreiben.
     const cookieValid = cookieOrganizationId !== null
       && memberships.some(org => org.id === cookieOrganizationId)
-    if (!isSameUser || !cookieValid) {
+    if (!ended && (!isSameUser || !cookieValid)) {
       syncOrganizationCookie(data.id, selected?.id ?? null)
     }
   }
@@ -182,6 +216,7 @@ export function useCurrentUser() {
   function clearUser() {
     nuxtApp.runWithContext(() => clearNuxtState(key => key.startsWith(FEATURE_STATE_PREFIX)))
     activeOrganizationId.value = null
+    ownOrganizationId.value = null
     passwordConfirmation.value = { seconds: 0 }
     user.value = createEmptyUser()
   }
@@ -189,13 +224,14 @@ export function useCurrentUser() {
   // Benutzer von der API laden
   async function fetchUser(): Promise<boolean> {
     loading.value = true
+    const started = performance.now()
 
     try {
       // Frontend-only Development
       if (import.meta.dev && frontendOnly) {
         const { mockCurrentUser } = await import('@/mocks/currentUser')
         if (user.value.id !== mockCurrentUser.id) {
-          setUser(structuredClone(mockCurrentUser))
+          setUser(structuredClone(mockCurrentUser), started)
         }
 
         return true
@@ -211,7 +247,7 @@ export function useCurrentUser() {
         return false
       }
 
-      setUser(response.user)
+      setUser(response.user, started)
       passwordConfirmation.value = { seconds: response.passwordConfirmedSeconds }
 
       return true
@@ -233,7 +269,7 @@ export function useCurrentUser() {
       credentials: 'same-origin',
     })
 
-    activeOrganizationCookie.value = undefined
+    organizationCookie().value = undefined
     clearUser()
 
     return navigateTo('/auth/login')
@@ -312,8 +348,10 @@ return {
   organizations,
   activeOrganization,
   activeOrganizationId,
+  ownOrganization,
   switchingOrganization,
   selectOrganization,
+  clearOrganization,
 
   fullName,
   initials,

@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { isValidOrganizationName, isValidOrganizationSlug } from '@/lib/organizationSlug'
 import { accountApiError } from '@/services/accountApi'
+import { isTemporaryOrganization } from '@/lib/organizationAccess'
 import { organizationApi } from '@/services/organizationApi'
 import type { OrganizationDetailsRequest } from '@/types/dto/organizationCreation'
 
@@ -68,7 +69,7 @@ function apply(changes: Partial<Details>) {
   const membership = user.value.organizations.find(item => item.id === baseline.value.id)
   if (membership) {
     Object.assign(membership, changes)
-    if (activeOrganizationId.value === membership.id) user.value.organization = membership.name
+    if (activeOrganizationId.value === membership.id && !isTemporaryOrganization(membership)) user.value.organization = membership.name
   }
   emit('saved', changes)
 }

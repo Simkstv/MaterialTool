@@ -18,10 +18,11 @@ export const newsApi: NewsSource = {
     return await $fetch<unknown>(newsPath(organizationId), { ...options, signal })
   },
 
-  async markSeen(organizationId) {
+  async markSeen(organizationId, until) {
     await $fetch(`${newsPath(organizationId)}/seen`, {
       ...options,
       method: 'POST',
+      query: { until },
       headers: realtimeClientHeaders(),
     })
   },

@@ -34,8 +34,9 @@ public sealed record UserManagementDto(
   bool IsActive, bool HasPassword, bool HasPlatformRole, bool IsPlatformAdmin,
   bool IsOrganizationAdmin, string? MembershipStatus, string Organizations,
   DateTime? EmailVerifiedAt, DateTime? LastLoginAt, DateTime CreatedAt, DateTime UpdatedAt,
-  ManagedRoleDto[] Roles
+  ManagedRoleDto[] Roles, ManagedOrganizationDto[] MemberOrganizations
 );
+// MemberOrganizations: every membership regardless of its status; only filled in the platform-wide scope.
 // Roles of a member in the requested organization; empty in the platform-wide list.
 public sealed record ManagedRoleDto(string Id, string Name);
 public sealed record UserPageDto(IReadOnlyList<UserManagementDto> Items, string? NextCursor);

@@ -131,6 +131,7 @@ export default defineNuxtConfig({
     '/admin/AccountRequests': { redirect: '/admin?tab=mitglieder&bereich=anfragen' },
     '/admin/Roles': { redirect: '/admin?tab=rollen' },
     '/admin/AuditLog': { redirect: '/admin?tab=protokoll' },
+    '/admin/AccessHistory': { redirect: '/admin?tab=zugriffe' },
     '/toolverwaltung/StammAdministration': { redirect: '/toolverwaltung?tab=organisationen' },
     '/toolverwaltung/UserAdministration': { redirect: '/toolverwaltung?tab=benutzer' },
     '/toolverwaltung/AccountRequests': { redirect: '/toolverwaltung?tab=anfragen&bereich=accounts' },

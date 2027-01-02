@@ -762,7 +762,7 @@ public sealed class ActionPlannerRepository(
     }, ct);
 
   // All planner operations share the organization row lock so module gating,
-  // active membership checks, conflict detection, and audit writes run atomically.
+  // access checks, conflict detection, and audit writes run atomically.
   private async Task<T> ExecuteAuthorizedAsync<T>(
     ulong actorId,
     ulong orgId,
@@ -783,16 +783,9 @@ public sealed class ActionPlannerRepository(
         throw new AppException(403, "MODULE_DISABLED", "Dieses Modul ist für die Organisation nicht verfügbar.");
     }
 
-    await using (var cmd = Command(c, t, """
-      SELECT 1
-      FROM organization_members m
-      JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
-      WHERE m.organization_id = @org
-        AND m.user_id = @actor
-        AND m.status = 'active';
-      """, ("@org", orgId), ("@actor", actorId)))
+    await using (var cmd = Command(c, t, $"SELECT {OrganizationAccess.MayEnter};", ("@org", orgId), ("@actor", actorId)))
     {
-      if (await cmd.ExecuteScalarAsync(ct) is null)
+      if (!Convert.ToBoolean(await cmd.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture))
         throw new AppException(403, "ACCESS_DENIED", "Du hast keine Berechtigung für den Aktionsplaner dieser Organisation.");
     }
 

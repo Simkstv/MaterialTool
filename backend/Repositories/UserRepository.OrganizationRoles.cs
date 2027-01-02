@@ -1,6 +1,7 @@
 using System.Globalization;
 using Backend.DTOs.Organization;
 using Backend.DTOs.User;
+using Backend.Services;
 using MySqlConnector;
 
 namespace Backend.Repositories;
@@ -95,15 +96,12 @@ public sealed partial class UserRepository
   }
 
   // Which roles exist and what they may do is decided inside the organization. Platform admins
-  // manage members everywhere, but change roles only where they are an active member themselves.
+  // change roles only where they are an active member themselves or have temporary access.
   private static async Task RequireRoleDefinitionScope(MySqlConnection c, MySqlTransaction t,
     ulong actor, ulong org, CancellationToken ct)
   {
     // WriteAdmin has already required an organization admin or platform admin.
-    if (await Number(c, t, """
-      SELECT COUNT(*) FROM organization_members
-      WHERE organization_id = @org AND user_id = @actor AND status = 'active';
-      """, ct, ("@org", org), ("@actor", actor)) != 1) throw Denied();
+    if (await Number(c, t, $"SELECT {OrganizationAccess.MayEnter};", ct, ("@org", org), ("@actor", actor)) != 1) throw Denied();
   }
 
   private static Task WriteRoleAudit(MySqlConnection c, MySqlTransaction t,

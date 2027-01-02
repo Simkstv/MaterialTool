@@ -11,14 +11,23 @@ import { requiresPasswordConfirmation } from '@/lib/passwordConfirmation'
 const formId = 'password-confirmation-modal'
 const route = useRoute()
 const { authenticated, frontendOnly } = useCurrentUser()
-const { state, expire } = usePasswordConfirmation()
+const { state, requested, expire } = usePasswordConfirmation()
+// Zugriff auf fremde Organisationen starten und beenden geht von jeder Seite aus.
+const { pending: accessQuestion, cancelAll } = useOrganizationAccess()
+const { usable } = useTemporaryOrganization()
 
 const mounted = ref(false)
 const loading = ref(false)
+const administration = computed(() => requiresPasswordConfirmation(route.path))
 const open = computed(() => mounted.value && !frontendOnly && authenticated.value
-  && requiresPasswordConfirmation(route.path) && state.value.seconds <= 0)
+  && (administration.value || !!accessQuestion.value || requested.value) && state.value.seconds <= 0)
 
 function leave() {
+  requested.value = false
+  // Der Abbruch einer Verlängerung führt selbst zurück in die eigene Organisation.
+  if (!administration.value || !usable.value) {
+    if (cancelAll() || !administration.value) return
+  }
   void navigateTo(HOME_ROUTE)
 }
 
@@ -40,7 +49,10 @@ onMounted(() => {
   }, 1000)
 })
 watch(state, () => { if (mounted.value) updateDeadline() })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  requested.value = false
+})
 </script>
 
 <template>
@@ -59,7 +71,7 @@ onBeforeUnmount(() => clearInterval(timer))
     <PasswordConfirmationForm v-model:loading="loading" :form-id="formId" />
     <template #footer>
       <Button type="button" variant="outline" :disabled="loading" @click="leave">
-        Verwaltung verlassen
+        {{ administration ? 'Verwaltung verlassen' : 'Abbrechen' }}
       </Button>
       <Button type="submit" :form="formId" :disabled="loading">
         {{ loading ? 'Wird geprüft ...' : 'Bestätigen' }}

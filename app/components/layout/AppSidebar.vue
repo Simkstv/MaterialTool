@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<SidebarProps>(), {
 })
 
 const { sidebarUser } = useCurrentUser()
+// Die Liste nennt Aktionen der ausgewählten Organisation.
+const { usable } = useTemporaryOrganization()
 const { mainNavigation, adminNavigation } = useNavigation()
 </script>
 
@@ -36,7 +38,7 @@ const { mainNavigation, adminNavigation } = useNavigation()
     <!-- Navigation -->
     <SidebarContent class="gap-1 px-1 group-data-[collapsible=icon]:px-0">
       <NavMain :items="mainNavigation" />
-      <NavRecentActions />
+      <NavRecentActions v-if="usable" />
 
       <div
         v-if="adminNavigation.length > 0"

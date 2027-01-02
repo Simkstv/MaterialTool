@@ -12,6 +12,7 @@ import {
 } from "reka-ui"
 import DrawerOverlay from "./DrawerOverlay.vue"
 import { useBackGestureClose } from "@/composables/useBackGestureClose"
+import { useAccessibleClass, useKeepHiddenDialog } from "@/composables/useOrganizationAccessGate"
 
 defineOptions({
   inheritAttrs: false,
@@ -26,6 +27,8 @@ const emits = defineEmits<DrawerContentEmits>()
 const delegatedProps = reactiveOmit(props, "class", "showOverlay", "showHandle")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
+const accessibleClass = useAccessibleClass()
+const keepHidden = useKeepHiddenDialog()
 
 const { open } = injectDrawerRootContext()
 useBackGestureClose(undefined, open)
@@ -36,6 +39,8 @@ useBackGestureClose(undefined, open)
     <DrawerOverlay v-if="showOverlay" />
     <DrawerContent
       data-slot="drawer-content"
+      @interact-outside="keepHidden"
+      @escape-key-down="keepHidden"
       v-bind="{ ...$attrs, ...forwarded }"
       :class="cn(
         'group/drawer-content bg-popover text-popover-foreground fixed z-50 flex h-auto flex-col',
@@ -47,7 +52,7 @@ useBackGestureClose(undefined, open)
         'data-[swipe-direction=down]:[--sheet-offset-y:100%] data-[swipe-direction=down]:inset-x-0 data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:mx-auto data-[swipe-direction=down]:mt-0 data-[swipe-direction=down]:max-h-[calc(100dvh-72px)] data-[swipe-direction=down]:w-full data-[swipe-direction=down]:max-w-[640px] data-[swipe-direction=down]:rounded-t-[28px] data-[swipe-direction=down]:shadow-[0_-4px_24px_rgb(0_0_0/0.12)] data-[swipe-direction=down]:dark:border-t data-[swipe-direction=down]:dark:border-border data-[swipe-direction=down]:dark:shadow-[0_-4px_24px_rgb(0_0_0/0.4)]',
         'data-[swipe-direction=right]:[--sheet-offset-x:100%] data-[swipe-direction=right]:inset-y-0 data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:w-3/4 data-[swipe-direction=right]:sm:max-w-sm',
         'data-[swipe-direction=left]:[--sheet-offset-x:-100%] data-[swipe-direction=left]:inset-y-0 data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:w-3/4 data-[swipe-direction=left]:sm:max-w-sm',
-        props.class,
+        props.class, accessibleClass,
       )"
     >
       <DrawerHandle

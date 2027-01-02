@@ -56,10 +56,11 @@ public sealed partial class UserRepository
     LEFT JOIN organizations o ON o.id = a.organization_id
     LEFT JOIN users u ON u.id = a.actor_user_id
     """;
-  // A null organization in organization mode is never a wildcard.
+  // A null organization in organization mode is never a wildcard. Accesses by tool admins have their own
+  // history for organization admins and never show up for holders of the audit permission.
   private const string AuditScope = """
     ((@platform = 1 AND (@org IS NULL OR a.organization_id = @org))
-      OR (@platform = 0 AND a.organization_id = @org))
+      OR (@platform = 0 AND a.organization_id = @org AND a.action NOT LIKE 'OrganizationAccess.%'))
     """;
 
   private static string? AuditText(MySqlDataReader r, string column) =>
@@ -153,7 +154,9 @@ public sealed partial class UserRepository
         , a.details IS NOT NULL AS has_details,
         CASE WHEN OCTET_LENGTH(a.details) <= 32768
           AND a.action IN ('Role.permissions.update', 'Role.assign', 'Role.revoke', 'Role.migrate', 'Organization.modules.update', 'Platform.settings.update',
-            'Auth.login.failed', 'Auth.login.throttled')
+            'Auth.login.failed', 'Auth.login.throttled',
+            'OrganizationAccess.grant', 'OrganizationAccess.end',
+            'OrganizationAccess.read', 'OrganizationAccess.change', 'OrganizationAccess.delete')
           THEN a.details ELSE NULL END AS safe_candidate
         """ + "\n" + AuditFrom + "\nWHERE " + AuditScope + " AND a.id = @id;",
         ("@platform", platform), ("@org", org), ("@id", id));
@@ -238,6 +241,20 @@ public sealed partial class UserRepository
         if (!root.TryGetProperty("clientIp", out var clientIp) || clientIp.ValueKind != JsonValueKind.String
             || !Regex.IsMatch(clientIp.GetString()!, @"\A[0-9a-f.:]{2,45}(/64)?\z")) return null;
         result["clientIp"] = clientIp.GetString()!;
+      }
+      else if (action.StartsWith("OrganizationAccess.", StringComparison.Ordinal))
+      {
+        if (!root.TryGetProperty("grantId", out var grant) || grant.ValueKind != JsonValueKind.String
+            || !ulong.TryParse(grant.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out var grantId)
+            || grantId == 0) return null;
+        result["grantId"] = IdText(grantId);
+        if (action is "OrganizationAccess.grant" or "OrganizationAccess.end") return result;
+        foreach (var (key, pattern) in new[] { ("method", @"\A[A-Z]{3,7}\z"), ("route", @"\A[A-Za-z0-9/{}-]{1,200}\z") })
+        {
+          if (!root.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.String
+              || !Regex.IsMatch(value.GetString()!, pattern)) return null;
+          result[key] = value.GetString()!;
+        }
       }
       else if (action == "Platform.settings.update")
       {

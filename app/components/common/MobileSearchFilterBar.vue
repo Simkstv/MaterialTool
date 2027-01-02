@@ -5,6 +5,7 @@ import MobileFab from '@/components/common/MobileFab.vue'
 import { useBackGestureClose } from '@/composables/useBackGestureClose'
 import { useKeyboardInset } from '@/composables/useKeyboardInset'
 import { useMobileBottomNav } from '@/composables/useMobileBottomNav'
+import { useAccessibleClass } from '@/composables/useOrganizationAccessGate'
 import { cn } from '@/lib/utils'
 
 const modelValue = defineModel<string>({ default: '' })
@@ -32,6 +33,8 @@ const slots = defineSlots<{
   trailing?: () => unknown
 }>()
 
+// Die Leiste hängt am `body` und verschwindet nicht mit der Seite.
+const accessibleClass = useAccessibleClass()
 const barRef = ref<HTMLElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
 const isSearchOpen = computed(() =>
@@ -122,6 +125,7 @@ onBeforeUnmount(() => {
             focused
               ? 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
               : 'bottom-[calc(max(0.875rem,env(safe-area-inset-bottom))+4.5rem)]',
+            accessibleClass,
           )"
           :style="keyboardInset > 0 ? { bottom: `${keyboardInset + 12}px` } : undefined"
         >

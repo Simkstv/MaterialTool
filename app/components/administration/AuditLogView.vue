@@ -11,15 +11,18 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { TableBody, TableCell, TableRow } from '@/components/ui/table'
 import { auditLogApi, type AuditScope, type AuditEntry, type AuditQuery, type AuditDetail, type AuditOrganization } from '@/services/auditLogApi'
 import { auditActionLabel, auditDetailRows, auditTargetLabel, groupAuditActions } from '@/lib/auditLabels'
+import { AccessDeclinedError, type AccessOrganization } from '@/lib/organizationAccess'
 import { auditDateRangeValid, formatAuditTime } from '@/lib/auditLog'
 
 const props = defineProps<{
   platform: boolean
   /** Nur in der Tool-Verwaltung: auf eine Organisation festgelegt, ohne Auswahl. */
   organizationId?: string
+  organizationName?: string
 }>()
 const { user, activeOrganization, frontendOnly } = useCurrentUser()
 const { canAccessRoute } = usePermissions()
+const { ensureAccess, withAccess } = useOrganizationAccess()
 const route = computed(() => props.platform ? '/toolverwaltung/AuditLog' : '/admin/AuditLog')
 const allowed = computed(() => !frontendOnly && canAccessRoute(route.value))
 const context = computed(() => allowed.value
@@ -27,6 +30,8 @@ const context = computed(() => allowed.value
 const defaultOrganization = props.organizationId ?? 'all'
 const organization = ref(defaultOrganization)
 const organizations = ref<AuditOrganization[]>([])
+// Bleibt auch bekannt, wenn die Filterliste gerade leer ist.
+const chosen = ref<AccessOrganization | null>(null)
 const actions = ref<string[]>([])
 const actionGroups = computed(() => groupAuditActions(actions.value))
 const blank = (): AuditQuery => ({ search: '', action: '', from: '', to: '' })
@@ -44,11 +49,16 @@ const filtersLoading = ref(false)
 const error = ref('')
 const filtersError = ref('')
 const detailOpen = ref(false)
+const visibleDetail = useAccessibleDialog(detailOpen)
+const actionsOpen = ref(false)
+const visibleActions = useAccessibleDialog(actionsOpen)
+const accessible = useOrganizationAccessible()
 const detailLoading = ref(false)
 const detailError = ref('')
 const detail = ref<AuditDetail | null>(null)
 let generation = 0
 let filterGeneration = 0
+let selectGeneration = 0
 let detailGeneration = 0
 let listController: AbortController | undefined
 let filterController: AbortController | undefined
@@ -60,6 +70,25 @@ const scope = computed<AuditScope | null>(() => {
   const id = activeOrganization.value?.id
   return id ? { platform: false, organizationId: id } : null
 })
+/** Organisationen, für die eine Abfrage der Tool-Verwaltung eine Freigabe braucht. */
+const scopeOrganizations = computed<AccessOrganization[]>(() => {
+  if (!props.platform || organization.value === 'all') return []
+  if (organization.value === props.organizationId) return [{ id: organization.value, name: props.organizationName ?? `Organisation ${organization.value}` }]
+  return chosen.value ? [chosen.value] : []
+})
+// Die Auswahl gilt erst mit Zugriff; bei Abbruch bleibt die bisherige stehen.
+const selectedOrganization = computed({
+  get: () => organization.value,
+  set: (value) => { void selectOrganization(value) },
+})
+async function selectOrganization(id: string) {
+  const ticket = ++selectGeneration
+  const target = organizations.value.find(org => org.id === id)
+  if (target && !await ensureAccess(target)) return
+  if (ticket !== selectGeneration) return
+  chosen.value = target ?? null
+  organization.value = id
+}
 // Nur die plattformweite Liste enthält mehrere Organisationen.
 const showOrganization = props.platform && !props.organizationId
 const columns = [
@@ -78,6 +107,13 @@ function isAccessDenied(e: unknown) {
   const failure = e as { statusCode?: number; status?: number }
   const status = failure?.statusCode ?? failure?.status
   return status === 401 || status === 403
+}
+/** Zugriff abgelaufen und nicht neu gestartet: zurück zur Gesamtliste. */
+function leaveOrganization() {
+  if (organization.value === defaultOrganization) return false
+  selectGeneration++
+  organization.value = defaultOrganization
+  return true
 }
 function closeDetail() {
   detailGeneration++
@@ -100,6 +136,7 @@ function reset() {
   clearRows()
   filterGeneration++
   filterController?.abort()
+  selectGeneration++
   organization.value = defaultOrganization
   organizations.value = []
   actions.value = []
@@ -113,17 +150,18 @@ async function loadFilters() {
   if (!current) return
   const ticket = ++filterGeneration
   filterController?.abort()
-  filterController = new AbortController()
+  const { signal } = filterController = new AbortController()
   filtersLoading.value = true
   filtersError.value = ''
   try {
-    const data = await auditLogApi.filters(current, filterController.signal)
+    const data = await withAccess(scopeOrganizations.value, () => auditLogApi.filters(current, signal), { reload: true })
     if (ticket !== filterGeneration) return
     organizations.value = data.organizations
     actions.value = data.actions
   }
   catch (e) {
     if (ticket === filterGeneration) {
+      if (e instanceof AccessDeclinedError && leaveOrganization()) return
       organizations.value = []
       actions.value = []
       if (isAccessDenied(e)) clearRows()
@@ -138,17 +176,19 @@ async function load(append = false) {
   if (!append) clearRows()
   const ticket = ++generation
   listController?.abort()
-  listController = new AbortController()
+  const { signal } = listController = new AbortController()
+  const [query, before] = [applied.value, append ? cursor.value ?? undefined : undefined]
   loading.value = true
   error.value = ''
   try {
-    const data = await auditLogApi.list(current, applied.value, append ? cursor.value ?? undefined : undefined, listController.signal)
+    const data = await withAccess(scopeOrganizations.value, () => auditLogApi.list(current, query, before, signal), { reload: true })
     if (ticket !== generation) return
     rows.value = append ? [...rows.value, ...data.items] : data.items
     cursor.value = data.nextCursor
   }
   catch (e) {
     if (ticket === generation) {
+      if (e instanceof AccessDeclinedError && leaveOrganization()) return
       // Do not retain potentially unauthorized data after a failed authorization check.
       rows.value = []
       cursor.value = null
@@ -179,16 +219,21 @@ function resetFilters() {
   if (organization.value !== defaultOrganization) organization.value = defaultOrganization
   else { void loadFilters(); void load() }
 }
-async function showDetail(id: string) {
+async function showDetail(entry: AuditEntry) {
   const current = scope.value
   if (!current) return
   closeDetail()
   const ticket = ++detailGeneration
-  detailController = new AbortController()
+  // Auch in der Gesamtliste gehört der Eintrag zu seiner Organisation. Erst fragen, dann öffnen.
+  const owners = props.platform && entry.organizationId
+    ? [{ id: entry.organizationId, name: entry.organizationName || 'Organisation ' + entry.organizationId }] : []
+  if (owners[0] && !await ensureAccess(owners[0])) return
+  if (ticket !== detailGeneration) return
+  const { signal } = detailController = new AbortController()
   detailOpen.value = true
   detailLoading.value = true
   try {
-    const data = await auditLogApi.detail(current, id, detailController.signal)
+    const data = await withAccess(owners, () => auditLogApi.detail(current, entry.id, signal), { reload: true })
     if (ticket === detailGeneration && detailOpen.value) detail.value = data
   }
   catch (e) {
@@ -207,6 +252,7 @@ async function showDetail(id: string) {
   }
   finally { if (ticket === detailGeneration) detailLoading.value = false }
 }
+watch(accessible, (value) => { if (!value) { closeDetail(); actionsOpen.value = false } })
 watch(detailOpen, open => { if (!open) closeDetail() }, { flush: 'sync' })
 watch(context, () => { reset(); void loadFilters(); void load() }, { flush: 'sync' })
 watch(organization, () => {
@@ -232,7 +278,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         </div>
         <div v-if="platform && !organizationId" class="flex flex-col gap-2">
           <Label for="audit-org">Organisation</Label>
-          <Select v-model="organization">
+          <Select v-model="selectedOrganization">
             <SelectTrigger id="audit-org" class="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Alle inkl. globale Ereignisse</SelectItem>
@@ -242,7 +288,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         </div>
         <div class="flex flex-col gap-2">
           <Label for="audit-action">Aktion</Label>
-          <Select v-model="selectedAction">
+          <Select v-model="selectedAction" v-model:open="visibleActions">
             <SelectTrigger id="audit-action" class="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Alle Aktionen</SelectItem>
@@ -283,7 +329,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
             <TableCell class="break-words whitespace-normal">{{ entry.actorName || (entry.actorId ? 'Benutzer ' + entry.actorId : 'Nicht angemeldet / System') }}</TableCell>
             <TableCell class="break-words whitespace-normal">{{ auditActionLabel(entry.action) }}</TableCell>
             <TableCell class="break-words whitespace-normal">{{ auditTargetLabel(entry) }}</TableCell>
-            <TableCell><Button size="sm" variant="outline" :aria-label="'Details zu Eintrag ' + entry.id" @click="showDetail(entry.id)">Details</Button></TableCell>
+            <TableCell><Button size="sm" variant="outline" :aria-label="'Details zu Eintrag ' + entry.id" @click="showDetail(entry)">Details</Button></TableCell>
           </TableRow>
         </TableBody>
       </DataTable>
@@ -292,7 +338,7 @@ onBeforeUnmount(() => { generation++; filterGeneration++; detailGeneration++; li
         <Button v-if="cursor" variant="outline" :disabled="loading" @click="load(true)">Weitere 50 laden</Button>
       </div>
     </template>
-    <AppModal v-model:open="detailOpen" title="Protokolleintrag" :show-footer="false" size="lg">
+    <AppModal v-model:open="visibleDetail" title="Protokolleintrag" :show-footer="false" size="lg">
       <p v-if="detailLoading" role="status" class="text-sm text-muted-foreground">Details werden geladen …</p>
       <p v-if="detailError" role="alert" class="text-sm text-destructive">{{ detailError }}</p>
       <div v-if="detail" class="flex flex-col gap-4">

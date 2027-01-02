@@ -16,7 +16,7 @@ const isDesktop = useMediaQuery('(min-width: 768px)')
 const hasNoOtherPage = ref(false)
 
 // Auf Desktop gibt es die Einstellungen nur als Modal. Beim Stammwechsel ist
-// diese Seite nur Zwischenstation, dann leitet NavStammSwitcher selbst weiter.
+// diese Seite nur Zwischenstation, dann leitet useOrganizationSwitch selbst weiter.
 onMounted(() => {
   watch([isDesktop, switchingOrganization], async ([desktop, switching]) => {
     if (!desktop || switching) return

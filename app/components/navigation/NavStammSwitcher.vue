@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { toast } from 'vue-sonner'
 import { Building2, Check, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 
 import { getOrganizationLogo } from '@/lib/commonVariables'
-import { HOME_ROUTE } from '@/lib/homePath'
+import { isTemporaryOrganization } from '@/lib/organizationAccess'
 
 import {
   DropdownMenu,
@@ -23,42 +22,12 @@ import {
 } from '@/components/ui/sidebar'
 
 const { isMobile, open } = useSidebar()
-const { user, organizations, activeOrganization, selectOrganization, switchingOrganization, fetchUser } = useCurrentUser()
-const router = useRouter()
+const { organizations, activeOrganization } = useCurrentUser()
+const { switching: switchingOrganization, switchOrganization } = useOrganizationSwitch()
 const activeOrganizationLogo = computed(() => getOrganizationLogo(activeOrganization.value?.logoKey))
 
-// The profile belongs to the account and shows no organization data. It is open
-// to every account, so leaving the old organization never ends in a 403.
-const NEUTRAL_PATH = '/user'
-
-async function changeOrganization(id: string) {
-  if (switchingOrganization.value || id === activeOrganization.value?.id) return
-  if (!organizations.value.some(org => org.id === id)) return
-
-  const accountId = user.value.id
-  switchingOrganization.value = true
-  try {
-    // Leave the previous organization's page before applying its replacement.
-    // The global route middleware revalidates the account on navigation.
-    if (router.currentRoute.value.path !== NEUTRAL_PATH) {
-      const failure = await router.replace(NEUTRAL_PATH)
-      if (failure || router.currentRoute.value.path !== NEUTRAL_PATH) return
-    } else if (!await fetchUser()) {
-      await router.replace('/auth/login')
-      return
-    }
-
-    // The membership or signed-in account may have changed during the request.
-    if (user.value.id !== accountId || !selectOrganization(id)) {
-      toast.error('Diese Organisation ist für dein Konto nicht mehr verfügbar.')
-      return
-    }
-    await router.replace(HOME_ROUTE)
-  } catch {
-    toast.error('Die Organisation konnte nicht gewechselt werden.')
-  } finally {
-    switchingOrganization.value = false
-  }
+function subtitle(organization: NonNullable<typeof activeOrganization.value>) {
+  return isTemporaryOrganization(organization) ? 'Temporärer Zugriff' : organization.description || 'Organisation'
 }
 </script>
 
@@ -96,7 +65,7 @@ async function changeOrganization(id: string) {
                   {{ activeOrganization?.name ?? 'Keine Organisation' }}
                 </span>
                 <span class="truncate text-xs text-muted-foreground">
-                  {{ activeOrganization ? (activeOrganization.description || 'Organisation') : 'Kein Stamm zugeordnet' }}
+                  {{ activeOrganization ? subtitle(activeOrganization) : 'Kein Stamm zugeordnet' }}
                 </span>
               </div>
             </SidebarMenuButton>
@@ -120,7 +89,7 @@ async function changeOrganization(id: string) {
               :key="org.id"
               class="gap-2.5 p-2"
               :disabled="switchingOrganization"
-              @select="changeOrganization(org.id)"
+              @select="switchOrganization(org.id)"
             >
               <div
                 class="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/40 bg-background"
@@ -139,7 +108,7 @@ async function changeOrganization(id: string) {
                   {{ org.name }}
                 </span>
                 <span class="truncate text-xs text-muted-foreground">
-                  {{ org.description || 'Organisation' }}
+                  {{ subtitle(org) }}
                 </span>
               </div>
 

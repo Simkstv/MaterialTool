@@ -1,4 +1,4 @@
-import type { LegalDocumentKey } from '@/lib/legalDocuments'
+import type { EditableLegalDocumentKey, LegalDocumentKey } from '@/lib/legalDocuments'
 
 export interface ProgramData {
   name: string
@@ -16,7 +16,7 @@ export interface LegalDocument {
   body: string
   updatedAt: string | null
 }
-export type StoredLegalDocument = LegalDocument & Revisioned
+export type StoredLegalDocument = Omit<LegalDocument, 'key'> & { key: EditableLegalDocumentKey } & Revisioned
 export interface PlatformContent {
   programData: StoredProgramData
   documents: StoredLegalDocument[]
@@ -58,7 +58,7 @@ export const platformContentApi = {
       ...options, method: 'PUT', body: { ...normalizeProgramData(value), expectedRevision },
     })
   },
-  updateLegalDocument(key: LegalDocumentKey, body: string, expectedRevision: number): Promise<StoredLegalDocument> {
+  updateLegalDocument(key: EditableLegalDocumentKey, body: string, expectedRevision: number): Promise<StoredLegalDocument> {
     return $fetch<StoredLegalDocument>(`/api/platform/content/legal/${key}`, {
       ...options, method: 'PUT', body: { body: normalizeLegalBody(body), expectedRevision },
     })

@@ -9,6 +9,8 @@ export interface OrganizationMembershipDto {
   roles: string[]
   permissions: string[]
   modules: OrganizationModuleSettings
+  /** Restsekunden eines temporären Zugriffs; `null` bei echter Mitgliedschaft, fehlt bei älterer API. */
+  temporaryAccessSeconds?: number | null
 }
 
 /**

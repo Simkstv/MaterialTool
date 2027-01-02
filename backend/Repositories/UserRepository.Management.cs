@@ -91,6 +91,8 @@ public sealed partial class UserRepository
       (SELECT JSON_ARRAYAGG(JSON_OBJECT('id',CAST(r.id AS CHAR),'name',r.name) ORDER BY r.is_system DESC,r.name,r.id)
         FROM organization_member_roles mr JOIN roles r ON r.id=mr.role_id AND r.organization_id=mr.organization_id
         WHERE mr.user_id=u.id AND mr.organization_id=@org) AS roles,
+      IF(@org IS NULL,(SELECT JSON_ARRAYAGG(JSON_OBJECT('id',CAST(o.id AS CHAR),'name',o.name) ORDER BY o.name,o.id)
+        FROM organization_members om JOIN organizations o ON o.id=om.organization_id WHERE om.user_id=u.id),NULL) AS member_organizations,
       m.status AS membership_status,
       COALESCE((SELECT GROUP_CONCAT(o.name ORDER BY o.name SEPARATOR ', ') FROM organization_members om JOIN organizations o ON o.id=om.organization_id WHERE om.user_id=u.id AND (@org IS NULL OR om.organization_id=@org)), '') AS organizations,
       u.email_verified_at,u.last_login_at,u.created_at,u.updated_at
@@ -105,7 +107,8 @@ public sealed partial class UserRepository
     r.GetBoolean("is_org_admin"),r.IsDBNull(r.GetOrdinal("membership_status")) ? null : r.GetString("membership_status"),r.GetString("organizations"),
     global ? ReadDate(r,"email_verified_at") : null,global ? ReadDate(r,"last_login_at") : null,
     ReadDate(r,"created_at")!.Value,ReadDate(r,"updated_at")!.Value,
-    r.IsDBNull(r.GetOrdinal("roles")) ? [] : JsonSerializer.Deserialize<ManagedRoleDto[]>(r.GetString("roles"),JsonSerializerOptions.Web)!);
+    r.IsDBNull(r.GetOrdinal("roles")) ? [] : JsonSerializer.Deserialize<ManagedRoleDto[]>(r.GetString("roles"),JsonSerializerOptions.Web)!,
+    r.IsDBNull(r.GetOrdinal("member_organizations")) ? [] : JsonSerializer.Deserialize<ManagedOrganizationDto[]>(r.GetString("member_organizations"),JsonSerializerOptions.Web)!);
 
   public async Task<UserPageDto> GetAdminPageAsync(ulong actor, ulong? org, string? search, bool? active, ulong? cursor, int pageSize, CancellationToken ct)
   {
@@ -206,7 +209,7 @@ public sealed partial class UserRepository
   }
   public Task<UserManagementDto> SetGlobalStatusAsync(ulong actor,ulong id,bool active,CancellationToken ct) => WriteAdmin(actor,null,async(c,t)=>{
     await FindAdminUser(c,t,null,id,ct);
-    if(!active) await ProtectLastPlatformAdmin(c,t,actor,id,ct);
+    if(!active) { await ProtectLastPlatformAdmin(c,t,actor,id,ct); await ProtectOrgsLosingAccount(c,t,id,ct); }
     await Exec(c,t,"UPDATE users SET session_version=session_version+IF(is_active<>@active,1,0),is_active=@active WHERE id=@id;",ct,("@active",active),("@id",id));
     await Audit(c,t,actor,null,id,active?"Platform.users.unlock":"Platform.users.lock",ct);
     return await FindAdminUser(c,t,null,id,ct);
@@ -221,22 +224,35 @@ public sealed partial class UserRepository
     return await FindAdminUser(c,t,null,id,ct);
   },ct);
   public Task<bool> DeleteGlobalUserAsync(ulong actor,ulong id,CancellationToken ct) => WriteAdmin(actor,null,async(c,t)=>{
-    await FindAdminUser(c,t,null,id,ct); await ProtectLastPlatformAdmin(c,t,actor,id,ct);
+    await FindAdminUser(c,t,null,id,ct); await ProtectLastPlatformAdmin(c,t,actor,id,ct); await ProtectOrgsLosingAccount(c,t,id,ct);
     await Exec(c,t,"DELETE FROM user_platform_roles WHERE user_id=@id;",ct,("@id",id));
     await Exec(c,t,"DELETE FROM organization_members WHERE user_id=@id;",ct,("@id",id));
     await Exec(c,t,"UPDATE users SET is_active=0,deleted_at=UTC_TIMESTAMP(6),session_version=session_version+1,password_hash=NULL WHERE id=@id;",ct,("@id",id));
     await Audit(c,t,actor,null,id,"Platform.users.delete",ct); return true;
   },ct);
-  private static async Task ProtectOrgAdmin(MySqlConnection c,MySqlTransaction t,ulong actor,ulong org,ulong id,CancellationToken ct)
-  {
-    if(!await PlatformAllowed(c,t,actor,true,ct) && actor==id) throw Conflict("Du kannst deine eigene Administrationsrolle oder Mitgliedschaft nicht entfernen.");
-    if(!await OrgAdmin(c,t,id,org,ct)) return;
-    if(await Number(c,t,"""
+  private static async Task<bool> OtherOrgAdminRemains(MySqlConnection c,MySqlTransaction t,ulong org,ulong id,CancellationToken ct) =>
+    await Number(c,t,"""
       SELECT COUNT(DISTINCT m.user_id) FROM organization_members m JOIN users u ON u.id=m.user_id AND u.is_active=1 AND u.deleted_at IS NULL AND u.password_hash IS NOT NULL AND u.password_hash<>''
       JOIN organization_member_roles mr ON mr.organization_id=m.organization_id AND mr.user_id=m.user_id
       JOIN roles r ON r.organization_id=mr.organization_id AND r.id=mr.role_id AND r.role_key='OrganizationAdmin' AND r.is_system=1
       WHERE m.organization_id=@org AND m.status='active' AND m.user_id<>@id;
-      """,ct,("@org",org),("@id",id))==0) throw Conflict("Mindestens ein aktiver Organisationsadministrator muss erhalten bleiben.");
+      """,ct,("@org",org),("@id",id))>0;
+  private static async Task ProtectOrgAdmin(MySqlConnection c,MySqlTransaction t,ulong actor,ulong org,ulong id,CancellationToken ct)
+  {
+    if(!await PlatformAllowed(c,t,actor,true,ct) && actor==id) throw Conflict("Du kannst deine eigene Administrationsrolle oder Mitgliedschaft nicht entfernen.");
+    if(!await OrgAdmin(c,t,id,org,ct)) return;
+    if(!await OtherOrgAdminRemains(c,t,org,id,ct)) throw Conflict("Mindestens ein aktiver Organisationsadministrator muss erhalten bleiben.");
+  }
+  // Global lock and delete take the account out of every organization at once.
+  private static async Task ProtectOrgsLosingAccount(MySqlConnection c,MySqlTransaction t,ulong id,CancellationToken ct)
+  {
+    var organizations=new List<(ulong Id,string Name)>();
+    await using(var cmd=Cmd(c,t,"SELECT o.id,o.name FROM organization_members m JOIN organizations o ON o.id=m.organization_id WHERE m.user_id=@id ORDER BY o.name,o.id;",("@id",id)))
+    await using(var reader=await cmd.ExecuteReaderAsync(ct))
+      while(await reader.ReadAsync(ct)) organizations.Add((reader.GetUInt64(0),reader.GetString(1)));
+    foreach(var (org,name) in organizations)
+      if(await OrgAdmin(c,t,id,org,ct) && !await OtherOrgAdminRemains(c,t,org,id,ct))
+        throw Conflict($"„{name}“ hätte dann keinen aktiven Organisationsadministrator mehr. Bitte zuerst einen weiteren Administrator bestimmen.");
   }
   public Task<bool> RemoveOrganizationMemberAsync(ulong actor,ulong org,ulong id,CancellationToken ct) => WriteAdmin(actor,org,async(c,t)=>{
     await FindAdminUser(c,t,org,id,ct); await ProtectOrgAdmin(c,t,actor,org,id,ct);
@@ -244,6 +260,12 @@ public sealed partial class UserRepository
     await Audit(c,t,actor,org,id,"User.removeMembership",ct); return true;
   },ct);
   public Task<UserManagementDto> AddExistingMemberAsync(ulong actor,ulong org,ulong id,bool admin,CancellationToken ct) => WriteAdmin(actor,null,async(c,t)=>{
+    // Niemand trägt sich selbst in eine fremde Organisation ein, auch nicht mit Freigabe.
+    if(actor==id && await Number(c,t,"""
+      SELECT COUNT(*) FROM organizations o WHERE o.id=@org AND NOT EXISTS(
+        SELECT 1 FROM organization_members m WHERE m.organization_id=o.id AND m.user_id=@actor AND m.status='active');
+      """,ct,("@org",org),("@actor",actor))>0)
+      throw AdminError(409,"SELF_ASSIGNMENT_BLOCKED","Du kannst dich nicht selbst in eine fremde Organisation eintragen.");
     var target=await FindAdminUser(c,t,null,id,ct);
     if(!target.IsActive || (admin && !target.HasPassword)) throw Conflict("Das Konto ist nicht für diese Zuordnung geeignet.");
     await AddMembership(c,t,org,id,admin,ct);

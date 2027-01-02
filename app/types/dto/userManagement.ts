@@ -12,6 +12,8 @@ export interface ManagedUser {
   isOrganizationAdmin: boolean
   membershipStatus: string | null
   organizations: string
+  /** Alle Mitgliedschaften, auch eingeladene und gesperrte; nur in der plattformweiten Abfrage gefüllt. */
+  memberOrganizations: ManagedOrganization[]
   /** Rollen in der angefragten Organisation, leer in der plattformweiten Liste. */
   roles: { id: string; name: string }[]
 }

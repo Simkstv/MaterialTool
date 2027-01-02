@@ -7,7 +7,8 @@ namespace Backend.Repositories;
 public sealed partial class UserRepository
 {
   // This is the member-facing list, not the global administration list.
-  // A platform role alone does not grant organization membership or its permissions.
+  // A platform role alone does not grant organization membership or its permissions. A running access
+  // grant adds the organization with the rights of its OrganizationAdmin role and the remaining seconds.
   public async Task<OrganizationMembershipDto[]> GetActiveOrganizationMembershipsAsync(
     ulong userId, CancellationToken ct = default
   )
@@ -15,7 +16,7 @@ public sealed partial class UserRepository
     await using var connection = await _databaseService.OpenConnectionAsync(ct);
     const string sql = """
       SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules,
-             r.role_key, p.permission_key
+             r.role_key, p.permission_key, NULL AS temporary_access_seconds
       FROM organization_members m
       JOIN users u ON u.id = m.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
       JOIN organizations o ON o.id = m.organization_id AND o.status = 'active'
@@ -25,7 +26,16 @@ public sealed partial class UserRepository
       LEFT JOIN role_permissions rp ON rp.role_id = r.id AND rp.scope = 'Organization'
       LEFT JOIN permissions p ON p.id = rp.permission_id AND p.scope = 'Organization'
       WHERE m.user_id = @userId AND m.status = 'active'
-      ORDER BY o.name, o.id;
+      UNION ALL
+      SELECT o.id, o.slug, o.name, o.description, o.logo_key, o.disabled_modules,
+             'OrganizationAdmin', p.permission_key,
+             CEILING(TIMESTAMPDIFF(MICROSECOND, UTC_TIMESTAMP(6), a.expires_at) / 1000000)
+      FROM active_organization_access a
+      JOIN organizations o ON o.id = a.organization_id
+      LEFT JOIN roles r ON r.organization_id = a.organization_id AND r.role_key = 'OrganizationAdmin' AND r.is_system = 1
+      LEFT JOIN role_permissions rp ON rp.role_id = r.id AND rp.scope = 'Organization'
+      LEFT JOIN permissions p ON p.id = rp.permission_id AND p.scope = 'Organization'
+      WHERE a.user_id = @userId;
       """;
     await using var command = new MySqlCommand(sql, connection);
     command.Parameters.AddWithValue("@userId", userId);
@@ -42,7 +52,9 @@ public sealed partial class UserRepository
           reader.IsDBNull(reader.GetOrdinal("description")) ? null : reader.GetString("description"),
           reader.IsDBNull(reader.GetOrdinal("logo_key")) ? null : reader.GetString("logo_key"),
           Array.Empty<string>(), Array.Empty<string>(),
-          OrganizationModulePolicy.Decode(reader.GetInt32("disabled_modules"))
+          OrganizationModulePolicy.Decode(reader.GetInt32("disabled_modules")),
+          reader.IsDBNull(reader.GetOrdinal("temporary_access_seconds"))
+            ? null : Convert.ToInt32(reader["temporary_access_seconds"], CultureInfo.InvariantCulture)
         ), new SortedSet<string>(StringComparer.Ordinal), new SortedSet<string>(StringComparer.Ordinal));
         memberships.Add(id, item);
       }

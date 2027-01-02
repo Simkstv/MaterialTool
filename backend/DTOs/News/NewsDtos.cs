@@ -15,5 +15,7 @@ public sealed record NewsItemDto(
 public sealed record NewsDto(
   string OrganizationId,
   string? LastSeenAt,
+  // Stand der Liste. „Gelesen“ gilt höchstens bis hierhin.
+  string LoadedAt,
   IReadOnlyList<NewsItemDto> Items
 );

@@ -1,6 +1,6 @@
 import { berlinCalendarDate, formatDateDe } from '@/lib/format'
 
-export const NEWS_KINDS = ['recipe', 'material', 'action', 'damage', 'task'] as const
+export const NEWS_KINDS = ['recipe', 'material', 'action', 'damage', 'task', 'access'] as const
 export type NewsKind = (typeof NEWS_KINDS)[number]
 
 export interface NewsItem {
@@ -32,7 +32,8 @@ export interface NewsState {
 
 export interface NewsSource {
   load: (organizationId: string, signal: AbortSignal) => Promise<unknown>
-  markSeen: (organizationId: string) => Promise<void>
+  /** `until`: Stand der angezeigten Liste; was danach geschah, bleibt neu */
+  markSeen: (organizationId: string, until?: string) => Promise<void>
 }
 
 export const emptyNewsState = (): NewsState => ({
@@ -52,11 +53,12 @@ export function isInternalPath(value: unknown): value is string {
   return typeof value === 'string' && /^\/(?![/\\])/.test(value)
 }
 
-function parseNewsItem(value: unknown): NewsItem {
+/** `null` bei einer Art, die diese Version der App noch nicht kennt. */
+function parseNewsItem(value: unknown): NewsItem | null {
   if (
     !isRecord(value)
     || typeof value.id !== 'string' || !value.id
-    || !NEWS_KINDS.includes(value.kind as NewsKind)
+    || typeof value.kind !== 'string'
     || typeof value.actor !== 'string'
     || typeof value.text !== 'string'
     || typeof value.subject !== 'string'
@@ -64,6 +66,7 @@ function parseNewsItem(value: unknown): NewsItem {
     || (value.link !== null && !isInternalPath(value.link))
     || typeof value.isNew !== 'boolean'
   ) throw new Error('Ungültige Neuigkeit in der API-Antwort.')
+  if (!NEWS_KINDS.includes(value.kind as NewsKind)) return null
   return {
     id: value.id,
     kind: value.kind as NewsKind,
@@ -80,7 +83,7 @@ export function parseNewsResponse(value: unknown, organizationId: string): NewsI
   if (!isRecord(value) || value.organizationId !== organizationId || !Array.isArray(value.items)) {
     throw new Error('Die Neuigkeiten passen nicht zur aktiven Organisation.')
   }
-  return value.items.map(parseNewsItem)
+  return value.items.map(parseNewsItem).filter(item => item !== null)
 }
 
 /** „vor 2 Std.“, „gestern“, „vor 3 Tagen“; Tage zählen nach dem Kalender in Berlin. */
@@ -116,6 +119,7 @@ export function createNewsSession(
   let generation = 0
   let controller: AbortController | undefined
   let items: NewsItem[] | null = null
+  let loadedAt: string | undefined
   let viewing = false
   let marked = false
   const highlighted = new Set<string>()
@@ -142,7 +146,19 @@ export function createNewsSession(
     if (marked && !fresh.length) return
     marked = true
     // Schlägt das fehl, sind die Einträge beim nächsten Besuch noch einmal neu.
-    void source.markSeen(context.organizationId).catch(() => {})
+    void source.markSeen(context.organizationId, loadedAt).catch(() => {})
+  }
+
+  /**
+   * Nach dem Öffnen kennt der Server alle Zugriffe als gelesen und kürzt die Liste.
+   * Die gerade gezeigten bleiben trotzdem stehen, bis die Ansicht das nächste Mal geöffnet wird.
+   */
+  function keepShownAccess(next: NewsItem[]): NewsItem[] {
+    const shown = viewing ? (items ?? []).filter(item => item.kind === 'access' && highlighted.has(item.id)) : []
+    const shownIds = new Set(shown.map(item => item.id))
+    const added = next.filter(item => !shownIds.has(item.id))
+    const isNewAccess = (item: NewsItem) => item.kind === 'access' && item.isNew
+    return [...added.filter(isNewAccess), ...shown, ...added.filter(item => !isNewAccess(item))]
   }
 
   function invalidate() {
@@ -150,6 +166,7 @@ export function createNewsSession(
     controller?.abort()
     controller = undefined
     items = null
+    loadedAt = undefined
     marked = false
     highlighted.clear()
     publish(emptyNewsState())
@@ -171,9 +188,11 @@ export function createNewsSession(
     // Beim Aktualisieren bleibt die bisherige Liste stehen
     if (!items) publish({ ...emptyNewsState(), status: 'loading' })
     try {
-      const next = parseNewsResponse(await source.load(organizationId, abort.signal), organizationId)
+      const response = await source.load(organizationId, abort.signal)
+      const next = parseNewsResponse(response, organizationId)
       if (!isCurrent()) return
-      items = next
+      items = keepShownAccess(next)
+      loadedAt = isRecord(response) && typeof response.loadedAt === 'string' ? response.loadedAt : undefined
       markVisibleAsSeen()
       publishItems()
     }
@@ -202,7 +221,8 @@ export function createNewsSession(
       markVisibleAsSeen()
       publishItems()
     }
-    else if (!controller) void load()
+    // Zugriffe von Tool-Admins melden sich nicht live, deshalb beim Öffnen immer nachsehen.
+    if (!controller) void load()
   }
 
   /** Die Hervorhebung endet erst beim nächsten Öffnen, damit beim Ausblenden nichts springt. */
