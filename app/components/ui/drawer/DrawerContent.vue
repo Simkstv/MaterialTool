@@ -45,6 +45,8 @@ useBackGestureClose(undefined, open)
       :class="cn(
         'group/drawer-content bg-popover text-popover-foreground fixed z-50 flex h-auto flex-col',
         'will-change-transform backface-hidden [contain:layout_style] transform-[translate3d(var(--drawer-swipe-movement-x,0px),var(--drawer-swipe-movement-y,0px),0)]',
+        // Bottom-Sheets folgen dem Finger nur nach unten, nie über die Ruheposition hinaus
+        'data-[swipe-direction=down]:transform-[translate3d(0,max(0px,var(--drawer-swipe-movement-y,0px)),0)]',
         'transition-none data-swiping:select-none data-[state=closed]:pointer-events-none',
         'data-[swipe-direction=up]:[--sheet-offset-y:-100%] data-[swipe-direction=up]:inset-x-0 data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:mx-auto data-[swipe-direction=up]:mb-24 data-[swipe-direction=up]:max-h-[calc(100dvh-72px)] data-[swipe-direction=up]:w-full data-[swipe-direction=up]:max-w-[640px] data-[swipe-direction=up]:rounded-b-[28px]',
         'data-[swipe-direction=down]:[--sheet-offset-y:100%] data-[swipe-direction=down]:inset-x-0 data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:mx-auto data-[swipe-direction=down]:mt-0 data-[swipe-direction=down]:max-h-[calc(100dvh-72px)] data-[swipe-direction=down]:w-full data-[swipe-direction=down]:max-w-[640px] data-[swipe-direction=down]:rounded-t-[28px] data-[swipe-direction=down]:shadow-[0_-4px_24px_rgb(0_0_0/0.12)] data-[swipe-direction=down]:dark:border-t data-[swipe-direction=down]:dark:border-border data-[swipe-direction=down]:dark:shadow-[0_-4px_24px_rgb(0_0_0/0.4)]',

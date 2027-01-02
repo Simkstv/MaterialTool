@@ -19,7 +19,7 @@ internal static partial class Smoke
 
     // Erneutes Einspielen darf nicht scheitern und keinen gepflegten Text überschreiben.
     await ExecuteAsync("UPDATE platform_legal_documents SET body = 'gepflegt' WHERE document_key = 'admin-hinweis'");
-    foreach (var file in new[] { "046_security_access.sql", "047_damage_log_entries.sql", "048_temporary_organization_access.sql" })
+    foreach (var file in new[] { "046_damage_log_entries.sql", "047_security_access.sql", "048_temporary_organization_access.sql" })
       await TestDatabase.ImportAsync(connectionString, Path.Combine(TestDatabase.FindSqlDirectory(), "migrations", file));
     Equal("gepflegt", await ScalarAsync($"SELECT body {notice}"), "Migration wiederholbar");
 

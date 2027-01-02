@@ -9,7 +9,7 @@ internal static class DamageLogbook
 {
   private const int MaxBodyLength = 2000;
 
-  // Ohne Migration 047 fehlen die Spalten. Der Scanner arbeitet dann wie bisher ohne Logbucheintrag.
+  // Ohne Migration 046 fehlen die Spalten. Der Scanner arbeitet dann wie bisher ohne Logbucheintrag.
   internal static Task<bool> IsAvailableAsync(MySqlConnection c, MySqlTransaction t, CancellationToken ct) =>
     MaterialBookingLog.HasColumnAsync(c, t, "material_log_entries", "damage_report_id", ct);
 

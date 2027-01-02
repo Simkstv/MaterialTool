@@ -91,7 +91,7 @@ Das Basisschema legt Benutzer, Organisationen, Mitgliedschaften, Rollen und Bere
 
 **Achtung:** `materialtool.sql` ist nur für eine leere Datenbank vorgesehen. Verwende für den Import ein Administratorkonto, da das Skript Views und eine Stored Procedure mit dem Definer `root@localhost` erstellt. In einer bestehenden Datenbank führst du nur die Migrationen aus, die dort noch fehlen.
 
-`046_security_access.sql` muss auch in bestehenden Datenbanken mit dem Administratorkonto eingespielt werden, weil sie Trigger anlegt. Die Trigger hindern das Anwendungskonto aus 3.3 daran, Protokoll und Zugriffsfreigaben nachträglich zu ändern oder vorzeitig zu löschen. Es erhält dafür keine zusätzlichen Rechte. Die Grenzen dieses Schutzes stehen in 3.5.
+`047_security_access.sql` muss auch in bestehenden Datenbanken mit dem Administratorkonto eingespielt werden, weil sie Trigger anlegt. Die Trigger hindern das Anwendungskonto aus 3.3 daran, Protokoll und Zugriffsfreigaben nachträglich zu ändern oder vorzeitig zu löschen. Es erhält dafür keine zusätzlichen Rechte. Die Grenzen dieses Schutzes stehen in 3.5.
 
 `048_temporary_organization_access.sql` braucht ebenfalls das Administratorkonto, weil sie Sichten anlegt und ersetzt. Sie gibt einem Tool-Admin mit laufender Zugriffsfreigabe für deren Dauer die Rechte eines Organisations-Admins, ohne eine Mitgliedschaft zu speichern. Spiele sie ein, bevor du das zugehörige Backend startest.
 
@@ -154,7 +154,7 @@ Halte beim Update auf „Sicherheit 2.0“ diese Reihenfolge ein:
 Sonst fallen Teile der App aus:
 
 - Ohne `048` schlagen das Laden des Kontos und alle Organisationsrouten für alle Mitglieder fehl.
-- Ohne `046` schlägt die Verwaltung fehl.
+- Ohne `047` schlägt die Verwaltung fehl.
 - Ein altes Frontend mit neuem Backend sperrt die Verwaltung, weil es den Admin-Hinweis nicht anzeigen und bestätigen kann.
 
 **Admin-Hinweis:** Der mitgelieferte Text ist nur ein „Vorläufiger Entwurf“. Ein Tool-Admin muss ihn vor dem Produktivbetrieb prüfen und ersetzen: „Tool-Verwaltung“ → „Inhalte“ → „Admin-Hinweis“. Nach jeder Änderung müssen alle Administratoren den Hinweis erneut bestätigen.

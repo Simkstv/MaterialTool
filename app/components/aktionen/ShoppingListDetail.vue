@@ -50,6 +50,7 @@ import {
   formatShoppingListAsCsv,
   formatShoppingListAsText,
   parseQuickShoppingItem,
+  resolveRecipePortions,
   type AggregatedIngredient,
 } from '@/lib/shoppingList'
 import { cn } from '@/lib/utils'
@@ -422,8 +423,12 @@ onBeforeUnmount(() => {
   pendingTimers.clear()
 })
 
-function getEffectivePortions(entryKey: string): number {
-  return props.list?.recipePortionOverrides[entryKey] ?? props.defaultPortions
+function getEffectivePortions(entry: ResolvedEntryWithDay): number {
+  return resolveRecipePortions(
+    props.list?.recipePortionOverrides[entry.key],
+    props.defaultPortions,
+    entry.recipe.portions,
+  )
 }
 
 function hasCustomPortions(entryKey: string): boolean {
@@ -437,7 +442,7 @@ const shoppingGroups = computed(() => {
   return aggregateShoppingList(
     props.entries.map(e => ({
       recipe: e.recipe,
-      portions: getEffectivePortions(e.key),
+      portions: getEffectivePortions(e),
     })),
     props.list.customItems,
   )
@@ -682,7 +687,7 @@ function handleDownloadCsv() {
                   <span class="whitespace-nowrap text-xs leading-tight text-muted-foreground tabular-nums">
                     {{ entry.dayLabel }} · {{ entry.mealTitle }}
                     <template v-if="hasCustomPortions(entry.key)">
-                      · <strong class="font-medium text-foreground">{{ getEffectivePortions(entry.key) }} Port.</strong>
+                      · <strong class="font-medium text-foreground">{{ getEffectivePortions(entry) }} Port.</strong>
                     </template>
                   </span>
                 </div>

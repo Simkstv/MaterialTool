@@ -38,3 +38,54 @@ jobs:
 
       - name: Typprüfung
         run: npm run typecheck
+
+  backend:
+    name: Backend-Build & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        run: dotnet build backend/Backend.csproj --configuration Release
+
+      - name: Tests ohne Datenbank
+        run: |
+          for project in ActionTasksSmoke MaterialDepthSmoke SecuritySmoke; do
+            dotnet run --project "tests/$project"
+          done
+
+      - name: Basisschema und Migrationen einspielen
+        run: |
+          db() {
+            docker exec -i -e MYSQL_PWD=ci "${{ job.services.mariadb.id }}" \
+              mariadb --default-character-set=utf8mb4 -u root "$@"
+          }
+          echo "CREATE DATABASE mt_smoke CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" | db
+          for file in backend/sql/materialtool.sql backend/sql/migrations/*.sql; do
+            echo "$file"
+            db mt_smoke < "$file"
+          done
+
+      - name: Scanner-Tests mit Datenbank
+        env:
+          SCANNER_SMOKE_DB: Server=127.0.0.1;Port=3306;User ID=root;Password=ci;Database=mt_smoke
+        run: dotnet run --project tests/ScannerActionsSmoke

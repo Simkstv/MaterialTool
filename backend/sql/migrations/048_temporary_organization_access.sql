@@ -1,4 +1,4 @@
--- Temporärer Zugriff: Mit laufender Freigabe (Migration 046) hat ein Tool-Admin in der fremden
+-- Temporärer Zugriff: Mit laufender Freigabe (Migration 047) hat ein Tool-Admin in der fremden
 -- Organisation die Rechte der Systemrolle OrganizationAdmin. Die Rechte entstehen bei jeder Abfrage
 -- aus der Freigabe; organization_members und organization_member_roles bleiben unverändert.
 -- Sichten anlegen und ersetzen darf nur ein Administratorkonto.

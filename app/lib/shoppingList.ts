@@ -164,7 +164,8 @@ function parseAmount(raw: string): ParsedAmount | null {
 
 function formatNumber(value: number, maxDecimals = 1): string {
   const factor = 10 ** maxDecimals
-  const rounded = Math.round(value * factor) / factor
+  // + 0 macht aus -0 eine 0, sonst steht „-0“ in der Liste
+  const rounded = Math.round(value * factor) / factor + 0
   if (Number.isInteger(rounded)) {
     return rounded.toLocaleString('de-DE')
   }
@@ -317,6 +318,20 @@ export interface ShoppingListRecipeInput {
     ingredients: ReadonlyArray<{ name: string, amount: string, category: string }>
   }
   portions: number
+}
+
+/**
+ * Portionen für ein Rezept: eigene Angabe der Liste, sonst die Personenzahl der Aktion.
+ * Ohne Personenzahl (0) gelten die Portionen aus dem Rezept.
+ */
+export function resolveRecipePortions(
+  override: number | undefined,
+  defaultPortions: number | undefined,
+  recipePortions: number,
+): number {
+  if (override !== undefined && override > 0) return override
+  if (defaultPortions !== undefined && defaultPortions > 0) return defaultPortions
+  return recipePortions > 0 ? recipePortions : 1
 }
 
 export function aggregateShoppingList(
@@ -473,7 +488,11 @@ export function summarizeShoppingList(
   const items = aggregateShoppingList(
     entries.map(entry => ({
       recipe: entry.recipe,
-      portions: list.recipePortionOverrides[entry.key] ?? options.defaultPortions ?? entry.recipe.portions,
+      portions: resolveRecipePortions(
+        list.recipePortionOverrides[entry.key],
+        options.defaultPortions,
+        entry.recipe.portions,
+      ),
     })),
     list.customItems,
   )

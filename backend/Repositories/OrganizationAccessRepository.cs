@@ -297,7 +297,7 @@ public sealed class OrganizationAccessRepository(DatabaseService databaseService
       return Page(activities, item => item.Id);
     }, ct);
 
-  // Löscht Zugriffsdaten nach 12 Monaten. Die Fristen rechnen wie die Trigger aus Migration 046 mit SYSDATE;
+  // Löscht Zugriffsdaten nach 12 Monaten. Die Fristen rechnen wie die Trigger aus Migration 047 mit SYSDATE;
   // die Uhr läuft bis zum Trigger nur weiter, deshalb lehnt er hier nichts ab. Eine Freigabe bleibt,
   // solange noch ein jüngerer Eintrag auf sie verweist.
   public async Task DeleteExpiredAccessDataAsync(CancellationToken ct)

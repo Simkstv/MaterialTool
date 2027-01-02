@@ -1,6 +1,5 @@
 -- Link scanner damages and returns to their material logbook entry, so an issue
 -- reported in the scanner shows up in the logbook and can be resolved there.
--- 046 is reserved for the planned security migration.
 SET NAMES utf8mb4;
 
 ALTER TABLE material_log_entries
