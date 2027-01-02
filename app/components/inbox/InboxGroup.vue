@@ -10,10 +10,13 @@ const props = withDefaults(defineProps<{
   highlighted?: boolean
   /** `md` = 14 px, innerhalb einer Aktion */
   titleSize?: 'sm' | 'md'
+  /** Nur die Überschrift; die Listen liegen im Slot */
+  bare?: boolean
 }>(), {
   title: undefined,
   highlighted: false,
   titleSize: 'sm',
+  bare: false,
 })
 </script>
 
@@ -30,7 +33,8 @@ const props = withDefaults(defineProps<{
       {{ props.title }}
     </h2>
 
-    <MobileListWrapper v-if="props.variant === 'mobile'">
+    <slot v-if="props.bare" />
+    <MobileListWrapper v-else-if="props.variant === 'mobile'">
       <slot />
     </MobileListWrapper>
     <div v-else class="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border">

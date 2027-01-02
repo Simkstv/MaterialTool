@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Trash2 } from '@lucide/vue'
+import { useHorizontalSwipe } from '@/composables/useHorizontalSwipe'
 import { cn } from '@/lib/utils'
 
 /** Breite der freigelegten Aktion (Figma A2: 108 px). */
 const ACTION_WIDTH = 108
-const LOCK_DISTANCE = 8
 
 /** Listenzeile, die nach links gewischt eine Löschen-Aktion freilegt. */
 const props = withDefaults(defineProps<{
@@ -24,13 +24,20 @@ const emit = defineEmits<{
   action: []
 }>()
 
-const swipeOffset = ref<number | null>(null)
-const offset = computed(() => swipeOffset.value ?? (open.value ? -ACTION_WIDTH : 0))
+const { swipeOffset, handlers, consumeClick } = useHorizontalSwipe({
+  disabled: () => props.disabled,
+  getOffset: () => offset.value,
+  clamp: value => Math.max(-ACTION_WIDTH, Math.min(0, value)),
+  // Ein Drittel des Wegs genügt, um die Zeile zu öffnen bzw. zu schließen
+  onRelease(value, startOffset) {
+    open.value = startOffset !== 0
+      ? value < -ACTION_WIDTH * 2 / 3
+      : value < -ACTION_WIDTH / 3
+  },
+})
+const offset = computed<number>(() => swipeOffset.value ?? (open.value ? -ACTION_WIDTH : 0))
 const revealed = ref(false)
 
-let start: { x: number; y: number; offset: number; pointerId: number } | null = null
-let suppressClick = false
-let suppressTimer: ReturnType<typeof setTimeout> | undefined
 let hideTimer: ReturnType<typeof setTimeout> | undefined
 
 // Aktion erst nach der Schließ-Animation ausblenden, damit im Ruhezustand kein Rot durchscheint
@@ -40,55 +47,16 @@ watch(offset, (value) => {
   else hideTimer = setTimeout(() => { revealed.value = false }, 200)
 }, { immediate: true })
 
-function onPointerDown(event: PointerEvent) {
-  suppressClick = false
-  if (props.disabled || event.button !== 0 || !event.isPrimary) return
-  start = { x: event.clientX, y: event.clientY, offset: offset.value, pointerId: event.pointerId }
-}
-
-function onPointerMove(event: PointerEvent) {
-  if (!start || event.pointerId !== start.pointerId) return
-  const dx = event.clientX - start.x
-  const dy = event.clientY - start.y
-  if (swipeOffset.value === null) {
-    if (Math.abs(dy) > LOCK_DISTANCE && Math.abs(dy) >= Math.abs(dx)) {
-      start = null
-      return
-    }
-    if (Math.abs(dx) <= LOCK_DISTANCE) return
-    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-  }
-  swipeOffset.value = Math.max(-ACTION_WIDTH, Math.min(0, start.offset + dx))
-}
-
-function onPointerEnd(event: PointerEvent) {
-  if (!start) return
-  const startedOpen = start.offset !== 0
-  start = null
-  if (swipeOffset.value === null) return
-  if (event.type === 'pointerup') {
-    suppressClick = true
-    clearTimeout(suppressTimer)
-    suppressTimer = setTimeout(() => { suppressClick = false }, 50)
-    // Ein Drittel des Wegs genügt, um die Zeile zu öffnen bzw. zu schließen
-    open.value = startedOpen
-      ? swipeOffset.value < -ACTION_WIDTH * 2 / 3
-      : swipeOffset.value < -ACTION_WIDTH / 3
-  }
-  swipeOffset.value = null
-}
-
 function onClickCapture(event: MouseEvent) {
-  if (!suppressClick && !open.value) return
+  const isSwipe = consumeClick()
+  if (!isSwipe && !open.value) return
   event.preventDefault()
   event.stopPropagation()
   // Antippen einer offenen Zeile schließt sie nur
-  if (!suppressClick) open.value = false
-  suppressClick = false
+  if (!isSwipe) open.value = false
 }
 
 onBeforeUnmount(() => {
-  clearTimeout(suppressTimer)
   clearTimeout(hideTimer)
 })
 </script>
@@ -121,10 +89,7 @@ onBeforeUnmount(() => {
         swipeOffset === null && 'transition-transform duration-200 ease-out motion-reduce:transition-none',
       )"
       :style="offset !== 0 ? { transform: `translateX(${offset}px)` } : undefined"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerEnd"
-      @pointercancel="onPointerEnd"
+      v-on="handlers"
       @click.capture="onClickCapture"
     >
       <slot />

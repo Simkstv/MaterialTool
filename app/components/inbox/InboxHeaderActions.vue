@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { useActionTasks } from '@/composables/useActionTasks'
 import { useNews } from '@/composables/useNews'
 
-const { state: news, reload, open: openNews, close: closeNews } = useNews()
+const { state: news, reload, open: openNews, close: closeNews, dismiss } = useNews()
 
 const isNewsOpen = ref(false)
 watch(isNewsOpen, isOpen => isOpen ? openNews() : closeNews())
@@ -63,12 +63,13 @@ const isTasksOpen = ref(false)
     <InboxDrawer
       v-model:open="isNewsOpen"
       title="Neuigkeiten"
-      description="Was andere in deinem Stamm zuletzt geändert haben."
+      description="Was dich betrifft und was in deinen Aktionen und im Stamm passiert ist."
     >
       <NewsList
         :state="news"
         variant="desktop"
         @retry="reload"
+        @dismiss="dismiss"
         @navigate="isNewsOpen = false"
       />
     </InboxDrawer>

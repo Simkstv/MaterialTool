@@ -38,7 +38,7 @@ public sealed partial class ActionRepository
         await AddToOpenWorkgroupAsync(c, t, orgId, actionId, workgroups, personId, ct);
     }
 
-    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.person.set", new { userId = IdText(personId), lead }, ct);
+    await AuditActionAsync(c, t, actorId, orgId, actionId, "Action.person.set", new { userId = IdText(personId), lead, added = memberships.Count == 0 }, ct);
     return true;
   }, ct);
 

@@ -190,6 +190,9 @@ internal static partial class Smoke
       Equal($"OrganizationAccess.{action}", OrganizationAccessPolicy.AuditAction(method, actions), $"Aktion für {method}");
     Equal("OrganizationAccess.read", OrganizationAccessPolicy.AuditAction("POST", "api/organizations/{organizationId}/news/seen"),
       "Neuigkeiten als gelesen markieren");
+    foreach (var step in new[] { "dismiss", "restore" })
+      Equal("OrganizationAccess.read", OrganizationAccessPolicy.AuditAction("POST", $"api/organizations/{{organizationId}}/news/{step}"),
+        "Neuigkeiten für sich ausblenden");
     Equal("ORGANIZATION_ACCESS_REQUIRED", OrganizationAccessPolicy.RequiredCode, "Fehlercode");
   }
 

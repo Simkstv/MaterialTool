@@ -122,27 +122,59 @@ function createDemoTasks(): ActionTask[] {
 
 function createDemoNews(): Omit<NewsItem, 'isNew'>[] {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+  const entry = (
+    id: string,
+    item: Pick<NewsItem, 'kind' | 'actor' | 'text' | 'subject' | 'createdAt' | 'link'> & Partial<NewsItem>,
+  ): Omit<NewsItem, 'isNew'> => ({ id, sourceIds: [id], scope: 'personal', actionId: null, actionTitle: null, ...item })
+  const inAction = (actionId: string, actionTitle: string) => ({ scope: 'action', actionId, actionTitle } as const)
+  const camp = inAction(ACTIONS.sommerlager.id, ACTIONS.sommerlager.title)
   return [
-    {
-      id: 'demo-1', kind: 'material', actor: 'Lukas', text: 'hat 6 Dinge zur Packliste ergänzt',
-      subject: 'Sommerlager 2027', createdAt: ago(2), link: '/actions/sommerlager-2027?tab=materiallist',
-    },
-    {
-      id: 'demo-2', kind: 'action', actor: 'Miriam', text: 'hat eine Aktion erstellt',
-      subject: 'Leiter-Wochenende', createdAt: ago(24), link: '/actions/leiter-wochenende-2027',
-    },
-    {
-      id: 'demo-3', kind: 'recipe', actor: 'Anna', text: 'hat ein Rezept angelegt',
-      subject: 'Rotes Linsen-Dal', createdAt: ago(3 * 24), link: '/cookbook',
-    },
-    {
-      id: 'demo-4', kind: 'damage', actor: 'Clara', text: 'hat einen Schaden gemeldet',
-      subject: 'Kohte 3', createdAt: ago(5 * 24), link: '/damages',
-    },
-    {
-      id: 'demo-5', kind: 'action', actor: 'Ben', text: 'hat die Aktion angepasst',
-      subject: 'Diözesan-Lager (DiLa)', createdAt: ago(7 * 24), link: '/actions/dioezesan-lager-2027',
-    },
+    entry('demo-1', {
+      kind: 'task', actor: 'Miriam', text: 'hat dir eine Aufgabe gegeben', subject: 'Küchenzelt reservieren',
+      createdAt: ago(0.34), link: '/actions/sommerlager-2027',
+    }),
+    entry('demo-2', {
+      ...camp, kind: 'material', actor: 'Lukas', text: 'hat 6 Dinge zur Packliste ergänzt',
+      subject: 'Heringe, Planen und 4 weitere', createdAt: ago(2), link: '/actions/sommerlager-2027?tab=materiallist',
+    }),
+    entry('demo-3', {
+      kind: 'schedule', actor: '', text: 'Leiter-Wochenende verschoben', subject: 'Jetzt 12.–14. März',
+      createdAt: ago(3), link: '/actions/leiter-wochenende-2027',
+    }),
+    entry('demo-4', {
+      ...camp, kind: 'task', actor: 'Ben', text: 'hat 2 Aufgaben erledigt', subject: 'Bus buchen, Feuerholz',
+      createdAt: ago(5), link: '/actions/sommerlager-2027',
+    }),
+    entry('demo-5', {
+      ...camp, kind: 'team', actor: 'Anna', text: 'ist jetzt dabei', subject: 'Mit Einladungscode',
+      createdAt: ago(24), link: '/actions/sommerlager-2027?tab=teilnehmer',
+    }),
+    entry('demo-6', {
+      ...inAction('leiter-wochenende-2027', 'Leiter-Wochenende'), kind: 'material', actor: 'Lukas',
+      text: 'hat ein Ding zur Packliste ergänzt', subject: 'Beamer', createdAt: ago(26),
+      link: '/actions/leiter-wochenende-2027?tab=materiallist',
+    }),
+    entry('demo-7', {
+      kind: 'damage', actor: 'Clara', text: 'hat einen Schaden gemeldet', subject: 'Kohte 3',
+      createdAt: ago(2.1 * 24), link: '/damages',
+    }),
+    entry('demo-8', {
+      ...inAction('dioezesan-lager-2027', 'Diözesan-Lager (DiLa)'), kind: 'task', actor: 'Ben',
+      text: 'hat eine Aufgabe erledigt', subject: 'Anmeldung abschicken', createdAt: ago(3 * 24),
+      link: '/actions/dioezesan-lager-2027',
+    }),
+    entry('demo-9', {
+      scope: 'organization', kind: 'action', actor: 'Miriam', text: 'hat eine Aktion erstellt',
+      subject: 'Pfingstlager 2027', createdAt: ago(4 * 24), link: '/actions/pfingstlager-2027',
+    }),
+    entry('demo-10', {
+      scope: 'organization', kind: 'recipe', actor: 'Anna', text: 'hat ein Rezept angelegt',
+      subject: 'Rotes Linsen-Dal', createdAt: ago(4 * 24 + 1), link: '/cookbook',
+    }),
+    entry('demo-11', {
+      scope: 'organization', kind: 'recipe', actor: 'Anna', text: 'hat ein Rezept angelegt',
+      subject: 'Stockbrot', createdAt: ago(5 * 24), link: '/cookbook',
+    }),
   ]
 }
 
@@ -153,6 +185,7 @@ function createDemoNews(): Omit<NewsItem, 'isNew'>[] {
 export function useDemoInbox() {
   const tasks = useState<ActionTask[]>('demo-action-tasks', () => import.meta.dev ? createDemoTasks() : [])
   const news = useState('demo-news', () => import.meta.dev ? createDemoNews() : [])
+  const dismissedNews = useState<string[]>('demo-news-dismissed', () => [])
   const newsSeenAt = useState('demo-news-seen-at', () => new Date(Date.now() - 2 * 86_400_000).toISOString())
 
   const newsSource: NewsSource = {
@@ -161,11 +194,17 @@ export function useDemoInbox() {
       return {
         organizationId,
         lastSeenAt,
-        items: news.value.map(item => ({ ...item, isNew: item.createdAt > lastSeenAt })),
+        items: news.value.filter(item => !dismissedNews.value.includes(item.id)).map(item => ({ ...item, isNew: item.createdAt > lastSeenAt })),
       }
     },
     async markSeen() {
       newsSeenAt.value = new Date().toISOString()
+    },
+    async dismiss(_organizationId, ids) {
+      dismissedNews.value = [...dismissedNews.value, ...ids]
+    },
+    async restore(_organizationId, ids) {
+      dismissedNews.value = dismissedNews.value.filter(id => !ids.includes(id))
     },
   }
 

@@ -1,4 +1,5 @@
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { useCurrentUser } from '@/composables/useCurrentUser'
 import { useDemoInbox } from '@/composables/useDemoInbox'
 import { useRealtimeEvents } from '@/composables/useRealtimeEvents'
@@ -33,8 +34,31 @@ export function useNews() {
     () => context.value,
     import.meta.dev && frontendOnly ? useDemoInbox().newsSource : newsApi,
     useScopedFeatureState<string[]>('news-seen', () => []),
+    useScopedFeatureState<string[]>('news-dismissed', () => []),
     (next) => { state.value = next },
   )
+
+  async function restore(sourceIds: string[]) {
+    if (!await session.restore(sourceIds)) toast.error('Das konnte nicht rückgängig gemacht werden.')
+  }
+
+  /** Löscht für die angemeldete Person, mit „Rückgängig“. */
+  async function dismiss(sourceIds: string[], message = 'Eintrag gelöscht') {
+    const startedFor = context.value?.organizationId
+    const result = session.dismiss(sourceIds)
+    const id = toast(message, {
+      action: {
+        label: 'Rückgängig',
+        // Das Löschen muss angekommen sein, sonst überholt es das Zurückholen
+        onClick: () => void result.then((done) => {
+          if (done && context.value?.organizationId === startedFor) void restore(sourceIds)
+        }),
+      },
+    })
+    if (await result) return
+    toast.dismiss(id)
+    toast.error('Das Löschen hat nicht geklappt.')
+  }
 
   let mounted = false
   watch(
@@ -72,5 +96,6 @@ export function useNews() {
     reload: session.load,
     open: session.open,
     close: session.close,
+    dismiss,
   }
 }
