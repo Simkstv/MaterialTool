@@ -62,6 +62,17 @@ public sealed class PlatformContentController(UserRepository users) : Controller
     return Ok(await users.UpdatePlatformBrandingAsync(id, request, ct));
   }
 
+  [HttpPost("api/platform/content/branding/preview")]
+  [RequestSizeLimit(1048576)]
+  public async Task<IActionResult> PreviewBranding([FromBody] BrandingPreviewRequest request, CancellationToken ct)
+  {
+    if (!Actor(out var id)) return Unauthorized();
+    if (string.IsNullOrWhiteSpace(request.Svg)) return BadRequest();
+    return Ok(new { svg = await users.PreviewPlatformBrandingAsync(id, request.Svg, ct) });
+  }
+
+  public sealed record BrandingPreviewRequest(string Svg);
+
   [HttpGet("api/public/branding")]
   [AllowAnonymous]
   public async Task<IActionResult> PublicBranding(CancellationToken ct) =>
