@@ -71,10 +71,12 @@ const { setWorkgroups: setDemoWorkgroups } = useDemoActionWorkgroups()
 const { joinTarget, clearJoinTarget } = useActionJoin()
 onBeforeUnmount(clearJoinTarget)
 
-const demoSeedActions = ref<ActionItem[]>([])
+// Bleibt wie die echte Liste zwischengespeichert, damit beim Zurückkommen sofort Karten da sind
+const demoSeedActions = useState<ActionItem[]>('demo-seed-actions', () => [])
 if (import.meta.dev && frontendOnly) {
-  void import('@/mocks/actions').then(({ MOCK_ACTIONS }) => {
-    demoSeedActions.value = MOCK_ACTIONS
+  // Erst nach dem Aufbau, sonst weicht die Seite vom Stand des Servers ab
+  onMounted(async () => {
+    demoSeedActions.value = (await import('@/mocks/actions')).MOCK_ACTIONS
   })
 }
 const demoCreatedActions = ref<ActionItem[]>([])
@@ -394,6 +396,26 @@ function handleAddInMonth(payload: { year: number, monthIndex: number }) {
   openCreateDialog(payload)
 }
 
+// Mobile hat das Formular keine Sticker, deshalb geht es von der Bestätigung direkt dorthin
+function notifyCreated(actionId: string, message: string) {
+  if (!isMobile.value) {
+    toast.success(message)
+    return
+  }
+  toast.success('Aktion angelegt', {
+    action: { label: 'Sticker kleben', onClick: () => void openCardEditor(actionId) },
+  })
+}
+
+async function openCardEditor(actionId: string) {
+  // Ein aktiver Filter kann die neue Aktion ausblenden
+  if (!filteredAllActions.value.some(action => action.id === actionId)) {
+    resetFilters()
+    await nextTick()
+  }
+  calendarRef.value?.editCard(actionId)
+}
+
 async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
   createFormError.value = ''
   const normalizedStickers = normalizeActionStickersForApi(formPayload.stickers)
@@ -447,7 +469,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       },
     ]
     createModalOpen.value = false
-    toast.success('Aktion im Demo-Modus angelegt')
+    notifyCreated(newId, 'Aktion im Demo-Modus angelegt')
     return
   }
 
@@ -466,7 +488,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
       color: result.data.color,
       hasContent: result.data.hasContent,
     })
-    toast.success(`„${result.data.title}“ wurde angelegt`)
+    notifyCreated(result.data.id, `„${result.data.title}“ wurde angelegt`)
   }
   else if (result.status === 'error') {
     createFormError.value = result.error
@@ -494,13 +516,6 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     </template>
 
     <template #tab-actions>
-      <FilterMenu
-        :groups="actionFilterGroups"
-        shortcut="f"
-        @toggle="handleActionFilterToggle"
-        @reset="resetFilters"
-      />
-
       <SearchInput
         v-model="searchQuery"
         placeholder="Aktion suchen …"
@@ -510,8 +525,16 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
         input-class="md:h-8 md:rounded-lg"
       />
 
+      <FilterMenu
+        :groups="actionFilterGroups"
+        shortcut="f"
+        @toggle="handleActionFilterToggle"
+        @reset="resetFilters"
+      />
+
       <Button
         size="sm"
+        class="ml-auto"
         @click="openCreateDialog()"
       >
         <Plus class="size-4" />
@@ -522,7 +545,7 @@ async function handleCreateSubmit(formPayload: ActionFormSubmitPayload) {
     <!-- Scrollable content area on desktop (keeps scrollbar along edge, aligned with header) -->
     <div
       ref="scrollAreaRef"
-      class="md:-mr-4 md:-mb-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:pr-4 md:scrollbar-subtle"
+      class="md:-mx-4 md:-mb-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:px-4 md:scrollbar-subtle"
     >
       <div
         v-if="isLiveLoading"

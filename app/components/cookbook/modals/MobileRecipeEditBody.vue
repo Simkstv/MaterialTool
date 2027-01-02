@@ -6,8 +6,8 @@ import {
   ImagePlus,
   Plus,
   Trash2,
-  X,
 } from '@lucide/vue'
+import MobileModalHeader from '@/components/common/MobileModalHeader.vue'
 import DraggableRowList from '@/components/common/DraggableRowList.vue'
 import FloatingToolbar from '@/components/common/FloatingToolbar.vue'
 import MobileAddRowButton from '@/components/common/MobileAddRowButton.vue'
@@ -198,35 +198,13 @@ function addStepRow() {
 
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col bg-background md:hidden">
-    <!-- MobileModalHeader (× links, Titel, Speichern rechts — ohne Subline) -->
-    <header class="flex h-16 shrink-0 items-center justify-between gap-2 bg-background pr-4 pl-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
-      <div class="flex min-w-0 items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          class="size-10 shrink-0 rounded-xl"
-          aria-label="Schließen"
-          :disabled="props.loading"
-          @click="emit('close')"
-        >
-          <X class="size-5" />
-        </Button>
-
-        <h2 class="truncate text-lg font-semibold leading-6 text-foreground">
-          {{ props.title }}
-        </h2>
-      </div>
-
-      <Button
-        type="button"
-        class="h-10 shrink-0 rounded-xl px-4 text-sm font-medium"
-        :disabled="!props.valid || props.loading"
-        @click="emit('save')"
-      >
-        {{ props.loading ? 'Speichert…' : 'Speichern' }}
-      </Button>
-    </header>
+    <MobileModalHeader
+      :title="props.title"
+      :loading="props.loading"
+      :disabled="!props.valid"
+      @close="emit('close')"
+      @save="emit('save')"
+    />
 
     <!-- Scrollable body -->
     <div

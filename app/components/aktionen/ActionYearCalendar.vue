@@ -2,22 +2,18 @@
 import { berlinCalendarDate } from '@/lib/format'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
-import { ExternalLink, KeyRound, Plus, Sticker, X } from '@lucide/vue'
+import { Plus } from '@lucide/vue'
 
-import ActionCard from '@/components/aktionen/ActionCard.vue'
+import ActionCalendarCard from '@/components/aktionen/ActionCalendarCard.vue'
 import ActionEmptyMonth from '@/components/aktionen/ActionEmptyMonth.vue'
+import ActionMonthWindow from '@/components/aktionen/ActionMonthWindow.vue'
+import ActionStack from '@/components/aktionen/ActionStack.vue'
 import ActionStickerModal from '@/components/aktionen/ActionStickerModal.vue'
 import ActionYearHeading from '@/components/aktionen/ActionYearHeading.vue'
-import MobileActionCard from '@/components/aktionen/MobileActionCard.vue'
+import MobileModal from '@/components/common/MobileModal.vue'
 import { useActionJoin } from '@/composables/useActionJoin'
-import { useLongPress } from '@/composables/useLongPress'
+import { useOpenActionMonth } from '@/composables/useOpenActionMonth'
 import { Button } from '@/components/ui/button'
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu'
 import type { ActionColorKey, ActionIconKey } from '@/lib/actionAppearance'
 import {
   GERMAN_MONTHS,
@@ -26,6 +22,7 @@ import {
   getFlatMonthIndexes,
   type ActionItem,
 } from '@/lib/actionsData'
+import { orderStackActions } from '@/lib/actionStack'
 import type { ActionSticker } from '@/lib/actionStickers'
 import { cn } from '@/lib/utils'
 
@@ -37,8 +34,8 @@ interface CalendarMonthCell {
   isCurrent: boolean
   /** Mobil: niedrige Fläche, weil die ganze Reihe leer ist */
   isFlat: boolean
+  /** Nächste Aktion zuerst, vergangene zuletzt */
   actions: ActionItem[]
-  stackPreview: ActionItem[]
 }
 
 interface CalendarYearGroup {
@@ -89,15 +86,7 @@ function openStickerModal(action: ActionItem, origin: HTMLElement | null = null)
   stickerModalOpen.value = true
 }
 
-// Mobile: Gedrückthalten öffnet direkt die Kartengestaltung statt eines Kontextmenüs
 const isMobile = useMediaQuery('(max-width: 767px)')
-const cardComponent = computed(() => isMobile.value ? MobileActionCard : ActionCard)
-const { longPressHandlers } = useLongPress<ActionItem>({
-  enabled: isMobile,
-  onLongPress: (action, element) => {
-    if (action.canAccess !== false) openStickerModal(action, element)
-  },
-})
 
 /** Mobil stehen Treffer einzeln nebeneinander statt im Monatsraster */
 const showHitsOnly = computed(() => isMobile.value && props.filtered === true)
@@ -141,6 +130,7 @@ const yearGroups = computed<CalendarYearGroup[]>(() => {
   }
 
   const today = berlinCalendarDate()
+  const todayIso = today.toISOString().slice(0, 10)
   const currentYear = today.getUTCFullYear()
   const currentMonthIndex = today.getUTCMonth()
 
@@ -150,8 +140,7 @@ const yearGroups = computed<CalendarYearGroup[]>(() => {
     )
     const months = GERMAN_MONTHS.map((fullName, monthIndex) => {
       const key = `${year}-${monthIndex}`
-      const items = (byKey.get(key) ?? []).slice().sort((a, b) => a.startDate.localeCompare(b.startDate))
-      const stackPreview = items.slice(0, 3)
+      const items = orderStackActions(byKey.get(key) ?? [], todayIso)
       return {
         key,
         year,
@@ -160,7 +149,6 @@ const yearGroups = computed<CalendarYearGroup[]>(() => {
         isCurrent: year === currentYear && monthIndex === currentMonthIndex,
         isFlat: flatMonths.has(monthIndex),
         actions: items,
-        stackPreview,
       }
     })
     return { year, months }
@@ -184,41 +172,23 @@ const monthLookup = computed(() => {
   return map
 })
 
-const openMonthKey = useState<string | null>('action-calendar-open-month-key', () => null)
+const openMonthKey = useOpenActionMonth()
 const accessible = useOrganizationAccessible()
 const openMonth = computed<CalendarMonthCell | null>(() => {
   if (!openMonthKey.value) return null
   return monthLookup.value.get(openMonthKey.value) ?? null
 })
-// Mobil: je 16 px Rand außen und in der Karte
-const MOBILE_OVERLAY_INSET = 64
-const MOBILE_OVERLAY_GAP = 12
-const isFlying = ref(false)
-const isClosing = ref(false)
-const isReadyToShow = ref(openMonthKey.value !== null)
-const isHeaderVisible = ref(openMonthKey.value !== null)
-const openCardWidth = useState<number | null>('action-calendar-open-card-width', () => null)
-const panelAnchorStyle = useState<Record<string, string>>('action-calendar-panel-anchor-style', () => ({}))
+/** Schon beim Aufbau offen: Man kommt gerade aus einer Aktion zurück */
+const isRestored = ref(openMonthKey.value !== null)
 
 const yearGroupRefs = new Map<number, HTMLElement>()
-const yearGridRefs = new Map<number, HTMLElement>()
 const monthRefs = new Map<string, HTMLElement>()
-const stackRefs = new Map<string, HTMLElement>()
-const stackLayerRefs = new Map<string, HTMLElement>()
-const overlayShellRef = ref<HTMLElement | null>(null)
-const overlayHeaderRef = ref<HTMLElement | null>(null)
-const dialogCardRefs = new Map<string, HTMLElement>()
-let flightTimer: ReturnType<typeof setTimeout> | null = null
-let headerTimer: ReturnType<typeof setTimeout> | null = null
+const stackRefs = new Map<string, InstanceType<typeof ActionStack>>()
+const monthWindowRef = ref<InstanceType<typeof ActionMonthWindow> | null>(null)
 
 function setYearGroupRef(year: number, el: unknown) {
   if (el instanceof HTMLElement) yearGroupRefs.set(year, el)
   else yearGroupRefs.delete(year)
-}
-
-function setYearGridRef(year: number, el: unknown) {
-  if (el instanceof HTMLElement) yearGridRefs.set(year, el)
-  else yearGridRefs.delete(year)
 }
 
 function setMonthRef(monthKey: string, el: unknown) {
@@ -227,301 +197,39 @@ function setMonthRef(monthKey: string, el: unknown) {
 }
 
 function setStackRef(monthKey: string, el: unknown) {
-  if (el instanceof HTMLElement) stackRefs.set(monthKey, el)
+  if (el) stackRefs.set(monthKey, el as InstanceType<typeof ActionStack>)
   else stackRefs.delete(monthKey)
 }
 
-function setStackLayerRef(monthKey: string, layerIdx: number, el: unknown) {
-  const key = `${monthKey}-${layerIdx}`
-  if (el instanceof HTMLElement) stackLayerRefs.set(key, el)
-  else stackLayerRefs.delete(key)
-}
-
-function setDialogCardRef(actionId: string, el: unknown) {
-  if (el instanceof HTMLElement) dialogCardRefs.set(actionId, el)
-  else dialogCardRefs.delete(actionId)
-}
-
-function getStackLayerTransform(idx: number, total: number): { dx: number, dy: number, rot: number } {
-  if (idx === 0) return { dx: 0, dy: 0, rot: 0 }
-  if (idx === 1) return total >= 3 ? { dx: -2, dy: 0, rot: -3 } : { dx: 2, dy: 0, rot: 3 }
-  return { dx: 2, dy: 0, rot: 3 }
-}
-
-function getLayerOrigin(monthKey: string, idx: number, total: number, fallbackRect: DOMRect) {
-  const clampedIdx = Math.min(idx, 2)
-  const layerEl = stackLayerRefs.get(`${monthKey}-${clampedIdx}`)
-  const rect = layerEl?.getBoundingClientRect() ?? fallbackRect
-  const offset = getStackLayerTransform(clampedIdx, Math.min(total, 3))
-  // offsetWidth, weil das Rechteck gedrehter Karten breiter ist als die Karte
-  return { rect, rot: offset.rot, width: layerEl?.offsetWidth ?? fallbackRect.width }
-}
-
-function getShellFlipTransform(fromRect: DOMRect, toRect: DOMRect): string {
-  const dx = (fromRect.left + fromRect.width / 2) - (toRect.left + toRect.width / 2)
-  const dy = (fromRect.top + fromRect.height / 2) - (toRect.top + toRect.height / 2)
-  const sx = toRect.width > 0 ? fromRect.width / toRect.width : 0.4
-  const sy = toRect.height > 0 ? fromRect.height / toRect.height : 0.4
-  return `translate3d(${dx}px, ${dy}px, 0) scale(${sx}, ${sy})`
-}
-
-function clearFlightTimer() {
-  if (flightTimer) {
-    clearTimeout(flightTimer)
-    flightTimer = null
-  }
-  if (headerTimer) {
-    clearTimeout(headerTimer)
-    headerTimer = null
-  }
-}
-
-function finalizeClose() {
-  clearFlightTimer()
-  isFlying.value = false
-  isClosing.value = false
-  isReadyToShow.value = false
-  isHeaderVisible.value = false
-  openCardWidth.value = null
-  panelAnchorStyle.value = {}
-  openMonthKey.value = null
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
-/** Kartenbreite in der Monatsübersicht: am Desktop wie im Raster, mobil passen zwei nebeneinander. */
-function measureOpenCardWidth(monthKey: string): number | null {
-  if (isMobile.value) {
-    return Math.floor((window.innerWidth - MOBILE_OVERLAY_INSET - MOBILE_OVERLAY_GAP) / 2)
-  }
-  const originEl = stackRefs.get(monthKey)
-  // offsetWidth, damit die Drehung die gemessene Breite nicht vergrößert
-  const width = (stackLayerRefs.get(`${monthKey}-0`) ?? originEl)?.offsetWidth ?? 0
-  return width > 0 ? width : null
-}
-
-function computePanelAnchor(year: number): Record<string, string> {
-  if (isMobile.value) return { width: 'calc(100vw - 2rem)' }
-  const gridRect = yearGridRefs.get(year)?.getBoundingClientRect() ?? null
-  const panelStyle: Record<string, string> = openCardWidth.value
-    ? { width: `${openCardWidth.value * 2 + 16 + 48}px`, maxWidth: 'calc(100vw - 3rem)' }
-    : {}
-  if (!gridRect) return panelStyle
-  return { ...panelStyle, left: `${Math.round(gridRect.left + gridRect.width / 2)}px` }
-}
-
-function applyRestoredOverlayLayout(monthKey: string) {
-  const cell = monthLookup.value.get(monthKey)
-  if (!cell) return
-  openCardWidth.value = measureOpenCardWidth(monthKey)
-  panelAnchorStyle.value = computePanelAnchor(cell.year)
-}
-
-function openMonthOverlay(monthKey: string) {
-  const cell = monthLookup.value.get(monthKey)
-  if (!cell) return
+function openMonthOverlay(cell: CalendarMonthCell) {
   activeYear.value = cell.year
-  isClosing.value = false
-
-  const originRect = stackRefs.get(monthKey)?.getBoundingClientRect() ?? null
-  openCardWidth.value = measureOpenCardWidth(monthKey)
-  panelAnchorStyle.value = computePanelAnchor(cell.year)
-
-  openMonthKey.value = monthKey
-
-  if (!originRect || prefersReducedMotion()) {
-    isReadyToShow.value = true
-    isHeaderVisible.value = true
-    return
-  }
-
-  clearFlightTimer()
-  isFlying.value = true
-  isReadyToShow.value = false
-  isHeaderVisible.value = false
-
-  nextTick(() => {
-    const targets = cell.actions
-      .map((action, idx) => ({ el: dialogCardRefs.get(action.id), idx }))
-      .filter((entry): entry is { el: HTMLElement, idx: number } => Boolean(entry.el))
-
-    const shell = overlayShellRef.value
-    const header = overlayHeaderRef.value
-    const monthOriginRect = monthRefs.get(monthKey)?.getBoundingClientRect() ?? originRect
-    if (shell) {
-      const shellTargetRect = shell.getBoundingClientRect()
-      shell.style.transition = 'none'
-      shell.style.transformOrigin = 'center center'
-      shell.style.willChange = 'transform, box-shadow'
-      shell.style.opacity = '1'
-      shell.style.boxShadow = '0 0 0 0 rgba(0, 0, 0, 0)'
-      shell.style.transform = getShellFlipTransform(monthOriginRect, shellTargetRect)
-    }
-    if (header) {
-      const headerTargetRect = header.getBoundingClientRect()
-      const hdx = monthOriginRect.left - headerTargetRect.left + 14
-      const hdy = monthOriginRect.top - headerTargetRect.top + 14
-      header.style.transition = 'none'
-      header.style.transformOrigin = 'left top'
-      header.style.willChange = 'transform, opacity'
-      header.style.opacity = '0'
-      header.style.transform = `translate3d(${hdx}px, ${hdy}px, 0) scale(0.92)`
-    }
-
-    if (targets.length === 0) {
-      isReadyToShow.value = true
-      isHeaderVisible.value = true
-      isFlying.value = false
-      return
-    }
-
-    // Invert: start each card at the size & rotation of its stack layer
-    for (const { el, idx } of targets) {
-      const rect = el.getBoundingClientRect()
-      const { rect: targetRect, rot, width } = getLayerOrigin(monthKey, idx, cell.actions.length, originRect)
-      const dx = (targetRect.left + targetRect.width / 2) - (rect.left + rect.width / 2)
-      const dy = (targetRect.top + targetRect.height / 2) - (rect.top + rect.height / 2)
-
-      el.style.transition = 'none'
-      el.style.position = 'relative'
-      el.style.zIndex = String(targets.length - idx)
-      el.style.transformOrigin = 'center center'
-      el.style.willChange = 'transform'
-      el.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot}deg) scale(${width / el.offsetWidth})`
-    }
-
-    // Play: reveal inverted elements first with zero flash, then animate together on one curve
-    isReadyToShow.value = true
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (shell) {
-          shell.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 380ms ease-out'
-          shell.style.opacity = '1'
-          shell.style.boxShadow = ''
-          shell.style.transform = 'translate3d(0px, 0px, 0) scale(1, 1)'
-        }
-        if (header) {
-          header.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease-out 100ms'
-          header.style.opacity = '1'
-          header.style.transform = 'translate3d(0px, 0px, 0) scale(1)'
-        }
-
-        isHeaderVisible.value = true
-
-        for (const { el, idx } of targets) {
-          const delay = Math.min(idx * 25, 100)
-          el.style.transition = `transform 380ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`
-          el.style.transform = 'translate3d(0px, 0px, 0) rotate(0deg) scale(1)'
-        }
-
-        const totalMs = 380 + Math.min((targets.length - 1) * 25, 100) + 30
-        flightTimer = setTimeout(() => {
-          if (shell) {
-            shell.style.transition = ''
-            shell.style.willChange = ''
-            shell.style.transform = ''
-            shell.style.opacity = ''
-            shell.style.boxShadow = ''
-          }
-          if (header) {
-            header.style.transition = ''
-            header.style.willChange = ''
-            header.style.transform = ''
-            header.style.opacity = ''
-          }
-          for (const { el } of targets) {
-            el.style.transition = ''
-            el.style.willChange = ''
-            el.style.transform = ''
-          }
-          isFlying.value = false
-          flightTimer = null
-        }, totalMs)
-      })
-    })
-  })
+  isRestored.value = false
+  openMonthKey.value = cell.key
 }
 
-function closeMonthOverlay(immediate = false) {
+function finishClose() {
   const key = openMonthKey.value
-  if (!key) return
-
-  if (immediate || prefersReducedMotion()) {
-    finalizeClose()
-    return
-  }
-
-  if (isClosing.value) return
-
-  const originRect = stackRefs.get(key)?.getBoundingClientRect() ?? null
-  const cell = monthLookup.value.get(key)
-  if (!originRect || !cell) {
-    finalizeClose()
-    return
-  }
-
-  const targets = cell.actions
-    .map((action, idx) => ({ el: dialogCardRefs.get(action.id), idx }))
-    .filter((entry): entry is { el: HTMLElement, idx: number } => Boolean(entry.el))
-
-  if (targets.length === 0) {
-    finalizeClose()
-    return
-  }
-
-  clearFlightTimer()
-  isClosing.value = true
-  isHeaderVisible.value = false
-  isFlying.value = true
-
-  const shell = overlayShellRef.value
-  const header = overlayHeaderRef.value
-  const monthOriginRect = monthRefs.get(key)?.getBoundingClientRect() ?? originRect
-  if (shell) {
-    const shellCurrentRect = shell.getBoundingClientRect()
-    shell.style.willChange = 'transform, box-shadow'
-    shell.style.transformOrigin = 'center center'
-    shell.style.transition = 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 260ms ease-in'
-    shell.style.opacity = '1'
-    shell.style.boxShadow = '0 0 0 0 rgba(0, 0, 0, 0)'
-    shell.style.transform = getShellFlipTransform(monthOriginRect, shellCurrentRect)
-  }
-  if (header) {
-    const headerCurrentRect = header.getBoundingClientRect()
-    const hdx = monthOriginRect.left - headerCurrentRect.left + 14
-    const hdy = monthOriginRect.top - headerCurrentRect.top + 14
-    header.style.transformOrigin = 'left top'
-    header.style.willChange = 'transform, opacity'
-    header.style.transition = 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1), opacity 180ms ease-in'
-    header.style.opacity = '0'
-    header.style.transform = `translate3d(${hdx}px, ${hdy}px, 0) scale(0.92)`
-  }
-
-  // Slide each card back onto its stack layer on the same curve
-  for (const { el, idx } of targets) {
-    const rect = el.getBoundingClientRect()
-    const { rect: targetRect, rot, width } = getLayerOrigin(key, idx, cell.actions.length, originRect)
-    const dx = (targetRect.left + targetRect.width / 2) - (rect.left + rect.width / 2)
-    const dy = (targetRect.top + targetRect.height / 2) - (rect.top + rect.height / 2)
-    const delay = Math.min((targets.length - 1 - idx) * 20, 80)
-
-    el.style.position = 'relative'
-    el.style.zIndex = String(targets.length - idx)
-    el.style.willChange = 'transform'
-    el.style.transformOrigin = 'center center'
-    el.style.transition = `transform 300ms cubic-bezier(0.4, 0, 0.2, 1) ${delay}ms`
-    el.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot}deg) scale(${width / el.offsetWidth})`
-  }
-
-  const totalMs = 300 + Math.min((targets.length - 1) * 20, 80) + 20
-  flightTimer = setTimeout(() => {
-    finalizeClose()
-  }, totalMs)
+  openMonthKey.value = null
+  if (key) nextTick(() => stackRefs.get(key)?.focus())
 }
+
+/** Am Desktop klappt das Fenster erst in den Stapel zurück, mobil gleitet das Sheet von selbst hinaus */
+function closeMonthOverlay() {
+  if (monthWindowRef.value) monthWindowRef.value.close()
+  else openMonthKey.value = null
+}
+
+const monthSheetOpen = computed({
+  get: () => isMobile.value && accessible.value && openMonth.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) openMonthKey.value = null
+  },
+})
+// Der Inhalt bleibt stehen, während das Sheet hinausgleitet
+const sheetMonth = shallowRef<CalendarMonthCell | null>(null)
+watch(openMonth, (month) => {
+  if (month) sheetMonth.value = month
+}, { immediate: true })
 
 function scrollToYear(year: number, behavior: ScrollBehavior = 'instant') {
   const target = yearGroupRefs.get(year)
@@ -586,7 +294,13 @@ watch(() => props.actions.length, (count, previous) => {
   nextTick(() => scrollToInitialPosition(activeYear.value, 'instant'))
 })
 
-defineExpose({ scrollToYear, scrollToMonth, scrollToInitialPosition })
+/** Öffnet „Card gestalten“ für eine Aktion, z. B. direkt nach dem Anlegen */
+function editCard(actionId: string) {
+  const action = props.actions.find(item => item.id === actionId)
+  if (action && action.canAccess !== false) openStickerModal(action)
+}
+
+defineExpose({ editCard, scrollToYear, scrollToMonth, scrollToInitialPosition })
 
 let stickerModalWasOpen = false
 watch(stickerModalOpen, (isOpen) => {
@@ -594,11 +308,11 @@ watch(stickerModalOpen, (isOpen) => {
 }, { flush: 'post' })
 
 function handleKeydown(event: KeyboardEvent) {
-  // Die Zurück-Geste löst Escape aus und soll mobil nur die Kartengestaltung schließen
-  if (isMobile.value && stickerModalWasOpen) return
+  // Escape (mobil auch die Zurück-Geste) schließt zuerst nur die Kartengestaltung
+  if (stickerModalWasOpen) return
   if (event.key !== 'Escape') return
   selectedEmptyMonthKey.value = null
-  if (openMonthKey.value !== null) closeMonthOverlay()
+  if (monthWindowRef.value) closeMonthOverlay()
 }
 
 onMounted(() => {
@@ -610,7 +324,7 @@ onMounted(() => {
       if (openMonthKey.value !== null) {
         const cell = monthLookup.value.get(openMonthKey.value)
         if (!cell || cell.actions.length <= 1) {
-          finalizeClose()
+          openMonthKey.value = null
           if (!props.skipInitialScroll) {
             scrollToInitialPosition(activeYear.value, 'instant')
           }
@@ -618,9 +332,6 @@ onMounted(() => {
         else {
           if (!props.skipInitialScroll) {
             scrollToMonth(cell.year, cell.monthIndex, 'instant')
-          }
-          if (!openCardWidth.value || Object.keys(panelAnchorStyle.value).length === 0) {
-            applyRestoredOverlayLayout(openMonthKey.value)
           }
         }
       }
@@ -635,15 +346,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('pointerdown', handlePointerDown)
-  clearFlightTimer()
 })
-
-function getStackLayerClass(index: number, total: number): string {
-  // Ordered front (index 0) to back (index 2)
-  if (index === 0) return 'z-30'
-  if (index === 1) return total >= 3 ? 'z-20 -translate-x-0.5 -rotate-3' : 'z-20 translate-x-0.5 rotate-3'
-  return 'z-10 translate-x-0.5 rotate-3'
-}
 </script>
 
 <template>
@@ -675,12 +378,11 @@ function getStackLayerClass(index: number, total: number): string {
             <h3 class="text-[13px] font-medium leading-[18px] text-muted-foreground">
               {{ cell.fullName }}
             </h3>
-            <div
-              class="aspect-[1.68/1] w-full select-none"
-              v-on="longPressHandlers(action)"
-            >
-              <MobileActionCard :action="action" />
-            </div>
+            <ActionCalendarCard
+              :action="action"
+              @open="openActionDetail"
+              @design="openStickerModal"
+            />
           </section>
         </template>
       </div>
@@ -688,7 +390,6 @@ function getStackLayerClass(index: number, total: number): string {
       <!-- Monatsraster: mobil 2 Spalten, am Desktop 4 -->
       <div
         v-else
-        :ref="(el) => setYearGridRef(group.year, el)"
         class="isolate grid grid-cols-2 gap-x-3 gap-y-3.5 md:gap-x-4 md:gap-y-5 lg:grid-cols-4"
       >
         <section
@@ -696,41 +397,22 @@ function getStackLayerClass(index: number, total: number): string {
           :key="cell.key"
           :ref="(el) => setMonthRef(cell.key, el)"
           :aria-current="cell.isCurrent ? 'date' : undefined"
-          :class="cn(
-            'group/month flex min-w-0 scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+3.25rem)] flex-col gap-2 md:scroll-mt-16',
-            openMonthKey === cell.key && 'invisible',
-          )"
+          class="group/month flex min-w-0 scroll-mt-[calc(var(--page-header-content-offset,3.0625rem)+3.25rem)] flex-col gap-2 md:scroll-mt-16"
         >
-          <div
-            :class="cn(
-              'flex items-center justify-between gap-2 text-[13px] leading-[18px] transition-opacity duration-200 md:text-sm md:leading-5',
-              openMonthKey === cell.key ? 'opacity-0' : 'opacity-100',
-            )"
-          >
-            <div class="flex min-w-0 items-center gap-1.5 md:gap-2">
-              <span
-                v-if="cell.isCurrent"
-                aria-hidden="true"
-                class="size-1.5 shrink-0 rounded-full bg-primary"
-              />
-              <h3
-                :class="cn(
-                  'truncate font-medium',
-                  cell.isCurrent ? 'text-foreground' : 'text-muted-foreground',
-                )"
-              >
-                {{ cell.fullName }}
-              </h3>
-            </div>
-
-            <button
-              v-if="cell.actions.length > 1"
-              type="button"
-              class="shrink-0 rounded-sm text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              @click="openMonthOverlay(cell.key)"
+          <div class="flex min-w-0 items-center gap-1.5 text-[13px] leading-[18px] md:gap-2 md:text-sm md:leading-5">
+            <span
+              v-if="cell.isCurrent"
+              aria-hidden="true"
+              class="size-1.5 shrink-0 rounded-full bg-primary"
+            />
+            <h3
+              :class="cn(
+                'truncate font-medium',
+                cell.isCurrent ? 'text-foreground' : 'text-muted-foreground',
+              )"
             >
-              {{ cell.actions.length }} Aktionen
-            </button>
+              {{ cell.fullName }}
+            </h3>
           </div>
 
           <ActionEmptyMonth
@@ -743,182 +425,79 @@ function getStackLayerClass(index: number, total: number): string {
             @plan="planMonth(cell.year, cell.monthIndex)"
           />
 
-          <!-- Single Action: flat straight compact B1 card with right-click context menu -->
-          <div
+          <ActionCalendarCard
             v-else-if="cell.actions.length === 1"
-            class="flex items-start"
-          >
-            <ContextMenu>
-              <ContextMenuTrigger as-child :disabled="isMobile">
-                <div
-                  class="aspect-[1.68/1] w-full max-md:select-none"
-                  v-on="longPressHandlers(cell.actions[0]!)"
-                >
-                  <component
-                    :is="cardComponent"
-                    :action="cell.actions[0]!"
-                    size="compact"
-                  />
-                </div>
-              </ContextMenuTrigger>
-              <ContextMenuContent class="w-48">
-                <ContextMenuItem @select="openActionDetail(cell.actions[0]!)">
-                  <component :is="cell.actions[0]!.canAccess === false ? KeyRound : ExternalLink" class="size-4" />
-                  {{ cell.actions[0]!.canAccess === false ? 'Mit Code beitreten' : 'Aktion öffnen' }}
-                </ContextMenuItem>
-                <ContextMenuItem v-if="cell.actions[0]!.canAccess !== false" @select="openStickerModal(cell.actions[0]!)">
-                  <Sticker class="size-4" />
-                  Card gestalten
-                </ContextMenuItem>
-              </ContextMenuContent>
-            </ContextMenu>
-          </div>
+            :action="cell.actions[0]!"
+            @open="openActionDetail"
+            @design="openStickerModal"
+          />
 
-          <!-- Multiple Actions: clean capped 3-card stack -->
-          <button
+          <ActionStack
             v-else
             :ref="(el) => setStackRef(cell.key, el)"
-            type="button"
-            class="group/stack relative flex cursor-pointer items-start rounded-md text-left md:rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            :aria-label="`${cell.fullName} ${cell.year}: ${cell.actions.length} Aktionen anzeigen`"
-            @click="openMonthOverlay(cell.key)"
-          >
-            <div class="relative aspect-[1.68/1] w-full" inert>
-              <div
-                v-for="(item, idx) in cell.stackPreview"
-                :key="item.id"
-                :ref="(el) => setStackLayerRef(cell.key, idx, el)"
-                :class="cn(
-                  'pointer-events-none absolute inset-0 rounded-md bg-background transition-[transform,box-shadow] duration-250 ease-out md:rounded-xl md:ring-1 md:ring-background',
-                  getStackLayerClass(idx, cell.stackPreview.length),
-                  !isClosing && openMonthKey === null && idx === 0 && 'md:group-hover/stack:shadow-[0_10px_22px_-10px_rgb(0_0_0/18%)]',
-                  !isClosing && openMonthKey === null && idx === 1 && 'md:group-hover/stack:-translate-x-4 md:group-hover/stack:-translate-y-2.5 md:group-hover/stack:-rotate-[7deg] md:group-hover/stack:shadow-[0_10px_20px_-10px_rgb(0_0_0/16%)]',
-                  !isClosing && openMonthKey === null && idx === 2 && 'md:group-hover/stack:translate-x-4 md:group-hover/stack:-translate-y-2 md:group-hover/stack:rotate-[8deg] md:group-hover/stack:shadow-[0_10px_20px_-10px_rgb(0_0_0/16%)]',
-                )"
-              >
-                <component
-                  :is="cardComponent"
-                  :action="item"
-                  size="compact"
-                  disable-transition
-                  :enable-tilt="false"
-                />
-              </div>
-            </div>
-          </button>
+            :actions="cell.actions"
+            :label="`${cell.fullName} ${cell.year}`"
+            :hidden="openMonthKey === cell.key && !isMobile"
+            @open-stack="openMonthOverlay(cell)"
+            @open-action="openActionDetail"
+          />
         </section>
       </div>
     </div>
 
-    <!-- Open Overlay with Expanding Modal Shell + Flying Cards -->
+    <!-- Aufgeklappter Monat: am Desktop wächst das Fenster aus dem Stapel, mobil ein Sheet von unten -->
     <Teleport to="body">
-      <div
-        v-if="openMonth"
+      <ActionMonthWindow
+        v-if="openMonth && !isMobile"
         v-show="accessible"
-        :class="cn(
-          'fixed inset-0 z-50 flex items-center justify-center p-4 transition-colors duration-300 md:p-6',
-          isClosing ? 'bg-black/0' : 'bg-black/60',
-        )"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="`Aktionen im ${openMonth.fullName} ${openMonth.year}`"
-        @click.self="closeMonthOverlay()"
+        :key="openMonth.key"
+        ref="monthWindowRef"
+        :month-name="openMonth.fullName"
+        :year="openMonth.year"
+        :actions="openMonth.actions"
+        :get-origin="() => stackRefs.get(openMonth!.key)?.getOrigin() ?? null"
+        :skip-open-animation="isRestored"
+        @add="emit('add-in-month', { year: openMonth.year, monthIndex: openMonth.monthIndex })"
+        @closed="finishClose"
       >
-        <div
-          :style="panelAnchorStyle"
-          :class="cn(
-            'relative flex max-h-[85vh] w-[calc(100%-3rem)] flex-col gap-5 p-4 md:fixed md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:p-6',
-            !isReadyToShow && 'invisible',
-          )"
-        >
-          <!-- Expanding white modal shell behind the flying cards -->
-          <div
-            ref="overlayShellRef"
-            class="pointer-events-none absolute inset-0 rounded-3xl border border-border bg-background shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
-            aria-hidden="true"
+        <template #default="{ action }">
+          <ActionCalendarCard
+            :action="action"
+            @open="openActionDetail"
+            @design="openStickerModal"
           />
-
-          <!-- Modal header (moves smoothly with the expanding shell without stretching) -->
-          <div
-            ref="overlayHeaderRef"
-            class="relative z-10 flex flex-wrap items-center justify-between gap-4"
-          >
-            <div class="flex min-w-0 items-center gap-2.5">
-              <h2 class="truncate text-xl font-semibold tracking-tight text-foreground">
-                {{ openMonth.fullName }} {{ openMonth.year }}
-              </h2>
-              <span class="inline-flex shrink-0 items-center rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                {{ openMonth.actions.length }} {{ openMonth.actions.length === 1 ? 'Aktion' : 'Aktionen' }}
-              </span>
-            </div>
-
-            <div class="flex shrink-0 items-center gap-2">
-              <Button
-                size="sm"
-                @click="emit('add-in-month', { year: openMonth.year, monthIndex: openMonth.monthIndex })"
-              >
-                <Plus class="size-4" />
-                Aktion im {{ openMonth.fullName }}
-              </Button>
-              <button
-                type="button"
-                class="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="Monatsübersicht schließen"
-                @click="closeMonthOverlay()"
-              >
-                <X class="size-4" />
-              </button>
-            </div>
-          </div>
-
-          <!-- Cards glide out of the month stack -->
-          <div
-            :class="cn(
-              'relative z-10 -m-2 flex min-h-0 flex-wrap justify-center gap-3 p-2 md:gap-4',
-              isFlying || openMonth.actions.length <= 4
-                ? 'overflow-visible'
-                : 'overflow-y-auto scrollbar-subtle',
-            )"
-          >
-            <div
-              v-for="(action, idx) in openMonth.actions"
-              :key="action.id"
-              :ref="(el) => setDialogCardRef(action.id, el)"
-              :style="{
-                zIndex: openMonth.actions.length - idx,
-                width: openCardWidth ? `${openCardWidth}px` : undefined,
-              }"
-              class="relative flex aspect-[1.68/1] w-full max-w-full flex-col rounded-md bg-background md:rounded-xl"
-            >
-              <ContextMenu>
-                <ContextMenuTrigger as-child :disabled="isMobile">
-                  <div
-                    class="h-full w-full max-md:select-none"
-                    v-on="longPressHandlers(action)"
-                  >
-                    <component
-                      :is="cardComponent"
-                      :action="action"
-                      size="compact"
-                    />
-                  </div>
-                </ContextMenuTrigger>
-                <ContextMenuContent class="w-48">
-                  <ContextMenuItem @select="openActionDetail(action)">
-                    <component :is="action.canAccess === false ? KeyRound : ExternalLink" class="size-4" />
-                    {{ action.canAccess === false ? 'Mit Code beitreten' : 'Aktion öffnen' }}
-                  </ContextMenuItem>
-                  <ContextMenuItem v-if="action.canAccess !== false" @select="openStickerModal(action)">
-                    <Sticker class="size-4" />
-                    Card gestalten
-                  </ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-            </div>
-          </div>
-        </div>
-      </div>
+        </template>
+      </ActionMonthWindow>
     </Teleport>
+
+    <MobileModal
+      v-if="sheetMonth"
+      v-model:open="monthSheetOpen"
+      :title="`${sheetMonth.fullName} ${sheetMonth.year}`"
+      :description="`Aktionen im ${sheetMonth.fullName} ${sheetMonth.year}`"
+    >
+      <template #header-action>
+        <Button
+          variant="secondary"
+          size="icon"
+          roundness="rounded"
+          class="-my-2.5 shrink-0"
+          :aria-label="`Aktion im ${sheetMonth.fullName} anlegen`"
+          @click="emit('add-in-month', { year: sheetMonth.year, monthIndex: sheetMonth.monthIndex })"
+        >
+          <Plus class="size-5" />
+        </Button>
+      </template>
+      <div class="grid grid-cols-2 gap-3">
+        <ActionCalendarCard
+          v-for="action in sheetMonth.actions"
+          :key="action.id"
+          :action="action"
+          @open="openActionDetail"
+          @design="openStickerModal"
+        />
+      </div>
+    </MobileModal>
 
     <ActionStickerModal
       v-model:open="stickerModalOpen"

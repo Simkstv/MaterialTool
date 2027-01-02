@@ -1,61 +1,21 @@
 import type { ActionNewWorkgroup, ActionWorkgroupResponsibility } from '@/lib/actionsApiModel'
 
-export interface StandardWorkgroup {
-  responsibility: ActionWorkgroupResponsibility
-  label: string
-  icon: 'utensils' | 'compass' | 'package'
-}
-
-/** AKs, die beim Anlegen einer Aktion vorausgewählt sind */
-export const STANDARD_WORKGROUPS: readonly StandardWorkgroup[] = [
-  { responsibility: 'kitchen', label: 'Küche', icon: 'utensils' },
-  { responsibility: 'program', label: 'Programm', icon: 'compass' },
-  { responsibility: 'material', label: 'Material', icon: 'package' },
-]
-
-export interface OwnWorkgroupDraft {
-  name: string
-  /** Leer = keine Angabe */
-  responsibility: ActionWorkgroupResponsibility | ''
-}
-
-/** AKs heißen überall „AK …“, auch wenn nur „Lagerbau“ eingegeben wurde. */
-export function workgroupName(name: string): string {
-  return /^AK\b/i.test(name) ? name : `AK ${name}`
-}
-
-export function buildNewWorkgroups(
-  selected: readonly ActionWorkgroupResponsibility[],
-  own: readonly OwnWorkgroupDraft[],
-): ActionNewWorkgroup[] {
-  return [
-    ...STANDARD_WORKGROUPS
-      .filter(group => selected.includes(group.responsibility))
-      .map(group => ({ name: workgroupName(group.label), icon: group.icon, responsibility: group.responsibility })),
-    ...own
-      .map(group => ({ ...group, name: group.name.trim() }))
-      .filter(group => group.name)
-      .map(group => ({
-        name: workgroupName(group.name),
-        icon: STANDARD_WORKGROUPS.find(item => item.responsibility === group.responsibility)?.icon ?? 'users',
-        // Ohne Angabe leitet das Backend die Zuständigkeit aus dem Namen ab.
-        ...(group.responsibility ? { responsibility: group.responsibility } : {}),
-      })),
-  ]
-}
-
 export interface ReadyWorkgroup {
   label: string
   icon: 'utensils' | 'compass' | 'package' | 'tent' | 'wrench' | 'heartPulse' | 'car' | 'camera' | 'music' | 'megaphone'
+  /** Bereich, dessen automatische Aufgaben der AK bekommt */
   responsibility: ActionWorkgroupResponsibility | null
   /** Wortteile, an denen ein selbst eingegebener Name erkannt wird */
   keywords: readonly string[]
+  /** Beim Anlegen einer Aktion vorausgewählt */
+  preselected?: boolean
 }
 
-const READY_WORKGROUPS: readonly ReadyWorkgroup[] = [
-  { label: 'Küche', icon: 'utensils', responsibility: 'kitchen', keywords: ['küche', 'kueche', 'koch', 'essen', 'verpfleg'] },
-  { label: 'Programm', icon: 'compass', responsibility: 'program', keywords: ['programm', 'spiel', 'workshop'] },
-  { label: 'Material', icon: 'package', responsibility: 'material', keywords: ['material', 'ausrüstung'] },
+/** Fertige AKs zum Auswählen, beim Anlegen und in der Aktion */
+export const READY_WORKGROUPS: readonly ReadyWorkgroup[] = [
+  { label: 'Küche', icon: 'utensils', responsibility: 'kitchen', keywords: ['küche', 'kueche', 'koch', 'essen', 'verpfleg'], preselected: true },
+  { label: 'Programm', icon: 'compass', responsibility: 'program', keywords: ['programm', 'spiel', 'workshop'], preselected: true },
+  { label: 'Material', icon: 'package', responsibility: 'material', keywords: ['material', 'ausrüstung'], preselected: true },
   { label: 'Lagerbau', icon: 'tent', responsibility: null, keywords: ['lagerbau', 'zelt', 'aufbau'] },
   { label: 'Technik', icon: 'wrench', responsibility: null, keywords: ['technik', 'strom', 'werkzeug'] },
   { label: 'Erste Hilfe', icon: 'heartPulse', responsibility: null, keywords: ['hilfe', 'sanit', 'gesundheit'] },
@@ -64,6 +24,26 @@ const READY_WORKGROUPS: readonly ReadyWorkgroup[] = [
   { label: 'Musik', icon: 'music', responsibility: null, keywords: ['musik', 'sing'] },
   { label: 'Kommunikation', icon: 'megaphone', responsibility: null, keywords: ['kommunikation', 'öffentlich', 'werbung'] },
 ]
+
+/** AKs heißen überall „AK …“, auch wenn nur „Lagerbau“ eingegeben wurde. */
+export function workgroupName(name: string): string {
+  return /^AK\b/i.test(name) ? name : `AK ${name}`
+}
+
+export function preselectedWorkgroups(): string[] {
+  return READY_WORKGROUPS.filter(group => group.preselected).map(group => group.label)
+}
+
+/** Beim Anlegen ausgewählte AKs in fester Reihenfolge */
+export function buildNewWorkgroups(selectedLabels: readonly string[]): ActionNewWorkgroup[] {
+  return READY_WORKGROUPS
+    .filter(group => selectedLabels.includes(group.label))
+    .map(({ label, icon, responsibility }) => ({
+      name: workgroupName(label),
+      icon,
+      ...(responsibility ? { responsibility } : {}),
+    }))
+}
 
 /** Fertige AKs, die es in der Aktion noch nicht gibt */
 export function listReadyWorkgroups(existing: readonly { name: string, responsibility?: ActionWorkgroupResponsibility | null }[]): ReadyWorkgroup[] {

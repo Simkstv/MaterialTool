@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
   label: string
-  /** Steht vor dem Label; ausgewählt zeigt der Chip stattdessen den Haken */
+  /** Steht dauerhaft vor dem Text und ersetzt das Häkchen */
   icon?: Component
   variant?: 'default' | 'outline'
   selected?: boolean
@@ -38,14 +38,9 @@ const emit = defineEmits<{
     )"
     @click="emit('click', $event)"
   >
-    <Check
-      v-if="props.selected"
-      class="size-4 shrink-0"
-      aria-hidden="true"
-    />
     <component
-      :is="props.icon"
-      v-else-if="props.icon"
+      :is="props.icon ?? Check"
+      v-if="props.icon || props.selected"
       class="size-4 shrink-0"
       aria-hidden="true"
     />

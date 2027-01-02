@@ -59,6 +59,8 @@ const props = withDefaults(defineProps<{
   elevated?: boolean
   /** Leichter Schatten, auch mobil, wo Karten sonst flach liegen (Figma: Erhöhung „Leicht“). */
   softShadow?: boolean
+  /** Hält oben rechts Platz für ein Badge frei (vordere Karte im Stapel) */
+  reserveCorner?: boolean
 }>(), {
   size: 'default',
   variant: 'default',
@@ -76,6 +78,7 @@ const props = withDefaults(defineProps<{
   surfaceClass: '',
   elevated: false,
   softShadow: false,
+  reserveCorner: false,
 })
 
 const {
@@ -572,14 +575,15 @@ function handleCardClick() {
               </h3>
             </div>
             <div
-              v-if="inPlanning && !isMobileVariant"
+              v-if="(inPlanning || props.reserveCorner) && !isMobileVariant"
               ref="planningEl"
               :class="cn(
                 'relative shrink-0',
+                props.reserveCorner && 'min-w-14 text-right transition-opacity duration-150 group-data-[live=true]/stack:opacity-0',
                 stickerOverlap.planning && 'action-card-scrim-chip action-card-scrim-chip-top',
               )"
             >
-              <span class="action-card-planning block font-semibold whitespace-nowrap opacity-80">In Planung</span>
+              <span v-if="inPlanning" class="action-card-planning block font-semibold whitespace-nowrap opacity-80">In Planung</span>
             </div>
           </div>
           <div

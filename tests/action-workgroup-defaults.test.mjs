@@ -10,23 +10,28 @@ runInNewContext(ts.transpileModule(readFileSync(new URL('../app/lib/actionWorkgr
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { module, exports: module.exports })
 const plain = value => JSON.parse(JSON.stringify(value))
-const build = (selected, own = []) => plain(module.exports.buildNewWorkgroups(selected, own))
+const build = selected => plain(module.exports.buildNewWorkgroups(selected))
 
-test('selected standard workgroups keep their order and responsibility', () => {
-  assert.deepEqual(build(['material', 'kitchen']), [
+test('selected workgroups keep the preset order and their responsibility', () => {
+  assert.deepEqual(build(['Material', 'Küche']), [
     { name: 'AK Küche', icon: 'utensils', responsibility: 'kitchen' },
     { name: 'AK Material', icon: 'package', responsibility: 'material' },
   ])
   assert.deepEqual(build([]), [])
 })
 
-test('own workgroups get the AK prefix once; rows without a name are ignored', () => {
-  assert.deepEqual(build([], [
-    { name: ' Lagerbau ', responsibility: '' }, { name: 'AK Kueche', responsibility: 'kitchen' }, { name: '  ', responsibility: 'program' },
-  ]), [
-    { name: 'AK Lagerbau', icon: 'users' },
-    { name: 'AK Kueche', icon: 'utensils', responsibility: 'kitchen' },
-  ])
+test('presets without a responsibility leave the field out', () => {
+  assert.deepEqual(build(['Lagerbau']), [{ name: 'AK Lagerbau', icon: 'tent' }])
+})
+
+test('kitchen, program and material are preselected', () => {
+  assert.deepEqual(plain(module.exports.preselectedWorkgroups()), ['Küche', 'Programm', 'Material'])
+})
+
+test('the backend accepts every preset icon', () => {
+  const source = readFileSync(new URL('../backend/DTOs/Action/ActionDtos.cs', import.meta.url), 'utf8')
+  const allowed = source.match(/AllowedWorkgroupIcons[^{]*\{([^}]*)\}/)[1]
+  for (const { icon } of module.exports.READY_WORKGROUPS) assert.ok(allowed.includes(`"${icon}"`), icon)
 })
 
 const { listReadyWorkgroups, matchReadyWorkgroup } = module.exports
