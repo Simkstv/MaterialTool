@@ -14,6 +14,7 @@ internal static partial class Smoke
   private static object? NoticeBody(string route) => route switch
   {
     "POST api/platform/organizations" => new { name = "Neu", slug = "neu" },
+    "POST api/platform/content/branding/preview" => new { svg = "<svg/>" },
     "PATCH api/platform/users/{id}/status" => new { isActive = true },
     "PATCH api/platform/users/{id}/platform-admin" => new { isAdmin = true },
     _ => route.StartsWith("P", StringComparison.Ordinal) ? new { } : null,

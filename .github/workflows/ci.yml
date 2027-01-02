@@ -94,3 +94,9 @@ jobs:
         env:
           NEWS_SMOKE_DB: Server=127.0.0.1;Port=3306;User ID=root;Password=ci;Database=mt_smoke
         run: dotnet run --project tests/NewsSmoke
+
+      # Legt seine eigene Datenbank an und löscht sie wieder.
+      - name: Zugriffsschutz-Tests mit Datenbank
+        env:
+          MATERIALTOOL_TEST_CONNECTION: Server=127.0.0.1;Port=3306;User ID=root;Password=ci
+        run: dotnet run --project tests/OrganizationAccessSmoke

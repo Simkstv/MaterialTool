@@ -44,13 +44,14 @@ internal static partial class Smoke
 
     var action = await CreateActionAsync(organizationAdmin, foreign, "Sommerlager");
     var paths = ReadPaths(action);
-    var organizationAdminMe = await MembershipAsync(organizationAdmin, foreign);
-    var memberMe = await MembershipAsync(member, foreign);
     var people = await PeopleAsync(world, action);
 
     var material = (await organizationAdmin.PostAsync(Organization(foreign, "materials"), MaterialBody("Zelt"))).Text("id") ?? "0";
     var group = (await organizationAdmin.PostAsync(Organization(foreign, "material-groups"), GroupBody("Zeltset", material))).Text("id") ?? "0";
     Equal(true, material != "0" && group != "0", "Material und Gruppe angelegt");
+    // Erst jetzt: Mit dem ersten Material ist das Inventarkürzel in /me gesperrt.
+    var organizationAdminMe = await MembershipAsync(organizationAdmin, foreign);
+    var memberMe = await MembershipAsync(member, foreign);
 
     // Ohne Freigabe bleibt alles zu, und nichts davon steht im Protokoll.
     await RefusesAsync(world, action, material, group, "ohne Freigabe");
